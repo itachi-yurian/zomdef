@@ -1,0 +1,270 @@
+import { randomInt } from 'node:crypto';
+import { GAME_MODES, MODE_RULES, ROOM_STATUS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from '@zd/shared';
+import { GameRoom } from '../game/GameRoom.js';
+
+const fail = (error) => ({ ok: false, error });
+
+/**
+ * Lobby + match lifecycle. Transport-agnostic: all network I/O goes through `net`:
+ *   net.toRoom(code, event, payload)
+ *   net.toSession(session, event, payload)
+ *   net.join(session, code) / net.leave(session, code)   (socket channel membership)
+ * so it can be unit-tested without sockets.
+ */
+export class RoomManager {
+  constructor({ net, config, sessions, hooks = {} }) {
+    this.hooks = hooks; // { onMatchEnd(results, room) } - persistence plugs in here (phase 7)
+    this.net = net;
+    this.config = config;
+    this.sessions = sessions;
+    this.rooms = new Map();
+    this.timers = new Map(); // playerId -> grace timer
+  }
+
+  // ---- helpers -----------------------------------------------------------
+  _newCode() {
+    for (let i = 0; i < 50; i++) {
+      let c = '';
+      for (let j = 0; j < ROOM_CODE_LENGTH; j++) c += ROOM_CODE_ALPHABET[randomInt(ROOM_CODE_ALPHABET.length)];
+      if (!this.rooms.has(c)) return c;
+    }
+    throw new Error('could not allocate a room code');
+  }
+
+  _room(session) { return session.roomCode ? this.rooms.get(session.roomCode) ?? null : null; }
+
+  lobbyState(room) {
+    const rules = MODE_RULES[room.mode];
+    return {
+      code: room.code,
+      mode: room.mode,
+      isPrivate: room.isPrivate,
+      status: room.status,
+      capacity: rules.max,
+      minPlayers: rules.min,
+      leaderId: room.leaderId,
+      members: [...room.members.entries()].map(([id, m]) => {
+        const s = this.sessions.get(id);
+        return { id, name: s?.username ?? '?', ready: id === room.leaderId ? true : m.ready, connected: !!s?.connected };
+      }),
+    };
+  }
+
+  _broadcast(room) { this.net.toRoom(room.code, 'room:state', this.lobbyState(room)); }
+
+  // ---- lobby actions -----------------------------------------------------
+  createRoom(session, { mode, isPrivate }) {
+    if (this._room(session)) return fail('already_in_room');
+    if (this.rooms.size >= this.config.maxRooms) return fail('server_busy');
+    const room = {
+      code: this._newCode(), mode, isPrivate, status: ROOM_STATUS.LOBBY,
+      leaderId: session.id, members: new Map(), game: null, createdAt: Date.now(),
+    };
+    this.rooms.set(room.code, room);
+    this._addMember(room, session);
+    return { ok: true, room: this.lobbyState(room) };
+  }
+
+  _addMember(room, session) {
+    room.members.set(session.id, { ready: false });
+    session.roomCode = room.code;
+    this.net.join(session, room.code);
+    this._broadcast(room);
+  }
+
+  joinRoom(session, code) {
+    const existing = this._room(session);
+    if (existing) return existing.code === code ? { ok: true, room: this.lobbyState(existing) } : fail('already_in_room');
+    const room = this.rooms.get(code);
+    if (!room) return fail('room_not_found');
+    if (room.status !== ROOM_STATUS.LOBBY) return fail('match_in_progress');
+    if (room.members.size >= MODE_RULES[room.mode].max) return fail('room_full');
+    this._addMember(room, session);
+    return { ok: true, room: this.lobbyState(room) };
+  }
+
+  /** Join the fullest compatible public lobby, or open a new public one. */
+  quickMatch(session, mode) {
+    if (this._room(session)) return fail('already_in_room');
+    let best = null;
+    for (const r of this.rooms.values()) {
+      if (r.isPrivate || r.mode !== mode || r.status !== ROOM_STATUS.LOBBY) continue;
+      if (r.members.size >= MODE_RULES[r.mode].max) continue;
+      if (!best || r.members.size > best.members.size) best = r;
+    }
+    return best ? this.joinRoom(session, best.code) : this.createRoom(session, { mode, isPrivate: false });
+  }
+
+  /** Public listing. Deliberately minimal: no player ids, tokens or private rooms. */
+  listPublic(mode) {
+    const out = [];
+    for (const r of this.rooms.values()) {
+      if (r.isPrivate || r.status !== ROOM_STATUS.LOBBY) continue;
+      if (mode && r.mode !== mode) continue;
+      out.push({
+        code: r.code,
+        mode: r.mode,
+        players: r.members.size,
+        capacity: MODE_RULES[r.mode].max,
+        leader: this.sessions.get(r.leaderId)?.username ?? '?',
+      });
+    }
+    return out.sort((a, b) => b.players - a.players);
+  }
+
+  setReady(session, ready) {
+    const room = this._room(session);
+    if (!room || room.status !== ROOM_STATUS.LOBBY) return fail('not_in_lobby');
+    room.members.get(session.id).ready = ready;
+    this._broadcast(room);
+    return { ok: true };
+  }
+
+  setMode(session, mode) {
+    const room = this._room(session);
+    if (!room || room.status !== ROOM_STATUS.LOBBY) return fail('not_in_lobby');
+    if (room.leaderId !== session.id) return fail('not_leader');
+    if (room.members.size > MODE_RULES[mode].max) return fail('room_full');
+    room.mode = mode;
+    for (const m of room.members.values()) m.ready = false;
+    this._broadcast(room);
+    return { ok: true };
+  }
+
+  startMatch(session) {
+    const room = this._room(session);
+    if (!room || room.status !== ROOM_STATUS.LOBBY) return fail('not_in_lobby');
+    if (room.leaderId !== session.id) return fail('not_leader');
+
+    // Players who are offline right now are dropped from the lobby instead of blocking it.
+    for (const id of [...room.members.keys()]) if (!this.sessions.get(id)?.connected) this._removeMember(room, this.sessions.get(id) ?? { id }, false);
+    const rules = MODE_RULES[room.mode];
+    if (room.members.size < rules.min) return fail('not_enough_players');
+    for (const [id, m] of room.members) if (id !== room.leaderId && !m.ready) return fail('players_not_ready');
+
+    const seed = randomInt(1, 2 ** 31);
+    const members = [...room.members.keys()].map((id) => ({ id, name: this.sessions.get(id).username, accountId: this.sessions.get(id).accountId, color: this.sessions.get(id).color ?? null }));
+    const game = new GameRoom({
+      code: room.code, mode: room.mode, seed, members,
+      emit: (event, payload) => this.net.toRoom(room.code, event, payload),
+      emitTo: (pid, event, payload) => { const s = this.sessions.get(pid); if (s) this.net.toSession(s, event, payload); },
+      tickRate: this.config.tickRate,
+      config: { maxZombies: this.config.maxZombiesPerMatch, ...(this.config.gameRules ?? {}) },
+      onEnd: (results) => this._onMatchEnd(room, results),
+    });
+    room.game = game;
+    room.status = ROOM_STATUS.PLAYING;
+    this._broadcast(room);
+    for (const id of room.members.keys()) this.net.toSession(this.sessions.get(id), 'match:init', game.initPayload(id));
+    game.start();
+    return { ok: true };
+  }
+
+  /** Match finished: persist results (hook), then return everybody to the lobby after a short linger. */
+  _onMatchEnd(room, results) {
+    room.status = ROOM_STATUS.ENDED;
+    try { this.hooks.onMatchEnd?.(results, room); } catch (e) { console.error('[rooms] onMatchEnd hook failed', e); }
+    this._broadcast(room);
+    const t = setTimeout(() => {
+      if (!this.rooms.has(room.code)) return;
+      room.game?.stop();
+      room.game = null;
+      room.status = ROOM_STATUS.LOBBY;
+      for (const [id, m] of room.members) { m.ready = false; if (!this.sessions.get(id)?.connected) this._removeMember(room, this.sessions.get(id) ?? { id }, false); }
+      if (this.rooms.has(room.code)) this._broadcast(room);
+    }, this.config.resultsLingerMs ?? 15000);
+    t.unref?.();
+    room.lingerTimer = t;
+  }
+
+  handleAction(session, action) {
+    const room = this._room(session);
+    if (!room?.game) return fail('not_in_match');
+    return room.game.handleAction(session.id, action);
+  }
+
+  handleInput(session, cmd) {
+    const room = this._room(session);
+    if (!room?.game) return false;
+    return room.game.handleInput(session.id, cmd);
+  }
+
+  // ---- leaving / disconnects --------------------------------------------
+  leave(session) {
+    const room = this._room(session);
+    if (!room) return fail('not_in_room');
+    this._removeMember(room, session, true);
+    return { ok: true };
+  }
+
+  _removeMember(room, session, notifyLeaver) {
+    room.members.delete(session.id);
+    if (room.game) room.game.removePlayer(session.id);
+    session.roomCode = null;
+    if (session.socket) {
+      this.net.leave(session, room.code);
+      if (notifyLeaver) this.net.toSession(session, 'room:left', { code: room.code });
+    }
+    if (room.members.size === 0) return this._destroy(room);
+    if (room.leaderId === session.id) this._electLeader(room);
+    this._broadcast(room);
+  }
+
+  _electLeader(room) {
+    const ids = [...room.members.keys()];
+    room.leaderId = ids.find((id) => this.sessions.get(id)?.connected) ?? ids[0];
+  }
+
+  _destroy(room) {
+    clearTimeout(room.lingerTimer);
+    room.game?.stop();
+    this.rooms.delete(room.code);
+  }
+
+  onDisconnect(session) {
+    session.connected = false;
+    session.socket = null;
+    const room = this._room(session);
+    if (room) {
+      room.game?.setConnected(session.id, false);
+      // Don't leave the lobby leaderless/unstartable while the leader is away.
+      if (room.leaderId === session.id && room.members.size > 1) this._electLeader(room);
+      this._broadcast(room);
+    }
+    clearTimeout(this.timers.get(session.id));
+    const t = setTimeout(() => {
+      this.timers.delete(session.id);
+      if (session.connected) return;
+      const r = this._room(session);
+      if (r) this._removeMember(r, session, false);
+      this.sessions.delete(session);
+    }, this.config.reconnectGraceMs);
+    t.unref?.();
+    this.timers.set(session.id, t);
+  }
+
+  /** A session (new or resumed) is now attached to `socket`. */
+  onConnect(session, socket) {
+    clearTimeout(this.timers.get(session.id));
+    this.timers.delete(session.id);
+    session.socket = socket;
+    session.connected = true;
+    const room = this._room(session);
+    if (!room) return;
+    this.net.join(session, room.code);
+    room.game?.setConnected(session.id, true);
+    this._broadcast(room);
+    if (room.game) this.net.toSession(session, 'match:init', room.game.initPayload(session.id));
+  }
+
+  shutdown() {
+    for (const t of this.timers.values()) clearTimeout(t);
+    for (const r of [...this.rooms.values()]) this._destroy(r);
+  }
+
+  stats() {
+    let players = 0;
+    for (const r of this.rooms.values()) players += r.members.size;
+    return { rooms: this.rooms.size, players };
+  }
+}

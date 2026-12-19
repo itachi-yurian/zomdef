@@ -1,0 +1,127 @@
+import { CollisionWorld, SOLID_KINDS, BUILDINGS, TILE_SIZE, MAP_TILES, checkPlacement, buildingSize, RULES, canAfford } from '@zd/shared';
+
+/**
+ * Client mirror of the world state the server announces: buildings, harvest nodes, loot.
+ * It owns the collision worlds used for prediction and placement previews. It never decides
+ * anything — it only applies what the server says (events + init).
+ */
+export class ClientWorld {
+  constructor(map) {
+    this.map = map;
+    this.objects = new Map(map.objects.map((o) => [o.id, o]));
+    this.move = new CollisionWorld(map.size); // statics + nodes + blocking buildings (walking, preview)
+    for (const o of map.objects) if (SOLID_KINDS.has(o.kind)) this.move.add({ ...o });
+    this.decor = new CollisionWorld(map.size);
+    for (const o of map.objects) if (o.kind === 'bush' || o.kind === 'loot') this.decor.add({ ...o });
+    this.nodeHp = new Map(); // id -> 1..100 (absent = untouched), 0 = gone
+    this.deadLoot = new Set();
+    this.buildings = new Map();
+    this.occ = new Set();
+  }
+
+  applyInit(init) {
+    for (const b of this.buildings.values()) this._dropBuilding(b);
+    this.buildings.clear();
+    this.occ.clear();
+    for (const b of init.buildings ?? []) this.addBuilding(b);
+    for (const [id, hp] of init.nodes ?? []) this.setNode(id, hp);
+    this.deadLoot = new Set(init.loot ?? []);
+  }
+
+  isDead(id) { return this.nodeHp.get(id) === 0; }
+
+  setNode(id, hp) {
+    const o = this.objects.get(id);
+    if (!o) return;
+    const was = this.nodeHp.get(id);
+    if (hp >= 100) this.nodeHp.delete(id); else this.nodeHp.set(id, hp);
+    if (hp === 0 && was !== 0) this.move.remove(id);
+    else if (hp > 0 && was === 0) this.move.add({ ...o });
+  }
+
+  addBuilding(nb) {
+    const [w, h] = buildingSize(nb.type, nb.rot);
+    const b = { ...nb, w, h, x: (nb.tx + w / 2) * TILE_SIZE, y: (nb.ty + h / 2) * TILE_SIZE, collider: null, hpPrev: nb.hp, hit: 0 };
+    this.buildings.set(b.id, b);
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) this.occ.add((nb.ty + j) * MAP_TILES + nb.tx + i);
+    this._syncCollider(b);
+    return b;
+  }
+
+  _syncCollider(b) {
+    const blocks = BUILDINGS[b.type].blocks && !b.open;
+    if (blocks && !b.collider) { b.collider = { id: `b${b.id}`, x: b.x, y: b.y, w: b.w * TILE_SIZE, h: b.h * TILE_SIZE }; this.move.add(b.collider); }
+    else if (!blocks && b.collider) { this.move.remove(b.collider.id); b.collider = null; }
+  }
+
+  _dropBuilding(b) {
+    if (b.collider) { this.move.remove(b.collider.id); b.collider = null; }
+    for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) this.occ.delete((b.ty + j) * MAP_TILES + b.tx + i);
+  }
+
+  updateBuilding(u) {
+    const b = this.buildings.get(u.id);
+    if (!b) return;
+    if (u.hp < b.hp) b.hit = 0.15;
+    b.hp = u.hp; b.mx = u.mx; b.lv = u.lv;
+    if (u.open !== b.open) { b.open = u.open; this._syncCollider(b); }
+  }
+
+  removeBuilding(id) {
+    const b = this.buildings.get(id);
+    if (!b) return;
+    this._dropBuilding(b);
+    this.buildings.delete(id);
+  }
+
+  buildingAt(wx, wy) {
+    for (const b of this.buildings.values()) {
+      if (Math.abs(wx - b.x) <= (b.w * TILE_SIZE) / 2 && Math.abs(wy - b.y) <= (b.h * TILE_SIZE) / 2) return b;
+    }
+    return null;
+  }
+
+  /**
+   * Same rules as the server uses, so the preview colour is trustworthy. The server still decides.
+   * @returns {{ok:boolean, reason?:string, x?:number, y?:number, w?:number, h?:number}}
+   */
+  previewPlacement(type, tx, ty, rot, me, pool) {
+    const r = checkPlacement({ type, tx, ty, rot }, {
+      solid: this.move, decor: this.decor,
+      occupied: (x, y) => this.occ.has(y * MAP_TILES + x),
+      restricted: (x0, y0, x1, y1) => {
+        const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+        for (const n of this.map.nests) if (Math.hypot(cx - n.x, cy - n.y) < RULES.nestNoBuildRadius) return 'near_zombie_nest';
+        return this.zoneRestriction?.(x0, y0, x1, y1) ?? null;
+      },
+    });
+    if (!r.ok) return r;
+    if (me && Math.hypot(r.x - me.x, r.y - me.y) > RULES.buildRange) return { ok: false, reason: 'too_far' };
+    if (pool && !canAfford(pool, BUILDINGS[type].build)) return { ok: false, reason: 'cannot_afford' };
+    return r;
+  }
+}
+
+export const REASON_TEXT = {
+  overlap_building: 'Something is already built there',
+  blocked: 'Blocked by an obstacle',
+  blocked_by_resource: 'Blocked by a resource / plant',
+  out_of_bounds: 'Outside the map',
+  near_zombie_nest: 'Too close to a zombie nest',
+  protected_spawn_zone: "Another player's protected zone",
+  too_far: 'Too far away',
+  cannot_afford: 'Not enough resources',
+  player_in_the_way: 'Someone is standing there',
+  zombie_in_the_way: 'A zombie is in the way',
+  not_alive: 'You are down',
+  not_yours: "That isn't yours",
+  max_level: 'Already max level',
+  full_health: 'Already at full health',
+  need_crafting_station: 'Build a Crafting Station nearby first',
+  already_owned: 'You already own that',
+  something_in_the_way: 'Something is in the doorway',
+  ammo_full: 'Ammo is full',
+  not_demolishable: "The core can't be demolished",
+  not_upgradable: "The core can't be upgraded",
+  not_in_match: 'You are not in the match',
+};

@@ -1,0 +1,23 @@
+{
+  "name": "zombie-defense",
+  "private": true,
+  "version": "0.2.0",
+  "type": "module",
+  "workspaces": [
+    "shared",
+    "backend",
+    "frontend"
+  ],
+  "scripts": {
+    "dev:backend": "npm run dev -w backend",
+    "dev:frontend": "npm run dev -w frontend",
+    "build": "npm run build -w frontend",
+    "start": "npm run start -w backend",
+    "test": "vitest run",
+    "test:e2e": "vitest run --config vitest.e2e.config.js"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "vitest": "^3.2.4"
+  }
+}

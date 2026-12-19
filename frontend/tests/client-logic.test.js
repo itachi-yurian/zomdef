@@ -1,0 +1,122 @@
+import { describe, it, expect } from 'vitest';
+import { CollisionWorld, TICK_MS, TICK_DT, PLAYER, WORLD_SIZE, stepPlayer } from '@zd/shared';
+import { Camera } from '../src/core/Camera.js';
+import { Interpolation } from '../src/multiplayer/Interpolation.js';
+import { Prediction } from '../src/multiplayer/Prediction.js';
+
+describe('Camera', () => {
+  it('never shows outside the world when the view is smaller than the world', () => {
+    const c = new Camera();
+    c.resize(1280, 720);
+    for (const [x, y] of [[0, 0], [WORLD_SIZE, WORLD_SIZE], [10, 2000]]) {
+      c.snapNext = true;
+      c.follow(x, y, 0.016);
+      expect(c.x - c.worldViewW / 2).toBeGreaterThanOrEqual(-1e-6);
+      expect(c.x + c.worldViewW / 2).toBeLessThanOrEqual(WORLD_SIZE + 1e-6);
+      expect(c.y - c.worldViewH / 2).toBeGreaterThanOrEqual(-1e-6);
+      expect(c.y + c.worldViewH / 2).toBeLessThanOrEqual(WORLD_SIZE + 1e-6);
+    }
+  });
+  it('follows smoothly (does not teleport after the first frame)', () => {
+    const c = new Camera();
+    c.resize(800, 600);
+    c.follow(1000, 1000, 0.016);
+    c.follow(1100, 1000, 0.016);
+    expect(c.x).toBeGreaterThan(1000);
+    expect(c.x).toBeLessThan(1100);
+  });
+  it('round-trips screen/world coordinates and scales UI independently on phones', () => {
+    const c = new Camera();
+    c.resize(390, 844);
+    expect(c.scale).toBeGreaterThanOrEqual(0.45);
+    c.follow(1200, 1300, 0.016);
+    expect(c.screenToWorldX(c.worldToScreenX(1234))).toBeCloseTo(1234, 6);
+    expect(c.worldViewW).toBeGreaterThan(400); // still shows a useful slice of the world
+  });
+  it('culls', () => {
+    const c = new Camera();
+    c.resize(800, 600);
+    c.follow(1280, 1280, 0.016);
+    expect(c.sees(1280, 1280, 10)).toBe(true);
+    expect(c.sees(200, 200, 10)).toBe(false);
+  });
+});
+
+describe('Interpolation', () => {
+  const snap = (t, x) => ({ t, p: [['a', x, 0, 0, 100, 1]] });
+  it('blends between two snapshots at the render time', () => {
+    const it = new Interpolation(100);
+    it.push(snap(10, 100), 1000); // st=500ms
+    it.push(snap(11, 110), 1050); // st=550ms ; offset = -500
+    const out = new Map();
+    it.sample(1000 + 75 + 100, out); // render server time = 1175-500-100 = 575 -> beyond newest: clamp
+    expect(out.get('a').x).toBe(110);
+    it.sample(1000 + 25 + 100, out); // rt = 525 -> halfway
+    expect(out.get('a').x).toBeCloseTo(105, 5);
+  });
+  it('interpolates angles the short way round', () => {
+    const it = new Interpolation(0);
+    it.push({ t: 1, p: [['a', 0, 0, 3.0, 100, 1]] }, 0);
+    it.push({ t: 2, p: [['a', 0, 0, -3.0, 100, 1]] }, TICK_MS);
+    const out = new Map();
+    it.sample(TICK_MS / 2 + 0 + (it.offset ?? 0) * 0, out);
+    const a = out.get('a').aim;
+    expect(Math.abs(Math.abs(a) - Math.PI)).toBeLessThan(0.2); // passes near +-PI, not through 0
+  });
+  it('drops entities that left and ignores out-of-order snapshots', () => {
+    const it = new Interpolation(0);
+    it.push({ t: 5, p: [['a', 1, 1, 0, 1, 1], ['b', 2, 2, 0, 1, 1]] }, 0);
+    it.push({ t: 4, p: [['a', 9, 9, 0, 1, 1]] }, 10);
+    expect(it.buf).toHaveLength(1);
+    it.push({ t: 6, p: [['a', 1, 1, 0, 1, 1]] }, TICK_MS);
+    const out = new Map();
+    it.sample(100, out);
+    expect(out.has('b')).toBe(false);
+  });
+});
+
+describe('Prediction', () => {
+  const world = new CollisionWorld();
+  world.add({ id: 1, x: 640, y: 500, r: 30 });
+
+  it('predicted state equals what the server would compute (no correction needed)', () => {
+    const p = new Prediction(world, 500, 500);
+    const server = { x: 500, y: 500 };
+    for (let i = 0; i < 10; i++) {
+      const cmd = p.apply(1, 0, 0);
+      stepPlayer(world, server, cmd, TICK_DT);
+    }
+    // server has processed 6 of the 10 commands when the snapshot is taken
+    const s2 = { x: 500, y: 500 };
+    for (let i = 0; i < 6; i++) stepPlayer(world, s2, { mx: 1, my: 0 }, TICK_DT);
+    const before = { ...p.pos };
+    expect(p.reconcile(s2.x, s2.y, 5)).toBe(0);
+    expect(p.pos).toEqual(before);
+    expect(p.pending).toHaveLength(4);
+  });
+  it('corrects when the server disagrees (e.g. a blocked move) and hides the jump visually', () => {
+    const p = new Prediction(world, 500, 500);
+    for (let i = 0; i < 4; i++) p.apply(1, 0, 0);
+    const predicted = p.pos.x;
+    const err = p.reconcile(500, 500, 3); // server says: you never moved (e.g. dropped inputs)
+    expect(err).toBeGreaterThan(0.5);
+    expect(p.pos.x).toBeCloseTo(500, 5);
+    expect(p.errX).toBeCloseTo(predicted - 500, 5); // rendered offset keeps the picture continuous
+    p.decayError(1);
+    expect(Math.abs(p.errX)).toBeLessThan(0.01);
+  });
+  it('snaps on teleport-sized disagreement and respects collisions on replay', () => {
+    const p = new Prediction(world, 500, 500);
+    p.apply(1, 0, 0);
+    p.reconcile(100, 100, 0);
+    expect(p.pos.x).toBe(100);
+    const q = new Prediction(world, 600, 500);
+    for (let i = 0; i < 30; i++) q.apply(1, 0, 0);
+    expect(q.pos.x).toBeLessThanOrEqual(640 - 30 - PLAYER.radius + 1e-6); // blocked by the rock
+  });
+  it('continues numbering after a resume', () => {
+    const p = new Prediction(world, 0, 0);
+    p.reset(10, 10, 57);
+    expect(p.apply(0, 0, 0).seq).toBe(57);
+  });
+});

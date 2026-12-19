@@ -1,0 +1,38 @@
+import { handshakeAuthSchema } from '@zd/shared/schemas';
+
+/**
+ * Socket.IO handshake middleware.
+ *  - A valid reconnect token resumes the previous session.
+ *  - Otherwise a guest session is created from a validated username.
+ *  - Supabase access tokens are verified by `verifyAccessToken` once phase 7 wires it in;
+ *    until then, presenting one is rejected rather than silently trusted.
+ */
+export function createAuthMiddleware(sessions, { verifyAccessToken = null, onSignIn = null } = {}) {
+  return (socket, next) => {
+    const parsed = handshakeAuthSchema.safeParse(socket.handshake.auth ?? {});
+    if (!parsed.success) return next(new Error('invalid_auth'));
+    const { username, reconnectToken, accessToken } = parsed.data;
+
+    if (reconnectToken) {
+      const s = sessions.getByToken(reconnectToken);
+      if (s) {
+        socket.data.session = s;
+        return next();
+      }
+      // Unknown/expired token: fall through and make a fresh guest session.
+    }
+    if (accessToken) {
+      if (!verifyAccessToken) return next(new Error('auth_unavailable'));
+      return Promise.resolve(verifyAccessToken(accessToken))
+        .then((user) => {
+          const session = sessions.create(user.username, { accountId: user.id });
+          socket.data.session = session;
+          return Promise.resolve(onSignIn?.(session)).catch(() => {}).then(() => next());
+        })
+        .catch(() => next(new Error('invalid_token')));
+    }
+    if (!username) return next(new Error('username_required'));
+    socket.data.session = sessions.create(username);
+    next();
+  };
+}

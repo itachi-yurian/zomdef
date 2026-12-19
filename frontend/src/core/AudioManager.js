@@ -1,0 +1,99 @@
+/**
+ * Procedural sound effects (WebAudio synth) — no audio files, so nothing can be missing.
+ * The context is created/resumed from a user gesture (browser autoplay policy).
+ */
+export class AudioManager {
+  constructor(settings) {
+    this.settings = settings;
+    this.ctx = null;
+    this.master = null;
+    this.last = new Map(); // per-sound throttle
+    this._unlock = () => this.unlock();
+    window.addEventListener('pointerdown', this._unlock, { once: false, passive: true });
+    window.addEventListener('keydown', this._unlock, { passive: true });
+  }
+
+  destroy() {
+    window.removeEventListener('pointerdown', this._unlock);
+    window.removeEventListener('keydown', this._unlock);
+    this.ctx?.close?.();
+    this.ctx = null;
+  }
+
+  unlock() {
+    if (!this.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      this.ctx = new AC();
+      this.master = this.ctx.createGain();
+      this.master.gain.value = 0.35;
+      this.master.connect(this.ctx.destination);
+      const len = this.ctx.sampleRate * 0.5;
+      this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const d = this.noiseBuf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    }
+    if (this.ctx.state === 'suspended') this.ctx.resume();
+  }
+
+  get enabled() { return this.settings.sound !== false && this.ctx && this.ctx.state === 'running'; }
+
+  _tone(freq, dur, { type = 'square', vol = 0.3, slide = 0, delay = 0 } = {}) {
+    const c = this.ctx, t = c.currentTime + delay;
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, t);
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), t + dur);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g).connect(this.master);
+    o.start(t); o.stop(t + dur + 0.02);
+  }
+
+  _noise(dur, { vol = 0.3, freq = 1800, delay = 0 } = {}) {
+    const c = this.ctx, t = c.currentTime + delay;
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.noiseBuf;
+    f.type = 'lowpass'; f.frequency.value = freq;
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    s.connect(f).connect(g).connect(this.master);
+    s.start(t); s.stop(t + dur + 0.02);
+  }
+
+  /** Play a named effect. `minGap` throttles spammy sounds (seconds). */
+  play(name) {
+    if (!this.enabled) return;
+    const now = this.ctx.currentTime;
+    const gap = GAPS[name] ?? 0.03;
+    if (now - (this.last.get(name) ?? -1) < gap) return;
+    this.last.set(name, now);
+    const f = SOUNDS[name];
+    if (f) f(this);
+  }
+}
+
+const GAPS = { shot: 0.04, hit: 0.05, zdie: 0.06, swing: 0.1, gather: 0.08, hurt: 0.2, spark: 0.06 };
+const SOUNDS = {
+  shot: (a) => { a._noise(0.09, { vol: 0.22, freq: 3200 }); a._tone(210, 0.08, { type: 'sawtooth', vol: 0.12, slide: -120 }); },
+  swing: (a) => a._noise(0.12, { vol: 0.12, freq: 900 }),
+  hit: (a) => a._tone(180, 0.06, { type: 'square', vol: 0.1, slide: -80 }),
+  zdie: (a) => { a._tone(150, 0.2, { type: 'sawtooth', vol: 0.14, slide: -100 }); },
+  hurt: (a) => a._tone(300, 0.18, { type: 'triangle', vol: 0.25, slide: -180 }),
+  gather: (a) => a._tone(520, 0.07, { type: 'triangle', vol: 0.16, slide: 160 }),
+  build: (a) => { a._tone(330, 0.07, { type: 'square', vol: 0.15 }); a._tone(495, 0.1, { type: 'square', vol: 0.15, delay: 0.07 }); },
+  upgrade: (a) => { [392, 523, 659].forEach((f, i) => a._tone(f, 0.12, { type: 'triangle', vol: 0.2, delay: i * 0.07 })); },
+  error: (a) => a._tone(130, 0.16, { type: 'square', vol: 0.14, slide: -40 }),
+  click: (a) => a._tone(700, 0.04, { type: 'square', vol: 0.08 }),
+  boom: (a) => { a._noise(0.5, { vol: 0.55, freq: 700 }); a._tone(90, 0.4, { type: 'sine', vol: 0.4, slide: -50 }); },
+  slam: (a) => { a._noise(0.35, { vol: 0.4, freq: 500 }); a._tone(70, 0.3, { type: 'sine', vol: 0.4, slide: -30 }); },
+  wave: (a) => { a._tone(196, 0.5, { type: 'sawtooth', vol: 0.2 }); a._tone(147, 0.7, { type: 'sawtooth', vol: 0.2, delay: 0.25 }); },
+  boss: (a) => { for (let i = 0; i < 3; i++) a._tone(110 - i * 12, 0.5, { type: 'sawtooth', vol: 0.25, delay: i * 0.35 }); },
+  clear: (a) => { [523, 659, 784, 1047].forEach((f, i) => a._tone(f, 0.14, { type: 'triangle', vol: 0.2, delay: i * 0.08 })); },
+  level: (a) => { [440, 554, 659, 880].forEach((f, i) => a._tone(f, 0.12, { type: 'square', vol: 0.14, delay: i * 0.06 })); },
+  down: (a) => a._tone(260, 0.6, { type: 'sawtooth', vol: 0.25, slide: -200 }),
+  revive: (a) => { [330, 440, 554].forEach((f, i) => a._tone(f, 0.12, { type: 'triangle', vol: 0.22, delay: i * 0.08 })); },
+  pickup: (a) => { a._tone(880, 0.06, { type: 'triangle', vol: 0.16 }); a._tone(1175, 0.09, { type: 'triangle', vol: 0.16, delay: 0.06 }); },
+  win: (a) => { [523, 659, 784, 1047, 1319].forEach((f, i) => a._tone(f, 0.2, { type: 'triangle', vol: 0.22, delay: i * 0.12 })); },
+  lose: (a) => { [392, 330, 262, 196].forEach((f, i) => a._tone(f, 0.3, { type: 'sawtooth', vol: 0.2, delay: i * 0.18 })); },
+};

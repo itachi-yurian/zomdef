@@ -1,0 +1,126 @@
+import { randomUUID } from 'node:crypto';
+import { COSMETICS, levelForXp, rewardFor, XP_CAP } from './rewards.js';
+
+/**
+ * In-memory implementation of the account repository (same contract as SupabaseRepo).
+ * Used by tests and for running the backend without a database: accounts then live only as
+ * long as the process. It mirrors the SQL rules (idempotent rewards, caps, unlock levels).
+ */
+export class MemoryRepo {
+  constructor() {
+    this.users = new Map(); // id -> {id, username, stats, prog, cosmetics:Map(id->equipped), history:[]}
+    this.keys = new Set();
+    this.friends = []; // {a, b, status}  a requested b
+    this.tokens = new Map(); // access token -> user id (test double for Supabase auth)
+  }
+
+  /** Test helper: registers a user and returns an access token. */
+  register(username) {
+    const id = randomUUID();
+    const u = {
+      id, username,
+      stats: { matches_played: 0, wins: 0, kills: 0, deaths: 0, highest_wave: 0, buildings_built: 0, resources_gathered: 0, revives: 0, boss_kills: 0, play_seconds: 0 },
+      prog: { xp: 0, level: 1, coins: 0 },
+      cosmetics: new Map(),
+      history: [],
+    };
+    this.users.set(id, u);
+    for (const c of COSMETICS) if (c.unlock_level <= 1) u.cosmetics.set(c.id, false);
+    const token = `tok_${id}`;
+    this.tokens.set(token, id);
+    return { id, token };
+  }
+
+  async verifyAccessToken(token) {
+    const id = this.tokens.get(token);
+    const u = id && this.users.get(id);
+    if (!u) throw new Error('invalid_token');
+    return { id: u.id, username: u.username };
+  }
+
+  async applyMatchResult(userId, matchKey, d) {
+    const u = this.users.get(userId);
+    if (!u) return { applied: false };
+    const key = `${matchKey}|${userId}`;
+    if (this.keys.has(key)) return { applied: false };
+    this.keys.add(key);
+    const { xp, coins } = rewardFor(d);
+    const s = u.stats;
+    s.matches_played++; if (d.won) s.wins++;
+    s.kills += Math.max(0, d.kills); s.deaths += Math.max(0, d.deaths);
+    s.highest_wave = Math.max(s.highest_wave, Math.max(0, d.wave));
+    s.buildings_built += Math.max(0, d.built); s.resources_gathered += Math.max(0, d.gathered);
+    s.revives += Math.max(0, d.revives); s.boss_kills += Math.max(0, d.bossKills); s.play_seconds += Math.max(0, d.duration);
+    const old = u.prog.level;
+    u.prog.xp += xp; u.prog.coins += coins; u.prog.level = levelForXp(u.prog.xp);
+    for (const c of COSMETICS) if (c.unlock_level <= u.prog.level && !u.cosmetics.has(c.id)) u.cosmetics.set(c.id, false);
+    u.history.unshift({ match_key: matchKey, mode: d.mode, wave: d.wave, won: d.won, kills: d.kills, xp_earned: xp, coins_earned: coins });
+    return { applied: true, xp, coins, level: u.prog.level, leveled_up: u.prog.level > old };
+  }
+
+  async getProfile(userId) {
+    const u = this.users.get(userId);
+    if (!u) return null;
+    return {
+      username: u.username, stats: { ...u.stats }, progression: { ...u.prog, nextLevelXp: (u.prog.level) ** 2 * 100 },
+      cosmetics: COSMETICS.filter((c) => u.cosmetics.has(c.id)).map((c) => ({ id: c.id, name: c.name, kind: c.kind, value: c.value, equipped: u.cosmetics.get(c.id) })),
+      history: u.history.slice(0, 10),
+    };
+  }
+
+  async equipCosmetic(userId, id, equipped) {
+    const u = this.users.get(userId);
+    const c = COSMETICS.find((x) => x.id === id);
+    if (!u || !c || !u.cosmetics.has(id)) return { ok: false, error: 'not_unlocked' };
+    if (equipped) for (const o of COSMETICS) if (o.kind === c.kind && u.cosmetics.has(o.id)) u.cosmetics.set(o.id, false);
+    u.cosmetics.set(id, equipped);
+    return { ok: true };
+  }
+
+  async leaderboard(sort = 'kills', limit = 20) {
+    const rows = [...this.users.values()].map((u) => ({ username: u.username, kills: u.stats.kills, wins: u.stats.wins, highest_wave: u.stats.highest_wave, matches_played: u.stats.matches_played, level: u.prog.level }));
+    return rows.sort((a, b) => b[sort] - a[sort]).slice(0, limit);
+  }
+
+  _byName(name) { return [...this.users.values()].find((u) => u.username.toLowerCase() === name.toLowerCase()) ?? null; }
+
+  async listFriends(userId) {
+    const out = [];
+    for (const f of this.friends) {
+      if (f.a !== userId && f.b !== userId) continue;
+      const other = this.users.get(f.a === userId ? f.b : f.a);
+      out.push({ id: other.id, username: other.username, status: f.status === 'accepted' ? 'friend' : f.a === userId ? 'outgoing' : 'incoming' });
+    }
+    return out;
+  }
+
+  async requestFriend(userId, name) {
+    const t = this._byName(name);
+    if (!t) return { ok: false, error: 'user_not_found' };
+    if (t.id === userId) return { ok: false, error: 'cannot_friend_self' };
+    const ex = this.friends.find((f) => (f.a === userId && f.b === t.id) || (f.a === t.id && f.b === userId));
+    if (ex) {
+      if (ex.status === 'pending' && ex.b === userId) { ex.status = 'accepted'; return { ok: true, status: 'friend' }; } // they had already asked us
+      return { ok: false, error: 'already_requested' };
+    }
+    this.friends.push({ a: userId, b: t.id, status: 'pending' });
+    return { ok: true, status: 'outgoing' };
+  }
+
+  async acceptFriend(userId, name) {
+    const t = this._byName(name);
+    const f = t && this.friends.find((x) => x.a === t.id && x.b === userId && x.status === 'pending');
+    if (!f) return { ok: false, error: 'no_request' };
+    f.status = 'accepted';
+    return { ok: true };
+  }
+
+  async removeFriend(userId, name) {
+    const t = this._byName(name);
+    const i = t ? this.friends.findIndex((x) => (x.a === userId && x.b === t.id) || (x.a === t.id && x.b === userId)) : -1;
+    if (i < 0) return { ok: false, error: 'not_friends' };
+    this.friends.splice(i, 1);
+    return { ok: true };
+  }
+}
+export { XP_CAP };

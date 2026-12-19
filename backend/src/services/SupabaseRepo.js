@@ -1,0 +1,112 @@
+import { createClient } from '@supabase/supabase-js';
+
+/**
+ * Supabase-backed account repository. Uses the SERVICE ROLE key, so it must only ever run on
+ * the game server. Reward writes go through the `apply_match_result` SQL function.
+ * NOTE: the SQL itself is tested (PGlite); this adapter has NOT been exercised against a hosted
+ * Supabase project in this repository's test suite.
+ */
+export class SupabaseRepo {
+  constructor({ url, serviceRoleKey, client = null }) {
+    this.db = client ?? createClient(url, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  }
+
+  async verifyAccessToken(token) {
+    const { data, error } = await this.db.auth.getUser(token);
+    if (error || !data?.user) throw new Error('invalid_token');
+    const { data: prof } = await this.db.from('profiles').select('id, username').eq('id', data.user.id).maybeSingle();
+    if (!prof) throw new Error('no_profile');
+    return { id: prof.id, username: prof.username };
+  }
+
+  async applyMatchResult(userId, key, d) {
+    const { data, error } = await this.db.rpc('apply_match_result', {
+      p_user: userId, p_match_key: key, p_mode: d.mode, p_wave: d.wave, p_duration: d.duration, p_won: d.won, p_place: d.place ?? 0,
+      p_kills: d.kills, p_deaths: d.deaths, p_built: d.built, p_gathered: d.gathered, p_revives: d.revives, p_boss_kills: d.bossKills, p_xp: d.xp,
+    });
+    if (error) throw new Error(error.message);
+    return data;
+  }
+
+  async getProfile(userId) {
+    const [p, s, g, c, h, cat] = await Promise.all([
+      this.db.from('profiles').select('username').eq('id', userId).maybeSingle(),
+      this.db.from('player_stats').select('*').eq('user_id', userId).maybeSingle(),
+      this.db.from('player_progression').select('*').eq('user_id', userId).maybeSingle(),
+      this.db.from('player_cosmetics').select('cosmetic_id, equipped').eq('user_id', userId),
+      this.db.from('match_history').select('mode, wave, won, kills, xp_earned, coins_earned, finished_at').eq('user_id', userId).order('finished_at', { ascending: false }).limit(10),
+      this.db.from('cosmetics').select('*'),
+    ]);
+    if (!p.data) return null;
+    const owned = new Map((c.data ?? []).map((r) => [r.cosmetic_id, r.equipped]));
+    return {
+      username: p.data.username, stats: s.data, progression: { ...g.data, nextLevelXp: g.data.level ** 2 * 100 },
+      cosmetics: (cat.data ?? []).filter((x) => owned.has(x.id)).map((x) => ({ id: x.id, name: x.name, kind: x.kind, value: x.value, equipped: owned.get(x.id) })),
+      history: h.data ?? [],
+    };
+  }
+
+  async equipCosmetic(userId, id, equipped) {
+    const { data: cos } = await this.db.from('cosmetics').select('id, kind').eq('id', id).maybeSingle();
+    if (!cos) return { ok: false, error: 'not_unlocked' };
+    const { data: own } = await this.db.from('player_cosmetics').select('cosmetic_id').eq('user_id', userId).eq('cosmetic_id', id).maybeSingle();
+    if (!own) return { ok: false, error: 'not_unlocked' };
+    if (equipped) { // one equipped item per kind
+      const { data: same } = await this.db.from('cosmetics').select('id').eq('kind', cos.kind);
+      await this.db.from('player_cosmetics').update({ equipped: false }).eq('user_id', userId).in('cosmetic_id', (same ?? []).map((x) => x.id));
+    }
+    const { error } = await this.db.from('player_cosmetics').update({ equipped }).eq('user_id', userId).eq('cosmetic_id', id);
+    return error ? { ok: false, error: 'server_error' } : { ok: true };
+  }
+
+  async leaderboard(sort = 'kills', limit = 20) {
+    const col = ['kills', 'wins', 'highest_wave', 'level'].includes(sort) ? sort : 'kills';
+    const { data, error } = await this.db.from('leaderboard').select('*').order(col, { ascending: false }).limit(limit);
+    if (error) throw new Error(error.message);
+    return data;
+  }
+
+  async _idOf(username) {
+    const { data } = await this.db.from('profiles').select('id, username').ilike('username', username.replace(/[%_]/g, (m) => `\\${m}`)).limit(1).maybeSingle();
+    return data;
+  }
+
+  async listFriends(userId) {
+    const { data } = await this.db.from('friends').select('user_id, friend_id, status').or(`user_id.eq.${userId},friend_id.eq.${userId}`);
+    const ids = [...new Set((data ?? []).flatMap((f) => [f.user_id, f.friend_id]).filter((x) => x !== userId))];
+    const { data: profs } = ids.length ? await this.db.from('profiles').select('id, username').in('id', ids) : { data: [] };
+    const name = new Map((profs ?? []).map((p) => [p.id, p.username]));
+    return (data ?? []).map((f) => {
+      const other = f.user_id === userId ? f.friend_id : f.user_id;
+      return { id: other, username: name.get(other), status: f.status === 'accepted' ? 'friend' : f.user_id === userId ? 'outgoing' : 'incoming' };
+    });
+  }
+
+  async requestFriend(userId, username) {
+    const t = await this._idOf(username);
+    if (!t) return { ok: false, error: 'user_not_found' };
+    if (t.id === userId) return { ok: false, error: 'cannot_friend_self' };
+    const { data: reverse } = await this.db.from('friends').select('status').eq('user_id', t.id).eq('friend_id', userId).maybeSingle();
+    if (reverse) {
+      if (reverse.status === 'pending') { await this.db.from('friends').update({ status: 'accepted' }).eq('user_id', t.id).eq('friend_id', userId); return { ok: true, status: 'friend' }; }
+      return { ok: false, error: 'already_requested' };
+    }
+    const { error } = await this.db.from('friends').insert({ user_id: userId, friend_id: t.id });
+    if (error) return { ok: false, error: error.code === '23505' ? 'already_requested' : 'server_error' };
+    return { ok: true, status: 'outgoing' };
+  }
+
+  async acceptFriend(userId, username) {
+    const t = await this._idOf(username);
+    if (!t) return { ok: false, error: 'no_request' };
+    const { data } = await this.db.from('friends').update({ status: 'accepted' }).eq('user_id', t.id).eq('friend_id', userId).eq('status', 'pending').select();
+    return data?.length ? { ok: true } : { ok: false, error: 'no_request' };
+  }
+
+  async removeFriend(userId, username) {
+    const t = await this._idOf(username);
+    if (!t) return { ok: false, error: 'not_friends' };
+    const { data } = await this.db.from('friends').delete().or(`and(user_id.eq.${userId},friend_id.eq.${t.id}),and(user_id.eq.${t.id},friend_id.eq.${userId})`).select();
+    return data?.length ? { ok: true } : { ok: false, error: 'not_friends' };
+  }
+}

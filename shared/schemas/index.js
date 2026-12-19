@@ -1,0 +1,57 @@
+import { z } from 'zod';
+import { USERNAME_RE, ROOM_CODE_LENGTH, ROOM_CODE_ALPHABET } from '../constants/index.js';
+
+// All client -> server payloads are validated with these schemas before use.
+
+export const usernameSchema = z.string().trim().regex(USERNAME_RE, 'Name must be 2-16 letters, numbers, space, _ or -');
+export const modeSchema = z.enum(['coop', 'competitive']);
+export const roomCodeSchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .length(ROOM_CODE_LENGTH)
+  .refine((s) => [...s].every((c) => ROOM_CODE_ALPHABET.includes(c)), 'Invalid room code');
+
+export const handshakeAuthSchema = z.object({
+  username: usernameSchema.optional(),
+  reconnectToken: z.string().length(48).regex(/^[0-9a-f]+$/).optional(),
+  accessToken: z.string().max(4096).optional(), // Supabase JWT (phase 7)
+});
+
+export const createRoomSchema = z.object({ mode: modeSchema, isPrivate: z.boolean() }).strict();
+export const joinRoomSchema = z.object({ code: roomCodeSchema }).strict();
+export const quickMatchSchema = z.object({ mode: modeSchema }).strict();
+export const listRoomsSchema = z.object({ mode: modeSchema.optional() }).strict().nullish(); // socket.io turns `undefined` into `null`
+export const readySchema = z.object({ ready: z.boolean() }).strict();
+export const setModeSchema = z.object({ mode: modeSchema }).strict();
+
+export const inputSchema = z
+  .object({
+    seq: z.number().int().min(0).max(2 ** 31),
+    mx: z.number().min(-1).max(1),
+    my: z.number().min(-1).max(1),
+    aim: z.number().min(-Math.PI * 2).max(Math.PI * 2),
+    fire: z.boolean().optional(), // primary action held (shoot / swing / chop)
+    use: z.boolean().optional(), // interact held (revive, loot, gate)
+  })
+  .strict();
+
+const id = z.number().int().min(0).max(1e9);
+const buildType = z.string().regex(/^[a-z_]{3,32}$/);
+// One-shot gameplay requests (answered with an ack). Everything is re-validated server-side.
+export const actionSchema = z.discriminatedUnion('t', [
+  z.object({ t: z.literal('build'), type: buildType, tx: z.number().int().min(0).max(79), ty: z.number().int().min(0).max(79), rot: z.number().int().min(0).max(1).optional() }).strict(),
+  z.object({ t: z.literal('upgrade'), id }).strict(),
+  z.object({ t: z.literal('repair'), id }).strict(),
+  z.object({ t: z.literal('demolish'), id }).strict(),
+  z.object({ t: z.literal('gate'), id }).strict(),
+  z.object({ t: z.literal('weapon'), w: buildType }).strict(),
+  z.object({ t: z.literal('reload') }).strict(),
+  z.object({ t: z.literal('buy'), what: z.enum(['weapon', 'ammo']), item: buildType }).strict(),
+]);
+
+// ---- accounts (phase 7) --------------------------------------------------------------------------
+export const leaderboardSchema = z.object({ sort: z.enum(['kills', 'wins', 'highest_wave', 'level']).default('kills') }).strict().nullish().transform((v) => v ?? { sort: 'kills' });
+export const friendNameSchema = z.object({ username: usernameSchema }).strict();
+export const equipSchema = z.object({ id: z.string().regex(/^[a-z_]{2,40}$/), equipped: z.boolean() }).strict();
+export const anySchema = z.any();

@@ -1,0 +1,583 @@
+import { generateMap, mapChecksum, TICK_MS, WORLD_SIZE, TILE_SIZE, BUILDINGS, buildingSize, RULES, WEAPON_ORDER, WEAPONS, RES } from '@zd/shared';
+import { AssetManager } from './AssetManager.js';
+import { Camera } from './Camera.js';
+import { Renderer } from './Renderer.js';
+import { InputManager } from './InputManager.js';
+import { Effects } from './Effects.js';
+import { AudioManager } from './AudioManager.js';
+import { Interpolation } from '../multiplayer/Interpolation.js';
+import { Prediction } from '../multiplayer/Prediction.js';
+import { ClientPlayer } from '../entities/Player.js';
+import { ClientWorld, REASON_TEXT } from '../systems/ClientWorld.js';
+import { HUD } from '../ui/HUD.js';
+import { BuildMenu, InspectPanel } from '../ui/BuildingMenu.js';
+import { InventoryUI } from '../ui/InventoryUI.js';
+import { showResults } from '../ui/ResultsScreen.js';
+import { toast } from '../ui/dom.js';
+import { RES_ICON } from '../ui/format.js';
+
+let sharedAssets = null;
+const WEAPON_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6'];
+const RES_COLOR = { wood: '#e8b36a', stone: '#dfe6ee', iron: '#ffb067', gold: '#ffd34d' };
+
+/**
+ * One match on the client: render loop, input sampling at the server tick rate, client-side
+ * prediction for the local player, interpolation for everyone/everything else, and the
+ * reliable event stream (buildings, resource nodes, effects, waves). The server decides everything;
+ * this class only displays state and sends intent.
+ */
+export class Game {
+  constructor({ root, socket, init, settings, onLeave, onContinue }) {
+    this.root = root;
+    this.socket = socket;
+    this.settings = settings;
+    this.init = init;
+    this.code = init.code;
+    this.mode = init.mode;
+    this.me = init.you;
+    this.onLeave = onLeave;
+    this.onContinue = onContinue;
+    this.myTeam = init.players.find((p) => p.id === this.me)?.team;
+
+    // The world is rebuilt locally from the seed; the checksum proves it matches the server's.
+    this.map = generateMap(init.seed);
+    if (mapChecksum(this.map) !== init.checksum) console.warn('[game] map checksum mismatch: client/server worlds differ');
+    this.cw = new ClientWorld(this.map);
+    this.cw.applyInit(init);
+    this._setupZones(init);
+
+    sharedAssets ??= new AssetManager();
+    this.canvas = root.querySelector('#game-canvas');
+    this.renderer = new Renderer(this.canvas, sharedAssets, this.map);
+    this.camera = new Camera();
+    this.effects = new Effects();
+    this.audio = new AudioManager(settings);
+
+    this.actions = {
+      setWeapon: (id) => this.setWeapon(id),
+      reload: () => this.reload(),
+      toggleBuild: () => this.toggleBuildMenu(),
+      openInventory: () => this.toggleInventory(),
+      setHeld: (k, v) => { this.btn[k] = v; },
+      rotate: () => this.rotate(),
+      placeAtPreview: () => this.placeAtPreview(),
+      cancelBuild: () => this.cancelBuild(),
+    };
+    this.btn = { fire: false, use: false };
+    this.hud = new HUD(root, { map: this.map, settings, onLeave, init, actions: this.actions });
+    this.buildMenu = new BuildMenu(this.hud.layer, { onPick: (t) => this.startBuild(t) });
+    this.inspect = new InspectPanel(this.hud.layer, { onAction: (kind, id) => this.manage(kind, id) });
+    this.inventory = new InventoryUI(this.hud.layer, { onEquip: (id) => this.setWeapon(id), onBuy: (what, item) => this.buy(what, item) });
+
+    this.interp = new Interpolation();
+    this.input = new InputManager(this.canvas, {
+      joystickEl: root.querySelector('#joystick'),
+      knobEl: root.querySelector('#joystick .knob'),
+      onZoom: (f) => this.camera.setZoom(this.camera.zoom * f),
+      onEscape: () => this.escape(),
+      onKey: (code) => this.onKey(code),
+      onPointer: (type, p) => this.onPointer(type, p),
+      onTap: (x, y) => this.onTap(x, y),
+    });
+
+    this.entities = new Map(); // id -> ClientPlayer
+    init.players.forEach((p, i) => this.entities.set(p.id, new ClientPlayer(p, i)));
+    this.sampled = new Map();
+    this.zombies = new Map();
+    this.projectiles = new Map();
+    this.rv = new Map();
+    this.drawPlayers = [];
+    this.you = init.youState ?? null;
+    this.wave = null;
+    this.prediction = null; // created at the first snapshot (needs the spawn position)
+    this.resumeSeq = init.resumeSeq ?? 0;
+    this.mv = { mx: 0, my: 0 };
+    this.localAim = 0;
+    this.build = null; // {type, rot, tx, ty, w, h, ok, reason}
+    this.pv = { x: 0, y: 0 };
+    this.dragTile = -1;
+    this.selected = null;
+    this.ended = false;
+    this.resultsOpen = false;
+    this.acc = 0;
+    this.last = 0;
+    this.time = 0;
+    this.running = false;
+    this.fps = 0;
+    this._frames = 0;
+    this._fpsT = 0;
+    this._lastErr = 0;
+    this._coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+    this.scene = { world: this.cw, players: this.drawPlayers, zombies: this.zombies, projectiles: this.projectiles, effects: this.effects, preview: null, selected: null, localId: this.me, time: 0, showGrid: false };
+
+    this.offs = [
+      socket.on('match:snapshot', (s) => this.onSnapshot(s)),
+      socket.on('match:events', (evs) => this.onEvents(evs)),
+      socket.on('match:you', (y) => { this.you = y; }),
+      socket.on('match:end', (r) => this.onEnd(r)),
+      socket.on('match:rewards', (r) => this.onRewards(r)),
+      socket.on('match:playerLeft', ({ id }) => { this.entities.delete(id); this.sampled.delete(id); }),
+      socket.on('room:state', (st) => this.hud.setRoom(st)),
+    ];
+    this._onResize = () => this.resize();
+    window.addEventListener('resize', this._onResize);
+    window.addEventListener('orientationchange', this._onResize);
+    this.resize();
+  }
+
+  /** In competitive mode every other player's spawn zone is protected: mirror the server's rule in the preview. */
+  _setupZones(init) {
+    if (init.mode !== 'competitive') return;
+    const zones = new Map();
+    init.players.forEach((p, i) => zones.set(p.id, this.map.spawnZones[i % this.map.spawnZones.length]));
+    this.cw.zoneRestriction = (x0, y0, x1, y1) => {
+      for (const [owner, z] of zones) {
+        if (owner === this.me) continue;
+        const nx = Math.max(x0, Math.min(z.x, x1)), ny = Math.max(y0, Math.min(z.y, y1));
+        if (Math.hypot(nx - z.x, ny - z.y) < z.radius) return 'protected_spawn_zone';
+      }
+      return null;
+    };
+  }
+
+  /** Called when the server re-sends match:init (reconnect / refresh). */
+  resync(init) {
+    this.init = init;
+    this.me = init.you;
+    this.resumeSeq = init.resumeSeq ?? 0;
+    this.interp.reset();
+    this.prediction = null; // rebuilt from the next authoritative snapshot
+    this.cw.applyInit(init);
+    this.you = init.youState ?? this.you;
+    this.zombies.clear(); this.projectiles.clear();
+    for (const p of init.players) if (!this.entities.has(p.id)) this.entities.set(p.id, new ClientPlayer(p, this.entities.size));
+  }
+
+  start() {
+    this.running = true;
+    this.last = performance.now();
+    const loop = (now) => {
+      if (!this.running) return;
+      this.frame(now);
+      this._raf = requestAnimationFrame(loop);
+    };
+    this._raf = requestAnimationFrame(loop);
+  }
+
+  stop() {
+    this.running = false;
+    cancelAnimationFrame(this._raf);
+    this.offs.forEach((off) => off());
+    this.input.destroy();
+    this.audio.destroy();
+    this.hud.destroy();
+    this.root.querySelector('.results')?.remove();
+    window.removeEventListener('resize', this._onResize);
+    window.removeEventListener('orientationchange', this._onResize);
+  }
+
+  resize() {
+    const w = window.innerWidth, h = window.innerHeight;
+    this.camera.resize(w, h);
+    this.renderer.resize(w, h);
+  }
+
+  // ---- network input -----------------------------------------------------------------------
+  onSnapshot(s) {
+    const now = performance.now();
+    this.interp.push(s, now);
+    if (s.w) this.wave = s.w;
+    this.rv.clear();
+    if (s.rv) for (const [id, v] of s.rv) this.rv.set(id, v / 100);
+    const row = this.interp.latest?.get(this.me);
+    if (!row) return;
+    if (!this.prediction) {
+      this.prediction = new Prediction(this.cw.move, row[1], row[2], this.resumeSeq);
+      this.camera.snapNext = true;
+    } else {
+      this.prediction.reconcile(row[1], row[2], s.a[this.me] ?? -1);
+    }
+  }
+
+  onEvents(evs) {
+    const cw = this.cw;
+    for (const e of evs) {
+      switch (e.k) {
+        case 'b+': cw.addBuilding(e.b); break;
+        case 'b~': cw.updateBuilding(e); break;
+        case 'b-':
+          if (this.selected?.id === e.id) this.deselect();
+          cw.removeBuilding(e.id);
+          break;
+        case 'n': cw.setNode(e.id, e.hp); break;
+        case 'l': if (e.alive) cw.deadLoot.delete(e.id); else cw.deadLoot.add(e.id); break;
+        case 'wave':
+          if (e.team === this.myTeam) {
+            this.hud.flash(e.boss ? `⚠ BOSS WAVE ${e.n}!` : `Wave ${e.n} incoming!`, e.boss ? 'bad' : 'warn');
+            this.audio.play('wave');
+          }
+          break;
+        case 'clear':
+          if (e.team === this.myTeam) { this.hud.flash(`Wave ${e.n} cleared!`, 'good'); this.audio.play('clear'); }
+          break;
+        case 'elim': {
+          const name = this.entities.get(e.id)?.name ?? 'A player';
+          toast(e.id === this.me ? 'You were eliminated!' : `${name} was eliminated`, e.id === this.me ? 'bad' : 'warn');
+          break;
+        }
+        case 'fx': this.onFx(e); break;
+        default: break; // 'zx' (zombie removed): snapshots already drop them
+      }
+    }
+  }
+
+  _near(x, y, r = 700) {
+    return Math.abs(x - this.camera.x) < r && Math.abs(y - this.camera.y) < r;
+  }
+
+  onFx(e) {
+    const fx = this.effects, a = this.audio, near = this._near(e.x, e.y);
+    switch (e.f) {
+      case 'shot': if (near) { fx.add('flash', e.x, e.y, 0.1, { a: e.a }); a.play('shot'); } break;
+      case 'swing': if (near) { fx.add('swing', e.x, e.y, 0.22, { a: e.a, hit: e.hit }); a.play('swing'); } break;
+      case 'hit': if (near) { fx.add('num', e.x, e.y - 8, 0.6, { text: String(e.d), color: '#fff', size: 12 }); a.play('hit'); } break;
+      case 'hurt':
+        fx.add('num', e.x, e.y - 12, 0.8, { text: `-${e.d}`, color: '#ff6b6b', size: e.p === this.me ? 17 : 13 });
+        if (e.p === this.me) a.play('hurt');
+        break;
+      case 'zdie':
+        if (near) {
+          fx.add('disc', e.x, e.y, 0.4, { color: '#7a2f3a', r: 22 });
+          if (e.g) fx.add('num', e.x, e.y - 6, 0.9, { text: `+${e.g}🪙`, color: '#ffd34d', size: 13 });
+          a.play('zdie');
+        }
+        break;
+      case 'boom': fx.add('disc', e.x, e.y, 0.5, { color: '#ff8a3d', r: e.r }); fx.add('ring', e.x, e.y, 0.5, { color: '#ffd34d', r: e.r }); if (near) a.play('boom'); break;
+      case 'slam': fx.add('ring', e.x, e.y, 0.5, { color: '#ff5a5f', r: e.r }); fx.add('disc', e.x, e.y, 0.4, { color: '#8d6a4a', r: e.r * 0.8 }); if (near) a.play('slam'); break;
+      case 'windup': fx.add('ring', e.x, e.y, 0.9, { color: '#ff3b3b', r: e.r }); break;
+      case 'fuse': fx.add('ring', e.x, e.y, 0.9, { color: '#ffb067', r: 40 }); break;
+      case 'summon': fx.add('ring', e.x, e.y, 0.7, { color: '#b27bff', r: 90 }); break;
+      case 'spark': fx.add('spark', e.x, e.y, 0.3, { seed: e.x, color: '#fff3a8' }); break;
+      case 'spike': case 'zap': fx.add('spark', e.x, e.y, 0.3, { seed: e.y, color: e.f === 'zap' ? '#7be8ff' : '#ffd0a0' }); break;
+      case 'gather': fx.add('num', e.x, e.y - 12, 0.9, { text: `+${e.n}${RES_ICON[e.res] ?? ''}`, color: RES_COLOR[e.res] ?? '#fff', size: 14 }); if (near) a.play('gather'); break;
+      case 'loot': fx.add('ring', e.x, e.y, 0.6, { color: e.rare ? '#b27bff' : '#ffd34d', r: 36 }); fx.add('spark', e.x, e.y, 0.5, { seed: 1, color: '#ffd34d' }); if (near) a.play('pickup'); break;
+      case 'build': fx.add('ring', e.x, e.y, 0.4, { color: '#ffffff', r: 34 }); if (near) a.play('build'); break;
+      case 'upgrade': fx.add('ring', e.x, e.y, 0.6, { color: '#7bd957', r: 44 }); fx.add('num', e.x, e.y - 14, 0.9, { text: '▲ UPGRADED', color: '#7bd957', size: 13 }); if (near) a.play('upgrade'); break;
+      case 'repair': fx.add('spark', e.x, e.y, 0.5, { seed: 2, color: '#7bd957' }); break;
+      case 'bdie': fx.add('disc', e.x, e.y, 0.5, { color: '#8a8f98', r: 28 + (e.w ?? 1) * 8 }); if (near) a.play('boom'); break;
+      case 'gold': fx.add('num', e.x, e.y - 14, 1, { text: `+${e.n}🪙`, color: '#ffd34d', size: 14 }); break;
+      case 'level':
+        fx.add('ring', e.x, e.y, 0.9, { color: '#ffd34d', r: 60 });
+        if (e.p === this.me) { fx.add('num', e.x, e.y - 20, 1.4, { text: `LEVEL ${e.l}!`, color: '#ffd34d', size: 20 }); a.play('level'); }
+        break;
+      case 'down': fx.add('ring', e.x, e.y, 0.8, { color: '#ff5a5f', r: 50 }); if (e.p === this.me || near) a.play('down'); break;
+      case 'die': fx.add('disc', e.x, e.y, 0.6, { color: '#ff5a5f', r: 40 }); break;
+      case 'respawn': fx.add('ring', e.x, e.y, 0.8, { color: '#7bd957', r: 50 }); break;
+      case 'revive': fx.add('ring', e.x, e.y, 0.9, { color: '#7bd957', r: 56 }); fx.add('num', e.x, e.y - 18, 1, { text: 'REVIVED', color: '#7bd957', size: 15 }); a.play('revive'); break;
+      case 'boss': this.hud.flash('⚠ A BOSS APPROACHES ⚠', 'bad', 4000); a.play('boss'); break;
+      default: break;
+    }
+  }
+
+  onEnd(results) {
+    if (this.ended) return;
+    this.ended = true;
+    this.resultsOpen = true;
+    this.btn.fire = this.btn.use = false;
+    this.cancelBuild();
+    this.buildMenu.hide(); this.inventory.hide(); this.deselect();
+    const won = showResults(this.root, results, {
+      me: this.me,
+      onContinue: () => { this.resultsOpen = false; this.onContinue?.(); },
+      onLeave: () => { this.resultsOpen = false; this.onLeave?.(); },
+    });
+    this.audio.play(won ? 'win' : 'lose');
+    this._showRewards();
+  }
+
+  /** Server-computed account rewards (signed-in players only), shown on the scoreboard. */
+  onRewards(r) {
+    this.rewards = r;
+    this._showRewards();
+  }
+
+  _showRewards() {
+    const r = this.rewards;
+    const card = this.root.querySelector('.results-card');
+    if (!r?.applied || !card || card.querySelector('.rewards')) return;
+    const bits = [`+${r.xp} XP`, `+${r.coins} coins`, `Level ${r.level}`];
+    const p = document.createElement('p');
+    p.className = 'rewards';
+    p.textContent = `${bits.join(' · ')}${r.leveled_up ? ' — LEVEL UP! 🎉' : ''}`;
+    card.querySelector('.table-wrap').after(p);
+  }
+
+  // ---- player commands ----------------------------------------------------------------------------
+  async act(payload, { silent = false } = {}) {
+    const res = await this.socket.request('game:action', payload);
+    if (!res?.ok) {
+      if (!silent) toast(REASON_TEXT[res?.error] ?? `Can't do that (${res?.error ?? 'error'})`, 'bad', 2200);
+      this.audio.play('error');
+    }
+    return res;
+  }
+
+  get alive() { return !this.you || this.you.st === 0; }
+
+  setWeapon(id) {
+    if (!this.alive || !this.you?.owned.includes(id) || this.you.cur === id) return;
+    this.act({ t: 'weapon', w: id }, { silent: true });
+    this.audio.play('click');
+  }
+
+  reload() { if (this.alive) this.act({ t: 'reload' }, { silent: true }); }
+
+  buy(what, item) { return this.act({ t: 'buy', what, item }).then((r) => { if (r.ok) this.audio.play('pickup'); }); }
+
+  manage(kind, id) {
+    return this.act({ t: kind, id }).then((r) => { if (r.ok && kind === 'demolish') this.deselect(); });
+  }
+
+  // ---- UI state: build mode, selection, sheets -------------------------------------------------------
+  toggleBuildMenu() {
+    if (this.ended) return;
+    if (this.build) { this.cancelBuild(); return; }
+    this.inventory.hide(); this.deselect();
+    if (this.buildMenu.open) this.buildMenu.hide(); else this.buildMenu.show();
+  }
+
+  toggleInventory() {
+    if (this.ended) return;
+    this.buildMenu.hide(); this.cancelBuild();
+    if (this.inventory.open) this.inventory.hide(); else this.inventory.show();
+  }
+
+  startBuild(type) {
+    this.buildMenu.hide();
+    this.deselect();
+    const [w, h] = buildingSize(type, 0);
+    this.build = { type, rot: 0, tx: 0, ty: 0, w, h, ok: false, reason: null };
+    const me = this.entities.get(this.me);
+    const a = this.localAim;
+    this.pv.x = (me?.x ?? 0) + Math.cos(a) * 72;
+    this.pv.y = (me?.y ?? 0) + Math.sin(a) * 72;
+    this.dragTile = -1;
+    this.audio.play('click');
+  }
+
+  cancelBuild() {
+    this.build = null;
+    this.hud.placeBar.hidden = true;
+    this.hud.placeInfo.hidden = true;
+  }
+
+  rotate() {
+    const b = this.build;
+    if (!b || BUILDINGS[b.type].size[0] === BUILDINGS[b.type].size[1]) return;
+    b.rot = b.rot ? 0 : 1;
+    [b.w, b.h] = buildingSize(b.type, b.rot);
+  }
+
+  placeAtPreview() {
+    const b = this.build;
+    if (!b || !this.alive) return;
+    if (!b.ok) { toast(REASON_TEXT[b.reason] ?? 'Cannot build there', 'bad', 1800); this.audio.play('error'); return; }
+    this.act({ t: 'build', type: b.type, tx: b.tx, ty: b.ty, rot: b.rot });
+  }
+
+  select(b) {
+    this.selected = b;
+    this.inspect.show(b);
+    this.buildMenu.hide(); this.inventory.hide();
+  }
+
+  deselect() { this.selected = null; this.inspect.hide(); }
+
+  escape() {
+    if (this.resultsOpen) return;
+    if (this.build) return this.cancelBuild();
+    if (this.buildMenu.open || this.inventory.open || this.inspect.open) { this.buildMenu.hide(); this.inventory.hide(); this.deselect(); return; }
+    this.hud.togglePause();
+  }
+
+  onKey(code) {
+    if (this.ended) return false;
+    const wi = WEAPON_KEYS.indexOf(code);
+    if (wi >= 0) { this.setWeapon(WEAPON_ORDER[wi]); return true; }
+    switch (code) {
+      case 'KeyR': if (this.build) this.rotate(); else this.reload(); return true;
+      case 'KeyB': this.toggleBuildMenu(); return true;
+      case 'KeyI': case 'Tab': this.toggleInventory(); return true;
+      default: return false;
+    }
+  }
+
+  onPointer(type, p) {
+    if (this.ended) return;
+    const wx = this.camera.screenToWorldX(p.x), wy = this.camera.screenToWorldY(p.y);
+    if (this.build) {
+      if (type === 'down' && !p.touch && p.button === 2) { this.cancelBuild(); return; }
+      if (type === 'down' || (type === 'move' && (p.touch || this.input.mouse.down || true))) { this.pv.x = wx; this.pv.y = wy; }
+      if (p.touch) return; // touch: use the Place button
+      if (type === 'down' && p.button === 0) { this.dragTile = -1; this._computePreview(); this.placeAtPreview(); this.dragTile = this.build.tx * 100 + this.build.ty; }
+      else if (type === 'move' && this.input.mouse.down && this.build.w * this.build.h === 1) {
+        this._computePreview();
+        const t = this.build.tx * 100 + this.build.ty;
+        if (t !== this.dragTile && this.build.ok) { this.dragTile = t; this.placeAtPreview(); }
+      } else if (type === 'up') this.dragTile = -1;
+      return;
+    }
+    if (type === 'down' && !p.touch && p.button === 2) {
+      const b = this.cw.buildingAt(wx, wy);
+      if (b) this.select(b); else this.deselect();
+    }
+  }
+
+  onTap(sx, sy) {
+    if (this.ended || this.build) return;
+    const b = this.cw.buildingAt(this.camera.screenToWorldX(sx), this.camera.screenToWorldY(sy));
+    if (b) this.select(b); else this.deselect();
+  }
+
+  _computePreview() {
+    const b = this.build, me = this.entities.get(this.me);
+    b.tx = Math.max(0, Math.min(79, Math.round(this.pv.x / TILE_SIZE - b.w / 2)));
+    b.ty = Math.max(0, Math.min(79, Math.round(this.pv.y / TILE_SIZE - b.h / 2)));
+    const r = this.cw.previewPlacement(b.type, b.tx, b.ty, b.rot, me, this.you?.res);
+    b.ok = !!r.ok && this.alive;
+    b.reason = r.ok ? (this.alive ? null : 'not_alive') : r.reason;
+  }
+
+  canManage(b) { return b.team === this.myTeam; }
+
+  nearCrafting() {
+    const me = this.entities.get(this.me);
+    if (!me) return false;
+    for (const b of this.cw.buildings.values()) {
+      if (b.type === 'crafting_station' && b.team === this.myTeam && Math.hypot(b.x - me.x, b.y - me.y) <= RULES.craftRange) return true;
+    }
+    return false;
+  }
+
+  // ---- frame ---------------------------------------------------------------------------------------------
+  frame(now) {
+    const dtMs = Math.min(100, now - this.last);
+    this.last = now;
+    const dt = dtMs / 1000;
+    this.time += dt;
+
+    // Sample input and run the local simulation at exactly the server tick rate.
+    this.acc += dtMs;
+    let steps = 0;
+    while (this.acc >= TICK_MS && steps < 5) {
+      this.acc -= TICK_MS;
+      steps++;
+      this._inputStep();
+    }
+    if (steps === 5) this.acc = 0;
+
+    this.interp.sample(now, this.sampled);
+    this.interp.sampleChannel(now, 'z', this.zombies, 2, 3, 6);
+    this.interp.sampleChannel(now, 'pr', this.projectiles, 2, 3, 4);
+    this._updateEntities(dt);
+    this.effects.update(dt);
+    for (const b of this.cw.buildings.values()) if (b.hit > 0) b.hit -= dt;
+
+    // camera: the local player, or (when eliminated) whoever is still alive
+    const local = this.entities.get(this.me);
+    let focus = local;
+    if (this.you?.st === 3) focus = this.drawPlayers.find((p) => p.id !== this.me && p.state === 0) ?? local;
+    if (focus && this.prediction) this.camera.follow(focus.x, focus.y, dt);
+
+    // build preview / panels
+    if (this.build) { this._computePreview(); }
+    const res = this.you?.res ?? {};
+    this.buildMenu.update(res);
+    this.inspect.update(res, this.selected ? this.canManage(this.selected) : false);
+    this.inventory.update(this.you, this.nearCrafting());
+    this._syncBuildUi();
+
+    const sc = this.scene;
+    sc.time = this.time;
+    sc.preview = this.build;
+    sc.selected = this.selected;
+    sc.showGrid = !!this.build;
+    this.renderer.showNames = this.settings.showNames;
+    this.renderer.render(this.camera, sc);
+
+    this._frames++;
+    this._fpsT += dt;
+    if (this._fpsT >= 0.5) { this.fps = Math.round(this._frames / this._fpsT); this._frames = 0; this._fpsT = 0; }
+    this.hud.update(this, dt);
+  }
+
+  _syncBuildUi() {
+    const b = this.build, hud = this.hud;
+    const touch = this.input.touchMode || this._coarse;
+    hud.placeBar.hidden = !(b && touch);
+    hud.placeInfo.hidden = !b;
+    hud.layer.classList.toggle('building', !!b);
+    if (b) {
+      const d = BUILDINGS[b.type];
+      hud.placeInfo.textContent = b.ok ? `${d.name} — ${touch ? 'press Place' : 'click to place · R rotate · right-click cancel'}` : `${d.name} — ${REASON_TEXT[b.reason] ?? 'cannot build here'}`;
+      hud.placeInfo.className = `place-info ${b.ok ? 'ok' : 'bad'}`;
+    }
+  }
+
+  _inputStep() {
+    const pred = this.prediction;
+    if (!pred) return;
+    const alive = this.alive;
+    this.input.getMove(this.mv);
+    if (!alive || this.ended) { this.mv.mx = 0; this.mv.my = 0; }
+    const local = this.entities.get(this.me);
+    const sx = this.camera.worldToScreenX(local.x), sy = this.camera.worldToScreenY(local.y);
+    this.localAim = this.input.getAim(sx, sy, this.mv, this.localAim);
+
+    const k = this.input.keys;
+    const wantFire = alive && !this.ended && !this.build && (this.input.mouse.down || this.btn.fire || k.has('Space'));
+    const wantUse = alive && !this.ended && (this.btn.use || k.has('KeyE'));
+    if (wantFire && this.input.touchMode && !this.input.aimTouch.active) { // touch: auto-aim at the nearest zombie
+      let best = null, bd = 520 * 520;
+      for (const z of this.zombies.values()) { const dx = z.x - local.x, dy = z.y - local.y, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = z; } }
+      if (best) this.localAim = Math.atan2(best.y - local.y, best.x - local.x);
+    }
+    const cmd = pred.apply(this.mv.mx, this.mv.my, Math.round(this.localAim * 100) / 100);
+    if (wantFire) cmd.fire = true;
+    if (wantUse) cmd.use = true;
+    this.socket.sendInput(cmd);
+  }
+
+  _updateEntities(dt) {
+    const list = this.drawPlayers;
+    list.length = 0;
+    const alpha = this.acc / TICK_MS;
+    const latest = this.interp.latest;
+    for (const [id, ent] of this.entities) {
+      if (id === this.me) {
+        const pr = this.prediction;
+        if (!pr) continue;
+        pr.decayError(dt);
+        ent.x = pr.prev.x + (pr.pos.x - pr.prev.x) * alpha + pr.errX;
+        ent.y = pr.prev.y + (pr.pos.y - pr.prev.y) * alpha + pr.errY;
+        ent.aim = this.localAim;
+        const row = latest?.get(id);
+        if (row) { ent.hp = row[4]; ent.connected = (row[5] & 1) === 1; ent.state = (row[5] >> 2) & 3; }
+        if (this.you) { ent.state = this.you.st; ent.hp = this.you.hp; ent.maxHp = this.you.maxHp; ent.wi = WEAPON_ORDER.indexOf(this.you.cur); }
+      } else {
+        const s = this.sampled.get(id);
+        if (!s) continue;
+        ent.x = s.x; ent.y = s.y; ent.aim = s.aim; ent.hp = s.hp;
+        ent.connected = (s.flags & 1) === 1;
+        ent.state = (s.flags >> 2) & 3;
+        const row = latest?.get(id);
+        if (row) ent.wi = row[6] ?? 0;
+      }
+      ent.revive = this.rv.get(id) ?? 0;
+      ent.animate(dt);
+      list.push(ent);
+    }
+  }
+}
+
+export { WORLD_SIZE, WEAPONS, RES };

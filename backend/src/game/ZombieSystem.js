@@ -1,0 +1,270 @@
+import { ZOMBIES, ZOMBIE_BY_ID, BOSS_VARIANTS, BOSS_ABILITY, PLAYER, TILE_SIZE, MAP_TILES, SOLID_KINDS } from '@zd/shared';
+import { FlowField, buildBlockedTiles } from './FlowField.js';
+
+const N = MAP_TILES;
+const tileOf = (x, y) => Math.max(0, Math.min(N - 1, Math.floor(y / TILE_SIZE))) * N + Math.max(0, Math.min(N - 1, Math.floor(x / TILE_SIZE)));
+
+/** Distance from a point to an axis-aligned collider (rect or circle), 0 if inside. */
+function colliderDist(c, x, y) {
+  if (c.w !== undefined) {
+    const nx = Math.max(c.x - c.w / 2, Math.min(x, c.x + c.w / 2)), ny = Math.max(c.y - c.h / 2, Math.min(y, c.y + c.h / 2));
+    return Math.hypot(x - nx, y - ny);
+  }
+  return Math.max(0, Math.hypot(x - c.x, y - c.y) - c.r);
+}
+
+/**
+ * All zombie behaviour: target selection, navigation (shared flow fields, NOT per-zombie
+ * pathfinding), attacks, exploders and boss abilities.
+ */
+export class ZombieSystem {
+  constructor(room) {
+    this.room = room;
+    this.flow = new FlowField();
+    this.blocked = buildBlockedTiles(room.map, SOLID_KINDS);
+    this.fields = new Map(); // key -> {dist, goalKey, version, tick}
+    this.tmp = { x: 0, y: 0 };
+    this.tmp2 = { x: 0, y: 0 };
+    this._contactB = null;
+    this._contactD = 0;
+    this._cz = null;
+    this.onContact = (c) => { // reused callback: no closure allocation per zombie per tick
+      if (typeof c.id !== 'string') return;
+      const b = this.room.buildings.byCollider.get(c.id);
+      if (!b) return;
+      const d = colliderDist(c, this._cz.x, this._cz.y);
+      if (d < this._contactD) { this._contactD = d; this._contactB = b; }
+    };
+    this.stats = { fieldComputes: 0 };
+  }
+
+  spawn(type, team, x, y, { hpMult = 1, dmgMult = 1, variant = 0 } = {}) {
+    const room = this.room;
+    const T = ZOMBIES[type];
+    const pos = { x, y };
+    room.move.resolveCircle(x, y, T.radius, pos);
+    const z = {
+      id: room.nextId(), type, team, x: pos.x, y: pos.y, radius: T.radius,
+      maxHp: T.hp * hpMult, hp: T.hp * hpMult, dmgMult, aim: 0, state: 0,
+      cd: 0.5, retarget: 0, tp: null, blocked: false, stuck: 0, fieldMode: 0,
+      slowUntil: 0, slowMult: 1, fuse: 0, windup: 0, charge: 0, chargeDir: 0, dead: false,
+      variant, ab: {}, spawnedAt: room.time,
+    };
+    if (type === 'boss') for (const a of BOSS_VARIANTS[variant].abilities) z.ab[a] = BOSS_ABILITY[a].cooldown * 0.6;
+    room.zombies.set(z.id, z);
+    room.teamCount.set(team, (room.teamCount.get(team) ?? 0) + 1);
+    return z;
+  }
+
+  // ---- navigation ------------------------------------------------------------
+  _field(key, goalKey, goalTiles) {
+    const room = this.room;
+    let f = this.fields.get(key);
+    const age = f ? room.tick_n - f.tick : Infinity;
+    const stale = !f || ((f.goalKey !== goalKey || f.version !== room.buildings.version) && age >= 10) || age >= 60;
+    if (stale) {
+      const dist = this.flow.compute(this.blocked, room.buildings.navCost(), goalTiles, f?.dist);
+      f = { dist, goalKey, version: room.buildings.version, tick: room.tick_n };
+      this.fields.set(key, f);
+      this.stats.fieldComputes++;
+    }
+    return f.dist;
+  }
+
+  _coreTiles(team) {
+    const core = this.room.buildings.coreOf(team);
+    if (!core) return null;
+    const out = [];
+    for (let j = 0; j < core.h; j++) for (let i = 0; i < core.w; i++) out.push((core.ty + j) * N + core.tx + i);
+    return out;
+  }
+
+  dropTeamFields(team) { for (const k of [...this.fields.keys()]) if (k === `core:${team}`) this.fields.delete(k); }
+
+  // ---- per tick ----------------------------------------------------------------
+  update(dt) {
+    const room = this.room;
+    for (const z of room.zombies.values()) {
+      if (!z.dead) this._think(z, dt);
+    }
+  }
+
+  _pickTarget(z, T) {
+    const room = this.room;
+    let best = null, bs = Infinity;
+    for (const p of room.players.values()) {
+      if (!p.alive || p.team !== z.team) continue;
+      const d = Math.hypot(p.x - z.x, p.y - z.y);
+      if (d > T.aggro) continue;
+      const score = T.prefersWeak ? d * (0.4 + p.health / p.maxHealth) : d;
+      if (score < bs) { bs = score; best = p; }
+    }
+    z.tp = best;
+  }
+
+  _think(z, dt) {
+    const room = this.room, T = ZOMBIES[z.type];
+    z.cd -= dt;
+    z.state = 0;
+    if (z.fuse > 0) { // exploder: committed, warns visibly, then detonates
+      z.state = 2;
+      z.fuse -= dt;
+      if (z.fuse <= 0) this._explode(z, T);
+      return;
+    }
+    if (z.windup > 0) {
+      z.state = 3;
+      z.windup -= dt;
+      if (z.windup <= 0) this._slam(z);
+      return;
+    }
+    if (--z.retarget <= 0) { z.retarget = 8 + (z.id % 5); this._pickTarget(z, T); }
+    if (z.tp && !z.tp.alive) z.tp = null;
+    const dm = z.dmgMult;
+    const tp = z.tp;
+    const dToP = tp ? Math.hypot(tp.x - z.x, tp.y - z.y) : Infinity;
+
+    if (z.type === 'boss') this._bossAbilities(z, dt, tp, dToP);
+
+    // --- attack ---------------------------------------------------------------
+    let attacking = false;
+    if (tp && dToP <= T.reach + T.radius + PLAYER.radius) {
+      if (z.type === 'exploder') this._lightFuse(z, T);
+      else if (z.cd <= 0) { room.combat.damagePlayer(tp, T.dmg * dm, null); z.cd = T.interval; room.fx('zatk', z.x, z.y, { z: z.id }); }
+      attacking = true;
+    }
+    if (!attacking) {
+      this._contactB = null;
+      this._contactD = T.reach + 4;
+      this._cz = z;
+      room.move.query(z.x - z.radius - T.reach - 6, z.y - z.radius - T.reach - 6, z.x + z.radius + T.reach + 6, z.y + z.radius + T.reach + 6, this.onContact);
+      const b = this._contactB;
+      if (b && (z.blocked || !tp)) {
+        if (z.type === 'exploder') this._lightFuse(z, T);
+        else if (z.cd <= 0) { room.buildings.damage(b, T.bDmg * dm, null); z.cd = T.interval; room.fx('zatk', z.x, z.y, { z: z.id }); }
+        attacking = true;
+      }
+    }
+    if (attacking) {
+      z.state = z.state || 1;
+      if (tp) z.aim = Math.atan2(tp.y - z.y, tp.x - z.x);
+      if (z.charge <= 0) return;
+    }
+
+    // --- move -----------------------------------------------------------------
+    let tx, ty;
+    const useField = !tp || dToP > 110 || z.fieldMode > 0;
+    if (z.fieldMode > 0) z.fieldMode--;
+    let got = false;
+    if (useField) {
+      let dist;
+      if (tp) dist = this._field(`p:${tp.id}`, tileOf(tp.x, tp.y), [tileOf(tp.x, tp.y)]);
+      else {
+        const goal = this._coreTiles(z.team);
+        if (goal) dist = this._field(`core:${z.team}`, 'c', goal);
+      }
+      if (dist && FlowField.step(dist, this.blocked, z.x, z.y, this.tmp)) { tx = this.tmp.x; ty = this.tmp.y; got = true; }
+    }
+    if (!got) {
+      if (tp) { tx = tp.x; ty = tp.y; got = true; }
+      else {
+        const core = room.buildings.coreOf(z.team);
+        if (core) { tx = core.x; ty = core.y; got = true; }
+      }
+    }
+    if (!got) return;
+
+    let dx = tx - z.x, dy = ty - z.y;
+    const len = Math.hypot(dx, dy) || 1;
+    dx /= len; dy /= len;
+    z.aim = Math.atan2(dy, dx);
+    let speed = T.speed * (z.slowUntil > room.time ? z.slowMult : 1);
+    if (z.charge > 0) { // boss dash
+      z.charge -= dt;
+      z.state = 4;
+      dx = Math.cos(z.chargeDir); dy = Math.sin(z.chargeDir);
+      speed = T.speed * BOSS_ABILITY.charge.speedMult;
+    }
+    const ox = z.x, oy = z.y;
+    room.move.resolveCircle(z.x + dx * speed * dt, z.y + dy * speed * dt, z.radius, this.tmp2);
+    z.x = this.tmp2.x; z.y = this.tmp2.y;
+    const moved = Math.hypot(z.x - ox, z.y - oy);
+    z.blocked = moved < speed * dt * 0.45;
+    if (z.charge > 0 && z.blocked) { z.charge = 0; this._slamDamage(z, BOSS_ABILITY.charge.radius ?? 70, BOSS_ABILITY.charge.dmg, BOSS_ABILITY.charge.bDmg); }
+    if (z.blocked && !useField) { if (++z.stuck > 12) { z.fieldMode = 50; z.stuck = 0; } } else z.stuck = 0;
+
+    // soft separation so a horde doesn't stack on one pixel
+    room.zhash.forEachNear(z.x, z.y, z.radius * 2, (o) => {
+      if (o === z || o.dead) return;
+      const ddx = z.x - o.x, ddy = z.y - o.y;
+      const min = z.radius + o.radius;
+      const d2 = ddx * ddx + ddy * ddy;
+      if (d2 > 0 && d2 < min * min) {
+        const d = Math.sqrt(d2), push = (min - d) * 0.12;
+        z.x += (ddx / d) * push; z.y += (ddy / d) * push;
+      }
+    });
+  }
+
+  // ---- special attacks -----------------------------------------------------------
+  _lightFuse(z, T) {
+    if (z.fuse > 0) return;
+    z.fuse = T.explode.fuse;
+    this.room.fx('fuse', z.x, z.y, { z: z.id });
+  }
+
+  _explode(z, T) {
+    const e = T.explode, room = this.room, dm = z.dmgMult;
+    room.fx('boom', z.x, z.y, { r: e.radius });
+    for (const p of room.players.values()) {
+      if (!p.alive || p.team !== z.team) continue;
+      const d = Math.hypot(p.x - z.x, p.y - z.y);
+      if (d < e.radius + PLAYER.radius) room.combat.damagePlayer(p, e.dmg * dm * (1 - d / (e.radius * 1.6)), null);
+    }
+    for (const b of [...room.buildings.list.values()]) {
+      if (Math.hypot(b.x - z.x, b.y - z.y) < e.radius + (Math.max(b.w, b.h) * TILE_SIZE) / 2) room.buildings.damage(b, e.bDmg * dm, null);
+    }
+    z.dead = true;
+    room.removeZombie(z, false);
+  }
+
+  _slamDamage(z, radius, dmg, bDmg) {
+    const room = this.room, dm = z.dmgMult;
+    room.fx('slam', z.x, z.y, { r: radius });
+    for (const p of room.players.values()) {
+      if (p.alive && p.team === z.team && Math.hypot(p.x - z.x, p.y - z.y) < radius + PLAYER.radius) room.combat.damagePlayer(p, dmg * dm, null);
+    }
+    for (const b of [...room.buildings.list.values()]) {
+      if (Math.hypot(b.x - z.x, b.y - z.y) < radius + (Math.max(b.w, b.h) * TILE_SIZE) / 2) room.buildings.damage(b, bDmg * dm, null);
+    }
+  }
+  _slam(z) { const a = BOSS_ABILITY.slam; this._slamDamage(z, a.radius, a.dmg, a.bDmg); }
+
+  _bossAbilities(z, dt, tp, dToP) {
+    const room = this.room;
+    for (const name of Object.keys(z.ab)) z.ab[name] -= dt;
+    const A = BOSS_ABILITY;
+    if (z.ab.slam <= 0 && (dToP < 140 || (z.blocked && z.stuck > 3))) { z.ab.slam = A.slam.cooldown; z.windup = A.slam.windup; room.fx('windup', z.x, z.y, { r: A.slam.radius, z: z.id }); }
+    if (z.ab.summon <= 0 && z.hp < z.maxHp) {
+      z.ab.summon = A.summon.cooldown;
+      for (let i = 0; i < A.summon.count; i++) {
+        if (room.zombies.size >= room.cfg.maxZombies + 20) break;
+        const a = (i / A.summon.count) * Math.PI * 2;
+        this.spawn('walker', z.team, z.x + Math.cos(a) * 50, z.y + Math.sin(a) * 50, { hpMult: 1 + (z.dmgMult - 1), dmgMult: z.dmgMult });
+      }
+      room.fx('summon', z.x, z.y, {});
+    }
+    if (z.ab.charge <= 0 && tp && dToP > 130 && dToP < 420) { z.ab.charge = A.charge.cooldown; z.charge = A.charge.duration; z.chargeDir = Math.atan2(tp.y - z.y, tp.x - z.x); }
+    if (z.ab.spit <= 0 && tp && dToP < A.spit.range) {
+      z.ab.spit = A.spit.cooldown;
+      const ang = Math.atan2(tp.y - z.y, tp.x - z.x);
+      for (const off of [-0.12, 0.12]) room.combat.spawn({ kind: 'spit', x: z.x, y: z.y, angle: ang + off, speed: A.spit.speed, range: A.spit.range, damage: A.spit.dmg * z.dmgMult, team: z.team, hostile: true });
+    }
+  }
+
+  /** Network row: [id, typeIdx, x, y, hp%, state, aim, variant] */
+  toNet(z) {
+    return [z.id, ZOMBIES[z.type].id, Math.round(z.x * 10) / 10, Math.round(z.y * 10) / 10, Math.max(1, Math.ceil((z.hp / z.maxHp) * 100)), z.state, Math.round(z.aim * 100) / 100, z.variant];
+  }
+}
+export { ZOMBIE_BY_ID };

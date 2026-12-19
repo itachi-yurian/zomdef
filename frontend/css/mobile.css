@@ -1,0 +1,27 @@
+/* Phones / small screens / landscape */
+@media (max-width: 520px) {
+  .menu-card { padding: 16px 14px; gap: 12px; border-radius: 18px; }
+  .logo h1 { font-size: 30px; } .logo-mark { width: 58px; height: 58px; }
+  .play-grid { grid-template-columns: 1fr; }
+  .room-code { font-size: 32px; }
+}
+@media (max-height: 560px) {
+  .minimap { width: 96px; height: 96px; }
+  .hud-tl { min-width: 160px; padding: 5px 8px 5px 5px; } .hud-tl .swatch { width: 30px; height: 30px; }
+  .hud-tc { font-size: 11px; padding: 3px 8px; } .hud-res { padding: 3px 8px; } .hud-wave .w-comp { display: none; }
+  .sheet, .inspect { max-height: 60vh; bottom: calc(70px + var(--safe-b)); }
+  .menu-card { padding: 12px; gap: 8px; } .logo-mark { display: none; }
+}
+/* Narrow portrait phones: stack the info panels on the left, shrink the minimap. */
+@media (max-width: 560px) {
+  .minimap { width: 104px; height: 104px; }
+  .hud-left { max-width: 168px; gap: 5px; }
+  .hud-tl { min-width: 0; width: 168px; }
+  .hud-tc .mode-label { display: none; }
+  .hud-res { padding: 4px 8px; } .hud-wave { padding: 4px 8px 6px; }
+  .alert { font-size: 17px; padding: 8px 14px; top: 26%; }
+}
+@media (min-width: 561px) {
+  .hud-tc { position: fixed; left: 50%; top: calc(10px + var(--safe-t)); transform: translateX(-50%); }
+}
+@media (pointer: coarse) { .btn { min-height: 52px; } #btn-pause { min-height: 44px; } #game-canvas { cursor: default; } }

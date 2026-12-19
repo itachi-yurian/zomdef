@@ -1,0 +1,44 @@
+// Global constants shared by client and server. Changing these changes the simulation
+// for both sides, which is exactly what we want (single source of truth).
+
+export const TILE_SIZE = 32;
+export const MAP_TILES = 80;
+export const WORLD_SIZE = TILE_SIZE * MAP_TILES; // 2560
+
+export const TICK_RATE = 20; // server simulation ticks per second
+export const TICK_MS = 1000 / TICK_RATE;
+export const TICK_DT = 1 / TICK_RATE;
+
+export const PLAYER = Object.freeze({
+  radius: 12,
+  speed: 170, // world units / second
+  maxHealth: 100,
+});
+
+export const GAME_MODES = Object.freeze({
+  COOP: 'coop',
+  COMPETITIVE: 'competitive',
+});
+
+// Capacity / minimum players to start per mode.
+export const MODE_RULES = Object.freeze({
+  coop: { min: 1, max: 6, label: 'Cooperative Survival' },
+  competitive: { min: 2, max: 6, label: 'Competitive Survival' },
+});
+
+export const ROOM_STATUS = Object.freeze({ LOBBY: 'lobby', PLAYING: 'playing', ENDED: 'ended' });
+
+export const NET = Object.freeze({
+  // Max unprocessed movement commands the server keeps per player.
+  maxInputQueue: 6,
+  // Seconds a disconnected player may come back before being removed.
+  reconnectGraceMs: 30000,
+  // Client renders remote entities this far in the past (interpolation buffer).
+  interpDelayMs: 100,
+});
+
+export const PLAYER_COLORS = ['#ff5a5f', '#3ea6ff', '#ffc233', '#7bd957', '#c77dff', '#ff8c42'];
+
+export const USERNAME_RE = /^[A-Za-z0-9 _-]{2,16}$/;
+export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I
+export const ROOM_CODE_LENGTH = 6;

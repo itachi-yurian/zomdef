@@ -1,0 +1,180 @@
+import '../css/main.css';
+import '../css/game.css';
+import '../css/mobile.css';
+import { SocketClient } from './multiplayer/SocketClient.js';
+import { Game } from './core/Game.js';
+import { MainMenu, openBrowser } from './ui/MainMenu.js';
+import { Lobby } from './ui/Lobby.js';
+import { loadSettings } from './ui/Settings.js';
+import { toast, modal, el, errorText } from './ui/dom.js';
+import { AccountClient } from './auth/AccountClient.js';
+import { openAccount, openProfile, openLeaderboard, openFriends } from './ui/AccountUI.js';
+
+/**
+ * App controller: owns the socket, switches between menu / lobby / game screens and
+ * reacts to authoritative room state from the server.
+ */
+class App {
+  constructor() {
+    this.socket = new SocketClient();
+    this.settings = loadSettings();
+    this.screens = { menu: q('#screen-menu'), lobby: q('#screen-lobby'), game: q('#screen-game') };
+    this.game = null;
+    this.room = null;
+    this.myId = null;
+    this.account = new AccountClient();
+
+    this.menu = new MainMenu(this.screens.menu, {
+      settings: this.settings,
+      name: localStorage.getItem('zd.name') || '',
+      onQuick: (mode, name) => this.act(name, () => this.socket.request('lobby:quick', { mode })),
+      onCreate: (mode, isPrivate, name) => this.act(name, () => this.socket.request('lobby:create', { mode, isPrivate })),
+      onJoin: (code, name) => this.act(name, () => this.socket.request('lobby:join', { code })),
+      onBrowse: (name) => this.browse(name),
+      onAccount: () => openAccount(this),
+      onFriends: () => openFriends(this),
+      onLeaderboard: () => openLeaderboard(this),
+      onStats: () => openProfile(this),
+    });
+    this.lobby = new Lobby(this.screens.lobby, {
+      onReady: (ready) => this.socket.request('lobby:ready', { ready }).then((r) => this.check(r)),
+      onStart: () => this.socket.request('lobby:start').then((r) => this.check(r)),
+      onMode: (mode) => this.socket.request('lobby:setMode', { mode }).then((r) => this.check(r)),
+      onLeave: () => this.leave(),
+    });
+
+    const s = this.socket;
+    s.on('status', (st) => this.menu.setStatus(st === 'connected' ? 'Connected to server' : st === 'offline' ? '' : `Server: ${st}…`));
+    s.on('session', (sess) => {
+      // A different id after a reconnect means the server dropped us (grace period expired).
+      if (this.myId && this.myId !== sess.id && (this.room || this.game)) {
+        toast('You were disconnected for too long and removed from the room.', 'warn');
+        this.toMenu();
+      }
+      this.myId = sess.id;
+    });
+    s.on('room:state', (st) => this.onRoomState(st));
+    s.on('room:left', () => this.toMenu());
+    s.on('match:init', (init) => this.onMatchInit(init));
+    s.on('session:replaced', () => {
+      this.stopGame();
+      this.toMenu();
+      modal('Session moved', el('p', { text: 'This game was opened in another tab or window, so this one was disconnected.' }));
+    });
+
+    this.account.init().then(() => this.onAccountChange()).catch((e) => console.warn('[account] init failed', e.message));
+
+    // Refresh during a match/lobby: resume with the stored token.
+    const stored = SocketClient.stored();
+    if (stored) this.socket.connect(stored.username, null).catch(() => this.socket.disconnect(true));
+
+    const invite = new URLSearchParams(location.search).get('join');
+    if (invite) {
+      this.menu.prefillCode(invite.toUpperCase().slice(0, 6));
+      history.replaceState(null, '', location.pathname);
+      if (this.menu._name()) this.menu._join();
+      else toast('Enter your name, then press "Join with Code".', 'info', 5000);
+    }
+  }
+
+  show(name) {
+    for (const [k, node] of Object.entries(this.screens)) node.hidden = k !== name;
+  }
+
+  check(res) {
+    if (!res.ok) toast(errorText(res.error), 'bad');
+    return res.ok;
+  }
+
+  /** Connect with the entered name (validated server-side), run `fn`, handle the result. */
+  async act(name, fn) {
+    if (!(await this.connectAs(name))) return;
+    const res = await fn();
+    if (this.check(res) && res.room) this.onRoomState(res.room);
+  }
+
+  /** Connects as the signed-in account, or as a guest with the typed name. Returns false (after a toast) on failure. */
+  async connectAs(name) {
+    const signed = this.account.signedIn && this.account.token;
+    if (!signed && !/^[A-Za-z0-9 _-]{2,16}$/.test(name)) { toast(errorText('invalid_auth'), 'bad'); return false; }
+    if (!signed) localStorage.setItem('zd.name', name);
+    try {
+      await this.socket.connect(signed ? this.account.username || name : name, signed ? this.account.token : null);
+      return true;
+    } catch (e) {
+      toast(errorText(e.message), 'bad');
+      return false;
+    }
+  }
+
+  onAccountChange() {
+    this.menu.setAccount(this.account);
+    const ident = this.account.signedIn ? this.account.username : '';
+    if (this._ident !== undefined && this._ident !== ident) this.socket.disconnect(true); // identity changed (guest <-> account): drop the old session
+    this._ident = ident;
+  }
+
+  /** Request for account features (profile, friends, leaderboard). Connects first if needed. */
+  async accountRequest(event, payload, { needSignIn = true } = {}) {
+    if (needSignIn && !this.account.signedIn) return { ok: false, error: 'not_signed_in' };
+    if (!this.socket.session) {
+      const name = this.menu._name();
+      if (!needSignIn && !this.account.signedIn && !/^[A-Za-z0-9 _-]{2,16}$/.test(name)) { // viewing the leaderboard needs no name
+        try { await this.socket.connect(`Guest${1000 + Math.floor(Math.random() * 9000)}`, null); } catch { return { ok: false, error: 'offline' }; }
+      } else if (!(await this.connectAs(name))) return { ok: false, error: 'offline' };
+    }
+    return this.socket.request(event, payload);
+  }
+
+  async browse(name) {
+    if (!(await this.connectAs(name))) return;
+    openBrowser({
+      fetchRooms: (mode) => this.socket.request('lobby:list', mode ? { mode } : undefined),
+      join: (code) => this.act(name, () => this.socket.request('lobby:join', { code })),
+    });
+  }
+
+  onRoomState(st) {
+    this.room = st;
+    if (st.status === 'lobby') {
+      if (this.game?.resultsOpen) return; // the scoreboard stays up until the player continues
+      this.stopGame();
+      this.show('lobby');
+      this.lobby.render(st, this.myId ?? this.socket.session?.id);
+    }
+  }
+
+  onMatchInit(init) {
+    if (this.game && this.game.code === init.code) return this.game.resync(init);
+    this.stopGame();
+    this.show('game');
+    this.game = new Game({ root: this.screens.game, socket: this.socket, init, settings: this.settings, onLeave: () => this.leave(), onContinue: () => this.afterResults() });
+    this.game.start();
+  }
+
+  /** "Back to Lobby" on the results screen: the room has (or will shortly) return to its lobby state. */
+  afterResults() {
+    this.stopGame();
+    if (this.room?.status === 'lobby') { this.show('lobby'); this.lobby.render(this.room, this.myId ?? this.socket.session?.id); }
+    else this.show('lobby');
+  }
+
+  stopGame() {
+    this.game?.stop();
+    this.game = null;
+  }
+
+  async leave() {
+    await this.socket.request('lobby:leave');
+    this.toMenu();
+  }
+
+  toMenu() {
+    this.stopGame();
+    this.room = null;
+    this.show('menu');
+  }
+}
+
+const q = (s) => document.querySelector(s);
+window.__zd = new App(); // handy for debugging & e2e tests

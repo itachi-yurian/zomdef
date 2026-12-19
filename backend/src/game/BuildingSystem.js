@@ -1,0 +1,301 @@
+import {
+  BUILDINGS, TILE_SIZE, MAP_TILES, RULES, checkPlacement, buildingHp, upgradeCost, repairCost, refundOf, turretStats, MAX_BUILDING_LEVEL,
+} from '@zd/shared';
+import { PSTATE } from './Player.js';
+
+const N = MAP_TILES;
+const fail = (error) => ({ ok: false, error });
+
+/** Server-side buildings: placement, upgrades, repair, demolition and the active ones (turrets, traps...). */
+export class BuildingSystem {
+  constructor(room) {
+    this.room = room;
+    this.list = new Map(); // id -> building
+    this.occ = new Map(); // tile index -> building id
+    this.byCollider = new Map(); // 'b<id>' -> building
+    this.version = 0; // bumps whenever navigation costs change
+    this._costCache = null;
+    this._costVersion = -1;
+  }
+
+  occupied = (tx, ty) => this.occ.has(ty * N + tx);
+
+  _netOf(b) { return { id: b.id, type: b.type, team: b.team, owner: b.ownerId, tx: b.tx, ty: b.ty, rot: b.rot, lv: b.level, hp: Math.round(b.hp), mx: b.maxHp, open: b.open }; }
+  netList() { return [...this.list.values()].map((b) => this._netOf(b)); }
+
+  _create(type, team, ownerId, tx, ty, rot, w, h, x, y) {
+    const def = BUILDINGS[type];
+    const b = {
+      id: this.room.nextId(), type, team, ownerId, tx, ty, rot, w, h, x, y,
+      level: 1, hp: def.hp[0], maxHp: def.hp[0], open: false, collider: null,
+      cool: 0, acc: 0, aim: 0,
+    };
+    this.list.set(b.id, b);
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) this.occ.set((ty + j) * N + tx + i, b.id);
+    if (def.blocks) this._addCollider(b);
+    this.version++;
+    return b;
+  }
+
+  _addCollider(b) {
+    b.collider = { id: `b${b.id}`, x: b.x, y: b.y, w: b.w * TILE_SIZE, h: b.h * TILE_SIZE };
+    this.room.move.add(b.collider);
+    this.byCollider.set(b.collider.id, b);
+  }
+  _dropCollider(b) {
+    if (!b.collider) return;
+    this.room.move.remove(b.collider.id);
+    this.byCollider.delete(b.collider.id);
+    b.collider = null;
+  }
+
+  /** Create the objective / base (not paid for, cannot be demolished). */
+  addCore(team, x, y) {
+    const tx = Math.round(x / TILE_SIZE) - 1, ty = Math.round(y / TILE_SIZE) - 1;
+    const b = this._create('core', team, null, tx, ty, 0, 2, 2, (tx + 1) * TILE_SIZE, (ty + 1) * TILE_SIZE);
+    b.maxHp = b.hp = RULES.coreHp;
+    this.core = this.core ?? new Map();
+    this.core.set(team, b);
+    return b;
+  }
+
+  coreOf(team) { return this.core?.get(team) ?? null; }
+
+  // ---- player actions -------------------------------------------------------
+  place(p, { type, tx, ty, rot = 0 }) {
+    const room = this.room;
+    if (!p.alive) return fail('not_alive');
+    const def = BUILDINGS[type];
+    if (!def || def.unbuildable) return fail('unknown_building');
+    const res = checkPlacement({ type, tx, ty, rot }, {
+      solid: room.move,
+      decor: room.decor,
+      occupied: this.occupied,
+      restricted: (x0, y0, x1, y1) => room.rules.restricted(p, x0, y0, x1, y1),
+    });
+    if (!res.ok) return fail(res.reason);
+    if (Math.hypot(res.x - p.x, res.y - p.y) > RULES.buildRange) return fail('too_far');
+    const pool = room.poolOf(p);
+    if (!pool.can(def.build)) return fail('cannot_afford');
+    if (def.blocks) {
+      const x0 = res.x - (res.w * TILE_SIZE) / 2, x1 = res.x + (res.w * TILE_SIZE) / 2;
+      const y0 = res.y - (res.h * TILE_SIZE) / 2, y1 = res.y + (res.h * TILE_SIZE) / 2;
+      for (const q of room.players.values()) {
+        if (q.state === PSTATE.ELIMINATED) continue;
+        const nx = Math.max(x0, Math.min(q.x, x1)), ny = Math.max(y0, Math.min(q.y, y1));
+        if ((q.x - nx) ** 2 + (q.y - ny) ** 2 < 14 * 14) return fail('player_in_the_way');
+      }
+      for (const z of room.zombies.values()) {
+        const nx = Math.max(x0, Math.min(z.x, x1)), ny = Math.max(y0, Math.min(z.y, y1));
+        if ((z.x - nx) ** 2 + (z.y - ny) ** 2 < (z.radius + 2) ** 2) return fail('zombie_in_the_way');
+      }
+    }
+    pool.spend(def.build);
+    const b = this._create(type, room.teamOf(p), p.id, tx, ty, rot, res.w, res.h, res.x, res.y);
+    if (type === 'storage') room.recomputeCaps();
+    p.built++;
+    room.addXp(p, 5);
+    room.event({ k: 'b+', b: this._netOf(b) });
+    room.fx('build', b.x, b.y, {});
+    return { ok: true, id: b.id };
+  }
+
+  _manage(p, id) {
+    const b = this.list.get(id);
+    if (!b) return [null, fail('not_found')];
+    if (!p.alive) return [null, fail('not_alive')];
+    if (!this.room.rules.canManage(p, b)) return [null, fail('not_yours')];
+    if (Math.hypot(b.x - p.x, b.y - p.y) > RULES.buildRange) return [null, fail('too_far')];
+    return [b, null];
+  }
+
+  upgrade(p, id) {
+    const [b, err] = this._manage(p, id);
+    if (err) return err;
+    if (b.type === 'core') return fail('not_upgradable');
+    const cost = upgradeCost(b.type, b.level);
+    if (!cost) return fail('max_level');
+    const pool = this.room.poolOf(p);
+    if (!pool.can(cost)) return fail('cannot_afford');
+    pool.spend(cost);
+    const oldMax = b.maxHp;
+    b.level++;
+    b.maxHp = buildingHp(b.type, b.level);
+    b.hp += b.maxHp - oldMax;
+    if (b.type === 'storage') this.room.recomputeCaps();
+    this.room.addXp(p, 4);
+    this._emitUpdate(b);
+    this.room.fx('upgrade', b.x, b.y, {});
+    return { ok: true };
+  }
+
+  repair(p, id) {
+    const [b, err] = this._manage(p, id);
+    if (err) return err;
+    const cost = repairCost(b.type, b.hp, b.maxHp);
+    if (!cost) return fail('full_health');
+    if (b.type === 'core') { // the core repairs with wood+stone (its build cost is empty)
+      cost.wood = Math.ceil(((b.maxHp - b.hp) / b.maxHp) * 60) || 1;
+      cost.stone = Math.ceil(((b.maxHp - b.hp) / b.maxHp) * 40);
+    }
+    const pool = this.room.poolOf(p);
+    if (!pool.can(cost)) return fail('cannot_afford');
+    pool.spend(cost);
+    b.hp = b.maxHp;
+    this._emitUpdate(b);
+    this.room.fx('repair', b.x, b.y, {});
+    return { ok: true };
+  }
+
+  demolish(p, id) {
+    const [b, err] = this._manage(p, id);
+    if (err) return err;
+    if (b.type === 'core') return fail('not_demolishable');
+    const refund = refundOf(b.type, b.level);
+    const frac = b.hp / b.maxHp;
+    const pool = this.room.poolOf(p);
+    for (const [r, n] of Object.entries(refund)) pool.add(r, Math.floor(n * frac));
+    this.remove(b, 'demolish');
+    return { ok: true };
+  }
+
+  toggleGate(p, id) {
+    const [b, err] = this._manage(p, id);
+    if (err) return err;
+    if (!BUILDINGS[b.type].gate) return fail('not_a_gate');
+    return this.setGate(b, !b.open);
+  }
+  setGate(b, open) {
+    if (open === b.open) return { ok: true };
+    if (!open) { // closing: refuse if someone stands in the doorway
+      const x0 = b.x - (b.w * TILE_SIZE) / 2, x1 = b.x + (b.w * TILE_SIZE) / 2, y0 = b.y - (b.h * TILE_SIZE) / 2, y1 = b.y + (b.h * TILE_SIZE) / 2;
+      const inside = (e, r) => { const nx = Math.max(x0, Math.min(e.x, x1)), ny = Math.max(y0, Math.min(e.y, y1)); return (e.x - nx) ** 2 + (e.y - ny) ** 2 < r * r; };
+      for (const q of this.room.players.values()) if (q.state !== PSTATE.ELIMINATED && inside(q, 13)) return fail('something_in_the_way');
+      for (const z of this.room.zombies.values()) if (inside(z, z.radius)) return fail('something_in_the_way');
+      this._addCollider(b);
+    } else this._dropCollider(b);
+    b.open = open;
+    this.version++;
+    this._emitUpdate(b);
+    return { ok: true };
+  }
+
+  _emitUpdate(b) { this.room.eventKeyed(`b${b.id}`, { k: 'b~', id: b.id, lv: b.level, hp: Math.round(b.hp), mx: b.maxHp, open: b.open }); }
+
+  // ---- damage / removal -----------------------------------------------------
+  damage(b, amount, source) {
+    if (!this.list.has(b.id) || amount <= 0) return false;
+    b.hp -= amount;
+    if (b.hp <= 0) { this.remove(b, 'destroyed', source); return true; }
+    this._emitUpdate(b);
+    return false;
+  }
+
+  remove(b, why, source) {
+    if (!this.list.delete(b.id)) return;
+    for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) this.occ.delete((b.ty + j) * N + b.tx + i);
+    this._dropCollider(b);
+    this.version++;
+    if (b.type === 'storage') this.room.recomputeCaps();
+    this.room.event({ k: 'b-', id: b.id, why });
+    if (why === 'destroyed') this.room.fx('bdie', b.x, b.y, { w: b.w });
+    if (b.type === 'core') { this.core?.delete(b.team); this.room.rules.onCoreDestroyed(b, source); }
+    else this.room.rules.onBuildingDestroyed?.(b, source);
+  }
+
+  removeTeam(team) { for (const b of [...this.list.values()]) if (b.team === team) this.remove(b, 'collapse'); }
+
+  /** Extra navigation cost per tile for zombies (buildings can be bashed through, at a price). */
+  navCost() {
+    if (this._costVersion === this.version) return this._costCache;
+    const c = (this._costCache = new Uint16Array(N * N));
+    for (const b of this.list.values()) {
+      if (!BUILDINGS[b.type].blocks || b.open) continue;
+      const cost = Math.min(900, 60 + Math.round(b.hp / 8));
+      for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) c[(b.ty + j) * N + b.tx + i] = cost;
+    }
+    this._costVersion = this.version;
+    return c;
+  }
+
+  hasPower(team) { for (const b of this.list.values()) if (b.team === team && b.type === 'generator') return true; return false; }
+
+  // ---- active buildings -----------------------------------------------------
+  update(dt) {
+    const room = this.room;
+    for (const b of this.list.values()) {
+      const def = BUILDINGS[b.type];
+      if (def.turret) this._turret(b, def, dt);
+      else if (def.trap) this._trap(b, def, dt);
+      else if (def.generator) {
+        b.acc += dt;
+        if (b.acc >= def.generator.every) {
+          b.acc -= def.generator.every;
+          const pool = room.pools.get(b.team);
+          if (pool) { pool.add('gold', def.generator.gold[b.level - 1]); room.fx('gold', b.x, b.y, { n: def.generator.gold[b.level - 1] }); }
+        }
+      } else if (def.repairer) {
+        b.acc += dt;
+        if (b.acc >= 0.5) {
+          b.acc -= 0.5;
+          const heal = def.repairer.hps[b.level - 1] * 0.5;
+          for (const o of this.list.values()) {
+            if (o.team !== b.team || o.hp >= o.maxHp) continue;
+            if (Math.hypot(o.x - b.x, o.y - b.y) > def.repairer.radius) continue;
+            o.hp = Math.min(o.maxHp, o.hp + heal * (o.type === 'core' ? 0.5 : 1));
+            this._emitUpdate(o);
+          }
+        }
+      }
+    }
+  }
+
+  _turret(b, def, dt) {
+    b.cool -= dt;
+    if (b.cool > 0) return;
+    const st = turretStats(b.type, b.level);
+    const room = this.room;
+    let best = null, bd = st.range;
+    room.zhash.forEachNear(b.x, b.y, st.range, (z) => {
+      const d = Math.hypot(z.x - b.x, z.y - b.y);
+      if (d < bd) { bd = d; best = z; }
+    });
+    if (room.rules.pvp) {
+      for (const q of room.players.values()) {
+        if (q.team === b.team || !q.alive || q.invuln > 0) continue;
+        const d = Math.hypot(q.x - b.x, q.y - b.y);
+        if (d < bd) { bd = d; best = q; }
+      }
+    }
+    if (!best) return;
+    // lead the target a little for fast zombies
+    const ang = Math.atan2(best.y - b.y, best.x - b.x) + (Math.random() - 0.5) * 2 * st.spread;
+    b.cool = st.interval;
+    room.combat.spawn({
+      kind: st.kind, x: b.x + Math.cos(ang) * 22, y: b.y + Math.sin(ang) * 22, angle: ang,
+      speed: st.speed, range: st.range, damage: st.damage, ownerId: b.ownerId, team: b.team, pierce: st.kind === 'flame',
+    });
+  }
+
+  _trap(b, def, dt) {
+    b.cool -= dt;
+    const t = def.trap;
+    if (def.needsPower && !this.hasPower(b.team)) return;
+    const reach = (t.radius ?? 22) + 6;
+    let hitAny = false;
+    const room = this.room;
+    room.zhash.forEachNear(b.x, b.y, reach + 20, (z) => {
+      if (Math.hypot(z.x - b.x, z.y - b.y) > reach + z.radius * 0.5) return;
+      if (t.slow) { z.slowUntil = room.time + 0.6; z.slowMult = t.slow; }
+      if (b.cool <= 0) { room.combat.damageZombie(z, t.damage[b.level - 1], b.ownerId); hitAny = true; }
+    });
+    if (hitAny) {
+      b.cool = t.interval;
+      b.hp -= t.wear;
+      room.fx(def.needsPower ? 'zap' : 'spike', b.x, b.y, {});
+      if (b.hp <= 0) this.remove(b, 'destroyed');
+      else this._emitUpdate(b);
+    }
+  }
+}
+export { MAX_BUILDING_LEVEL };

@@ -1,0 +1,91 @@
+import { z } from 'zod';
+import {
+  leaderboardSchema, friendNameSchema, equipSchema, createRoomSchema, joinRoomSchema, actionSchema, quickMatchSchema, listRoomsSchema, readySchema, setModeSchema, inputSchema,
+} from '@zd/shared/schemas';
+import { RateLimiter, SOCKET_RATE_RULES } from './RateLimiter.js';
+import { RoomManager } from './RoomManager.js';
+
+/** Socket.IO adapter for RoomManager's transport interface. */
+export function createNet(io) {
+  return {
+    toRoom: (code, event, payload) => io.to(`room:${code}`).emit(event, payload),
+    toSession: (session, event, payload) => session.socket?.emit(event, payload),
+    join: (session, code) => session.socket?.join(`room:${code}`),
+    leave: (session, code) => session.socket?.leave(`room:${code}`),
+  };
+}
+
+export function registerSocketHandlers(io, { sessions, config, hooks, accounts = null }) {
+  const net = createNet(io);
+  const rooms = new RoomManager({ net, config, sessions, hooks });
+  if (accounts) accounts.net = net;
+
+  io.on('connection', (socket) => {
+    const session = socket.data.session;
+
+    // The same session opened in a second tab / after a refresh: the newest socket wins.
+    const previous = session.socket;
+    if (previous && previous !== socket) {
+      previous.emit('session:replaced');
+      previous.disconnect(true);
+    }
+    rooms.onConnect(session, socket);
+    socket.emit('session', { id: session.id, token: session.token, username: session.username, signedIn: !!session.accountId });
+
+    const limiter = new RateLimiter(SOCKET_RATE_RULES);
+    const ack = (cb, res) => typeof cb === 'function' && cb(res);
+
+    /** Validated, rate-limited request/response handler. */
+    const on = (event, schema, fn) => {
+      socket.on(event, (payload, cb) => {
+        if (!limiter.take(event)) return ack(cb, { ok: false, error: 'rate_limited' });
+        const parsed = schema.safeParse(payload);
+        if (!parsed.success) return ack(cb, { ok: false, error: 'invalid_request' });
+        const fail = (err) => { console.error(`[socket] ${event} failed:`, err); ack(cb, { ok: false, error: 'server_error' }); };
+        try {
+          const out = fn(parsed.data);
+          if (out && typeof out.then === 'function') out.then((r) => ack(cb, r), fail); else ack(cb, out);
+        } catch (err) {
+          fail(err);
+        }
+      });
+    };
+
+    on('lobby:create', createRoomSchema, (d) => rooms.createRoom(session, d));
+    on('lobby:join', joinRoomSchema, (d) => rooms.joinRoom(session, d.code));
+    on('lobby:quick', quickMatchSchema, (d) => rooms.quickMatch(session, d.mode));
+    on('lobby:list', listRoomsSchema, (d) => ({ ok: true, rooms: rooms.listPublic(d?.mode) }));
+    on('lobby:leave', z.any(), () => rooms.leave(session));
+    on('lobby:ready', readySchema, (d) => rooms.setReady(session, d.ready));
+    on('lobby:setMode', setModeSchema, (d) => rooms.setMode(session, d.mode));
+    on('lobby:start', z.any(), () => rooms.startMatch(session));
+    on('game:action', actionSchema, (d) => rooms.handleAction(session, d));
+
+    // Accounts (always answered; guests / servers without a database get {ok:false,error}).
+    const acct = (fn) => (d) => (accounts ? fn(d) : { ok: false, error: 'accounts_unavailable' });
+    on('account:profile', z.any(), acct(() => accounts.profile(session)));
+    on('account:equip', equipSchema, acct((d) => accounts.equip(session, d)));
+    on('leaderboard:get', leaderboardSchema, acct((d) => accounts.leaderboard(d)));
+    on('friends:list', z.any(), acct(() => accounts.friends(session)));
+    on('friends:request', friendNameSchema, acct((d) => accounts.request(session, d)));
+    on('friends:accept', friendNameSchema, acct((d) => accounts.accept(session, d)));
+    on('friends:remove', friendNameSchema, acct((d) => accounts.remove(session, d)));
+
+    // High-frequency path: no ack, silently drop anything invalid or over the rate limit.
+    socket.on('game:input', (payload) => {
+      if (!limiter.take('game:input')) return;
+      const parsed = inputSchema.safeParse(payload);
+      if (!parsed.success) return;
+      rooms.handleInput(session, parsed.data);
+    });
+
+    socket.on('ping:check', (_t, cb) => typeof cb === 'function' && cb()); // RTT probe
+
+    socket.on('disconnect', () => {
+      if (session.socket !== socket) return; // superseded by a newer socket
+      rooms.onDisconnect(session);
+    });
+  });
+
+  return rooms;
+}

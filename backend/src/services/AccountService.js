@@ -1,0 +1,76 @@
+import { randomUUID } from 'node:crypto';
+import { SupabaseRepo } from './SupabaseRepo.js';
+
+/**
+ * Glue between the game server and an account repository: turns a finished match into
+ * server-trusted rewards (clients can never submit stats or xp) and serves profile / friends /
+ * leaderboard requests. Guests (no accountId) are always allowed to play; they just earn nothing.
+ */
+export class AccountService {
+  constructor({ repo, sessions, net = null }) {
+    this.repo = repo;
+    this.sessions = sessions;
+    this.net = net; // {toSession(session, event, payload)} — set once the socket layer exists
+  }
+
+  get verifyAccessToken() { return (t) => this.repo.verifyAccessToken(t); }
+
+  /** RoomManager hook: `results` is built by the server's GameRoom. */
+  async onMatchEnd(results, room) {
+    const key = `${room.code}:${randomUUID()}`;
+    for (const p of results.players) {
+      if (!p.accountId) continue;
+      try {
+        const reward = await this.repo.applyMatchResult(p.accountId, key, {
+          mode: results.mode, wave: results.wave, duration: results.durationSec, won: p.won, place: p.place,
+          kills: p.kills, deaths: p.deaths, built: p.built, gathered: p.gathered, revives: p.revives, bossKills: p.bossKills, xp: p.xp,
+        });
+        const s = this.sessions.get(p.id);
+        if (s && this.net) this.net.toSession(s, 'match:rewards', reward);
+      } catch (e) {
+        console.error('[accounts] could not apply match result for', p.accountId, e.message);
+      }
+    }
+  }
+
+  profile(session) { return this._need(session, (id) => this.repo.getProfile(id).then((profile) => (profile ? { ok: true, profile } : { ok: false, error: 'no_profile' }))); }
+  equip(session, { id, equipped }) {
+    return this._need(session, async (uid) => {
+      const r = await this.repo.equipCosmetic(uid, id, equipped);
+      if (r.ok) await this.refreshLook(session);
+      return r;
+    });
+  }
+
+  /** Copies the equipped colour onto the session; the match uses it when players are created. */
+  async refreshLook(session) {
+    if (!session.accountId) return;
+    const p = await this.repo.getProfile(session.accountId);
+    session.color = p?.cosmetics.find((c) => c.kind === 'color' && c.equipped)?.value ?? null;
+  }
+  async leaderboard({ sort }) { return { ok: true, sort, rows: await this.repo.leaderboard(sort, 20) }; }
+
+  friends(session) {
+    return this._need(session, async (id) => {
+      const list = await this.repo.listFriends(id);
+      const online = new Set([...this.sessions.byId.values()].filter((s) => s.connected && s.accountId).map((s) => s.accountId));
+      return { ok: true, friends: list.map((f) => ({ username: f.username, status: f.status, online: online.has(f.id) })) };
+    });
+  }
+  request(session, { username }) { return this._need(session, (id) => this.repo.requestFriend(id, username)); }
+  accept(session, { username }) { return this._need(session, (id) => this.repo.acceptFriend(id, username)); }
+  remove(session, { username }) { return this._need(session, (id) => this.repo.removeFriend(id, username)); }
+
+  async _need(session, fn) {
+    if (!session.accountId) return { ok: false, error: 'not_signed_in' };
+    try { return await fn(session.accountId); } catch (e) { console.error('[accounts]', e.message); return { ok: false, error: 'server_error' }; }
+  }
+}
+
+/** Picks the repository from config: Supabase when configured, otherwise nothing (guest-only play). */
+export function createAccountRepo(config) {
+  if (config.supabaseUrl && config.supabaseServiceRoleKey) {
+    return new SupabaseRepo({ url: config.supabaseUrl, serviceRoleKey: config.supabaseServiceRoleKey });
+  }
+  return null;
+}

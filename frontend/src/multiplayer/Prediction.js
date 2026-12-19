@@ -1,0 +1,73 @@
+import { stepPlayer, TICK_DT } from '@zd/shared';
+
+/**
+ * Client-side prediction + server reconciliation for the local player.
+ * Every command is applied locally right away with the same shared `stepPlayer` the server
+ * uses. When a snapshot arrives we rewind to the authoritative position (as of the last
+ * acknowledged command) and replay the commands the server has not processed yet.
+ */
+export class Prediction {
+  constructor(world, x, y, startSeq = 0) {
+    this.world = world;
+    this.pos = { x, y };
+    this.prev = { x, y };
+    this.seq = startSeq;
+    this.pending = [];
+    this.tmp = { x, y };
+    this.errX = 0; // visual error smoothing after a correction
+    this.errY = 0;
+  }
+
+  /** Apply one input step; returns the command to send to the server. */
+  apply(mx, my, aim) {
+    this.prev.x = this.pos.x;
+    this.prev.y = this.pos.y;
+    const cmd = { seq: this.seq++, mx, my, aim };
+    stepPlayer(this.world, this.pos, cmd, TICK_DT);
+    this.pending.push(cmd);
+    if (this.pending.length > 120) this.pending.shift(); // ~6s without acks: stop growing
+    return cmd;
+  }
+
+  /** Re-sync (new match, or after a reconnect where the server told us where to resume). */
+  reset(x, y, nextSeq) {
+    this.pos.x = this.prev.x = x;
+    this.pos.y = this.prev.y = y;
+    this.pending.length = 0;
+    this.errX = this.errY = 0;
+    if (nextSeq !== undefined) this.seq = Math.max(this.seq, nextSeq);
+  }
+
+  reconcile(sx, sy, ackSeq) {
+    while (this.pending.length && this.pending[0].seq <= ackSeq) this.pending.shift();
+    const t = this.tmp;
+    t.x = sx;
+    t.y = sy;
+    for (const cmd of this.pending) stepPlayer(this.world, t, cmd, TICK_DT);
+    const dx = t.x - this.pos.x, dy = t.y - this.pos.y;
+    const err = Math.hypot(dx, dy);
+    if (err < 0.5) return 0; // within network rounding: keep the smooth predicted position
+    if (err > 120) { // teleport-sized disagreement: snap
+      this.pos.x = this.prev.x = t.x;
+      this.pos.y = this.prev.y = t.y;
+      this.errX = this.errY = 0;
+      return err;
+    }
+    // Small correction: move to the authoritative result but hide the jump visually.
+    this.errX -= dx; // render offset = old - new, so the picture does not jump...
+    this.errY -= dy;
+    this.pos.x = t.x;
+    this.pos.y = t.y;
+    this.prev.x += dx; // ...and prev moves with pos so interpolation stays continuous
+    this.prev.y += dy;
+    return err;
+  }
+
+  decayError(dt) {
+    const k = Math.exp(-12 * dt);
+    this.errX *= k;
+    this.errY *= k;
+    if (Math.abs(this.errX) < 0.01) this.errX = 0;
+    if (Math.abs(this.errY) < 0.01) this.errY = 0;
+  }
+}

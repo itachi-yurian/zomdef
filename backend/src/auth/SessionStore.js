@@ -1,0 +1,36 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+
+/**
+ * In-memory player sessions. A session survives socket disconnects so that a player can
+ * reconnect (page refresh, network blip) and resume their room/match using the private
+ * `token`. The token is only ever sent to its owner and never appears in room listings.
+ */
+export class SessionStore {
+  constructor() {
+    this.byId = new Map();
+    this.byToken = new Map();
+  }
+
+  create(username, extra = {}) {
+    const session = {
+      id: randomUUID().slice(0, 8),
+      token: randomBytes(24).toString('hex'), // 48 hex chars
+      username,
+      socket: null,
+      connected: false,
+      roomCode: null,
+      accountId: extra.accountId ?? null, // Supabase user id once authenticated (phase 7)
+    };
+    this.byId.set(session.id, session);
+    this.byToken.set(session.token, session);
+    return session;
+  }
+
+  getByToken(token) { return this.byToken.get(token) ?? null; }
+  get(id) { return this.byId.get(id) ?? null; }
+
+  delete(session) {
+    this.byId.delete(session.id);
+    this.byToken.delete(session.token);
+  }
+}

@@ -1,1 +1,174 @@
-# zomdef
+# Zombie Defense
+
+**BUILD. SURVIVE. DEFEND. CONQUER.**
+
+A browser-based, top-down, cartoon 2D multiplayer zombie-survival / base-building game
+(Vite + Canvas 2D on the client, Node + Express + Socket.IO on a server-authoritative backend).
+
+> **Status: all 8 phases are implemented and tested** (see "What is verified" below for exactly
+> what that means — a few things could not be verified in this environment and are called out).
+
+## Quick start
+
+```bash
+npm install
+npm run dev:backend      # game server on :3001
+npm run dev:frontend     # Vite on :5173  (open it in two tabs to see multiplayer)
+```
+Open <http://localhost:5173>, type a name, press **Cooperative** (quick match) or create a
+private room and share the code / invite link (the client talks to `<current host>:3001`
+unless `VITE_BACKEND_URL` is set, so LAN / phone testing works with `--host`).
+
+## How to play
+
+* **Co-op (1–6):** one shared base (the **Core**, in the map centre), shared resources and waves.
+  Zombies come in endless waves; if the Core is destroyed the match is lost. Downed players can be
+  revived by a teammate (hold **Use**); a player who bleeds out respawns after 8 s with a small gold penalty.
+* **Competitive (2–6):** every player has their own base, resources and wave stream. Zombies *and*
+  players can attack bases (PvP / raiding). Nobody may build inside another player's spawn zone.
+  You are eliminated when your Core falls or you die; the last survivor wins.
+* **Loop:** gather wood/stone/iron with melee (trees, rocks, iron ore) → open loot chests → build walls,
+  gates, traps, turrets, generators (gold), storage (cap), crafting station (buy weapons/ammo), repair station →
+  survive. Waves: runners from wave 6, brutes 11, exploders 16, a boss at 20 and every 10th wave (three boss variants).
+* **Buildings:** 14 types, free grid placement with a green/red preview, 3 levels, upgrade / repair / demolish (50 % refund) / gate open-close / inspect.
+
+| | PC | Mobile |
+|---|---|---|
+| Move / aim | WASD / mouse | left-half joystick / right-half drag (auto-aim at the nearest zombie while Attack is held) |
+| Attack | hold left mouse or Space | **Attack** button (hold) |
+| Weapons | 1–6, bag (I / Tab) | hotbar, **Bag** button |
+| Reload / Use | R / E | **Reload** / **Use** (hold to revive) |
+| Build | B, click to place (drag for walls), R rotate, right-click cancel | **Build** → pick → tap map → **Place** / Cancel |
+| Inspect building | right-click | tap it |
+| Menu | Esc | ☰ Menu |
+
+## Tests
+
+```bash
+npm test            # unit + Socket.IO integration + SQL tests   (140 tests)
+npm run test:e2e    # real Chromium (Playwright) against the real server (11 tests)
+npm run build       # production frontend build
+```
+* `shared` (10): deterministic map/seed, collisions, movement.
+* `backend` (≈110): lobbies/matchmaking/reconnect, authoritative simulation (gathering, building rules, upgrades,
+  weapons, turrets, traps, zombies + flow-field navigation, exploders, bosses, waves, downed/revive/respawn,
+  competitive PvP/raids/elimination), over-the-wire gameplay with 2+ clients, hostile-input rejection, rate limits,
+  snapshot interest management, a 6-player socket load test (tick rate ≥ 17 Hz, snapshots ≥ 15/s per client,
+  junk spam survived) and a CPU-time test (~0.5 ms avg tick with ~140 zombies + 8 turrets).
+* SQL (10): the real migration is executed in an in-process Postgres (**PGlite**): triggers, constraints, RLS
+  (users can't write rewards/stats/inventory, can't read others' data, friend-request rules), the reward RPC
+  (idempotent, capped, service-role only) and parity of the Node reward rules with the SQL.
+* `frontend` (≈20): prediction/interpolation, client world mirror + placement preview parity.
+* e2e: menu (no console errors/broken assets/overflow), two browsers lobby→match→movement sync→refresh-resume,
+  public matchmaking, **desktop gameplay** (HUD from server state, build via UI, inspect+upgrade, zombies, shooting
+  and kills, weapon switch, inventory), **mobile** (iPhone viewport: buttons on screen, HUD fits, tap-to-place),
+  **competitive** with two browsers (separate bases, core falls → results on both → back to lobby), and
+  honest "accounts not configured" behaviour. No console errors / failed requests across all runs.
+
+## Architecture
+
+```
+shared/     code that MUST be identical on both sides
+  constants/    tile size, tick rate, player stats, mode rules
+  gameConfig/   seeded RNG, deterministic map generator, collision world, stepPlayer()
+  schemas/      zod schemas for every client->server payload
+backend/src/
+  server.js           Express (+/health) and Socket.IO, graceful shutdown
+  auth/               guest sessions + private reconnect tokens (Supabase verifier plugs in in phase 7)
+  networking/         RoomManager (lobbies/matchmaking/reconnect), socket handlers, rate limiter
+  game/               GameRoom (authoritative simulation), GameLoop (fixed 20 Hz), Player
+frontend/src/
+  core/               Game (loop), Renderer, Camera, InputManager, AssetManager (placeholder art)
+  multiplayer/        SocketClient, Interpolation, Prediction
+  ui/                 MainMenu, Lobby, HUD, Settings, dom helpers
+  entities/           client view-models
+```
+
+Phase 3–8 additions: `shared/gameConfig/{rules,buildings,weapons,zombies,waves,placement}.js` (all tunables, used
+by both sides), `backend/src/game/{BuildingSystem,Combat,ZombieSystem,WaveManager,FlowField,ResourceManager}.js`
+and `rules/{CoopRules,CompetitiveRules}.js` (mode logic is a strategy, not `if (mode)` in the room),
+`backend/src/services/` (AccountService, MemoryRepo, SupabaseRepo, rewards), `supabase/migrations/`,
+`frontend/src/{systems/ClientWorld,core/Effects,core/AudioManager,auth,ui/*}`.
+Zombies navigate with shared **flow fields** (one Dijkstra per goal, not per-zombie A*), snapshots are
+interest-managed per player, and one-shot state (buildings, nodes, waves, effects) is sent as batched reliable events.
+
+### Networking model
+* Server ticks at **20 Hz**; the client renders at display rate (rAF).
+* Clients send **intent only**: `{seq, mx, my, aim}` once per tick. The server validates it
+  with zod, queues it, and simulates with the same `stepPlayer()` the client uses.
+* The client **predicts** its own movement and **reconciles** against the `ack`ed sequence
+  number in each snapshot; remote players are **interpolated** ~100 ms in the past.
+* Snapshots are compact arrays, broadcast only to the room's Socket.IO channel.
+* The world is never sent: both sides regenerate it from the match **seed**; a checksum in
+  `match:init` lets the client detect any mismatch.
+
+### Security measures in place
+* Server-authoritative position; clients can't send positions, health, resources, etc.
+  (unknown fields are rejected by strict schemas — covered by tests).
+* **Anti speed-hack:** a per-player movement *budget* refills 1 command/tick (small burst cap),
+  so flooding inputs cannot exceed the tick rate; excess is dropped. Duplicate / out-of-order
+  sequence numbers are ignored. Per-socket token-bucket rate limits on every event.
+* Room isolation (per-room channels), one room per player, only the leader can start/change mode.
+* Room codes: 6 chars from a 32-symbol alphabet via `crypto.randomInt` (~10⁹ space);
+  public listings expose only `{code, mode, players, capacity, leader}` — no ids/tokens.
+* Reconnect tokens are 192-bit random, sent only to their owner. 16 KB socket payload cap.
+
+## Roadmap / status
+
+| Phase | Scope | Status |
+|---|---|---|
+| 1 | Architecture, Vite, Express+Socket.IO, 80×80 deterministic map, movement, camera, collisions | ✅ |
+| 2 | Rooms, private codes, public matchmaking, ready/start, multi-client sync, reconnect | ✅ |
+| 3 | Resources, building system, upgrades, shared pool | ✅ |
+| 4 | Zombies + AI, weapons, combat, waves, bosses | ✅ |
+| 5 | Co-op completion: downed/revive/respawn, results | ✅ |
+| 6 | Competitive: separate bases, raiding, elimination | ✅ |
+| 7 | Supabase auth, progression, friends, leaderboard, cosmetics | ✅ code + SQL tested · ⚠ not run against a hosted Supabase project |
+| 8 | Audio, mobile controls, performance/load tests, deployment config | ✅ · ⚠ Docker image not built here (no daemon) |
+
+## What is verified — and what is NOT
+
+Verified by automated tests in this repo: everything listed under **Tests**.
+
+**Not verified (be aware before relying on it):**
+* **Supabase in production.** The SQL, RLS and reward rules are tested on PGlite (real Postgres semantics, stubbed
+  `auth` schema/roles). `SupabaseRepo` is only tested against a fake client, and the browser sign-up/sign-in flow
+  (`frontend/src/auth/AccountClient.js`) was never run against a real project. Expect to debug config
+  (email confirmation, redirect URLs) when you connect one.
+* **Docker image / Vercel deploy** were not executed here; the backend was smoke-tested with `node backend/src/server.js` (/health OK).
+* Only **Chromium** (desktop + an iPhone-13 emulation) was tested — not real Safari/iOS or Android devices, and
+  not real mobile networks. Touch controls are verified with emulated touch events.
+* **Game balance** (wave difficulty, costs, competitive fairness) is reasonable but un-playtested by humans.
+* Load was tested with 6 scripted clients in one room, not hundreds of rooms.
+
+## Accounts, progression and cosmetics (phase 7)
+
+* Guests can always play every mode. Signed-in players (Supabase Auth) additionally get: level/XP/coins, lifetime
+  stats, match history, friends (request/accept/online presence), a leaderboard and **cosmetics unlocked by level**
+  (purely visual; the equipped colour is used for your character). Nothing is pay-to-win.
+* **Rewards are server-trusted:** the game server computes results from its own simulation and calls the
+  `apply_match_result` SQL function with the **service-role key**; that function is not executable by browsers,
+  is idempotent per (match, player) and caps XP per match. Clients have no event that can submit stats.
+* Setup: create a Supabase project, run `supabase/migrations/0001_init.sql`, set `SUPABASE_URL` +
+  `SUPABASE_SERVICE_ROLE_KEY` on the **backend** and `VITE_SUPABASE_URL` + `VITE_SUPABASE_ANON_KEY` on the **frontend**.
+  Without them the Account/Friends/Leaderboard/Stats buttons explain that accounts are not enabled.
+
+## Known limitations
+* Art is generated placeholder art (see `frontend/public/assets/README.md`); sound is synthesized with WebAudio.
+* Rooms and sessions live in server memory (single instance); a restart drops all matches.
+* Players don't collide with each other; no profanity filter; no chat; no in-game shop for real money (by design).
+* Anti-cheat is the server-authoritative model plus rate limiting/validation; there is no client integrity check.
+* Hosted reconnection resumes an active match, but account sign-in tokens are not refreshed mid-session.
+
+## Deployment
+
+**Frontend (Vercel):** import the repo, root directory = repo root (see `frontend/vercel.json`),
+set `VITE_BACKEND_URL=https://<your-backend>`.
+
+**Backend (any host with a persistent Node process and WebSocket support — Fly.io, Render,
+Railway, a VPS):** run `node backend/src/server.js` or use `backend/Dockerfile`
+(build context = repo root). Set `CORS_ORIGINS` to your frontend origin(s). Health check:
+`GET /health`. It shuts down gracefully on SIGTERM/SIGINT. Because room state is in memory,
+run a **single instance** (or sticky routing per room code) until a shared store is added.
+
+Never put `SUPABASE_SERVICE_ROLE_KEY` in the frontend or in a `VITE_*` variable.

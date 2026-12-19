@@ -1,0 +1,35 @@
+/**
+ * Token-bucket rate limiter. One instance per socket; `take(name)` returns false when the
+ * caller exceeds the configured rate for that event category.
+ */
+export class RateLimiter {
+  /** @param {Record<string,{rate:number, burst:number}>} rules  rate = tokens/sec */
+  constructor(rules, now = () => performance.now()) {
+    this.rules = rules;
+    this.now = now;
+    this.buckets = new Map();
+    this.violations = 0;
+  }
+
+  take(name) {
+    const rule = this.rules[name] ?? this.rules.default;
+    const t = this.now();
+    let b = this.buckets.get(name);
+    if (!b) this.buckets.set(name, (b = { tokens: rule.burst, last: t }));
+    b.tokens = Math.min(rule.burst, b.tokens + ((t - b.last) / 1000) * rule.rate);
+    b.last = t;
+    if (b.tokens < 1) {
+      this.violations++;
+      return false;
+    }
+    b.tokens -= 1;
+    return true;
+  }
+}
+
+export const SOCKET_RATE_RULES = {
+  'game:input': { rate: 30, burst: 12 }, // client sends 20/s; headroom for jitter, not for speed hacks
+  'lobby:list': { rate: 2, burst: 4 },
+  'game:action': { rate: 14, burst: 24 }, // build/upgrade/weapon swaps; a human cannot exceed this
+  default: { rate: 5, burst: 10 },
+};

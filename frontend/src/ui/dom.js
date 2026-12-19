@@ -1,0 +1,53 @@
+/** Tiny DOM helpers shared by the UI modules. */
+export function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'class') node.className = v;
+    else if (k === 'text') node.textContent = v;
+    else if (k === 'html') node.innerHTML = v; // only ever used with static, trusted markup
+    else if (k.startsWith('on')) node.addEventListener(k.slice(2).toLowerCase(), v);
+    else if (v === true) node.setAttribute(k, '');
+    else if (v !== false && v != null) node.setAttribute(k, v);
+  }
+  for (const c of children.flat()) if (c != null) node.append(c);
+  return node;
+}
+
+let toastHost;
+export function toast(msg, kind = 'info', ms = 3200) {
+  toastHost ??= document.body.appendChild(el('div', { id: 'toasts', 'aria-live': 'polite' }));
+  const t = el('div', { class: `toast ${kind}`, text: msg });
+  toastHost.append(t);
+  setTimeout(() => t.classList.add('out'), ms);
+  setTimeout(() => t.remove(), ms + 400);
+}
+
+/** Modal dialog. Returns {close}. */
+export function modal(title, body, { onClose } = {}) {
+  const close = () => { overlay.remove(); onClose?.(); };
+  const overlay = el('div', { class: 'overlay', onClick: (e) => e.target === overlay && close() },
+    el('div', { class: 'dialog panel', role: 'dialog', 'aria-label': title },
+      el('div', { class: 'dialog-head' }, el('h2', { text: title }), el('button', { class: 'btn small ghost', 'aria-label': 'Close', onClick: close, text: '✕' })),
+      body));
+  document.body.append(overlay);
+  return { close, overlay };
+}
+
+const ERRORS = {
+  room_not_found: 'Room not found. Check the code and try again.',
+  room_full: 'That room is full.',
+  match_in_progress: 'That match has already started.',
+  already_in_room: 'You are already in a room.',
+  not_leader: 'Only the room leader can do that.',
+  not_enough_players: 'Not enough players to start this mode.',
+  players_not_ready: 'Everyone must be ready first.',
+  rate_limited: 'Slow down a little!',
+  offline: 'You are offline. Reconnecting…',
+  timeout: 'The server did not respond.',
+  server_busy: 'The server is busy. Try again in a moment.',
+  server_unreachable: 'Cannot reach the game server.',
+  invalid_request: 'That request was not valid.',
+  invalid_auth: 'Invalid name. Use 2–16 letters, numbers, spaces, _ or -.',
+  username_required: 'Please enter a name first.',
+};
+export const errorText = (code) => ERRORS[code] ?? `Something went wrong (${code}).`;
