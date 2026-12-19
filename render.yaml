@@ -1,0 +1,17 @@
+# Render Blueprint: the game server (needs a persistent Node process + WebSockets).
+services:
+  - type: web
+    name: zombie-defense-server
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev -w shared -w backend
+    startCommand: node backend/src/server.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: HOST
+        value: 0.0.0.0
+      # Set this to your frontend's URL (e.g. https://your-app.vercel.app) once it exists.
+      - key: CORS_ORIGINS
+        value: "*"
