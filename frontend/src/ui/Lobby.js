@@ -1,49 +1,73 @@
 import { el, toast } from './dom.js';
 import { MODE_RULES } from '@zd/shared';
+import { icon } from './icons.js';
 
-/** Lobby screen: renders the authoritative room state sent by the server. */
+/** Lobby screen: renders the authoritative room state sent by the server (re-rendered on every change). */
 export class Lobby {
   constructor(root, { onReady, onStart, onLeave, onMode }) {
     this.root = root;
     this.api = { onReady, onStart, onLeave, onMode };
+    this.bg = el('div', { class: 'menu-bg lobby-bg' });
+    this.main = el('div', { class: 'menu-wrap' });
+    root.replaceChildren(this.bg, this.main);
   }
 
   render(st, myId) {
     const me = st.members.find((m) => m.id === myId);
     const isLeader = st.leaderId === myId;
     const allReady = st.members.every((m) => m.ready && m.connected);
-    const enoughPlayers = st.members.filter((m) => m.connected).length >= st.minPlayers;
+    const connected = st.members.filter((m) => m.connected).length;
+    const enoughPlayers = connected >= st.minPlayers;
+    const readyCount = st.members.filter((m) => m.ready && m.connected).length;
 
-    const copy = (text, msg) => navigator.clipboard?.writeText(text).then(() => toast(msg, 'good'), () => toast(`Copy failed — ${text}`, 'warn'));
+    const copy = async (text, msg) => {
+      try { await navigator.clipboard.writeText(text); toast(msg, 'good'); } catch { toast(`Copy this: ${text}`, 'warn', 6000); }
+    };
     const link = `${location.origin}${location.pathname}?join=${st.code}`;
+    const invite = async () => {
+      if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+        try { await navigator.share({ title: 'Zombie Defense', text: `Join my Zombie Defense room: ${st.code}`, url: link }); return; } catch (e) { if (e?.name === 'AbortError') return; }
+      }
+      copy(link, 'Invite link copied');
+    };
 
-    const modeSel = el('div', { class: 'segmented' }, ...Object.entries(MODE_RULES).map(([m, r]) => el('button', {
-      class: `seg ${st.mode === m ? 'on' : ''}`, disabled: !isLeader, onClick: () => this.api.onMode(m), text: m === 'coop' ? 'Co-op' : 'Versus', title: r.label,
+    const modeSel = el('div', { class: 'segmented', role: 'group', 'aria-label': 'Game mode' }, ...Object.entries(MODE_RULES).map(([m, r]) => el('button', {
+      class: `seg ${st.mode === m ? 'on' : ''}`, disabled: !isLeader, 'aria-pressed': String(st.mode === m), onClick: () => this.api.onMode(m), text: m === 'coop' ? 'Co-op' : 'Versus', title: r.label,
     })));
 
-    const members = st.members.map((m) => el('li', { class: `member ${m.connected ? '' : 'offline'}` },
-      el('span', { class: 'avatar', text: m.name.slice(0, 1).toUpperCase() }),
-      el('span', { class: 'mname' }, m.name, m.id === st.leaderId ? el('em', { class: 'crown', text: ' 👑 Leader' }) : null, m.id === myId ? el('em', { class: 'you', text: ' (you)' }) : null),
-      el('span', { class: `pill ${m.connected ? (m.ready ? 'good' : '') : 'bad'}`, text: !m.connected ? 'Disconnected' : m.ready ? 'Ready' : 'Not ready' })));
+    const members = st.members.map((m, i) => el('li', { class: `member ${m.connected ? '' : 'offline'}` },
+      el('span', { class: 'avatar', style: `background:${m.color || ['#ff5a5f', '#3ea6ff', '#ffc233', '#7bd957', '#c77dff', '#ff8c42'][i % 6]}`, text: m.name.slice(0, 1).toUpperCase() }),
+      el('span', { class: 'mname' }, el('span', { text: m.name }),
+        m.id === st.leaderId ? el('em', { class: 'crown', title: 'Room leader' }, icon('crown'), 'Leader') : null,
+        m.id === myId ? el('em', { class: 'you', text: '(you)' }) : null),
+      el('span', { class: `pill ${m.connected ? (m.ready ? 'good' : '') : 'bad'}`, text: !m.connected ? 'Offline' : m.ready ? 'Ready' : 'Not ready' })));
     for (let i = st.members.length; i < st.capacity; i++) members.push(el('li', { class: 'member empty' }, el('span', { class: 'avatar', text: '+' }), el('span', { class: 'mname muted', text: 'Waiting for player…' })));
 
     let startHint = '';
-    if (isLeader) startHint = !enoughPlayers ? `Need at least ${st.minPlayers} players` : !allReady ? 'Waiting for everyone to be ready' : '';
+    if (isLeader) startHint = !enoughPlayers ? `Need at least ${st.minPlayers} players` : !allReady ? 'Waiting for everyone to be ready' : 'Everyone is ready!';
 
-    this.root.replaceChildren(
-      el('div', { class: 'menu-bg' }),
-      el('div', { class: 'menu-card lobby' },
+    this.main.replaceChildren(
+      el('section', { class: 'menu-card panel lobby-card lobby', 'aria-label': 'Lobby' },
         el('div', { class: 'lobby-head' },
-          el('div', {}, el('small', { class: 'label', text: st.isPrivate ? 'PRIVATE ROOM' : 'PUBLIC ROOM' }),
-            el('div', { class: 'room-code', id: 'room-code', title: 'Click to copy', onClick: () => copy(st.code, 'Room code copied') , text: st.code })),
-          el('div', { class: 'cap pill', text: `${st.members.length}/${st.capacity} players` })),
-        el('div', { class: 'row' }, el('span', { class: 'label', text: 'Mode' }), modeSel),
+          el('div', { class: 'stack', style: 'gap:6px' },
+            el('span', { class: 'label', text: st.isPrivate ? 'Private room' : 'Public room' }),
+            el('div', { class: 'row', style: 'gap:6px' },
+              el('span', { class: 'pill info' }, icon(st.mode === 'coop' ? 'shield' : 'swords'), MODE_RULES[st.mode].label),
+              el('span', { class: 'pill cap', text: `${st.members.length}/${st.capacity} players` }))),
+          el('div', { class: 'code-box sunk' },
+            el('div', {}, el('span', { class: 'label', text: 'Room code' }),
+              el('div', { class: 'room-code', id: 'room-code', role: 'button', tabindex: '0', title: 'Copy room code', onClick: () => copy(st.code, 'Room code copied'), text: st.code })),
+            el('button', { class: 'btn small icon', 'aria-label': 'Copy room code', onClick: () => copy(st.code, 'Room code copied') }, icon('copy')))),
+        el('div', { class: 'row', style: 'justify-content:space-between' }, el('span', { class: 'label', text: isLeader ? 'Mode (you lead)' : 'Mode (leader picks)' }), modeSel),
+        el('div', { class: 'row', style: 'justify-content:space-between' },
+          el('span', { class: 'label', text: 'Players' }), el('span', { class: 'label', text: `${readyCount}/${connected} ready` })),
         el('ul', { class: 'members', id: 'members' }, members),
         el('div', { class: 'row' },
-          el('button', { class: 'btn', id: 'btn-invite', onClick: () => copy(link, 'Invite link copied'), text: '🔗 Invite Friends' }),
-          el('button', { class: 'btn danger', id: 'btn-leave', onClick: () => this.api.onLeave(), text: 'Leave Room' })),
+          el('button', { class: 'btn info', id: 'btn-invite', onClick: invite }, icon('link'), 'Invite'),
+          el('button', { class: 'btn danger', id: 'btn-leave', onClick: () => this.api.onLeave() }, icon('logout'), 'Leave')),
         isLeader
-          ? el('button', { class: 'btn primary big', id: 'btn-start', disabled: !(enoughPlayers && allReady), onClick: () => this.api.onStart() }, el('b', { text: 'START MATCH' }), startHint ? el('small', { text: startHint }) : null)
-          : el('button', { class: `btn big ${me?.ready ? '' : 'primary'}`, id: 'btn-ready', onClick: () => this.api.onReady(!me?.ready) }, el('b', { text: me?.ready ? 'Not Ready' : 'Ready!' }))));
+          ? el('button', { class: 'btn primary big block col', id: 'btn-start', disabled: !(enoughPlayers && allReady), onClick: () => this.api.onStart() }, el('span', { text: 'START MATCH' }), el('small', { text: startHint }))
+          : el('button', { class: `btn big block col ${me?.ready ? '' : 'primary'}`, id: 'btn-ready', 'aria-pressed': String(!!me?.ready), onClick: () => this.api.onReady(!me?.ready) },
+            el('span', { text: me?.ready ? 'Not Ready' : 'Ready!' }), el('small', { text: me?.ready ? 'Waiting for the leader to start' : 'Tap when you are set' }))));
   }
 }

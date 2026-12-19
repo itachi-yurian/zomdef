@@ -1,27 +1,128 @@
-/* Phones / small screens / landscape */
-@media (max-width: 520px) {
-  .menu-card { padding: 16px 14px; gap: 12px; border-radius: 18px; }
-  .logo h1 { font-size: 30px; } .logo-mark { width: 58px; height: 58px; }
-  .play-grid { grid-template-columns: 1fr; }
-  .room-code { font-size: 32px; }
+/* ==========================================================================================
+   TOUCH LAYOUT — designed for thumbs, not a shrunken desktop.
+   Applied when the game screen has .touch (set from `pointer: coarse` or the first real touch).
+     ┌───────────────────────────────────────┐
+     │ [player+res]     [wave]     [map][≡] │  ← compact top bar, inside the safe area
+     │                                       │
+     │              ( countdown )            │
+     │                                       │
+     │           [ammo]  [hotbar]            │  ← portrait: above the thumbs; landscape: between them
+     │ (move stick)              (bag) (build)│
+     │                         (use)          │
+     │                      (reload) (ATTACK) │  ← attack is also the aim stick
+     └───────────────────────────────────────┘
+   ========================================================================================== */
+.touch { --stick: 136px; --stick-pad: 18px; --cluster-w: 204px; --hotbar-bottom: 214px; --slot: 44px; }
+.touch #game-canvas { cursor: default; }
+
+/* ---- top bar ---- */
+.touch .hud-left { width: 172px; gap: 6px; left: calc(8px + var(--safe-l)); top: calc(8px + var(--safe-t)); }
+.touch .hud-card { padding: 6px 10px 6px 6px; gap: 8px; border-radius: var(--r); }
+.touch .swatch { width: 34px; height: 34px; }
+.touch .lvl { min-width: 19px; height: 19px; font-size: 11px; right: -5px; bottom: -5px; }
+.touch .hud-name { font-size: 12px; }
+.touch .bar.hp { height: 14px; }
+.touch .hp-row .i { width: 15px; height: 15px; }
+.touch .hud-res { gap: 3px 8px; padding: 6px 10px; border-radius: var(--r); }
+.touch .chip { font-size: 14px; gap: 4px; } .touch .chip .i { width: 17px; height: 17px; }
+.touch .hud-res .cap { display: none; }
+.touch .hud-top { top: calc(8px + var(--safe-t)); }
+.touch .hud-wave { min-width: 0; padding: 6px 10px 7px; gap: 4px; border-radius: var(--r); }
+.touch .w-title { font-size: 15px; } .touch .w-row .i { width: 18px; height: 18px; } .touch .w-sub { font-size: 12px; }
+.touch .w-comp { font-size: 12px; gap: 2px 8px; } .touch .zc .i { width: 15px; height: 15px; }
+.touch .hud-tr { right: calc(8px + var(--safe-r)); top: calc(8px + var(--safe-t)); gap: 6px; }
+.touch .minimap-wrap { padding: 4px; border-radius: var(--r); }
+.touch .minimap { width: 96px; height: 96px; border-radius: 8px; }
+.touch #btn-pause { width: var(--tap-sm); min-height: var(--tap-sm); }
+.touch .banner { top: calc(96px + var(--safe-t)); }
+
+/* ---- movement stick ---- */
+#joystick { position: fixed; z-index: 3; width: var(--stick, 136px); height: var(--stick, 136px); margin: calc(var(--stick, 136px) / -2) 0 0 calc(var(--stick, 136px) / -2); border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, rgba(18, 26, 38, 0.18) 40%, rgba(18, 26, 38, 0.42)); border: 3px solid rgba(255, 255, 255, 0.55); box-shadow: inset 0 0 0 6px rgba(255, 255, 255, 0.06); transition: opacity var(--t); }
+#joystick .knob { position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; margin: -29px 0 0 -29px; border-radius: 50%; background: radial-gradient(circle at 50% 35%, #fff, #d8e1ea); border: var(--bw) solid var(--ink); box-shadow: 0 3px 0 rgba(0, 0, 0, 0.35); }
+#joystick.fixed:not(.active) { left: calc(var(--stick-pad) + var(--safe-l) + var(--stick) / 2) !important; top: calc(100% - var(--stick-pad) - var(--safe-b) - var(--stick) / 2) !important; opacity: 0.75; }
+#joystick.active { opacity: 1; }
+
+/* ---- action cluster (bottom-right, every button within thumb reach) ---- */
+.touch .action-btns { display: block; width: var(--cluster-w); height: 190px; right: calc(10px + var(--safe-r)); bottom: calc(10px + var(--safe-b)); }
+.touch .action-btns .abtn { position: absolute; width: 56px; height: 56px; }
+.touch #btn-attack { width: 94px; height: 94px; right: 0; bottom: 0; }
+.touch #btn-reload { right: 108px; bottom: 0; }
+.touch #btn-use { right: 92px; bottom: 76px; }
+.touch #btn-build { right: 14px; bottom: 112px; width: 54px; height: 54px; }
+.touch #btn-bag { right: 146px; bottom: 132px; width: 52px; height: 52px; }
+
+/* ---- hotbar: portrait sits above the thumbs ---- */
+.touch .hud-bottom { bottom: calc(var(--hotbar-bottom) + var(--safe-b)); gap: 4px; max-width: calc(100vw - 16px - var(--safe-l) - var(--safe-r)); }
+.touch .hotbar { padding: 4px; gap: 4px; border-radius: var(--r); }
+.touch .slot { width: var(--slot); height: var(--slot); border-radius: 10px; }
+.touch .slot .i { width: 28px; height: 28px; }
+.touch .slot .k { display: none; }
+.touch .slot.sel { transform: translateY(-3px); }
+.touch .ammo { font-size: 12px; padding: 2px 10px; } .touch .ammo .a-count { font-size: 15px; }
+
+/* ---- build mode on touch: Rotate / Cancel / Place replace the hotbar ---- */
+.touch #hud.building .hud-bottom { display: none; }
+.touch .place-bar { bottom: calc(var(--hotbar-bottom) + var(--safe-b)); padding: 6px; gap: 6px; }
+.touch .place-bar .btn { min-width: 0; padding: 8px 14px; min-height: 52px; }
+.touch #hud.building .place-info { bottom: calc(var(--hotbar-bottom) + 72px + var(--safe-b)); font-size: 12px; }
+
+/* ---- sheets become real bottom sheets ---- */
+.touch .sheet, .touch .inspect { left: 0; right: 0; bottom: 0; transform: none; width: 100%; max-height: min(72dvh, 560px); border-radius: var(--r-xl) var(--r-xl) 0 0; border-bottom: 0; padding-bottom: var(--safe-b); animation: sheet-up var(--t-slow) var(--ease-out); }
+.touch .sheet-body { padding: 0 calc(12px + var(--safe-r)) 14px calc(12px + var(--safe-l)); }
+.touch .sheet-head::before { content: ""; position: absolute; left: 50%; top: 6px; width: 40px; height: 4px; margin-left: -20px; border-radius: 2px; background: var(--line-2); }
+.touch .sheet-head { position: relative; padding-top: 16px; }
+.touch .cards { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
+.touch .card { min-height: 120px; }
+.touch .inspect { padding-bottom: calc(14px + var(--safe-b)); }
+.touch .tab { min-height: var(--tap-sm); }
+
+/* ---- centre messages ---- */
+.touch .alert { font-size: 20px; padding: 8px 16px; top: 30%; }
+.touch .countdown { top: 38%; }
+.touch .cd-num { font-size: 76px; } .touch .countdown.final .cd-num { font-size: 96px; }
+.touch .state-overlay h2 { font-size: 34px; } .touch .state-overlay p { font-size: 13px; }
+
+/* ---- narrow portrait phones: no room for a centre column, so the wave panel joins the left
+   stack (moved there by HUD.layout()) and the menu button tucks under the minimap ---- */
+.touch .hud-left > .hud-wave { width: 100%; }
+.touch .hud-left > .hud-wave .w-comp { display: none; }
+@media (max-width: 599px) and (orientation: portrait) {
+  .touch .hud-left { width: 150px; }
+  .touch .hud-tr { flex-direction: column; align-items: flex-end; }
+  .touch #btn-pause { order: 2; }
 }
-@media (max-height: 560px) {
-  .minimap { width: 96px; height: 96px; }
-  .hud-tl { min-width: 160px; padding: 5px 8px 5px 5px; } .hud-tl .swatch { width: 30px; height: 30px; }
-  .hud-tc { font-size: 11px; padding: 3px 8px; } .hud-res { padding: 3px 8px; } .hud-wave .w-comp { display: none; }
-  .sheet, .inspect { max-height: 60vh; bottom: calc(70px + var(--safe-b)); }
-  .menu-card { padding: 12px; gap: 8px; } .logo-mark { display: none; }
+@media (max-width: 374px) {
+  .touch { --stick: 116px; --stick-pad: 10px; --slot: 42px; --cluster-w: 176px; --hotbar-bottom: 196px; }
+  .touch .hud-left { width: 136px; }
+  .touch .minimap { width: 78px; height: 78px; }
+  .touch .action-btns { transform: scale(0.86); transform-origin: bottom right; }
+  .touch .chip { font-size: 12px; } .touch .chip .i { width: 15px; height: 15px; }
 }
-/* Narrow portrait phones: stack the info panels on the left, shrink the minimap. */
-@media (max-width: 560px) {
-  .minimap { width: 104px; height: 104px; }
-  .hud-left { max-width: 168px; gap: 5px; }
-  .hud-tl { min-width: 0; width: 168px; }
-  .hud-tc .mode-label { display: none; }
-  .hud-res { padding: 4px 8px; } .hud-wave { padding: 4px 8px 6px; }
-  .alert { font-size: 17px; padding: 8px 14px; top: 26%; }
+
+/* ---- landscape phones: wide and short ---- */
+@media (orientation: landscape) and (max-height: 540px) {
+  .touch { --stick: 124px; --hotbar-bottom: 10px; --slot: 42px; }
+  .touch .hud-left { width: 164px; }
+  .touch .hud-top { left: 50%; right: auto; transform: translateX(-50%); }
+  .touch .hud-top .hud-tc, .touch .w-comp { display: none; }
+  .touch .minimap { width: 84px; height: 84px; }
+  .touch .hud-bottom { max-width: calc(100vw - var(--stick) - var(--cluster-w) - 48px - var(--safe-l) - var(--safe-r)); }
+  .touch .action-btns { height: 170px; transform: scale(0.92); transform-origin: bottom right; }
+  .touch .place-bar { bottom: calc(10px + var(--safe-b)); }
+  .touch #hud.building .place-info { bottom: calc(80px + var(--safe-b)); }
+  .touch .sheet, .touch .inspect { left: 50%; right: auto; transform: translateX(-50%); width: min(640px, calc(100vw - 24px - var(--safe-l) - var(--safe-r))); max-height: calc(100dvh - 24px - var(--safe-t)); animation: sheet-in var(--t-slow) var(--ease-out); }
+  .touch .countdown { top: 40%; } .touch .cd-num { font-size: 64px; } .touch .countdown.final .cd-num { font-size: 80px; }
+  .touch .alert { top: 26%; }
 }
-@media (min-width: 561px) {
-  .hud-tc { position: fixed; left: 50%; top: calc(10px + var(--safe-t)); transform: translateX(-50%); }
+@media (orientation: landscape) and (max-height: 400px) {
+  .touch .hud-left { width: 150px; }
+  .touch .hud-res { padding: 4px 8px; } .touch .chip { font-size: 13px; }
 }
-@media (pointer: coarse) { .btn { min-height: 52px; } #btn-pause { min-height: 44px; } #game-canvas { cursor: default; } }
+
+/* very wide desktop-like touch devices (tablets) get a bit more breathing room */
+@media (min-width: 900px) and (min-height: 600px) {
+  .touch { --stick: 150px; --stick-pad: 28px; --slot: 50px; }
+  .touch .minimap { width: 120px; height: 120px; }
+  .touch .hud-left { width: 210px; }
+}

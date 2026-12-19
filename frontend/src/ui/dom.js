@@ -1,3 +1,5 @@
+import { icon } from './icons.js';
+
 /** Tiny DOM helpers shared by the UI modules. */
 export function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -14,22 +16,29 @@ export function el(tag, props = {}, ...children) {
 }
 
 let toastHost;
-export function toast(msg, kind = 'info', ms = 3200) {
+export function toast(msg, kind = 'info', ms = 3200, action = null) {
   toastHost ??= document.body.appendChild(el('div', { id: 'toasts', 'aria-live': 'polite' }));
-  const t = el('div', { class: `toast ${kind}`, text: msg });
+  const t = el('div', { class: `toast ${kind}` }, el('span', { text: msg }),
+    action ? el('button', { class: 'btn small accent', onClick: action.onClick, text: action.label }) : null);
   toastHost.append(t);
   setTimeout(() => t.classList.add('out'), ms);
   setTimeout(() => t.remove(), ms + 400);
 }
 
 /** Modal dialog. Returns {close}. */
-export function modal(title, body, { onClose } = {}) {
-  const close = () => { overlay.remove(); onClose?.(); };
+export function modal(title, body, { onClose, wide = false, head = null, bodyClass = '' } = {}) {
+  let closed = false;
+  const close = () => { if (closed) return; closed = true; overlay.remove(); document.removeEventListener('keydown', onKey); onClose?.(); };
+  const onKey = (e) => { if (e.key === 'Escape' && overlay.isConnected && overlay === document.querySelector('body > .overlay:last-of-type')) { e.stopPropagation(); close(); } };
   const overlay = el('div', { class: 'overlay', onClick: (e) => e.target === overlay && close() },
-    el('div', { class: 'dialog panel', role: 'dialog', 'aria-label': title },
-      el('div', { class: 'dialog-head' }, el('h2', { text: title }), el('button', { class: 'btn small ghost', 'aria-label': 'Close', onClick: close, text: '✕' })),
-      body));
+    el('div', { class: `dialog panel${wide ? ' wide' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+      el('div', { class: 'dialog-head' }, el('h2', { text: title }),
+        el('button', { class: 'btn small icon ghost', 'aria-label': 'Close', onClick: close }, icon('close'))),
+      head,
+      el('div', { class: `dialog-body ${bodyClass}` }, body)));
   document.body.append(overlay);
+  document.addEventListener('keydown', onKey);
+  overlay.querySelector('.dialog-head .btn').focus({ preventScroll: true });
   return { close, overlay };
 }
 

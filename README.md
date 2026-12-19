@@ -15,7 +15,7 @@ npm install
 npm run dev:backend      # game server on :3001
 npm run dev:frontend     # Vite on :5173  (open it in two tabs to see multiplayer)
 ```
-Open <http://localhost:5173>, type a name, press **Cooperative** (quick match) or create a
+Open <http://localhost:5173>, type a name, pick **Co-op** or **Versus** and press **PLAY** (quick match), or create a
 private room and share the code / invite link (the client talks to `<current host>:3001`
 unless `VITE_BACKEND_URL` is set, so LAN / phone testing works with `--host`).
 
@@ -27,6 +27,10 @@ unless `VITE_BACKEND_URL` is set, so LAN / phone testing works with `--host`).
 * **Competitive (2–6):** every player has their own base, resources and wave stream. Zombies *and*
   players can attack bases (PvP / raiding). Nobody may build inside another player's spawn zone.
   You are eliminated when your Core falls or you die; the last survivor wins.
+* **Farming tools:** everyone starts with an **axe** (fast wood from trees) and a **pickaxe** (stone and iron
+  from rocks/ore). Any melee weapon still gathers, just much more slowly. Both can also hit zombies in a pinch.
+* **Wave countdown:** the HUD always shows the time to the next wave; the last 10 seconds become a big
+  on-screen countdown with ticks ("BOSS WAVE" before boss waves).
 * **Loop:** gather wood/stone/iron with melee (trees, rocks, iron ore) → open loot chests → build walls,
   gates, traps, turrets, generators (gold), storage (cap), crafting station (buy weapons/ammo), repair station →
   survive. Waves: runners from wave 6, brutes 11, exploders 16, a boss at 20 and every 10th wave (three boss variants).
@@ -34,19 +38,19 @@ unless `VITE_BACKEND_URL` is set, so LAN / phone testing works with `--host`).
 
 | | PC | Mobile |
 |---|---|---|
-| Move / aim | WASD / mouse | left-half joystick / right-half drag (auto-aim at the nearest zombie while Attack is held) |
-| Attack | hold left mouse or Space | **Attack** button (hold) |
-| Weapons | 1–6, bag (I / Tab) | hotbar, **Bag** button |
+| Move / aim | WASD / mouse | joystick bottom-left (fixed or floating, Settings → Controls) / right-half drag |
+| Attack | hold left mouse or Space | **Attack** button: hold to fire with aim assist, or drag it to aim like a second stick |
+| Weapons / tools | 1–8, bag (I / Tab) | hotbar, **Bag** button |
 | Reload / Use | R / E | **Reload** / **Use** (hold to revive) |
 | Build | B, click to place (drag for walls), R rotate, right-click cancel | **Build** → pick → tap map → **Place** / Cancel |
 | Inspect building | right-click | tap it |
-| Menu | Esc | ☰ Menu |
+| Menu | Esc | Menu button (top right) |
 
 ## Tests
 
 ```bash
-npm test            # unit + Socket.IO integration + SQL tests   (140 tests)
-npm run test:e2e    # real Chromium (Playwright) against the real server (11 tests)
+npm test            # unit + Socket.IO integration + SQL tests   (142 tests)
+npm run test:e2e    # real Chromium (Playwright) against the real server (24 tests)
 npm run build       # production frontend build
 ```
 * `shared` (10): deterministic map/seed, collisions, movement.
@@ -64,6 +68,11 @@ npm run build       # production frontend build
   and kills, weapon switch, inventory), **mobile** (iPhone viewport: buttons on screen, HUD fits, tap-to-place),
   **competitive** with two browsers (separate bases, core falls → results on both → back to lobby), and
   honest "accounts not configured" behaviour. No console errors / failed requests across all runs.
+* e2e (PWA + mobile, on a real production build): manifest fields and every icon's real pixel size, service
+  worker registration, the cache holds only same-origin app files (never Socket.IO/auth), the menu still loads
+  offline, Settings → Application on desktop Chromium / iPhone Safari UA / a simulated `beforeinstallprompt`;
+  menu → lobby → match at 320×568, 360×640, 375×667, 390×844, 414×896, 430×932, 844×390 and 667×375 with no
+  horizontal scroll and every HUD button on screen and ≥ 40 px; the pre-wave countdown ticks down and hides.
 
 ## Architecture
 
@@ -136,10 +145,28 @@ Verified by automated tests in this repo: everything listed under **Tests**.
   (`frontend/src/auth/AccountClient.js`) was never run against a real project. Expect to debug config
   (email confirmation, redirect URLs) when you connect one.
 * **Docker image / Vercel deploy** were not executed here; the backend was smoke-tested with `node backend/src/server.js` (/health OK).
-* Only **Chromium** (desktop + an iPhone-13 emulation) was tested — not real Safari/iOS or Android devices, and
-  not real mobile networks. Touch controls are verified with emulated touch events.
+* Only **Chromium** (desktop + phone emulation) was tested — not real Safari/iOS or Android devices, and
+  not real mobile networks. Touch controls are verified with emulated touch events. **Installing the app on a
+  real Android phone or iPhone has not been tried**; the install button and iOS steps are tested with simulated
+  browser events and user agents only.
 * **Game balance** (wave difficulty, costs, competitive fairness) is reasonable but un-playtested by humans.
 * Load was tested with 6 scripted clients in one room, not hundreds of rooms.
+
+## Install as an app (PWA)
+
+The game is an installable Progressive Web App (`frontend/public/manifest.webmanifest`, icons in
+`frontend/public/icons/`, service worker generated at build time from `frontend/src/pwa/sw-template.js`).
+
+* **Android (Chrome, Edge, Samsung Internet):** Settings → Application shows an **Install** button when the
+  browser offers installation (`beforeinstallprompt`); otherwise it explains the browser-menu route.
+* **iPhone / iPad (Safari):** there is no install API on iOS, so no button is faked. Settings → Application shows
+  the steps: Share → **Add to Home Screen** → Add.
+* **Already installed:** it says so ("You're playing the installed version").
+* **Service worker:** caches only the app shell (HTML, JS, CSS, fonts, icons) from the same origin.
+  Pages are network-first (so deploys show up), hashed assets cache-first. The game server, Socket.IO and
+  Supabase are never cached. Without a connection the menu still opens and says that multiplayer needs internet.
+  A new version shows a "Reload" toast instead of swapping code during a match. It only registers on HTTPS
+  production builds, never in `npm run dev`.
 
 ## Accounts, progression and cosmetics (phase 7)
 

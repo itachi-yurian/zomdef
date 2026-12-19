@@ -5,9 +5,11 @@ export class Effects {
   constructor() {
     this.list = [];
     this.pool = [];
+    this.low = false; // Low graphics: skip purely decorative particles (numbers and warning rings stay)
   }
 
   add(kind, x, y, ttl, data = null) {
+    if (this.low && (kind === 'spark' || kind === 'flash' || (kind === 'disc' && ttl < 0.5))) return null;
     const e = this.pool.pop() ?? {};
     e.kind = kind; e.x = x; e.y = y; e.age = 0; e.ttl = ttl; e.data = data;
     this.list.push(e);

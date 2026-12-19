@@ -1,7 +1,36 @@
 import { defineConfig } from 'vite';
+import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+
+const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
+
+/**
+ * Builds dist/sw.js from src/pwa/sw-template.js with the exact list of emitted files to precache
+ * and a content hash as the cache version — no PWA plugin dependency needed.
+ */
+function serviceWorker() {
+  return {
+    name: 'zd-service-worker',
+    apply: 'build',
+    generateBundle(_opts, bundle) {
+      const files = Object.keys(bundle).filter((f) => !f.endsWith('.map') && !f.endsWith('.woff') && f !== 'sw.js'); // woff2 only: every PWA-capable browser supports it
+      const statics = ['offline.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
+      const list = ['/', '/index.html', ...[...new Set([...files, ...statics])].map((f) => `/${f}`)];
+      const h = createHash('sha1').update(list.join('|'));
+      for (const c of Object.values(bundle)) h.update(c.type === 'chunk' ? c.code : c.source);
+      const version = h.digest('hex').slice(0, 10);
+      const tpl = readFileSync(fileURLToPath(new URL('./src/pwa/sw-template.js', import.meta.url)), 'utf8');
+      this.emitFile({ type: 'asset', fileName: 'sw.js', source: tpl.replace('__VERSION__', version).replace('__PRECACHE__', JSON.stringify(list)) });
+    },
+  };
+}
 
 // VITE_BACKEND_URL (build-time) points the client at the game server in production.
 export default defineConfig({
   server: { port: 5173, strictPort: false },
-  build: { target: 'es2022', sourcemap: true, chunkSizeWarningLimit: 700 },
+  define: { __APP_VERSION__: JSON.stringify(pkg.version) },
+  // Source maps are not shipped to players (the deploy skips them); keep them for local debugging builds only.
+  build: { target: 'es2022', sourcemap: process.env.SOURCEMAP === '1', chunkSizeWarningLimit: 700 },
+  plugins: [serviceWorker()],
 });

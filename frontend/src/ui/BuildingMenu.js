@@ -1,15 +1,47 @@
-import { BUILDINGS, BUILD_ORDER, CATEGORIES, MAX_BUILDING_LEVEL, upgradeCost, repairCost, refundOf, turretStats } from '@zd/shared';
+import { BUILDINGS, BUILD_ORDER, CATEGORIES, MAX_BUILDING_LEVEL, upgradeCost, repairCost, refundOf, turretStats, buildingSize } from '@zd/shared';
 import { el } from './dom.js';
-import { costParts, costText, canPay } from './format.js';
+import { icon } from './icons.js';
+import { canPay, costNodes as costNodesRaw } from './format.js';
 
-const costNodes = (res, cost) => costParts(res, cost).map((c) => el('span', { class: `cost${c.short ? ' short' : ''}`, text: `${c.icon}${c.n}` }));
+const costNodes = (res, cost) => costNodesRaw(res, cost, el, icon);
+const RICH = { wood: 1e9, stone: 1e9, iron: 1e9, gold: 1e9 }; // refunds are never "unaffordable"
+const CAT_ICON = { defense: 'shield', offense: 'crosshair', utility: 'wrench' };
+const DESC = {
+  wood_wall: 'Cheap barrier', stone_wall: 'Sturdy barrier', metal_wall: 'Toughest barrier',
+  wood_gate: 'Wall you can open', reinforced_gate: 'Armoured gate',
+  spike_trap: 'Hurts zombies that step on it', electric_trap: 'Shocks and slows · needs a Generator',
+  basic_turret: 'Auto-shoots nearby zombies', machine_gun_turret: 'Very fast fire', sniper_turret: 'Huge range and damage', flame_turret: 'Burns crowds up close',
+  generator: 'Makes gold · powers traps', storage: 'Raises resource cap', crafting_station: 'Buy weapons & ammo', repair_station: 'Heals nearby buildings',
+};
+
+/** Building sprites from the game's own AssetManager, turned into card thumbnails once per type. */
+const thumbs = new Map();
+export function buildingThumb(assets, type) {
+  if (!assets) return null;
+  if (!thumbs.has(type)) {
+    try {
+      const [w, h] = buildingSize(type, 0);
+      thumbs.set(type, assets.getBuilding(type, 1, w, h, false).canvas.toDataURL());
+    } catch { thumbs.set(type, null); }
+  }
+  return thumbs.get(type);
+}
+
+function statLine(t, d, lv = 0) {
+  if (d.turret) return `${d.turret.damage[lv]} dmg · range ${d.turret.range[lv]}`;
+  if (d.trap) return `${d.trap.damage[lv]} dmg per hit`;
+  if (d.generator) return `+${d.generator.gold[lv]} gold / ${d.generator.every}s`;
+  if (d.repairer) return `heals ${d.repairer.hps[lv]} HP/s`;
+  return `${d.hp[lv]} HP · ${d.size[0]}×${d.size[1]}`;
+}
 
 /** Bottom sheet listing everything that can be built. Picking an item starts build mode. */
 export class BuildMenu {
-  constructor(layer, { onPick }) {
+  constructor(layer, { onPick, assets }) {
     this.onPick = onPick;
+    this.assets = assets;
     this.cat = CATEGORIES[0][0];
-    this.sheet = el('div', { class: 'sheet build-sheet panel', id: 'build-menu', hidden: true });
+    this.sheet = el('div', { class: 'sheet build-sheet panel glass', id: 'build-menu', hidden: true, role: 'dialog', 'aria-label': 'Build' });
     layer.append(this.sheet);
     this._key = '';
     this.res = {};
@@ -27,33 +59,31 @@ export class BuildMenu {
   }
 
   _render() {
-    const tabs = el('div', { class: 'tabs' }, CATEGORIES.map(([id, label]) =>
-      el('button', { class: `tab${id === this.cat ? ' on' : ''}`, onClick: () => { this.cat = id; this._render(); }, text: label })));
+    const tabs = el('div', { class: 'tabs', role: 'tablist' }, CATEGORIES.map(([id, label]) =>
+      el('button', { class: `tab${id === this.cat ? ' on' : ''}`, role: 'tab', 'aria-selected': String(id === this.cat), onClick: () => { this.cat = id; this._render(); } }, icon(CAT_ICON[id] ?? 'hammer'), label)));
     const grid = el('div', { class: 'cards' }, BUILD_ORDER.filter((t) => BUILDINGS[t].category === this.cat).map((t) => {
       const d = BUILDINGS[t];
       const ok = canPay(this.res, d.build);
-      let info = `${d.size[0]}×${d.size[1]} · ${d.hp[0]} HP`;
-      if (d.turret) info = `${d.turret.damage[0]} dmg · range ${d.turret.range[0]}`;
-      if (d.trap) info = `${d.trap.damage[0]} dmg/hit${d.needsPower ? ' · needs Generator' : ''}`;
-      if (d.generator) info = `+${d.generator.gold[0]} gold / ${d.generator.every}s`;
-      if (d.repairer) info = `heals ${d.repairer.hps[0]} HP/s nearby`;
-      if (t === 'crafting_station') info = 'Buy weapons & ammo';
-      if (t === 'storage') info = 'Raises resource cap';
-      return el('button', { class: `card${ok ? '' : ' poor'}`, 'data-type': t, onClick: () => this.onPick(t) },
-        el('span', { class: 'ico', text: d.icon }), el('b', { text: d.name }), el('small', { text: info }),
+      const src = buildingThumb(this.assets, t);
+      return el('button', { class: `card${ok ? '' : ' poor'}`, 'data-type': t, title: DESC[t] ?? d.name, onClick: () => this.onPick(t) },
+        d.needsPower ? el('span', { class: 'tag', text: 'POWER' }) : null,
+        src ? el('img', { class: 'thumb', src, alt: '' }) : icon('hammer'),
+        el('b', { text: d.name }), el('small', { text: DESC[t] ?? '' }), el('small', { text: statLine(t, d) }),
         el('span', { class: 'costs' }, costNodes(this.res, d.build)));
     }));
     this.sheet.replaceChildren(
-      el('div', { class: 'sheet-head' }, el('h3', { text: 'Build' }), el('button', { class: 'btn small ghost', 'aria-label': 'Close', onClick: () => this.hide(), text: '✕' })),
-      tabs, grid, el('p', { class: 'hint', text: 'Pick an item, then tap/click the map to place it. Green = valid, red = blocked.' }));
+      el('div', { class: 'sheet-head' }, el('h3', {}, icon('hammer'), 'Build'), el('button', { class: 'btn small icon ghost', 'aria-label': 'Close', onClick: () => this.hide() }, icon('close'))),
+      el('div', { class: 'sheet-body' }, tabs, grid,
+        el('p', { class: 'hint', text: 'Pick a structure, then place it on the map. Green = valid spot, red = blocked. Dimmed cards cost more than you have.' })));
   }
 }
 
 /** Panel for a selected building: stats + upgrade / repair / demolish / gate. */
 export class InspectPanel {
-  constructor(layer, { onAction }) {
+  constructor(layer, { onAction, assets }) {
     this.onAction = onAction;
-    this.node = el('div', { class: 'inspect panel', id: 'inspect', hidden: true });
+    this.assets = assets;
+    this.node = el('div', { class: 'inspect panel glass', id: 'inspect', hidden: true, role: 'dialog', 'aria-label': 'Building' });
     layer.append(this.node);
     this.b = null;
     this._key = '';
@@ -75,26 +105,27 @@ export class InspectPanel {
     const refund = refundOf(b.type, b.lv);
     const stats = [];
     if (d.turret) { const s = turretStats(b.type, b.lv); stats.push(`${s.damage} dmg`, `${(1 / s.interval).toFixed(1)} shots/s`, `range ${s.range}`); }
-    if (d.trap) stats.push(`${d.trap.damage[b.lv - 1]} dmg/hit`);
-    if (d.generator) stats.push(`+${d.generator.gold[b.lv - 1]} gold / ${d.generator.every}s`);
-    if (d.repairer) stats.push(`heals ${d.repairer.hps[b.lv - 1]} HP/s`);
-    const act = (label, cls, fn, enabled, sub) =>
-      el('button', { class: `btn small ${cls}`, disabled: !enabled, onClick: fn }, label, sub ? el('small', { text: ` ${sub}` }) : null);
+    else stats.push(statLine(b.type, d, b.lv - 1));
+    if (!['core'].includes(b.type) && b.lv < MAX_BUILDING_LEVEL) stats.push(`next: ${statLine(b.type, d, b.lv)}`);
+    const act = (ic, label, cls, fn, enabled, cost, prefix = '') =>
+      el('button', { class: `btn small ${cls}`, disabled: !enabled, onClick: fn }, el('span', { class: 'row', style: 'gap:4px;flex-wrap:nowrap' }, icon(ic), label),
+        cost ? el('small', {}, prefix, ...costNodes(prefix ? RICH : res, cost)) : null);
     const isCore = b.type === 'core';
     const rows = [];
     if (canManage) {
-      if (d.gate) rows.push(act(b.open ? '🚪 Close' : '🚪 Open', '', () => this.onAction('gate', b.id), true));
-      if (!isCore && b.lv < MAX_BUILDING_LEVEL) rows.push(act(`⬆ Upgrade`, 'primary', () => this.onAction('upgrade', b.id), canPay(res, up), costText(up)));
+      if (d.gate) rows.push(act('door', b.open ? 'Close' : 'Open', '', () => this.onAction('gate', b.id), true));
+      if (!isCore && b.lv < MAX_BUILDING_LEVEL) rows.push(act('up', 'Upgrade', 'primary', () => this.onAction('upgrade', b.id), canPay(res, up), up));
       if (!isCore && b.lv >= MAX_BUILDING_LEVEL) rows.push(el('span', { class: 'maxed', text: 'Max level' }));
-      if (rep) rows.push(act('🔧 Repair', '', () => this.onAction('repair', b.id), canPay(res, rep), costText(rep)));
-      if (!isCore) rows.push(act('🗑 Demolish', 'danger', () => this.onAction('demolish', b.id), true, `+${costText(refund)}`));
-    } else rows.push(el('span', { class: 'maxed', text: isCore ? 'Protect the core!' : "Not yours" }));
+      if (rep) rows.push(act('wrench', 'Repair', 'success', () => this.onAction('repair', b.id), canPay(res, rep), rep));
+      if (!isCore) rows.push(act('trash', 'Demolish', 'danger', () => this.onAction('demolish', b.id), true, refund, '+'));
+    } else rows.push(el('span', { class: 'maxed', text: isCore ? 'Protect the core — if it falls, the team loses!' : 'Not yours' }));
+    const src = buildingThumb(this.assets, b.type);
     this.node.replaceChildren(
       el('div', { class: 'sheet-head' },
-        el('h3', { text: `${d.icon} ${d.name}${isCore ? '' : ` · Lv ${b.lv}`}` }),
-        el('button', { class: 'btn small ghost', 'aria-label': 'Close', onClick: () => this.hide(), text: '✕' })),
+        el('h3', {}, src ? el('img', { class: 'thumb', src, alt: '', style: 'width:32px;height:32px;object-fit:contain' }) : null, `${d.name}`, isCore ? null : el('span', { class: 'pill warn', text: `Lv ${b.lv}` })),
+        el('button', { class: 'btn small icon ghost', 'aria-label': 'Close', onClick: () => this.hide() }, icon('close'))),
       el('div', { class: 'bar hp' }, el('i', { style: `width:${Math.max(0, (b.hp / b.mx) * 100)}%` }), el('span', { text: `${b.hp} / ${b.mx}` })),
-      ...(stats.length ? [el('p', { class: 'stats', text: stats.join(' · ') })] : []),
+      el('p', { class: 'stats', text: stats.join(' · ') }),
       el('div', { class: 'row' }, rows));
   }
 }

@@ -1,11 +1,12 @@
 /**
  * Keyboard + mouse + touch input. Produces *intent* only (movement vector, aim angle).
  *  - PC:     WASD / arrows, mouse aim, wheel zoom
- *  - Mobile: floating virtual joystick on the left half, aim-drag on the right half
+ *  - Mobile: virtual joystick on the left half (fixed bottom-left base, or floating where the thumb lands),
+ *            aim-drag on the right half; the HUD's Attack button doubles as an aim stick (see HUD)
  * Pointer events are used so that multi-touch (move with one thumb, aim with another) works.
  */
 export class InputManager {
-  constructor(target, { joystickEl, knobEl, onZoom, onEscape, onKey, onPointer, onTap }) {
+  constructor(target, { joystickEl, knobEl, onZoom, onEscape, onKey, onPointer, onTap, onTouchMode, settings = {} }) {
     this.target = target;
     this.keys = new Set();
     this.mouse = { x: 0, y: 0, active: false };
@@ -21,6 +22,9 @@ export class InputManager {
     this.onTap = onTap; // touch tap without drag: (x, y)
     this.mouse.down = false;
     this.maxRadius = 56;
+    this.settings = settings;
+    this.onTouchMode = onTouchMode;
+    this.aimStick = null; // angle from the Attack button's aim stick (touch), or null
     this._bind();
   }
 
@@ -35,7 +39,7 @@ export class InputManager {
         if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
       },
       ku: (e) => this.keys.delete(e.code),
-      blur: () => { this.keys.clear(); this.mouse.down = false; this._releaseStick(); },
+      blur: () => { this.keys.clear(); this.mouse.down = false; this.aimStick = null; this._releaseStick(); },
       wheel: (e) => { e.preventDefault(); this.onZoom?.(e.deltaY < 0 ? 1.1 : 1 / 1.1); },
       pd: (e) => this._down(e),
       pm: (e) => this._move(e),
@@ -46,6 +50,7 @@ export class InputManager {
     window.addEventListener('keydown', this._h.kd);
     window.addEventListener('keyup', this._h.ku);
     window.addEventListener('blur', this._h.blur);
+    document.addEventListener('visibilitychange', this._h.blur); // app switched away: never leave the stick "held"
     t.addEventListener('wheel', this._h.wheel, { passive: false });
     t.addEventListener('pointerdown', this._h.pd);
     t.addEventListener('pointermove', this._h.pm);
@@ -60,6 +65,7 @@ export class InputManager {
     window.removeEventListener('keydown', this._h.kd);
     window.removeEventListener('keyup', this._h.ku);
     window.removeEventListener('blur', this._h.blur);
+    document.removeEventListener('visibilitychange', this._h.blur);
     t.removeEventListener('wheel', this._h.wheel);
     t.removeEventListener('pointerdown', this._h.pd);
     t.removeEventListener('pointermove', this._h.pm);
@@ -77,13 +83,21 @@ export class InputManager {
       this.onPointer?.('down', { x: e.clientX, y: e.clientY, button: e.button, touch: false });
       return;
     }
-    this.touchMode = true;
+    this.setTouchMode(true);
     e.preventDefault();
     const left = e.clientX < window.innerWidth * 0.5;
     if (left && this.stick.id === null) {
       this.stick.id = e.pointerId;
-      this.stick.ox = this.stick.x = e.clientX;
-      this.stick.oy = this.stick.y = e.clientY;
+      let ox = e.clientX, oy = e.clientY;
+      const el = this.joystickEl;
+      if (el && this.fixedStick && !el.hidden) { // thumb landed on (or near) the fixed base: anchor there
+        const r = el.getBoundingClientRect();
+        const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+        if (Math.hypot(ox - cx, oy - cy) <= r.width * 0.95) { ox = cx; oy = cy; }
+      }
+      if (el) this.maxRadius = Math.max(40, (el.offsetWidth || 136) * 0.4);
+      this.stick.ox = ox; this.stick.oy = oy;
+      this.stick.x = e.clientX; this.stick.y = e.clientY;
       this.target.setPointerCapture?.(e.pointerId);
       this._drawStick();
     } else if (!left && this.aimTouch.id === null) {
@@ -116,17 +130,37 @@ export class InputManager {
 
   _mouse(e) { this.mouse.x = e.clientX; this.mouse.y = e.clientY; this.mouse.active = true; }
 
+  get fixedStick() { return (this.settings.stickMode ?? 'fixed') === 'fixed'; }
+
+  /** Switch to the touch layout (first real touch, or a coarse-pointer device). */
+  setTouchMode(v) {
+    if (this.touchMode === v) return;
+    this.touchMode = v;
+    this.onTouchMode?.(v);
+    this._releaseStick();
+  }
+
+  /** Re-apply the stick mode (fixed base visible at rest / floating hidden at rest). */
   _releaseStick() {
     this.stick.id = null;
     this.stick.x = this.stick.ox;
     this.stick.y = this.stick.oy;
-    if (this.joystickEl) this.joystickEl.hidden = true;
+    const el = this.joystickEl;
+    if (!el) return;
+    el.classList.remove('active');
+    el.classList.toggle('fixed', this.fixedStick);
+    if (this.knobEl) this.knobEl.style.transform = '';
+    el.style.left = ''; el.style.top = '';
+    el.hidden = !(this.touchMode && this.fixedStick);
   }
+
+  refreshStick() { if (this.stick.id === null) this._releaseStick(); }
 
   _drawStick() {
     if (!this.joystickEl) return;
     const { dx, dy } = this._stickVec();
     this.joystickEl.hidden = false;
+    this.joystickEl.classList.add('active');
     this.joystickEl.style.left = `${this.stick.ox}px`;
     this.joystickEl.style.top = `${this.stick.oy}px`;
     this.knobEl.style.transform = `translate(${dx * this.maxRadius}px, ${dy * this.maxRadius}px)`;
@@ -162,6 +196,7 @@ export class InputManager {
    * Mouse: towards the cursor. Touch: towards the aim finger; else the movement direction.
    */
   getAim(playerSx, playerSy, mv, fallback) {
+    if (this.aimStick !== null) return this.aimStick;
     if (this.aimTouch.active) return Math.atan2(this.aimTouch.y - playerSy, this.aimTouch.x - playerSx);
     if (this.touchMode) return mv.mx !== 0 || mv.my !== 0 ? Math.atan2(mv.my, mv.mx) : fallback;
     if (this.mouse.active) return Math.atan2(this.mouse.y - playerSy, this.mouse.x - playerSx);

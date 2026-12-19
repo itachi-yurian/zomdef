@@ -16,6 +16,8 @@ export class Renderer {
     this.dpr = 1;
     this.drawList = [];
     this.showNames = true;
+    this.quality = 'high'; // 'low' | 'medium' | 'high' — cosmetic only, never affects gameplay
+    this.maxDpr = 2;
 
     // Pre-compute which dirt tiles border grass (for the lip sprites).
     this.dirtMask = new Uint8Array(MAP_TILES * MAP_TILES);
@@ -37,7 +39,7 @@ export class Renderer {
   }
 
   resize(cssW, cssH) {
-    this.dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.dpr = Math.min(this.maxDpr, window.devicePixelRatio || 1);
     this.canvas.width = Math.round(cssW * this.dpr);
     this.canvas.height = Math.round(cssH * this.dpr);
   }
@@ -162,8 +164,10 @@ export class Renderer {
     const bob = Math.sin(phase) * (type === 'runner' ? 2.4 : 1.6);
     ctx.save();
     ctx.translate(e.x, e.y);
-    ctx.fillStyle = 'rgba(0,0,0,0.28)';
-    ctx.beginPath(); ctx.ellipse(0, r * 0.4, r * 1.05, r * 0.7, 0, 0, TAU); ctx.fill();
+    if (this.quality !== 'low') {
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      ctx.beginPath(); ctx.ellipse(0, r * 0.4, r * 1.05, r * 0.7, 0, 0, TAU); ctx.fill();
+    }
     ctx.rotate(e.aim);
     if (st === 4) ctx.translate(Math.sin(time * 40) * 1.5, 0);
     const lunge = st === 1 ? Math.sin(time * 22) * 3 + 3 : 0;
@@ -258,8 +262,10 @@ export class Renderer {
     if (downed) ctx.globalAlpha = 0.75;
     ctx.translate(p.x, p.y);
     // ground shadow
-    ctx.fillStyle = 'rgba(0,0,0,0.25)';
-    ctx.beginPath(); ctx.ellipse(0, 4, R * 1.05, R * 0.7, 0, 0, TAU); ctx.fill();
+    if (this.quality !== 'low') {
+      ctx.fillStyle = 'rgba(0,0,0,0.25)';
+      ctx.beginPath(); ctx.ellipse(0, 4, R * 1.05, R * 0.7, 0, 0, TAU); ctx.fill();
+    }
     ctx.rotate(p.aim);
     const swing = p.moving ? Math.sin(p.phase) : 0;
     ctx.lineWidth = 2; ctx.strokeStyle = INK;
@@ -310,7 +316,15 @@ export class Renderer {
   _weapon(ctx, p) {
     const id = WEAPON_ORDER[p.wi] ?? 'pistol';
     ctx.fillStyle = '#2b3340'; ctx.strokeStyle = INK; ctx.lineWidth = 1.5;
-    if (id === 'bat' || id === 'crowbar') {
+    if (id === 'axe' || id === 'pickaxe') {
+      ctx.fillStyle = '#b07a3e'; // wooden handle
+      ctx.beginPath(); ctx.roundRect(5, -1.8, 24, 3.6, 1.5); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#c9d2dc';
+      ctx.beginPath();
+      if (id === 'axe') { ctx.moveTo(22, -2); ctx.quadraticCurveTo(31, -10, 34, -3); ctx.lineTo(34, 3); ctx.quadraticCurveTo(31, 10, 22, 2); }
+      else { ctx.moveTo(26, -1); ctx.quadraticCurveTo(20, -12, 12, -13); ctx.quadraticCurveTo(24, -11, 30, 0); ctx.quadraticCurveTo(24, 11, 12, 13); ctx.quadraticCurveTo(20, 12, 26, 1); }
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+    } else if (id === 'bat' || id === 'crowbar') {
       ctx.fillStyle = id === 'bat' ? '#c89a5a' : '#8a929c';
       ctx.beginPath(); ctx.roundRect(6, -2.2, id === 'bat' ? 26 : 22, 4.4, 2); ctx.fill(); ctx.stroke();
     } else {

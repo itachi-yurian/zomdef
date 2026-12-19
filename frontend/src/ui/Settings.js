@@ -1,26 +1,167 @@
-import { el, modal } from './dom.js';
+import { el, modal, toast } from './dom.js';
+import { icon } from './icons.js';
+import { getInstallState, onInstallChange, promptInstall, iosSteps, manualSteps } from '../pwa/install.js';
+import { accountsConfigured } from '../auth/AccountClient.js';
 
 const KEY = 'zd.settings';
-const DEFAULTS = { showFps: false, showNames: true, showMinimap: true, sound: true };
+export const DEFAULTS = {
+  sound: true, volume: 0.8,
+  quality: 'auto', showNames: true, showMinimap: true, showFps: false,
+  aimAssist: true, stickMode: 'fixed', vibrate: true,
+};
+export const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'dev'; // eslint-disable-line no-undef
 
 export function loadSettings() {
-  try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { return { ...DEFAULTS }; }
+  let s;
+  try { s = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { s = { ...DEFAULTS }; }
+  return s;
 }
 
-/** Settings dialog. Every toggle here is live and persisted. */
-export function openSettings(settings) {
-  const row = (key, label, hint) => {
+/** Effective graphics level. "auto" picks Low on small/low-memory touch devices, else High. */
+export function graphicsLevel(settings) {
+  if (settings.quality && settings.quality !== 'auto') return settings.quality;
+  const coarse = window.matchMedia?.('(pointer: coarse)').matches;
+  const mem = navigator.deviceMemory ?? 4, cores = navigator.hardwareConcurrency ?? 4;
+  if (coarse && (mem <= 2 || cores <= 4)) return 'low';
+  if (coarse) return 'medium';
+  return 'high';
+}
+
+function save(settings) {
+  localStorage.setItem(KEY, JSON.stringify(settings));
+  window.dispatchEvent(new CustomEvent('zd:settings', { detail: settings }));
+}
+
+let appCtx = null;
+/** The App registers itself so Settings (opened from the menu or the pause screen) can reach account actions. */
+export function setSettingsContext(app) { appCtx = app; }
+
+const TABS = [['audio', 'sound', 'Audio'], ['graphics', 'monitor', 'Graphics'], ['controls', 'gamepad', 'Controls'], ['app', 'phone', 'App'], ['account', 'user', 'Account']];
+
+/** Settings dialog. Every option shown here is live, persisted, and actually changes something. */
+export function openSettings(settings, { tab = 'audio' } = {}) {
+  let current = tab;
+  const body = el('div', { class: 'settings' });
+  const tabBar = el('div', { class: 'settings-tabs', role: 'tablist' });
+  const offs = [];
+
+  const toggle = (key, label, hint) => {
     const input = el('input', { type: 'checkbox', id: `set-${key}`, ...(settings[key] ? { checked: true } : {}) });
-    input.addEventListener('change', () => {
-      settings[key] = input.checked;
-      localStorage.setItem(KEY, JSON.stringify(settings));
-    });
-    return el('label', { class: 'setting', for: `set-${key}` },
-      el('span', {}, el('b', { text: label }), el('small', { text: hint })), input, el('i', { class: 'switch' }));
+    input.addEventListener('change', () => { settings[key] = input.checked; save(settings); });
+    return el('label', { class: 'setting', for: `set-${key}` }, el('span', {}, el('b', { text: label }), el('small', { text: hint })), input, el('i', { class: 'switch' }));
   };
-  return modal('Settings', el('div', { class: 'settings' },
-    row('showNames', 'Player names', 'Show names above characters'),
-    row('showMinimap', 'Minimap', 'Show the minimap in matches'),
-    row('sound', 'Sound effects', 'Synthesized game sounds'),
-    row('showFps', 'FPS counter', 'Show frames per second in the HUD')));
+  const choice = (key, label, hint, options) => {
+    const seg = el('div', { class: 'segmented qual', role: 'radiogroup', 'aria-label': label }, options.map(([v, t]) => el('button', {
+      class: `seg${settings[key] === v ? ' on' : ''}`, role: 'radio', 'aria-checked': String(settings[key] === v), 'data-v': v, text: t,
+      onClick: () => { settings[key] = v; save(settings); seg.querySelectorAll('.seg').forEach((b) => { const on = b.dataset.v === v; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); }); refreshHint?.(); },
+    })));
+    let refreshHint = null;
+    const small = el('small', { text: hint });
+    if (key === 'quality') { refreshHint = () => { small.textContent = settings.quality === 'auto' ? `Auto picked: ${graphicsLevel(settings)}` : hint; }; refreshHint(); }
+    return el('div', { class: 'setting slider' }, el('span', {}, el('b', { text: label }), small), seg);
+  };
+  const group = (title, ic, ...rows) => el('div', { class: 'settings-group' }, el('h3', { class: 'section-title' }, icon(ic), title), ...rows);
+
+  const sections = {
+    audio() {
+      const range = el('input', { type: 'range', id: 'set-volume', min: 0, max: 100, step: 5, value: Math.round((settings.volume ?? 1) * 100), 'aria-label': 'Volume' });
+      const out = el('small');
+      const paint = () => { range.style.setProperty('--v', `${range.value}%`); out.textContent = `${range.value}%`; };
+      range.addEventListener('input', () => { settings.volume = range.value / 100; paint(); save(settings); });
+      paint();
+      return [group('Audio', 'sound',
+        toggle('sound', 'Sound effects', 'Shots, hits, building and wave alerts'),
+        el('label', { class: 'setting slider', for: 'set-volume' }, el('span', {}, el('b', { text: 'Volume' }), out), range),
+        el('p', { class: 'muted', style: 'font-size:12px;margin-top:6px', text: 'The game has sound effects only (no music yet).' }))];
+    },
+    graphics() {
+      return [group('Graphics', 'monitor',
+        choice('quality', 'Quality', 'Lower it if the game stutters', [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High']]),
+        el('p', { class: 'muted', style: 'font-size:12px', text: 'Low: fewer particles and shadows, lower resolution — gameplay is identical.' }),
+        toggle('showNames', 'Player names', 'Names above characters'),
+        toggle('showMinimap', 'Minimap', 'Show the minimap in matches'),
+        toggle('showFps', 'FPS counter', 'Frames per second next to the ping'))];
+    },
+    controls() {
+      const rows = [
+        toggle('aimAssist', 'Aim assist (touch)', 'Tapping Attack aims at the nearest zombie'),
+        choice('stickMode', 'Move joystick', 'Fixed: always bottom-left. Floating: appears where your thumb lands', [['fixed', 'Fixed'], ['floating', 'Floating']]),
+      ];
+      if ('vibrate' in navigator) rows.push(toggle('vibrate', 'Vibration', 'Short buzz when you take damage (Android)'));
+      return [group('Touch controls', 'gamepad', ...rows),
+        group('Keyboard & mouse', 'monitor', el('dl', { class: 'kv' },
+          ...[['Move', 'WASD / Arrows'], ['Aim / attack', 'Mouse / Left click, Space'], ['Weapons & tools', '1 – 8'], ['Use / revive / loot', 'E'], ['Reload · Rotate', 'R'], ['Build menu', 'B'], ['Inventory', 'I or Tab'], ['Inspect building', 'Right click'], ['Zoom', 'Mouse wheel']]
+            .flatMap(([k, v]) => [el('dt', { text: k }), el('dd', { text: v })])))];
+    },
+    app() {
+      const card = el('div', { class: 'app-card', id: 'install-card' });
+      const render = () => card.replaceChildren(...installCard());
+      render();
+      offs.push(onInstallChange(render));
+      return [card, group('About', 'info', el('dl', { class: 'kv' },
+        el('dt', { text: 'Version' }), el('dd', { text: APP_VERSION }),
+        el('dt', { text: 'Multiplayer' }), el('dd', { text: 'Online only (needs internet)' })))];
+    },
+    account() {
+      const acc = appCtx?.account;
+      if (!accountsConfigured) return [group('Account', 'user', el('p', { class: 'muted', text: 'Accounts are not enabled on this server, so everyone plays as a guest. Guests can play every mode.' }))];
+      if (!acc?.signedIn) return [group('Account', 'user', el('p', { class: 'muted', text: 'You are playing as a guest. Sign in to save levels, stats and friends.' }),
+        el('button', { class: 'btn primary block', onClick: () => { m.close(); appCtx?.openAccount?.(); }, text: 'Sign in or register' }))];
+      return [group('Account', 'user', el('p', {}, 'Signed in as ', el('b', { text: acc.username || acc.email })),
+        el('div', { class: 'stack' },
+          el('button', { class: 'btn block', onClick: () => { m.close(); appCtx?.openProfile?.(); } }, icon('chart'), 'Profile & stats'),
+          el('button', { class: 'btn danger block', onClick: async () => { await acc.signOut(); appCtx?.onAccountChange?.(); m.close(); toast('Signed out'); } }, icon('logout'), 'Sign out')))];
+    },
+  };
+
+  const show = (id) => {
+    current = id;
+    tabBar.querySelectorAll('.stab').forEach((b) => { const on = b.dataset.tab === id; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
+    offs.splice(0).forEach((off) => off());
+    body.replaceChildren(...sections[id]());
+  };
+  tabBar.append(...TABS.map(([id, ic, label]) => el('button', { class: 'stab', role: 'tab', 'data-tab': id, id: `stab-${id}`, onClick: () => show(id) }, icon(ic), label)));
+  const m = modal('Settings', body, { head: tabBar, wide: true, onClose: () => offs.splice(0).forEach((off) => off()) });
+  show(current);
+  return m;
+}
+
+/** The "Application" card: real install button, iOS steps, or installed state. */
+function installCard() {
+  const st = getInstallState();
+  const head = (title, text) => el('div', { class: 'app-card-head' },
+    el('img', { class: 'app-icon', src: '/icons/icon-192.png', alt: '', width: 64, height: 64 }),
+    el('div', {}, el('h3', { text: title }), el('p', { text })));
+  const steps = (list) => el('ol', { class: 'install-steps' }, list.map(([ic, t]) => el('li', {}, el('span', { text: t }), el('span', { class: 'spacer' }), icon(ic))));
+  const status = (ic, t, kind = '') => el('div', { class: 'install-status' }, el('span', { class: `pill ${kind}` }, icon(ic), t));
+
+  switch (st.kind) {
+    case 'installed':
+      return st.standalone
+        ? [head('Zombie Defense is installed', 'You’re playing the installed version.'), status('check', 'Installed', 'good')]
+        : [head('Zombie Defense is installed', 'Open it from your home screen or app list for the full-screen experience.'), status('check', 'Installed', 'good')];
+    case 'prompt': {
+      const btn = el('button', { class: 'btn primary big block', id: 'btn-install' }, icon('download'), 'Install App');
+      btn.addEventListener('click', async () => {
+        btn.classList.add('loading');
+        const r = await promptInstall();
+        if (r === 'accepted') toast('Installing Zombie Defense…', 'good');
+        else if (r === 'dismissed') toast('Install cancelled — you can install any time from Settings.', 'info');
+      });
+      return [head('Install Zombie Defense', 'Install Zombie Defense on your device for a faster, app-like experience.'), status('download', 'Ready to install', 'info'), btn];
+    }
+    case 'ios':
+      return [head('Install on iPhone / iPad', 'Add Zombie Defense to your Home Screen for an app-like experience.'), steps(iosSteps(st)),
+        el('p', { class: 'muted', style: 'font-size:12px', text: 'iOS has no install button for web apps — Apple only allows adding them from the Share menu.' })];
+    case 'manual':
+      return [head('Install Zombie Defense', 'Install Zombie Defense on your device for a faster, app-like experience.'),
+        status('info', st.dismissed ? 'Install was cancelled' : 'Install from the browser menu', ''), steps(manualSteps(st)),
+        el('p', { class: 'muted', style: 'font-size:12px', text: 'Your browser hasn’t offered an install prompt yet (it may after you play for a bit), so use its menu.' })];
+    default: {
+      const why = st.reason === 'inapp' ? 'This in-app browser can’t install apps. Open this page in Chrome (Android) or Safari (iPhone) instead.'
+        : st.reason === 'firefox-desktop' ? 'Firefox on desktop can’t install web apps. Use Chrome or Edge to install, or keep playing here.'
+          : 'This browser doesn’t support installing web apps. You can keep playing in the browser.';
+      return [head('Install Zombie Defense', why), status('close', 'Not available in this browser', 'bad')];
+    }
+  }
 }

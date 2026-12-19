@@ -5,10 +5,14 @@ export const WEAPONS = {
   assault_rifle: { name: 'Assault Rifle', type: 'ranged', damage: 12, interval: 0.11, range: 470, speed: 800, magazine: 30, reload: 1.8, ammo: 'rifle', pellets: 1, spread: 0.06, cost: { iron: 50, gold: 50 }, icon: '🪖' },
   sniper_rifle: { name: 'Sniper Rifle', type: 'ranged', damage: 95, interval: 1.3, range: 820, speed: 1400, magazine: 5, reload: 2.4, ammo: 'sniper', pellets: 1, spread: 0.005, cost: { iron: 60, gold: 120 }, icon: '🎯' },
   bat: { name: 'Baseball Bat', type: 'melee', damage: 28, interval: 0.45, range: 54, arc: 1.5, cost: null, icon: '🏏', gather: { tree: { dmg: 30, yield: 5 }, rock: { dmg: 10, yield: 2 }, iron: { dmg: 6, yield: 1 } } },
+  // Farming tools: weak in a fight, but each one is the fastest way to harvest its resource.
+  axe: { name: 'Axe', type: 'melee', damage: 16, interval: 0.42, range: 52, arc: 1.3, cost: null, icon: '🪓', tool: true, gather: { tree: { dmg: 50, yield: 9 }, rock: { dmg: 5, yield: 1 } } },
+  pickaxe: { name: 'Pickaxe', type: 'melee', damage: 14, interval: 0.46, range: 52, arc: 1.2, cost: null, icon: '⛏️', tool: true, gather: { tree: { dmg: 8, yield: 1 }, rock: { dmg: 46, yield: 8 }, iron: { dmg: 36, yield: 4 } } },
   crowbar: { name: 'Crowbar', type: 'melee', damage: 22, interval: 0.32, range: 50, arc: 1.2, cost: { wood: 40, stone: 20 }, icon: '🪝', gather: { tree: { dmg: 14, yield: 3 }, rock: { dmg: 32, yield: 5 }, iron: { dmg: 22, yield: 3 } } },
 };
-export const WEAPON_ORDER = ['pistol', 'shotgun', 'assault_rifle', 'sniper_rifle', 'bat', 'crowbar'];
-export const STARTING_WEAPONS = ['pistol', 'bat'];
+// New entries go at the END: snapshots send a player's weapon as an index into this list.
+export const WEAPON_ORDER = ['pistol', 'shotgun', 'assault_rifle', 'sniper_rifle', 'bat', 'crowbar', 'axe', 'pickaxe'];
+export const STARTING_WEAPONS = ['pistol', 'bat', 'axe', 'pickaxe'];
 
 /** Ammo packs are bought at a Crafting Station. */
 export const AMMO = {

@@ -1,3 +1,7 @@
+import '@fontsource/lilita-one/latin-400.css';
+import '@fontsource/nunito/latin-700.css';
+import '@fontsource/nunito/latin-800.css';
+import '@fontsource/nunito/latin-900.css';
 import '../css/main.css';
 import '../css/game.css';
 import '../css/mobile.css';
@@ -5,7 +9,9 @@ import { SocketClient } from './multiplayer/SocketClient.js';
 import { Game } from './core/Game.js';
 import { MainMenu, openBrowser } from './ui/MainMenu.js';
 import { Lobby } from './ui/Lobby.js';
-import { loadSettings } from './ui/Settings.js';
+import { loadSettings, openSettings, setSettingsContext } from './ui/Settings.js';
+import { initInstall } from './pwa/install.js';
+import { registerServiceWorker } from './pwa/sw-register.js';
 import { toast, modal, el, errorText } from './ui/dom.js';
 import { AccountClient } from './auth/AccountClient.js';
 import { openAccount, openProfile, openLeaderboard, openFriends } from './ui/AccountUI.js';
@@ -23,6 +29,8 @@ class App {
     this.room = null;
     this.myId = null;
     this.account = new AccountClient();
+    initInstall();
+    setSettingsContext(this);
 
     this.menu = new MainMenu(this.screens.menu, {
       settings: this.settings,
@@ -35,6 +43,7 @@ class App {
       onFriends: () => openFriends(this),
       onLeaderboard: () => openLeaderboard(this),
       onStats: () => openProfile(this),
+      onSettings: () => openSettings(this.settings),
     });
     this.lobby = new Lobby(this.screens.lobby, {
       onReady: (ready) => this.socket.request('lobby:ready', { ready }).then((r) => this.check(r)),
@@ -44,7 +53,11 @@ class App {
     });
 
     const s = this.socket;
-    s.on('status', (st) => this.menu.setStatus(st === 'connected' ? 'Connected to server' : st === 'offline' ? '' : `Server: ${st}…`));
+    s.on('status', (st) => this.menu.setStatus(st === 'connected' ? 'Connected to server' : st === 'offline' ? '' : `Server: ${st}…`, st));
+    const net = () => { if (!navigator.onLine) this.menu.setStatus('You are offline — online multiplayer needs an internet connection', 'offline'); else if (!this.socket.session) this.menu.setStatus(''); };
+    window.addEventListener('offline', net);
+    window.addEventListener('online', () => { net(); toast('Back online', 'good'); });
+    net();
     s.on('session', (sess) => {
       // A different id after a reconnect means the server dropped us (grace period expired).
       if (this.myId && this.myId !== sess.id && (this.room || this.game)) {
@@ -79,7 +92,13 @@ class App {
 
   show(name) {
     for (const [k, node] of Object.entries(this.screens)) node.hidden = k !== name;
+    this.menu.setVisible(name === 'menu');
+    document.body.classList.toggle('in-game', name === 'game');
   }
+
+  // used by Settings → Account
+  openAccount() { openAccount(this); }
+  openProfile() { openProfile(this); }
 
   check(res) {
     if (!res.ok) toast(errorText(res.error), 'bad');
@@ -178,3 +197,5 @@ class App {
 
 const q = (s) => document.querySelector(s);
 window.__zd = new App(); // handy for debugging & e2e tests
+window.__zd.show('menu');
+registerServiceWorker();

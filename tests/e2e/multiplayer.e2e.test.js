@@ -70,6 +70,7 @@ describe('browser e2e', () => {
   it('rejects an invalid name with a visible error', async () => {
     const { ctx, page } = await openPlayer('x');
     await page.click('#btn-coop');
+    await page.click('#btn-play');
     await page.waitForSelector('.toast.bad');
     expect(await page.textContent('.toast.bad')).toMatch(/Invalid name/);
     await ctx.close();
@@ -147,6 +148,7 @@ describe('browser e2e', () => {
   it('public matchmaking pairs two browsers and the room browser lists public rooms', async () => {
     const A = await openPlayer('Carol'), B = await openPlayer('Dave');
     await A.page.click('#btn-versus');
+    await A.page.click('#btn-play');
     await A.page.waitForSelector('#room-code');
     await B.page.click('#btn-browse');
     await B.page.waitForSelector('.room-item');
@@ -163,6 +165,7 @@ describe('browser e2e', () => {
     const phone = devices['iPhone 13'];
     const A = await openPlayer('Mobi', { ...phone, viewport: { width: 390, height: 664 } });
     await A.page.click('#btn-coop');
+    await A.page.click('#btn-play');
     await A.page.waitForSelector('#btn-start');
     expect(await A.page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
     await A.page.screenshot({ path: `${SHOTS}/mobile-lobby.png` });
@@ -178,14 +181,16 @@ describe('browser e2e', () => {
     await touch('touchMove', 130, 500);
     await touch('touchMove', 160, 500);
     await A.page.waitForTimeout(150);
-    expect(await A.page.isVisible('#joystick')).toBe(true);
+    expect(await A.page.isVisible('#joystick.active')).toBe(true);
     await A.page.screenshot({ path: `${SHOTS}/mobile-game.png` });
     await A.page.waitForTimeout(1000);
     await touch('touchEnd');
     await A.page.waitForTimeout(300);
     const after = await gameState(A.page);
     expect(after.ents[after.me].x - before.ents[before.me].x).toBeGreaterThan(80);
-    expect(await A.page.isVisible('#joystick')).toBe(false);
+    // The fixed joystick stays on screen as a guide, but is released (never sticks).
+    expect(await A.page.locator('#joystick.active').count()).toBe(0);
+    expect(await A.page.evaluate(() => window.__zd.game.input.stick.id)).toBe(null);
     expect(await A.page.evaluate(() => document.documentElement.scrollWidth > innerWidth || document.documentElement.scrollHeight > innerHeight)).toBe(false);
     await A.ctx.close();
   });

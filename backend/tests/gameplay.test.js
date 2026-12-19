@@ -47,6 +47,30 @@ describe('resource gathering (server-authoritative)', () => {
     const crow = room.resources.hit(P(room), n, 'crowbar');
     expect(crow).toBeGreaterThan(bat);
   });
+  it('farming tools: every player starts with an axe and a pickaxe, each best at its own resource', () => {
+    const room = makeRoom('coop', 1);
+    const p = P(room);
+    expect(p.owned).toEqual(expect.arrayContaining(['axe', 'pickaxe']));
+    const fresh = (kind) => { const o = room.map.objects.find((x) => x.kind === kind && room.resources.nodes.get(x.id)?.alive); const n = room.resources.nodes.get(o.id); n.hp = n.max; return n; };
+    const yieldOf = (kind, w) => room.resources.hit(p, fresh(kind), w);
+    expect(yieldOf('tree', 'axe')).toBeGreaterThan(yieldOf('tree', 'bat'));
+    expect(yieldOf('tree', 'axe')).toBeGreaterThan(yieldOf('tree', 'pickaxe'));
+    expect(yieldOf('rock', 'pickaxe')).toBeGreaterThan(yieldOf('rock', 'crowbar'));
+    expect(yieldOf('iron', 'pickaxe')).toBeGreaterThan(yieldOf('iron', 'bat'));
+    expect(yieldOf('iron', 'axe')).toBe(0); // an axe can't mine metal
+  });
+  it('the axe chops a tree through the normal swing (server-validated melee)', () => {
+    const room = makeRoom('coop', 1);
+    const tree = room.map.objects.find((o) => o.kind === 'tree');
+    const p = P(room);
+    place(room, 0, tree.x - 38, tree.y);
+    p.x = tree.x - 38; p.y = tree.y;
+    act(room, 0, { t: 'weapon', w: 'axe' });
+    idle(room, 6);
+    const before = room.poolOf(p).res.wood;
+    run(room, 20, 'p0', { aim: 0, fire: true });
+    expect(room.poolOf(p).res.wood - before).toBeGreaterThanOrEqual(18);
+  });
   it('loot caches give supplies, sometimes rare, and respawn', () => {
     const room = makeRoom('coop', 1, { nodeRespawnSeconds: { tree: 9, rock: 9, iron: 9, loot: 2 } });
     const loot = room.map.objects.find((o) => o.kind === 'loot');

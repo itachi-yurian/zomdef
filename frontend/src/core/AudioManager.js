@@ -64,6 +64,9 @@ export class AudioManager {
   /** Play a named effect. `minGap` throttles spammy sounds (seconds). */
   play(name) {
     if (!this.enabled) return;
+    const vol = Math.max(0, Math.min(1, this.settings.volume ?? 1));
+    if (vol === 0) return;
+    this.master.gain.value = 0.35 * vol;
     const now = this.ctx.currentTime;
     const gap = GAPS[name] ?? 0.03;
     if (now - (this.last.get(name) ?? -1) < gap) return;
@@ -94,6 +97,8 @@ const SOUNDS = {
   down: (a) => a._tone(260, 0.6, { type: 'sawtooth', vol: 0.25, slide: -200 }),
   revive: (a) => { [330, 440, 554].forEach((f, i) => a._tone(f, 0.12, { type: 'triangle', vol: 0.22, delay: i * 0.08 })); },
   pickup: (a) => { a._tone(880, 0.06, { type: 'triangle', vol: 0.16 }); a._tone(1175, 0.09, { type: 'triangle', vol: 0.16, delay: 0.06 }); },
+  tick: (a) => a._tone(880, 0.06, { type: 'square', vol: 0.1 }),
+  tickHi: (a) => { a._tone(1320, 0.12, { type: 'square', vol: 0.16 }); a._tone(660, 0.12, { type: 'triangle', vol: 0.12 }); },
   win: (a) => { [523, 659, 784, 1047, 1319].forEach((f, i) => a._tone(f, 0.2, { type: 'triangle', vol: 0.22, delay: i * 0.12 })); },
   lose: (a) => { [392, 330, 262, 196].forEach((f, i) => a._tone(f, 0.3, { type: 'sawtooth', vol: 0.2, delay: i * 0.18 })); },
 };

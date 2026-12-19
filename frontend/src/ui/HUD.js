@@ -1,131 +1,199 @@
 import { WORLD_SIZE, TILE_SIZE, MAP_TILES, TERRAIN, MODE_RULES, RES, WEAPONS, WEAPON_ORDER, AMMO, ZOMBIES } from '@zd/shared';
 import { el } from './dom.js';
 import { openSettings } from './Settings.js';
-import { RES_ICON } from './format.js';
+import { icon, ZOMBIE_ICONS } from './icons.js';
+import { RES_NAME } from './format.js';
 
 const OBJ_COLORS = { tree: '#2b8a3e', rock: '#8d97a2', iron: '#ff9d4d', house: '#c8553d', ruin: '#74736c', nest: '#8a4fd1', loot: '#ffd34d' };
 const Z_ORDER = ['walker', 'runner', 'brute', 'exploder', 'boss'];
-const Z_ICON = { walker: '🧟', runner: '💨', brute: '💪', exploder: '💥', boss: '👹' };
-const MINI = 140;
+const MINI = 160; // minimap backing resolution (CSS scales it per layout)
+const COUNTDOWN_FROM = 10; // big centre-screen countdown for the last N seconds before a wave
+const fmtTime = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 /**
- * In-game HUD built from DOM so text stays crisp at any scale. The canvas only draws the world.
- * Every element is driven by real server state (match:you, snapshots, events).
- * `actions` is the game's command surface: {setWeapon, reload, toggleBuild, openInventory, setHeld, leave}.
+ * In-game HUD built from DOM so text stays crisp at any scale; the canvas only draws the world.
+ * Every element is driven by real server state (match:you, snapshots, events) and only touched
+ * when its value changes, so the HUD costs almost nothing per frame.
+ * `actions`: {setWeapon, reload, toggleBuild, openInventory, setHeld, setAimStick, rotate, placeAtPreview, cancelBuild}
  */
 export class HUD {
-  constructor(root, { map, settings, onLeave, init, actions }) {
+  constructor(root, { map, settings, onLeave, init, actions, audio }) {
     this.root = root;
     this.settings = settings;
     this.map = map;
     this.onLeave = onLeave;
     this.actions = actions;
+    this.audio = audio;
     this.layer = root.querySelector('#hud');
     this.layer.replaceChildren();
 
-    // ---- top-left stack: player, resources, wave, room ---------------------------------
+    // ---- top-left: player card + resources ---------------------------------------------
     this.hpFill = el('i');
     this.hpText = el('span', { text: '100 / 100' });
     this.nameEl = el('div', { class: 'hud-name' });
-    this.lvlEl = el('em', { class: 'lvl', text: 'Lv 1' });
+    this.lvlEl = el('b', { class: 'lvl', text: '1' });
     this.xpFill = el('i');
-    this.swatch = el('div', { class: 'swatch' });
-    const tl = el('div', { class: 'hud-tl panel' }, this.swatch,
+    this.swatch = el('div', { class: 'swatch' }, this.lvlEl);
+    this.hpBar = el('div', { class: 'bar hp', role: 'meter', 'aria-label': 'Health' }, this.hpFill, this.hpText);
+    const card = el('div', { class: 'hud-card panel glass' }, this.swatch,
       el('div', { class: 'hud-info' },
-        el('div', { class: 'hud-namerow' }, this.nameEl, this.lvlEl),
-        el('div', { class: 'bar hp' }, this.hpFill, this.hpText),
-        el('div', { class: 'bar xp', title: 'Experience' }, this.xpFill)));
+        this.nameEl,
+        el('div', { class: 'hp-row' }, icon('heart'), this.hpBar),
+        el('div', { class: 'bar xp', title: 'Experience', 'aria-label': 'Experience' }, this.xpFill)));
 
     this.resEls = {};
-    const res = el('div', { class: 'hud-res panel', id: 'hud-res' });
+    const res = el('div', { class: 'hud-res panel glass', id: 'hud-res' });
     for (const r of RES) {
       const n = el('b', { text: '0' });
-      const chip = el('div', { class: `chip res-${r}`, title: r }, el('span', { class: 'ico', text: RES_ICON[r] }), n);
-      this.resEls[r] = { n, chip };
+      const chip = el('div', { class: `chip res-${r}`, title: RES_NAME[r] }, icon(r), n);
+      this.resEls[r] = { n, chip, v: -1 };
       res.append(chip);
     }
-    this.capEl = el('small', { class: 'cap', text: '' });
+    this.capEl = el('small', { class: 'cap' });
     res.append(this.capEl);
+    this.left = el('div', { class: 'hud-left' }, card, res);
 
+    // ---- top-centre: wave status -------------------------------------------------------------
     this.waveTitle = el('b', { class: 'w-title', text: 'Wave 1' });
-    this.waveSub = el('span', { class: 'w-sub', text: '' });
+    this.waveSub = el('span', { class: 'w-sub' });
     this.waveBar = el('i');
     this.waveComp = el('div', { class: 'w-comp' });
-    this.waveBoss = el('div', { class: 'w-boss', text: '⚠ BOSS WAVE', hidden: true });
-    this.wavePanel = el('div', { class: 'hud-wave panel', id: 'hud-wave' },
-      el('div', { class: 'w-row' }, this.waveTitle, this.waveSub),
-      el('div', { class: 'bar thin' }, this.waveBar), this.waveComp, this.waveBoss);
-
     this.codeEl = el('b', { class: 'code', text: init.code });
-    this.modeEl = el('span', { class: 'mode-label', text: MODE_RULES[init.mode]?.label ?? init.mode });
-    const tc = el('div', { class: 'hud-tc panel' }, this.modeEl, el('span', { class: 'sep mode-label', text: '•' }), el('span', { text: 'Room ' }), this.codeEl);
-    this.left = el('div', { class: 'hud-left' }, tl, res, this.wavePanel, tc);
+    this.modeEl = el('span', { class: 'mode-label', text: init.mode === 'coop' ? 'Co-op' : 'Versus' });
+    this.wavePanel = el('div', { class: 'hud-wave panel glass', id: 'hud-wave', role: 'status' },
+      el('div', { class: 'w-row' }, icon('zombie'), this.waveTitle, this.waveSub),
+      el('div', { class: 'bar thin' }, this.waveBar),
+      this.waveComp);
+    this.roomTag = el('div', { class: 'hud-tc', title: MODE_RULES[init.mode]?.label }, this.modeEl, el('span', { class: 'sep', text: '·' }), el('span', { text: 'Room ' }), this.codeEl);
+    this.top = el('div', { class: 'hud-top' }, this.wavePanel, this.roomTag);
 
-    // ---- top-right: minimap, status, menu ----------------------------------------------
-    this.mini = el('canvas', { class: 'minimap', width: MINI, height: MINI });
+    // ---- top-right: minimap, status, menu -------------------------------------------------
+    this.mini = el('canvas', { class: 'minimap', width: MINI, height: MINI, 'aria-label': 'Minimap' });
     this.mctx = this.mini.getContext('2d');
     this.terrain = this._terrainImage();
     this.playersEl = el('span', { text: `${init.players.length}/${MODE_RULES[init.mode].max}` });
     this.connDot = el('i', { class: 'dot' });
     this.pingEl = el('span', { text: '—' });
     this.fpsEl = el('span', { class: 'fps' });
-    this.statusEl = el('div', { class: 'hud-status panel' }, this.connDot, this.pingEl, el('span', { class: 'sep', text: '•' }), el('span', { text: '👥 ' }), this.playersEl, this.fpsEl);
-    this.menuBtn = el('button', { class: 'btn small', id: 'btn-pause', 'aria-label': 'Menu', onClick: () => this.togglePause(), text: '☰ Menu' });
-    this.miniWrap = el('div', { class: 'minimap-wrap panel' }, this.mini);
-    const tr = el('div', { class: 'hud-tr' }, this.miniWrap, this.statusEl, this.menuBtn);
+    this.statusEl = el('div', { class: 'hud-status' }, this.connDot, this.pingEl, el('span', { class: 'sep', text: '·' }), icon('users'), this.playersEl, this.fpsEl);
+    this.menuBtn = el('button', { class: 'btn small icon', id: 'btn-pause', 'aria-label': 'Menu', title: 'Menu (Esc)', onClick: () => this.togglePause() }, icon('menu'));
+    this.miniWrap = el('div', { class: 'minimap-wrap panel glass' }, this.mini, this.statusEl);
+    const tr = el('div', { class: 'hud-tr' }, this.menuBtn, this.miniWrap);
 
     this.banner = el('div', { class: 'banner', hidden: true });
-    this.alert = el('div', { class: 'alert', hidden: true });
+    this.alert = el('div', { class: 'alert', hidden: true, role: 'alert' });
 
-    // ---- bottom: weapon hotbar + ammo ------------------------------------------------------
+    // big pre-wave countdown
+    this.cdNum = el('b', { class: 'cd-num' });
+    this.cdLabel = el('span', { class: 'cd-label' });
+    this.countdown = el('div', { class: 'countdown', id: 'wave-countdown', hidden: true, 'aria-live': 'assertive' }, this.cdLabel, this.cdNum);
+    this._cdShown = -1;
+
+    // ---- bottom: weapon hotbar + ammo --------------------------------------------------------
     this.slots = new Map();
-    this.hotbar = el('div', { class: 'hotbar', id: 'hotbar' });
-    this.ammoEl = el('div', { class: 'ammo', id: 'ammo' });
+    this.hotbar = el('div', { class: 'hotbar panel glass', id: 'hotbar', role: 'toolbar', 'aria-label': 'Weapons and tools' });
+    this.ammoName = el('span', { class: 'a-name' });
+    this.ammoCount = el('b', { class: 'a-count' });
+    this.ammoEl = el('div', { class: 'ammo', id: 'ammo' }, this.ammoName, this.ammoCount);
     this.reloadFill = el('i');
     this.reloadBar = el('div', { class: 'bar thin reload', hidden: true }, this.reloadFill);
     this.bottom = el('div', { class: 'hud-bottom' }, this.reloadBar, this.ammoEl, this.hotbar);
 
-    // ---- action buttons -----------------------------------------------------------------------
+    // ---- action buttons (touch) + build/bag (all devices) -----------------------------------
+    this.attackBtn = this._attack();
     this.btns = el('div', { class: 'action-btns', id: 'action-btns' },
-      this._hold('btn-attack', '💥', 'Attack', 'fire', 'big'),
-      this._hold('btn-use', '✋', 'Use', 'use'),
-      this._tap('btn-reload', '🔄', 'Reload', () => actions.reload()),
-      this._tap('btn-build', '🔨', 'Build', () => actions.toggleBuild()),
-      this._tap('btn-bag', '🎒', 'Bag', () => actions.openInventory()));
+      this.attackBtn,
+      this._hold('btn-use', 'hand', 'Use', 'use'),
+      this._tap('btn-reload', 'reload', 'Reload', () => actions.reload()),
+      this._tap('btn-build', 'hammer', 'Build', () => actions.toggleBuild(), 'B'),
+      this._tap('btn-bag', 'bag', 'Bag', () => actions.openInventory(), 'I'));
 
-    // Build-mode touch controls (shown only while placing)
-    this.placeBar = el('div', { class: 'place-bar panel', id: 'place-bar', hidden: true },
-      el('button', { class: 'btn small', onClick: () => actions.rotate(), text: '⟳ Rotate' }),
-      el('button', { class: 'btn small primary', id: 'btn-place', onClick: () => actions.placeAtPreview(), text: '✔ Place' }),
-      el('button', { class: 'btn small danger', onClick: () => actions.cancelBuild(), text: '✖ Cancel' }));
+    // Build-mode controls (shown only while placing on touch)
+    this.placeBar = el('div', { class: 'place-bar panel glass', id: 'place-bar', hidden: true },
+      el('button', { class: 'btn', id: 'btn-rotate', onClick: () => actions.rotate() }, icon('rotate'), 'Rotate'),
+      el('button', { class: 'btn danger', id: 'btn-cancel-build', onClick: () => actions.cancelBuild() }, icon('close'), 'Cancel'),
+      el('button', { class: 'btn primary', id: 'btn-place', onClick: () => actions.placeAtPreview() }, icon('check'), 'Place'));
     this.placeInfo = el('div', { class: 'place-info', hidden: true });
 
     // ---- full-screen state overlays ------------------------------------------------------------
+    this.vignette = el('div', { class: 'vignette', hidden: true });
     this.stateOverlay = el('div', { class: 'state-overlay', hidden: true });
     this.stateTitle = el('h2');
     this.stateSub = el('p');
     this.stateOverlay.append(this.stateTitle, this.stateSub);
 
-    this.layer.append(this.left, tr, this.banner, this.alert, this.placeInfo, this.bottom, this.btns, this.placeBar, this.stateOverlay);
+    this.layer.append(this.vignette, this.left, this.top, tr, this.banner, this.alert, this.countdown, this.placeInfo, this.bottom, this.btns, this.placeBar, this.stateOverlay);
 
-    this.pause = el('div', { class: 'overlay', hidden: true },
-      el('div', { class: 'dialog panel' },
-        el('div', { class: 'dialog-head' }, el('h2', { text: 'Paused' })),
-        el('p', { class: 'muted', text: 'The match keeps running while the menu is open.' }),
-        el('div', { class: 'stack' },
-          el('button', { class: 'btn primary', onClick: () => this.togglePause(false), text: 'Resume' }),
-          el('button', { class: 'btn', onClick: () => openSettings(this.settings), text: 'Settings' }),
-          el('button', { class: 'btn danger', onClick: () => { this.togglePause(false); this.onLeave(); }, text: 'Leave Match' }))));
+    this.pause = el('div', { class: 'overlay', hidden: true, onClick: (e) => e.target === this.pause && this.togglePause(false) },
+      el('div', { class: 'dialog panel pause', role: 'dialog', 'aria-label': 'Paused' },
+        el('div', { class: 'dialog-head' }, el('h2', { text: 'Paused' }),
+          el('button', { class: 'btn small icon ghost', 'aria-label': 'Close', onClick: () => this.togglePause(false) }, icon('close'))),
+        el('div', { class: 'dialog-body stack' },
+          el('p', { class: 'muted', text: 'Multiplayer keeps running while this menu is open.' }),
+          el('div', { class: 'pause-room sunk' }, el('span', { class: 'label', text: MODE_RULES[init.mode]?.label }), el('b', { text: `Room ${init.code}` })),
+          el('button', { class: 'btn primary block', onClick: () => this.togglePause(false) }, icon('play'), 'Resume'),
+          el('button', { class: 'btn block', onClick: () => openSettings(this.settings) }, icon('gear'), 'Settings'),
+          el('button', { class: 'btn danger block', onClick: () => { this.togglePause(false); this.onLeave(); } }, icon('logout'), 'Leave Match'))));
     this.layer.append(this.pause);
     this._mt = 0;
     this._applied = false;
     this._slotKey = '';
     this._alertT = 0;
     this._lastWaveKey = '';
+    this._last = {};
+    this.layout();
   }
 
-  _hold(id, icon, label, key, cls = '') {
-    const b = el('button', { class: `abtn ${cls}`, id, 'aria-label': label }, el('span', { class: 'ico', text: icon }), el('small', { text: label }));
+  /** Narrow portrait touch screens: the wave panel moves into the left stack (there is no free centre). */
+  layout() {
+    const touch = this.root.classList.contains('touch');
+    const narrow = touch && window.innerWidth < 600 && window.innerHeight > window.innerWidth;
+    document.body.classList.toggle('touch-portrait', narrow);
+    if (narrow) { if (this.left.lastChild !== this.wavePanel) this.left.append(this.wavePanel); }
+    else if (this.top.firstChild !== this.wavePanel) this.top.prepend(this.wavePanel);
+  }
+
+  /** Attack doubles as an aim stick: drag from it to aim+fire in that direction; just hold it to fire (with aim assist). */
+  _attack() {
+    const b = el('button', { class: 'abtn big', id: 'btn-attack', 'aria-label': 'Attack (drag to aim)' }, icon('crosshair'), el('small', { text: 'Attack' }));
+    const ring = el('span', { class: 'aim-ring' }, el('i'));
+    b.append(ring);
+    let id = null, sx = 0, sy = 0;
+    const end = () => {
+      if (id === null) return;
+      id = null;
+      this.actions.setHeld('fire', false);
+      this.actions.setAimStick(null);
+      b.classList.remove('down', 'aiming');
+      ring.firstChild.style.transform = '';
+    };
+    b.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (id !== null) return;
+      id = e.pointerId;
+      b.setPointerCapture?.(e.pointerId);
+      const r = b.getBoundingClientRect();
+      sx = r.left + r.width / 2; sy = r.top + r.height / 2;
+      this.actions.setHeld('fire', true);
+      b.classList.add('down');
+    });
+    b.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== id) return;
+      const dx = e.clientX - sx, dy = e.clientY - sy, d = Math.hypot(dx, dy);
+      if (d > 18) {
+        this.actions.setAimStick(Math.atan2(dy, dx));
+        b.classList.add('aiming');
+        const k = Math.min(d, 44) / d;
+        ring.firstChild.style.transform = `translate(${dx * k}px, ${dy * k}px)`;
+      }
+    });
+    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, (e) => { if (e.pointerId === id) end(); });
+    b.addEventListener('contextmenu', (e) => e.preventDefault());
+    return b;
+  }
+
+  _hold(id, ic, label, key) {
+    const b = el('button', { class: 'abtn', id, 'aria-label': label }, icon(ic), el('small', { text: label }));
     const set = (v) => { this.actions.setHeld(key, v); b.classList.toggle('down', v); };
     b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.setPointerCapture?.(e.pointerId); set(true); });
     for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, () => set(false));
@@ -133,11 +201,11 @@ export class HUD {
     return b;
   }
 
-  _tap(id, icon, label, fn) {
-    return el('button', { class: 'abtn', id, 'aria-label': label, onClick: fn }, el('span', { class: 'ico', text: icon }), el('small', { text: label }));
+  _tap(id, ic, label, fn, key = '') {
+    return el('button', { class: 'abtn', id, 'aria-label': label, title: key ? `${label} [${key}]` : label, onClick: fn }, icon(ic), el('small', { text: label }));
   }
 
-  destroy() { this.layer.replaceChildren(); }
+  destroy() { this.layer.replaceChildren(); document.body.classList.remove('touch-portrait'); }
 
   togglePause(force) {
     this.pause.hidden = force === undefined ? !this.pause.hidden : !force;
@@ -163,7 +231,7 @@ export class HUD {
     const cell = (TILE_SIZE * k) + 0.6;
     for (let y = 0; y < MAP_TILES; y++)
       for (let x = 0; x < MAP_TILES; x++) {
-        g.fillStyle = this.map.tiles[y * MAP_TILES + x] === TERRAIN.DIRT ? '#cfa56c' : '#6fc24d';
+        g.fillStyle = this.map.tiles[y * MAP_TILES + x] === TERRAIN.DIRT ? '#c9a06a' : '#5fae43';
         g.fillRect(x * TILE_SIZE * k, y * TILE_SIZE * k, cell, cell);
       }
     for (const o of this.map.objects) {
@@ -175,6 +243,12 @@ export class HUD {
     return c;
   }
 
+  _set(key, node, prop, value) { // write to the DOM only when the value changed
+    if (this._last[key] === value) return;
+    this._last[key] = value;
+    if (prop === 'text') node.textContent = value; else if (prop === 'width') node.style.width = value; else if (prop === 'hidden') node.hidden = value;
+  }
+
   // ---------------------------------------------------------------------------------------------
   update(game, dt) {
     const me = game.entities.get(game.me);
@@ -184,16 +258,18 @@ export class HUD {
       this.nameEl.textContent = me.name;
       this.swatch.style.background = me.color;
     }
-    if (you) this._you(you, game);
+    if (you) this._you(you);
     this._wave(game.wave);
 
     const s = game.socket;
     this.connDot.className = `dot ${s.status}`;
-    this.pingEl.textContent = s.status === 'connected' ? `${s.rtt || '…'} ms` : s.status;
-    this.fpsEl.textContent = this.settings.showFps ? ` • ${game.fps} fps` : '';
-    this.miniWrap.hidden = !this.settings.showMinimap;
+    const rtt = s.rtt || 0;
+    this._set('ping', this.pingEl, 'text', s.status === 'connected' ? `${rtt || '…'} ms` : s.status);
+    this.pingEl.className = rtt > 180 ? 'ping bad' : rtt > 100 ? 'ping warn' : 'ping';
+    this._set('fps', this.fpsEl, 'text', this.settings.showFps ? ` · ${game.fps} fps` : '');
+    this._set('mini', this.miniWrap, 'hidden', !this.settings.showMinimap);
     this.banner.hidden = s.status === 'connected';
-    if (!this.banner.hidden) this.banner.textContent = s.status === 'reconnecting' ? 'Connection lost — reconnecting…' : 'Offline';
+    if (!this.banner.hidden) this.banner.textContent = s.status === 'reconnecting' ? 'Connection lost — reconnecting…' : navigator.onLine === false ? 'You are offline — check your internet connection' : 'Disconnected from the server';
 
     if (this._alertT > 0) { this._alertT -= dt; if (this._alertT <= 0) this.alert.hidden = true; }
 
@@ -201,20 +277,25 @@ export class HUD {
     if (this._mt > 0.1 && this.settings.showMinimap) { this._mt = 0; this._minimap(game); }
   }
 
-  _you(you, game) {
+  _you(you) {
     const hpMax = you.maxHp || 100;
-    this.hpFill.style.width = `${Math.max(0, Math.min(100, (you.hp / hpMax) * 100))}%`;
-    this.hpText.textContent = `${you.hp} / ${hpMax}`;
-    this.lvlEl.textContent = `Lv ${you.level}`;
-    this.xpFill.style.width = `${Math.min(100, (you.xp / you.xpNext) * 100)}%`;
+    const frac = Math.max(0, Math.min(1, you.hp / hpMax));
+    this._set('hpw', this.hpFill, 'width', `${frac * 100}%`);
+    this._set('hpt', this.hpText, 'text', `${you.hp} / ${hpMax}`);
+    this.hpBar.classList.toggle('low', frac <= 0.3);
+    this._set('lvl', this.lvlEl, 'text', String(you.level));
+    this._set('xp', this.xpFill, 'width', `${Math.min(100, (you.xp / you.xpNext) * 100)}%`);
+    this._set('vig', this.vignette, 'hidden', !(you.st === 0 && frac <= 0.3));
     for (const r of RES) {
-      const v = you.res[r] ?? 0;
-      const n = this.resEls[r].n;
-      const txt = String(v);
-      if (n.textContent !== txt) n.textContent = txt;
-      this.resEls[r].chip.classList.toggle('full', v >= you.cap);
+      const v = you.res[r] ?? 0, e = this.resEls[r];
+      if (e.v !== v) {
+        if (e.v >= 0 && v > e.v) { e.chip.classList.remove('gain'); void e.chip.offsetWidth; e.chip.classList.add('gain'); }
+        e.v = v;
+        e.n.textContent = v >= 10000 ? `${Math.floor(v / 1000)}k` : String(v);
+      }
+      e.chip.classList.toggle('full', r !== 'gold' && v >= you.cap);
     }
-    this.capEl.textContent = `cap ${you.cap}`;
+    this._set('cap', this.capEl, 'text', `max ${you.cap}`);
 
     // hotbar (rebuilt only when ownership changes)
     const key = you.owned.join(',');
@@ -225,19 +306,26 @@ export class HUD {
       WEAPON_ORDER.forEach((id, i) => {
         if (!you.owned.includes(id)) return;
         const w = WEAPONS[id];
-        const slot = el('button', { class: 'slot', 'data-w': id, title: `${w.name} [${i + 1}]`, onClick: () => this.actions.setWeapon(id) },
-          el('span', { class: 'k', text: String(i + 1) }), el('span', { class: 'ico', text: w.icon }));
+        const slot = el('button', { class: `slot${w.tool ? ' tool' : ''}`, 'data-w': id, title: `${w.name} [${i + 1}]`, 'aria-label': w.name, onClick: () => this.actions.setWeapon(id) },
+          el('span', { class: 'k', text: String(i + 1) }), icon(id));
         this.slots.set(id, slot);
         this.hotbar.append(slot);
       });
     }
-    for (const [id, slot] of this.slots) slot.classList.toggle('sel', id === you.cur);
+    if (this._last.cur !== you.cur) {
+      this._last.cur = you.cur;
+      for (const [id, slot] of this.slots) { slot.classList.toggle('sel', id === you.cur); slot.setAttribute('aria-pressed', String(id === you.cur)); }
+    }
     const w = WEAPONS[you.cur];
+    this._set('aname', this.ammoName, 'text', w?.name ?? '');
     if (w?.type === 'ranged') {
       const mag = you.mags[you.cur] ?? 0, res = you.reserve[w.ammo] ?? 0;
-      this.ammoEl.textContent = `${w.name}  ${mag} / ${res}`;
+      this._set('acount', this.ammoCount, 'text', `${mag} / ${res}`);
       this.ammoEl.classList.toggle('low', mag === 0);
-    } else this.ammoEl.textContent = w ? `${w.name}  (melee)` : '';
+    } else {
+      this._set('acount', this.ammoCount, 'text', w?.tool ? 'farming tool' : 'melee');
+      this.ammoEl.classList.remove('low');
+    }
     const reloading = you.rd > 0 && w?.reload;
     this.reloadBar.hidden = !reloading;
     if (reloading) this.reloadFill.style.width = `${Math.max(0, Math.min(100, (1 - you.rd / w.reload) * 100))}%`;
@@ -245,58 +333,86 @@ export class HUD {
     // state overlays
     const st = you.st;
     let title = '', sub = '';
-    if (st === 1) { title = 'You are down!'; sub = `A teammate can revive you (hold Use). Bleeding out in ${you.dl}s…`; }
+    if (st === 1) { title = 'You are down!'; sub = `A teammate can revive you (hold Use near you). Bleeding out in ${you.dl}s…`; }
     else if (st === 2) { title = 'You died'; sub = `Respawning in ${you.rl}s (small gold penalty)`; }
     else if (st === 3) { title = 'Eliminated'; sub = 'Spectating until the match ends.'; }
     this.stateOverlay.hidden = !title;
     this.stateOverlay.dataset.state = String(st);
-    if (title) { this.stateTitle.textContent = title; this.stateSub.textContent = sub; }
+    if (title) { this._set('stt', this.stateTitle, 'text', title); this._set('sts', this.stateSub, 'text', sub); }
     const canAct = st === 0;
     this.btns.classList.toggle('disabled', !canAct);
     this.hotbar.classList.toggle('disabled', !canAct);
   }
 
   _wave(w) {
-    if (!w) { this.wavePanel.hidden = true; return; }
+    if (!w) { this.wavePanel.hidden = true; this.countdown.hidden = true; return; }
     this.wavePanel.hidden = false;
+    this._countdown(w);
     const key = `${w.n}|${w.ph}|${w.t}|${w.left}|${w.total}|${w.boss}`;
     if (key === this._lastWaveKey) return;
     this._lastWaveKey = key;
     this.waveTitle.textContent = `Wave ${w.n}`;
+    this.wavePanel.classList.toggle('prep', w.ph === 0);
+    this.wavePanel.classList.toggle('boss', !!w.boss);
+    this.wavePanel.classList.toggle('soon', w.ph === 0 && w.t <= COUNTDOWN_FROM);
     if (w.ph === 0) {
-      this.waveSub.textContent = `starts in ${w.t}s`;
-      this.waveBar.style.width = '100%';
+      this.waveSub.textContent = `in ${fmtTime(w.t)}`;
+      this.waveBar.style.width = `${Math.max(0, Math.min(100, (w.t / Math.max(w.t, this._prepLen(w))) * 100))}%`;
       this.waveBar.className = 'prep';
     } else {
-      this.waveSub.textContent = `${w.left} zombies left`;
+      this.waveSub.textContent = `${w.left} left`;
       this.waveBar.style.width = `${w.total ? Math.max(0, Math.min(100, (w.left / w.total) * 100)) : 0}%`;
       this.waveBar.className = '';
     }
-    this.waveComp.replaceChildren(...Z_ORDER.map((t, i) => (w.c[i] > 0 ? el('span', { class: 'zc', title: ZOMBIES[t].name, text: `${Z_ICON[t]}${w.c[i]}` }) : null)).filter(Boolean));
-    this.waveBoss.hidden = !w.boss;
+    this.waveComp.replaceChildren(...Z_ORDER.map((t, i) => (w.c[i] > 0 ? el('span', { class: `zc${t === 'boss' ? ' boss' : ''}`, title: ZOMBIES[t].name }, icon(ZOMBIE_ICONS[t]), String(w.c[i])) : null)).filter(Boolean));
+  }
+
+  _prepLen(w) { // remember the longest timer seen this prep phase so the bar drains smoothly
+    if (this._prepWave !== w.n) { this._prepWave = w.n; this._prepMax = w.t; }
+    this._prepMax = Math.max(this._prepMax, w.t);
+    return this._prepMax;
+  }
+
+  /** Centre-screen countdown before every wave (last 10 seconds), with a tick each second. */
+  _countdown(w) {
+    const show = w.ph === 0 && w.t > 0 && w.t <= COUNTDOWN_FROM;
+    if (!show) {
+      if (!this.countdown.hidden) this.countdown.hidden = true;
+      this._cdShown = -1;
+      return;
+    }
+    if (this._cdShown === w.t) return;
+    this._cdShown = w.t;
+    this.countdown.hidden = false;
+    this.countdown.classList.toggle('boss', !!w.boss);
+    this.countdown.classList.toggle('final', w.t <= 3);
+    this.cdLabel.textContent = w.boss ? `BOSS WAVE ${w.n} IN` : `WAVE ${w.n} IN`;
+    this.cdNum.textContent = String(w.t);
+    this.cdNum.classList.remove('beat'); void this.cdNum.offsetWidth; this.cdNum.classList.add('beat');
+    this.audio?.play(w.t <= 3 ? 'tickHi' : 'tick');
   }
 
   _minimap(game) {
     const g = this.mctx, k = MINI / WORLD_SIZE;
     g.drawImage(this.terrain, 0, 0);
     for (const b of game.cw.buildings.values()) {
-      g.fillStyle = b.type === 'core' ? '#ffd34d' : '#f4efe0';
+      g.fillStyle = b.type === 'core' ? '#ffd34d' : b.team === game.myTeam ? '#f4efe0' : '#ff9a9a';
       const s = Math.max(2, b.w * TILE_SIZE * k);
       g.fillRect(b.x * k - s / 2, b.y * k - s / 2, s, s);
     }
     g.fillStyle = '#ff3b3b';
-    for (const z of game.zombies.values()) g.fillRect(z.x * k - 1, z.y * k - 1, 2.4, 2.4);
+    for (const z of game.zombies.values()) g.fillRect(z.x * k - 1.2, z.y * k - 1.2, 2.6, 2.6);
     const cam = game.camera;
     g.strokeStyle = 'rgba(255,255,255,0.85)';
     g.lineWidth = 1.5;
     g.strokeRect((cam.x - cam.worldViewW / 2) * k, (cam.y - cam.worldViewH / 2) * k, cam.worldViewW * k, cam.worldViewH * k);
     for (const p of game.drawPlayers) {
       g.beginPath();
-      g.arc(p.x * k, p.y * k, p.id === game.me ? 3.6 : 3, 0, 7);
+      g.arc(p.x * k, p.y * k, p.id === game.me ? 4 : 3.2, 0, 7);
       g.fillStyle = p.color;
       g.fill();
-      g.lineWidth = 1.2;
-      g.strokeStyle = '#1d2b3a';
+      g.lineWidth = 1.4;
+      g.strokeStyle = '#1a2230';
       g.stroke();
     }
   }

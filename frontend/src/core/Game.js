@@ -14,10 +14,11 @@ import { BuildMenu, InspectPanel } from '../ui/BuildingMenu.js';
 import { InventoryUI } from '../ui/InventoryUI.js';
 import { showResults } from '../ui/ResultsScreen.js';
 import { toast } from '../ui/dom.js';
+import { graphicsLevel } from '../ui/Settings.js';
 import { RES_ICON } from '../ui/format.js';
 
 let sharedAssets = null;
-const WEAPON_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6'];
+const WEAPON_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8'];
 const RES_COLOR = { wood: '#e8b36a', stone: '#dfe6ee', iron: '#ffb067', gold: '#ffd34d' };
 
 /**
@@ -59,14 +60,15 @@ export class Game {
       toggleBuild: () => this.toggleBuildMenu(),
       openInventory: () => this.toggleInventory(),
       setHeld: (k, v) => { this.btn[k] = v; },
+      setAimStick: (a) => { this.input.aimStick = a; },
       rotate: () => this.rotate(),
       placeAtPreview: () => this.placeAtPreview(),
       cancelBuild: () => this.cancelBuild(),
     };
     this.btn = { fire: false, use: false };
-    this.hud = new HUD(root, { map: this.map, settings, onLeave, init, actions: this.actions });
-    this.buildMenu = new BuildMenu(this.hud.layer, { onPick: (t) => this.startBuild(t) });
-    this.inspect = new InspectPanel(this.hud.layer, { onAction: (kind, id) => this.manage(kind, id) });
+    this.hud = new HUD(root, { map: this.map, settings, onLeave, init, actions: this.actions, audio: this.audio });
+    this.buildMenu = new BuildMenu(this.hud.layer, { onPick: (t) => this.startBuild(t), assets: sharedAssets });
+    this.inspect = new InspectPanel(this.hud.layer, { onAction: (kind, id) => this.manage(kind, id), assets: sharedAssets });
     this.inventory = new InventoryUI(this.hud.layer, { onEquip: (id) => this.setWeapon(id), onBuy: (what, item) => this.buy(what, item) });
 
     this.interp = new Interpolation();
@@ -78,6 +80,8 @@ export class Game {
       onKey: (code) => this.onKey(code),
       onPointer: (type, p) => this.onPointer(type, p),
       onTap: (x, y) => this.onTap(x, y),
+      onTouchMode: (v) => { root.classList.toggle('touch', v); this.hud?.layout(); },
+      settings,
     });
 
     this.entities = new Map(); // id -> ClientPlayer
@@ -108,6 +112,7 @@ export class Game {
     this._fpsT = 0;
     this._lastErr = 0;
     this._coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+    if (this._coarse) this.input.setTouchMode(true); else this.input.refreshStick();
     this.scene = { world: this.cw, players: this.drawPlayers, zombies: this.zombies, projectiles: this.projectiles, effects: this.effects, preview: null, selected: null, localId: this.me, time: 0, showGrid: false };
 
     this.offs = [
@@ -122,7 +127,11 @@ export class Game {
     this._onResize = () => this.resize();
     window.addEventListener('resize', this._onResize);
     window.addEventListener('orientationchange', this._onResize);
-    this.resize();
+    window.visualViewport?.addEventListener('resize', this._onResize);
+    this._onSettings = () => { this.applyGraphics(); this.input.refreshStick(); };
+    window.addEventListener('zd:settings', this._onSettings);
+    this.applyGraphics();
+    this._portraitTip();
   }
 
   /** In competitive mode every other player's spawn zone is protected: mirror the server's rule in the preview. */
@@ -174,12 +183,33 @@ export class Game {
     this.root.querySelector('.results')?.remove();
     window.removeEventListener('resize', this._onResize);
     window.removeEventListener('orientationchange', this._onResize);
+    window.visualViewport?.removeEventListener('resize', this._onResize);
+    window.removeEventListener('zd:settings', this._onSettings);
+    this.root.classList.remove('touch');
+  }
+
+  /** Graphics quality is purely cosmetic: resolution, particles and shadows. The simulation is untouched. */
+  applyGraphics() {
+    const q = graphicsLevel(this.settings);
+    this.renderer.quality = q;
+    this.renderer.maxDpr = q === 'low' ? 1 : q === 'medium' ? 1.5 : 2;
+    this.effects.low = q === 'low';
+    this.resize();
+  }
+
+  _portraitTip() {
+    if (!this._coarse || sessionStorage.getItem('zd.tip.landscape')) return;
+    if (window.innerHeight > window.innerWidth * 1.2) {
+      sessionStorage.setItem('zd.tip.landscape', '1');
+      setTimeout(() => toast('Tip: turn your phone sideways for a wider view.', 'info', 4000), 1200);
+    }
   }
 
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
     this.camera.resize(w, h);
     this.renderer.resize(w, h);
+    this.hud?.layout();
   }
 
   // ---- network input -----------------------------------------------------------------------
@@ -243,7 +273,7 @@ export class Game {
       case 'hit': if (near) { fx.add('num', e.x, e.y - 8, 0.6, { text: String(e.d), color: '#fff', size: 12 }); a.play('hit'); } break;
       case 'hurt':
         fx.add('num', e.x, e.y - 12, 0.8, { text: `-${e.d}`, color: '#ff6b6b', size: e.p === this.me ? 17 : 13 });
-        if (e.p === this.me) a.play('hurt');
+        if (e.p === this.me) { a.play('hurt'); if (this.settings.vibrate !== false) navigator.vibrate?.(35); }
         break;
       case 'zdie':
         if (near) {
@@ -537,15 +567,36 @@ export class Game {
     const k = this.input.keys;
     const wantFire = alive && !this.ended && !this.build && (this.input.mouse.down || this.btn.fire || k.has('Space'));
     const wantUse = alive && !this.ended && (this.btn.use || k.has('KeyE'));
-    if (wantFire && this.input.touchMode && !this.input.aimTouch.active) { // touch: auto-aim at the nearest zombie
-      let best = null, bd = 520 * 520;
-      for (const z of this.zombies.values()) { const dx = z.x - local.x, dy = z.y - local.y, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = z; } }
+    if (wantFire && this.input.touchMode && this.settings.aimAssist !== false && this.input.aimStick === null && !this.input.aimTouch.active) { // touch: aim assist at the nearest zombie
+      const best = this._assistTarget(local);
       if (best) this.localAim = Math.atan2(best.y - local.y, best.x - local.x);
     }
     const cmd = pred.apply(this.mv.mx, this.mv.my, Math.round(this.localAim * 100) / 100);
     if (wantFire) cmd.fire = true;
     if (wantUse) cmd.use = true;
     this.socket.sendInput(cmd);
+  }
+
+  /**
+   * Aim assist (touch only, client-side aim — the server still validates every hit).
+   * Guns: nearest zombie in range. Melee weapons and tools: a zombie right next to you first,
+   * otherwise the nearest resource node this weapon can actually harvest (axe → trees, pickaxe → rock/iron).
+   */
+  _assistTarget(me) {
+    const w = WEAPONS[this.you?.cur] ?? WEAPONS.pistol;
+    const nearest = (iter, maxD, ok = () => true) => {
+      let best = null, bd = maxD * maxD;
+      for (const o of iter) { if (!ok(o)) continue; const dx = o.x - me.x, dy = o.y - me.y, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = o; } }
+      return best;
+    };
+    if (w.type === 'ranged') return nearest(this.zombies.values(), Math.min(520, w.range));
+    const z = nearest(this.zombies.values(), w.range + 46);
+    if (z && !w.tool) return z;
+    if (w.gather) {
+      const node = nearest(this.map.objects, w.range + 40, (o) => w.gather[o.kind] && !this.cw.isDead(o.id));
+      if (node) return node;
+    }
+    return z;
   }
 
   _updateEntities(dt) {

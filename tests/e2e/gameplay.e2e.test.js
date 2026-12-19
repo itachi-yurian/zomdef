@@ -51,7 +51,7 @@ describe('gameplay in the browser', () => {
     // HUD is backed by real server state
     expect(await page.textContent('.res-wood b')).toBe('120');
     expect(await page.textContent('#hud-wave')).toMatch(/Wave 1/);
-    expect(await page.locator('#hotbar .slot').count()).toBe(2); // pistol + bat
+    expect(await page.locator('#hotbar .slot').count()).toBe(4); // pistol, bat, axe, pickaxe
     await page.screenshot({ path: `${SHOTS}/g1-start.png` });
 
     // Build a wall through the UI: Build button -> card -> click the map.
@@ -88,7 +88,7 @@ describe('gameplay in the browser', () => {
     // Skip the prep timer, then fight.
     room.waves.get('coop').timer = 0.05;
     await page.waitForFunction(() => window.__zd.game.zombies.size > 0, null, { timeout: 8000 });
-    expect(await page.textContent('#hud-wave')).toMatch(/zombies left/);
+    expect(await page.textContent('#hud-wave')).toMatch(/\d+ left/);
     // Zombies spawn ~900 units away; bring them into pistol range so the test is quick.
     const sp = [...room.players.values()][0];
     [...room.zombies.values()].forEach((z, i) => { if (i < 2) { z.x = sp.x + 300 + i * 20; z.y = sp.y + 40; } else room.removeZombie(z, false); });
@@ -132,7 +132,7 @@ describe('gameplay in the browser', () => {
     for (const id of ['#btn-attack', '#btn-use', '#btn-reload', '#btn-build', '#btn-bag']) {
       const box = await page.locator(id).boundingBox();
       expect(box, id).toBeTruthy();
-      expect(box.width).toBeGreaterThanOrEqual(56);
+      expect(box.width).toBeGreaterThanOrEqual(44); // comfortable touch target
       expect(box.x + box.width).toBeLessThanOrEqual(phone.viewport.width);
       expect(box.y + box.height).toBeLessThanOrEqual(phone.viewport.height);
     }
@@ -177,8 +177,10 @@ describe('gameplay in the browser', () => {
     };
     const A = await mk('RedTeam'), B = await mk('BlueTeam');
     await A.page.click('#btn-versus');
+    await A.page.click('#btn-play');
     await A.page.waitForSelector('#room-code');
     await B.page.click('#btn-versus');
+    await B.page.click('#btn-play');
     await B.page.waitForSelector('#btn-ready');
     await B.page.click('#btn-ready');
     await A.page.waitForSelector('#btn-start:not([disabled])');

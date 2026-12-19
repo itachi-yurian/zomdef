@@ -1,5 +1,6 @@
 import { el, modal, toast } from './dom.js';
 import { accountsConfigured } from '../auth/AccountClient.js';
+import { icon } from './icons.js';
 
 const pct = (a, b) => `${Math.max(0, Math.min(100, Math.round((a / b) * 100)))}%`;
 const err = (e) => ({ not_signed_in: 'Sign in to use this.', accounts_unavailable: 'Accounts are not enabled on this server.', user_not_found: 'No player with that name.', already_requested: 'Already requested.', cannot_friend_self: "That's you!", no_request: 'No pending request from that player.', not_unlocked: 'Not unlocked yet.' }[e] ?? `Something went wrong (${e}).`);
@@ -15,7 +16,7 @@ export function openAccount(app) {
   if (acc.signedIn) {
     const m = modal('Account', el('div', { class: 'stack' },
       el('p', {}, 'Signed in as ', el('b', { text: acc.username || acc.email })),
-      el('button', { class: 'btn', onClick: () => { m.close(); openProfile(app); }, text: '📊 View stats & cosmetics' }),
+      el('button', { class: 'btn', onClick: () => { m.close(); openProfile(app); }, }, icon('chart'), 'View stats & cosmetics'),
       el('button', { class: 'btn danger', id: 'btn-signout', onClick: async () => { await acc.signOut(); app.onAccountChange(); m.close(); toast('Signed out'); }, text: 'Sign out' })));
     return m;
   }
@@ -55,7 +56,7 @@ export async function openProfile(app) {
   const cos = el('div', { class: 'cards' }, p.cosmetics.map((c) => el('button', {
     class: `card${c.equipped ? ' sel' : ''}`, 'data-cos': c.id,
     onClick: async () => { const x = await app.accountRequest('account:equip', { id: c.id, equipped: !c.equipped }); if (!x.ok) return toast(err(x.error), 'bad'); m.close(); openProfile(app); },
-  }, el('span', { class: 'ico', text: c.kind === 'color' ? '🎨' : c.kind === 'hair' ? '💇' : '✨' }), el('b', { text: c.name }), el('small', { text: c.equipped ? 'Equipped' : 'Tap to equip' }))));
+  }, c.kind === 'color' ? el('span', { class: 'avatar', style: `background:${c.value ?? c.color ?? 'var(--accent)'}` }) : icon('star'), el('b', { text: c.name }), el('small', { text: c.equipped ? 'Equipped' : 'Tap to equip' }))));
   const m = modal(`${p.username} — Level ${g.level}`, el('div', { class: 'profile' },
     el('div', { class: 'bar xp big' }, el('i', { style: `width:${pct(g.xp - (g.level - 1) ** 2 * 100, g.nextLevelXp - (g.level - 1) ** 2 * 100)}` })),
     el('p', { class: 'muted', text: `${g.xp} XP · ${g.coins} coins` }),
@@ -93,7 +94,7 @@ export async function openFriends(app) {
       el('span', { class: `dot ${f.online ? 'connected' : 'offline'}` }), el('b', { text: f.username }),
       el('small', { class: 'muted', text: f.status === 'friend' ? (f.online ? 'online' : 'offline') : f.status === 'incoming' ? 'wants to be friends' : 'request sent' }),
       f.status === 'incoming' ? el('button', { class: 'btn small primary', onClick: () => act('friends:accept', f.username), text: 'Accept' }) : null,
-      el('button', { class: 'btn small ghost', 'aria-label': 'Remove', onClick: () => act('friends:remove', f.username), text: '✕' })));
+      el('button', { class: 'btn small icon ghost', 'aria-label': 'Remove', onClick: () => act('friends:remove', f.username) }, icon('close'))));
     body.replaceChildren(
       el('div', { class: 'row' }, name, el('button', { class: 'btn primary', id: 'friend-add', onClick: async () => { const x = await app.accountRequest('friends:request', { username: name.value.trim() }); if (!x.ok) toast(err(x.error), 'bad'); else toast('Request sent', 'good'); refresh(); }, text: 'Add' })),
       rows.length ? el('div', { class: 'friend-list' }, rows) : el('p', { class: 'muted', text: 'No friends yet. Add someone by their exact username.' }));

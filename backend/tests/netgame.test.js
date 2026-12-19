@@ -47,7 +47,7 @@ describe('gameplay over the wire', () => {
     clients.push(a, b);
     const you = await a.waitFor('match:you');
     expect(you.res).toMatchObject({ wood: 120, stone: 60 });
-    expect(you.owned).toEqual(['pistol', 'bat']);
+    expect(you.owned).toEqual(['pistol', 'bat', 'axe', 'pickaxe']);
     expect(you.mags.pistol).toBe(12);
     expect(you.reserve.pistol).toBe(48);
     expect(a.init.youState.hp).toBe(100);
