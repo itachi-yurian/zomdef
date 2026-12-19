@@ -162,7 +162,7 @@ Verified by automated tests in this repo: everything listed under **Tests**.
 
 ## Deployment
 
-**Frontend (Vercel):** import the repo, root directory = repo root (see `frontend/vercel.json`),
+**Frontend (Vercel):** import the repo, root directory = repo root (see `vercel.json`),
 set `VITE_BACKEND_URL=https://<your-backend>`.
 
 **Backend (any host with a persistent Node process and WebSocket support — Fly.io, Render, Railway (see `railway.json`),
