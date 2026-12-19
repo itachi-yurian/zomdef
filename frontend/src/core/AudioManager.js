@@ -32,8 +32,38 @@ export class AudioManager {
       this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
       const d = this.noiseBuf.getChannelData(0);
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      this._volume = -1;
+      this._prerender();
     }
     if (this.ctx.state === 'suspended') this.ctx.resume();
+  }
+
+  /**
+   * Renders every effect once into an AudioBuffer (offline, off the main thread). Playing one is then a
+   * single buffer node instead of building 2–6 oscillator/filter/gain nodes per sound, which matters on
+   * phones when shots, hits and turrets fire many times a second. Until a buffer is ready the effect is
+   * synthesised live as before.
+   */
+  _prerender() {
+    this.buffers = new Map();
+    const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (!OAC) return;
+    const rate = this.ctx.sampleRate;
+    for (const [name, f] of Object.entries(SOUNDS)) {
+      // dry run: how long is this effect?
+      let end = 0;
+      const probe = { _tone: (fq, dur, o = {}) => { end = Math.max(end, (o.delay ?? 0) + dur); }, _noise: (dur, o = {}) => { end = Math.max(end, (o.delay ?? 0) + dur); } };
+      f(probe);
+      try {
+        const off = new OAC(1, Math.ceil((end + 0.05) * rate), rate);
+        const voice = { ctx: off, master: off.destination, noiseBuf: this.noiseBuf, _tone: this._tone, _noise: this._noise };
+        f(voice);
+        const done = (buf) => { if (buf) this.buffers.set(name, buf); };
+        const p = off.startRendering();
+        if (p?.then) p.then(done, () => {});
+        else off.oncomplete = (e) => done(e.renderedBuffer); // older Safari
+      } catch { /* keep live synthesis for this one */ }
+    }
   }
 
   get enabled() { return this.settings.sound !== false && this.ctx && this.ctx.state === 'running'; }
@@ -66,11 +96,19 @@ export class AudioManager {
     if (!this.enabled) return;
     const vol = Math.max(0, Math.min(1, this.settings.volume ?? 1));
     if (vol === 0) return;
-    this.master.gain.value = 0.35 * vol;
+    if (vol !== this._volume) { this.master.gain.value = 0.35 * vol; this._volume = vol; }
     const now = this.ctx.currentTime;
     const gap = GAPS[name] ?? 0.03;
     if (now - (this.last.get(name) ?? -1) < gap) return;
     this.last.set(name, now);
+    const buf = this.buffers?.get(name);
+    if (buf) {
+      const s = this.ctx.createBufferSource();
+      s.buffer = buf;
+      s.connect(this.master);
+      s.start();
+      return;
+    }
     const f = SOUNDS[name];
     if (f) f(this);
   }

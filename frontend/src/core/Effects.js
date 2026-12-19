@@ -28,13 +28,15 @@ export class Effects {
 
   /** Draw in world space; `cam` is used for culling and constant-size text. */
   draw(ctx, cam) {
+    let font = ''; // setting ctx.font is slow (Safari parses it each time): only when it changes
     for (const e of this.list) {
       if (!cam.sees(e.x, e.y, 160)) continue;
       const t = e.age / e.ttl;
       switch (e.kind) {
         case 'num': { // floating damage / gain numbers
           const fs = (e.data.size ?? 14) / cam.scale;
-          ctx.font = `900 ${fs}px "Trebuchet MS", system-ui, sans-serif`;
+          const f = `900 ${Math.round(fs * 2) / 2}px "Trebuchet MS", system-ui, sans-serif`;
+          if (f !== font) { ctx.font = f; font = f; }
           ctx.textAlign = 'center';
           ctx.globalAlpha = 1 - t * t;
           ctx.lineWidth = 3 / cam.scale; ctx.strokeStyle = '#1d2b3a'; ctx.lineJoin = 'round';

@@ -2,6 +2,8 @@ import { TILE_SIZE, MAP_TILES, WORLD_SIZE, TERRAIN, ZOMBIES, ZOMBIE_BY_ID, BOSS_
 
 const TAU = Math.PI * 2;
 const INK = '#1d2b3a';
+const CHUNK = 8; // terrain chunk size in tiles (MAP_TILES is a multiple of it)
+const MAX_CHUNKS = 30; // at 2×: 1 MB each; at 1× the whole map (100 chunks) is only ~25 MB
 
 /**
  * Canvas 2D renderer. Everything is camera-culled: only visible tiles/objects are drawn.
@@ -19,6 +21,8 @@ export class Renderer {
     this.quality = 'high'; // 'low' | 'medium' | 'high' — cosmetic only, never affects gameplay
     this.shadows = true; // ground shadows under characters (Settings → Graphics)
     this.maxDpr = 2;
+    this.chunks = new Map(); // pre-drawn terrain chunks, most recently used last
+    this._chunkSS = 0;
 
     // Pre-compute which dirt tiles border grass (for the lip sprites).
     this.dirtMask = new Uint8Array(MAP_TILES * MAP_TILES);
@@ -239,19 +243,45 @@ export class Renderer {
     if (def.turret) { ctx.strokeStyle = 'rgba(255,255,255,0.4)'; ctx.beginPath(); ctx.arc(x + W / 2, y + H / 2, turretStats(pv.type, 1).range, 0, TAU); ctx.stroke(); }
   }
 
+  /**
+   * The ground is drawn from pre-rendered 8×8-tile chunks: about 6–15 drawImage calls per frame
+   * instead of 400+ single tiles (a big saving on phones). Chunks are built on first sight and the
+   * least recently used are dropped, so memory stays bounded.
+   */
   _terrain(ctx, cam) {
-    const x0 = Math.max(0, Math.floor((cam.x - cam.worldViewW / 2) / TILE_SIZE));
-    const x1 = Math.min(MAP_TILES - 1, Math.floor((cam.x + cam.worldViewW / 2) / TILE_SIZE));
-    const y0 = Math.max(0, Math.floor((cam.y - cam.worldViewH / 2) / TILE_SIZE));
-    const y1 = Math.min(MAP_TILES - 1, Math.floor((cam.y + cam.worldViewH / 2) / TILE_SIZE));
+    const CW = CHUNK * TILE_SIZE, N = MAP_TILES / CHUNK;
+    const x0 = Math.max(0, Math.floor((cam.x - cam.worldViewW / 2) / CW)), x1 = Math.min(N - 1, Math.floor((cam.x + cam.worldViewW / 2) / CW));
+    const y0 = Math.max(0, Math.floor((cam.y - cam.worldViewH / 2) / CW)), y1 = Math.min(N - 1, Math.floor((cam.y + cam.worldViewH / 2) / CW));
+    // Chunk resolution follows the screen: phones show < 1 device pixel per world unit, so 1× is plenty.
+    const ss = this.quality === 'low' || this.dpr * cam.scale <= 1.2 ? 1 : 2;
+    if (ss !== this._chunkSS) { this.chunks.clear(); this._chunkSS = ss; }
+    // keep every visible chunk plus a margin, so zooming out never rebuilds chunks every frame
+    this._maxChunks = ss === 1 ? N * N : Math.max(MAX_CHUNKS, (x1 - x0 + 1) * (y1 - y0 + 1) + 12);
+    for (let cy = y0; cy <= y1; cy++)
+      for (let cx = x0; cx <= x1; cx++)
+        // +0.5 overdraw hides hairline seams between chunks at fractional zoom
+        ctx.drawImage(this._chunk(cx, cy, ss), cx * CW, cy * CW, CW + 0.5, CW + 0.5);
+  }
+
+  _chunk(cx, cy, ss) {
+    const key = cy * 64 + cx;
+    let c = this.chunks.get(key);
+    if (c) { this.chunks.delete(key); this.chunks.set(key, c); return c; }
+    const CW = CHUNK * TILE_SIZE;
+    c = document.createElement('canvas');
+    c.width = c.height = CW * ss;
+    const g = c.getContext('2d', { alpha: false });
+    g.scale(ss, ss);
     const tiles = this.map.tiles, a = this.assets;
-    for (let ty = y0; ty <= y1; ty++)
-      for (let tx = x0; tx <= x1; tx++) {
+    for (let ty = cy * CHUNK; ty < (cy + 1) * CHUNK; ty++)
+      for (let tx = cx * CHUNK; tx < (cx + 1) * CHUNK; tx++) {
         const i = ty * MAP_TILES + tx;
         const img = tiles[i] === TERRAIN.DIRT ? a.dirt[this.dirtMask[i]] : a.grass[(tx * 7 + ty * 13) & 3];
-        // +0.5 overdraw hides hairline seams between tiles at fractional zoom
-        ctx.drawImage(img, tx * TILE_SIZE, ty * TILE_SIZE, TILE_SIZE + 0.5, TILE_SIZE + 0.5);
+        g.drawImage(img, (tx - cx * CHUNK) * TILE_SIZE, (ty - cy * CHUNK) * TILE_SIZE, TILE_SIZE, TILE_SIZE);
       }
+    this.chunks.set(key, c);
+    while (this.chunks.size > (this._maxChunks ?? MAX_CHUNKS)) this.chunks.delete(this.chunks.keys().next().value);
+    return c;
   }
 
   _player(ctx, p, isLocal, time, scale) {
