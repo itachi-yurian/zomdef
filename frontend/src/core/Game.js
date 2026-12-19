@@ -193,7 +193,9 @@ export class Game {
     const q = graphicsLevel(this.settings);
     this.renderer.quality = q;
     this.renderer.maxDpr = q === 'low' ? 1 : q === 'medium' ? 1.5 : 2;
-    this.effects.low = q === 'low';
+    // the Effects/Shadows switches can turn these off at any quality; Low always turns them off
+    this.effects.low = q === 'low' || this.settings.particles === false;
+    this.renderer.shadows = q !== 'low' && this.settings.shadows !== false;
     this.resize();
   }
 
@@ -201,7 +203,8 @@ export class Game {
     if (!this._coarse || sessionStorage.getItem('zd.tip.landscape')) return;
     if (window.innerHeight > window.innerWidth * 1.2) {
       sessionStorage.setItem('zd.tip.landscape', '1');
-      setTimeout(() => toast('Tip: turn your phone sideways for a wider view.', 'info', 4000), 1200);
+      // only while this match is still on screen (a match can end within the delay)
+      setTimeout(() => { if (this.running && !this.ended) toast('Tip: turn your phone sideways for a wider view.', 'info', 4000); }, 1200);
     }
   }
 

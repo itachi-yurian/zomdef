@@ -8,6 +8,7 @@ export const DEFAULTS = {
   sound: true, volume: 0.8,
   quality: 'auto', showNames: true, showMinimap: true, showFps: false,
   aimAssist: true, stickMode: 'fixed', vibrate: true,
+  particles: true, shadows: true, stickSens: 1,
 };
 export const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'dev'; // eslint-disable-line no-undef
 
@@ -60,6 +61,15 @@ export function openSettings(settings, { tab = 'audio' } = {}) {
     if (key === 'quality') { refreshHint = () => { small.textContent = settings.quality === 'auto' ? `Auto picked: ${graphicsLevel(settings)}` : hint; }; refreshHint(); }
     return el('div', { class: 'setting slider' }, el('span', {}, el('b', { text: label }), small), seg);
   };
+  /** A 0–100% style slider bound to a numeric setting. */
+  const slider = (key, label, { min, max, step, fmt }) => {
+    const range = el('input', { type: 'range', id: `set-${key}`, min, max, step, value: settings[key], 'aria-label': label });
+    const out = el('small');
+    const paint = () => { range.style.setProperty('--v', `${((range.value - min) / (max - min)) * 100}%`); out.textContent = fmt(Number(range.value)); };
+    range.addEventListener('input', () => { settings[key] = Number(range.value); paint(); save(settings); });
+    paint();
+    return el('label', { class: 'setting slider', for: `set-${key}` }, el('span', {}, el('b', { text: label }), out), range);
+  };
   const group = (title, ic, ...rows) => el('div', { class: 'settings-group' }, el('h3', { class: 'section-title' }, icon(ic), title), ...rows);
 
   const sections = {
@@ -77,7 +87,9 @@ export function openSettings(settings, { tab = 'audio' } = {}) {
     graphics() {
       return [group('Graphics', 'monitor',
         choice('quality', 'Quality', 'Lower it if the game stutters', [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High']]),
-        el('p', { class: 'muted', style: 'font-size:12px', text: 'Low: fewer particles and shadows, lower resolution — gameplay is identical.' }),
+        el('p', { class: 'muted', style: 'font-size:12px', text: 'Low: lower resolution, no particles or shadows — gameplay is identical.' }),
+        toggle('particles', 'Effects', 'Sparks, muzzle flashes and hit bursts'),
+        toggle('shadows', 'Shadows', 'Ground shadows under players and zombies'),
         toggle('showNames', 'Player names', 'Names above characters'),
         toggle('showMinimap', 'Minimap', 'Show the minimap in matches'),
         toggle('showFps', 'FPS counter', 'Frames per second next to the ping'))];
@@ -85,6 +97,7 @@ export function openSettings(settings, { tab = 'audio' } = {}) {
     controls() {
       const rows = [
         toggle('aimAssist', 'Aim assist (touch)', 'Tapping Attack aims at the nearest zombie'),
+        slider('stickSens', 'Joystick sensitivity', { min: 0.6, max: 1.6, step: 0.1, fmt: (v) => (v === 1 ? 'Normal' : v < 1 ? `Finer (${v.toFixed(1)}×)` : `Faster (${v.toFixed(1)}×)`) }),
         choice('stickMode', 'Move joystick', 'Fixed: always bottom-left. Floating: appears where your thumb lands', [['fixed', 'Fixed'], ['floating', 'Floating']]),
       ];
       if ('vibrate' in navigator) rows.push(toggle('vibrate', 'Vibration', 'Short buzz when you take damage (Android)'));

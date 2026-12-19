@@ -169,7 +169,9 @@ export class InputManager {
   _stickVec() {
     let dx = this.stick.x - this.stick.ox, dy = this.stick.y - this.stick.oy;
     const len = Math.hypot(dx, dy);
-    const mag = Math.min(1, len / this.maxRadius);
+    // sensitivity > 1 reaches full speed with a shorter drag; < 1 needs a longer, finer drag
+    const sens = Math.max(0.5, Math.min(2, this.settings?.stickSens ?? 1));
+    const mag = Math.min(1, (len * sens) / this.maxRadius);
     if (len > 0) { dx /= len; dy /= len; }
     return { dx: dx * mag, dy: dy * mag, mag };
   }

@@ -189,3 +189,163 @@ describe('pre-wave countdown', () => {
     expect(problems).toEqual([]);
   });
 });
+
+const SHOTS = process.env.E2E_SHOTS || '/tmp/claude-0/s/155799717771/scratchpad/shots';
+const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 };
+
+async function soloMatch(name, opts = PHONE) {
+  const ctx = await browser.newContext(opts);
+  const page = await ctx.newPage();
+  watch(page, name);
+  await page.goto(url);
+  await page.fill('#player-name', name);
+  await page.click('#btn-create');
+  await page.waitForSelector('#btn-start:not([disabled])');
+  await page.click('#btn-start');
+  await page.waitForFunction(() => window.__zd.game?.prediction && window.__zd.game.you);
+  await page.waitForTimeout(300);
+  return { ctx, page };
+}
+const hudProblems = (page) => page.evaluate(() => [...document.querySelectorAll('#hud button, #hud .panel, #joystick')].filter((b) => b.offsetParent).map((b) => ({ id: b.id || b.className, r: b.getBoundingClientRect() }))
+  .filter(({ r }) => r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1).map((o) => o.id));
+
+describe('phone: rotation, settings, invites, reconnecting', () => {
+  it('rotating mid-match re-lays out the HUD and canvas (portrait -> landscape -> portrait)', async () => {
+    const { ctx, page } = await soloMatch('Spin');
+    const state = () => page.evaluate(() => ({
+      w: innerWidth, canvas: document.querySelector('#game-canvas').getBoundingClientRect().width,
+      portrait: document.body.classList.contains('touch-portrait'),
+      waveInLeft: !!document.querySelector('.hud-left #hud-wave'),
+      scroll: document.documentElement.scrollWidth > innerWidth || document.documentElement.scrollHeight > innerHeight,
+    }));
+    let s = await state();
+    expect(s.portrait).toBe(true);
+    expect(s.waveInLeft).toBe(true);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.waitForTimeout(300);
+    s = await state();
+    expect(s).toMatchObject({ w: 844, canvas: 844, portrait: false, waveInLeft: false, scroll: false });
+    expect(await hudProblems(page)).toEqual([]);
+    await page.screenshot({ path: `${SHOTS}/rotate-landscape.png` });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(300);
+    s = await state();
+    expect(s).toMatchObject({ w: 390, canvas: 390, portrait: true, waveInLeft: true, scroll: false });
+    expect(await hudProblems(page)).toEqual([]);
+    await ctx.close();
+  });
+
+  it('Graphics effects/shadows switches and joystick sensitivity change the running game', async () => {
+    const { ctx, page } = await soloMatch('Tweak', { ...PHONE, viewport: { width: 844, height: 390 } });
+    await page.evaluate(() => { window.__zd.settings.quality = 'high'; window.dispatchEvent(new CustomEvent('zd:settings')); });
+    expect(await page.evaluate(() => [window.__zd.game.effects.low, window.__zd.game.renderer.shadows])).toEqual([false, true]);
+    await page.click('#btn-pause');
+    await page.click('.dialog >> text=Settings');
+    await page.click('#stab-graphics');
+    await page.click('label[for="set-particles"]');
+    await page.click('label[for="set-shadows"]');
+    expect(await page.evaluate(() => [window.__zd.game.effects.low, window.__zd.game.renderer.shadows])).toEqual([true, false]);
+    await page.click('#stab-controls');
+    await page.screenshot({ path: `${SHOTS}/settings-controls-landscape.png` });
+    // same 20px drag: higher sensitivity moves faster
+    const mag = (sens) => page.evaluate((v) => {
+      const i = window.__zd.game.input; i.settings.stickSens = v;
+      const saved = { ...i.stick }; Object.assign(i.stick, { ox: 0, oy: 0, x: 20, y: 0 });
+      const m = i._stickVec().mag; Object.assign(i.stick, saved); return m;
+    }, sens);
+    const [lo, mid, hi] = [await mag(0.6), await mag(1), await mag(1.6)];
+    expect(lo).toBeLessThan(mid);
+    expect(mid).toBeLessThan(hi);
+    // the slider in Controls writes the same setting
+    await page.locator('#set-stickSens').fill('1.4');
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('zd.settings')).stickSens)).toBe(1.4);
+    await ctx.close();
+  });
+
+  it('an invite link opened in the installed (home-screen) app joins the right room', async () => {
+    const host = await browser.newContext();
+    const H = await host.newPage();
+    await H.goto(url);
+    await H.fill('#player-name', 'Hosty');
+    await H.click('#btn-create');
+    await H.waitForSelector('#room-code');
+    const code = (await H.textContent('#room-code')).trim();
+
+    const ctx = await browser.newContext({ ...PHONE, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1' });
+    const page = await ctx.newPage();
+    watch(page, 'standalone');
+    // Chromium can't emulate display-mode: standalone, so use the iOS home-screen signal instead
+    await ctx.addInitScript(() => Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true }));
+    await page.goto(url);
+    await page.evaluate(() => localStorage.setItem('zd.name', 'Guesty')); // a returning player: the name is remembered
+    await page.goto(`${url}?join=${code}`);
+    await page.waitForSelector('#btn-ready', { timeout: 15000 });
+    expect((await page.textContent('#room-code')).trim()).toBe(code);
+    expect(new URL(page.url()).search).toBe(''); // the code is removed from the address after joining
+    await H.waitForFunction(() => document.querySelector('#members').textContent.includes('Guesty'));
+    // Settings recognises the installed app
+    await page.click('#btn-leave');
+    await page.waitForSelector('#btn-settings');
+    await page.click('#btn-settings');
+    await page.click('#stab-app');
+    expect(await page.textContent('#install-card')).toMatch(/You’re playing the installed version/);
+    await ctx.close();
+    await host.close();
+  });
+
+  it('losing the connection mid-match shows reconnecting, then resumes the same match', async () => {
+    const { ctx, page } = await soloMatch('Tunnel');
+    const seen = problems.length;
+    const before = await page.evaluate(() => ({ code: window.__zd.game.code, me: window.__zd.game.me }));
+    await ctx.setOffline(true);
+    await page.evaluate(() => window.__zd.socket.socket.io.engine.close()); // drop the open socket like a lost signal
+    await page.waitForFunction(() => window.__zd.socket.status === 'reconnecting', null, { timeout: 5000 });
+    await page.waitForTimeout(1500);
+    await ctx.setOffline(false);
+    await page.waitForFunction(() => window.__zd.socket.status === 'connected', null, { timeout: 15000 });
+    await page.evaluate(() => { const g = window.__zd.game; const orig = g.onSnapshot.bind(g); window.__snaps = 0; g.onSnapshot = (x) => { window.__snaps++; orig(x); }; });
+    await page.waitForTimeout(800);
+    const after = await page.evaluate(() => ({ code: window.__zd.game?.code, me: window.__zd.game?.me, snaps: window.__snaps }));
+    expect(after.code).toBe(before.code);
+    expect(after.me).toBe(before.me);
+    expect(after.snaps).toBeGreaterThan(5); // live snapshots flow again
+    // the browser itself logs the failed reconnect attempts while offline: expected, not an app error
+    problems.splice(seen, problems.length - seen, ...problems.slice(seen).filter((p) => !p.includes('ERR_INTERNET_DISCONNECTED')));
+    await ctx.close();
+  });
+
+  it('results and account screens fit a small phone', async () => {
+    const small = { ...PHONE, viewport: { width: 360, height: 640 } };
+    const { ctx, page } = await soloMatch('Ender', small);
+    const code = await page.evaluate(() => window.__zd.game.code);
+    const room = backend.rooms.rooms.get(code).game;
+    room.buildings.damage(room.buildings.coreOf('coop'), 1e6, null);
+    await page.waitForSelector('#results .dialog', { timeout: 8000 });
+    await page.waitForTimeout(400);
+    const fits = () => page.evaluate(() => [...document.querySelectorAll('.dialog')].every((d) => { const r = d.getBoundingClientRect(); return r.left >= -1 && r.right <= innerWidth + 1 && r.top >= -1 && r.bottom <= innerHeight + 1; })
+      && document.documentElement.scrollWidth <= innerWidth);
+    expect(await fits()).toBe(true);
+    await page.screenshot({ path: `${SHOTS}/phone-results.png` });
+    await page.click('#btn-results-lobby');
+    await page.waitForSelector('#btn-leave');
+    await page.click('#btn-leave');
+    for (const id of ['#btn-account', '#btn-friends', '#btn-leaderboard']) {
+      await page.click(id);
+      await page.waitForSelector('.dialog');
+      await page.waitForTimeout(450); // let the sheet finish sliding in
+      expect(await fits(), id).toBe(true);
+      await page.screenshot({ path: `${SHOTS}/phone-${id.slice(5)}.png` });
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('.dialog', { state: 'detached' });
+    }
+    // Profile needs an account: guests get a clear notice instead of an empty profile
+    await page.click('#btn-stats');
+    await page.waitForSelector('.toast.bad');
+    expect(await page.evaluate(() => { const r = document.querySelector('.toast.bad').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; })).toBe(true);
+    await ctx.close();
+  });
+
+  it('had no page errors or console errors', () => {
+    expect(problems).toEqual([]);
+  });
+});

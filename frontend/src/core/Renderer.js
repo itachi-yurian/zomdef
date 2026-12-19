@@ -17,6 +17,7 @@ export class Renderer {
     this.drawList = [];
     this.showNames = true;
     this.quality = 'high'; // 'low' | 'medium' | 'high' — cosmetic only, never affects gameplay
+    this.shadows = true; // ground shadows under characters (Settings → Graphics)
     this.maxDpr = 2;
 
     // Pre-compute which dirt tiles border grass (for the lip sprites).
@@ -164,7 +165,7 @@ export class Renderer {
     const bob = Math.sin(phase) * (type === 'runner' ? 2.4 : 1.6);
     ctx.save();
     ctx.translate(e.x, e.y);
-    if (this.quality !== 'low') {
+    if (this.shadows) {
       ctx.fillStyle = 'rgba(0,0,0,0.28)';
       ctx.beginPath(); ctx.ellipse(0, r * 0.4, r * 1.05, r * 0.7, 0, 0, TAU); ctx.fill();
     }
@@ -262,7 +263,7 @@ export class Renderer {
     if (downed) ctx.globalAlpha = 0.75;
     ctx.translate(p.x, p.y);
     // ground shadow
-    if (this.quality !== 'low') {
+    if (this.shadows) {
       ctx.fillStyle = 'rgba(0,0,0,0.25)';
       ctx.beginPath(); ctx.ellipse(0, 4, R * 1.05, R * 0.7, 0, 0, TAU); ctx.fill();
     }

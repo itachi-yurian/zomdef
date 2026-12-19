@@ -50,7 +50,7 @@ unless `VITE_BACKEND_URL` is set, so LAN / phone testing works with `--host`).
 
 ```bash
 npm test            # unit + Socket.IO integration + SQL tests   (142 tests)
-npm run test:e2e    # real Chromium (Playwright) against the real server (24 tests)
+npm run test:e2e    # real Chromium (Playwright) against the real server (30 tests)
 npm run build       # production frontend build
 ```
 * `shared` (10): deterministic map/seed, collisions, movement.
@@ -73,6 +73,10 @@ npm run build       # production frontend build
   offline, Settings → Application on desktop Chromium / iPhone Safari UA / a simulated `beforeinstallprompt`;
   menu → lobby → match at 320×568, 360×640, 375×667, 390×844, 414×896, 430×932, 844×390 and 667×375 with no
   horizontal scroll and every HUD button on screen and ≥ 40 px; the pre-wave countdown ticks down and hides.
+* e2e (phone): rotating mid-match (portrait → landscape → portrait) re-lays out the HUD and canvas; the Effects,
+  Shadows and joystick-sensitivity settings change the running game; an invite link opened in the home-screen app
+  joins the right room; losing the connection mid-match shows "reconnecting" and resumes the same match; results,
+  account, friends and leaderboard fit a 360×640 screen.
 
 ## Architecture
 

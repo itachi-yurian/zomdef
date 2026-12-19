@@ -26,10 +26,19 @@ export function toast(msg, kind = 'info', ms = 3200, action = null) {
 }
 
 /** Modal dialog. Returns {close}. */
+const openModals = []; // newest last: Esc closes only the top one
+
 export function modal(title, body, { onClose, wide = false, head = null, bodyClass = '' } = {}) {
   let closed = false;
-  const close = () => { if (closed) return; closed = true; overlay.remove(); document.removeEventListener('keydown', onKey); onClose?.(); };
-  const onKey = (e) => { if (e.key === 'Escape' && overlay.isConnected && overlay === document.querySelector('body > .overlay:last-of-type')) { e.stopPropagation(); close(); } };
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    overlay.remove();
+    openModals.splice(openModals.indexOf(overlay), 1);
+    document.removeEventListener('keydown', onKey);
+    onClose?.();
+  };
+  const onKey = (e) => { if (e.key === 'Escape' && overlay.isConnected && openModals[openModals.length - 1] === overlay) { e.stopPropagation(); close(); } };
   const overlay = el('div', { class: 'overlay', onClick: (e) => e.target === overlay && close() },
     el('div', { class: `dialog panel${wide ? ' wide' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
       el('div', { class: 'dialog-head' }, el('h2', { text: title }),
@@ -37,6 +46,7 @@ export function modal(title, body, { onClose, wide = false, head = null, bodyCla
       head,
       el('div', { class: `dialog-body ${bodyClass}` }, body)));
   document.body.append(overlay);
+  openModals.push(overlay);
   document.addEventListener('keydown', onKey);
   overlay.querySelector('.dialog-head .btn').focus({ preventScroll: true });
   return { close, overlay };
