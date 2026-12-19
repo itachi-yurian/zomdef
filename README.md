@@ -165,7 +165,7 @@ Verified by automated tests in this repo: everything listed under **Tests**.
 **Frontend (Vercel):** import the repo, root directory = repo root (see `frontend/vercel.json`),
 set `VITE_BACKEND_URL=https://<your-backend>`.
 
-**Backend (any host with a persistent Node process and WebSocket support — Fly.io, Render,
+**Backend (any host with a persistent Node process and WebSocket support — Fly.io, Render, Railway (see `railway.json`),
 Railway, a VPS):** run `node backend/src/server.js` or use `backend/Dockerfile`
 (build context = repo root). Set `CORS_ORIGINS` to your frontend origin(s). Health check:
 `GET /health`. It shuts down gracefully on SIGTERM/SIGINT. Because room state is in memory,
