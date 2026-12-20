@@ -1,7 +1,7 @@
 import {
   generateMap, mapChecksum, CollisionWorld, stepPlayer, TICK_DT, PLAYER_COLORS, GAME_MODES, WORLD_SIZE, SOLID_KINDS, RULES,
   ZOMBIES, WEAPONS, AMMO, createRng, BUILDINGS, canAfford, MODE_RULES, PLAYER, PERKS, rollPerkOffer, QUICK_CHAT, QUICK_CHAT_COOLDOWN,
-  sanitizeLook, DECOR_KINDS, BAG, bagSlots, VEHICLES, VEHICLE_ABSORB, VEHICLE_REGEN, filterChat, RES_NAMES, GEAR, BOMB, ZOMBIE_MODES,
+  sanitizeLook, DECOR_KINDS, BAG, bagSlots, STAGE_MODES, stageKit, MAX_STAGE, VEHICLES, VEHICLE_ABSORB, VEHICLE_REGEN, filterChat, RES_NAMES, GEAR, BOMB, ZOMBIE_MODES,
 } from '@zd/shared';
 import { GamePlayer, PSTATE } from './Player.js';
 import { GameLoop } from './GameLoop.js';
@@ -38,7 +38,7 @@ const fail = (error) => ({ ok: false, error });
  * Mode specific behaviour lives in `rules` (CoopRules / CompetitiveRules).
  */
 export class GameRoom {
-  constructor({ code, mode, seed, members, emit, emitTo = () => {}, tickRate = 20, config = {}, onEnd = null, onLeave = null, ranked = false }) {
+  constructor({ code, mode, seed, members, emit, emitTo = () => {}, tickRate = 20, config = {}, onEnd = null, onLeave = null, ranked = false, stage = 1 }) {
     this.code = code;
     this.mode = mode;
     this.ranked = !!ranked; // ranked matches move rank points; classic ones don't
@@ -54,7 +54,10 @@ export class GameRoom {
     this.time = 0;
     this._id = 1;
     this.over = false;
-    this.maxWave = 0;
+    // stage: the wave this match starts at (players pick any wave they have already cleared)
+    this.stage = STAGE_MODES.has(mode) ? Math.max(1, Math.min(MAX_STAGE, Math.floor(stage) || 1)) : 1;
+    this.maxWave = this.stage - 1;
+    this.cleared = 0; // highest wave cleared in this match (what unlocks stages and scores ranked)
     this.startedAt = Date.now();
 
     this.map = generateMap(this.seed, mode);
@@ -122,7 +125,11 @@ export class GameRoom {
     const look = sanitizeLook(m.look, 99); // already checked against the player's level by the lobby
     const p = new GamePlayer({ id: m.id, name: m.name, color: this._colorFor(m, index), x: 0, y: 0, team, accountId: m.accountId ?? null, look, xp: m.xp ?? 0 });
     this.players.set(p.id, p);
-    this.pools.set(p.id, new ResourcePool(this.rules.startResources ?? this.cfg.startResources, bagSlots(1)));
+    if (this.stage > 1) { // a late start comes with a bigger bag and materials to build with
+      const kit = stageKit(this.stage);
+      p.bagLv = kit.bagLv;
+      this.pools.set(p.id, new ResourcePool(kit.res, bagSlots(kit.bagLv)));
+    } else this.pools.set(p.id, new ResourcePool(this.rules.startResources ?? this.cfg.startResources, bagSlots(1)));
     this.rules.loadout?.(p);
     return p;
   }
@@ -617,6 +624,7 @@ export class GameRoom {
     const me = this.players.get(forPlayerId);
     return {
       ranked: this.ranked,
+      stage: this.stage,
       teams: this.rules.teamNames?.() ?? null,
       // A refreshed/reconnected page restarts its prediction; it must continue numbering
       // after the last command the server saw, otherwise its inputs look like duplicates.
@@ -798,7 +806,7 @@ export class GameRoom {
   /** Results for just these players (someone leaving mid-match). */
   _resultsFor(list, reason, winnerId) {
     const players = this._rows(list, winnerId).map((r) => ({ ...r, left: false, place: 0 }));
-    return { mode: this.mode, ranked: this.ranked, size: this.players.size + this.departed.length, reason, winnerId, wave: this._waveReached(), durationSec: Math.round(this.time), players, outcome: 'left' };
+    return { mode: this.mode, ranked: this.ranked, size: this.players.size + this.departed.length, reason, winnerId, wave: this._waveReached(), durationSec: Math.round(this.time), players, outcome: 'left', stage: this.stage, cleared: this.cleared };
   }
 
   finish({ reason, winnerId }) {
@@ -817,7 +825,7 @@ export class GameRoom {
     order.forEach((r, i) => { r.place = i + 1; });
     const results = {
       mode: this.mode, ranked: this.ranked, size: all.length, reason, winnerId, wave: this._waveReached(),
-      durationSec: Math.round(this.time), players: order,
+      durationSec: Math.round(this.time), players: order, stage: this.stage, cleared: this.cleared,
       outcome: this.rules.outcome ?? (this.mode === GAME_MODES.COMPETITIVE ? 'versus' : 'defeat'),
       winnerTeam: this.rules.winnerTeam ?? null,
       teams: this.rules.teamNames?.() ?? null,

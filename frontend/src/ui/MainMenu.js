@@ -1,5 +1,6 @@
 import { el, modal, errorText } from './dom.js';
-import { MODE_RULES } from '@zd/shared';
+import { MODE_RULES, STAGE_MODES } from '@zd/shared';
+import { stagePicker } from './StagePicker.js';
 import { openSettings } from './Settings.js';
 import { icon } from './icons.js';
 import { MenuScene } from './MenuScene.js';
@@ -44,6 +45,10 @@ export class MainMenu {
       class: `mode-card${m === this.mode ? ' on' : ''}`, id: d.id, 'data-mode': m, 'aria-pressed': String(m === this.mode),
       onClick: () => this.setMode(m),
     }, icon(d.icon), el('b', { text: d.title }), el('small', { text: d.sub })));
+    // start wave: any wave you have already cleared (remembered on this device for the menu; the server decides)
+    this.bestStage = Math.max(0, Number(localStorage.getItem('zd.best')) || 0);
+    this.stage = Math.max(1, Number(localStorage.getItem('zd.stage')) || 1);
+    this.stageBox = el('div', { class: 'stage-box', id: 'stage-box' });
     this.playSub = el('small');
     this.playBtn = el('button', { class: 'btn primary big block play-btn', id: 'btn-play', onClick: () => this._play() }, icon('play'), 'PLAY');
     this.createSub = el('small');
@@ -65,11 +70,12 @@ export class MainMenu {
             el('div', { class: 'queue-row' }, el('div', { class: 'segmented queue', role: 'group', 'aria-label': 'Classic or ranked' }, this.queueBtns), this.rankEl),
             el('span', { class: 'label', text: 'Game mode' }),
             el('div', { class: 'mode-cards', role: 'group', 'aria-label': 'Game mode' }, this.modeBtns),
+            this.stageBox,
             this.playBtn,
             this.status),
           el('section', { class: 'menu-card panel', 'aria-label': 'Play with friends' },
             el('div', { class: 'side-head' }, el('h2', { class: 'section-title' }, icon('users'), 'Play with friends')),
-            el('button', { class: 'btn accent block col', id: 'btn-create', onClick: () => this.api.onCreate(this.mode, true, this._name()) },
+            el('button', { class: 'btn accent block col', id: 'btn-create', onClick: () => this.api.onCreate(this.mode, true, this._name(), this.startStage()) },
               el('span', { class: 'row', style: 'gap:8px' }, icon('lock'), 'Create Private Room'), this.createSub),
             el('div', { class: 'divider', text: 'OR JOIN WITH A CODE' }),
             el('div', { class: 'join-row' }, this.codeInput, el('button', { class: 'btn info', id: 'btn-join', onClick: () => this._join(), text: 'Join' })),
@@ -95,6 +101,28 @@ export class MainMenu {
     for (const b of this.modeBtns) { const on = b.dataset.mode === m; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
     this.createSub.textContent = `${MODE_RULES[m].label} · invite only`;
     this.playBtn.title = `Quick match: ${MODE_RULES[m].label}`;
+    this._renderStage();
+  }
+
+  /** Best wave cleared, from the server (account or signed guest progress). */
+  setBestStage(best) {
+    this.bestStage = Math.max(0, Math.floor(Number(best) || 0));
+    localStorage.setItem('zd.best', String(this.bestStage));
+    this._renderStage();
+  }
+
+  /** The wave a new game starts at (1 in modes without waves). */
+  startStage() { return STAGE_MODES.has(this.mode) ? Math.min(this.stage, Math.max(1, this.bestStage)) : 1; }
+
+  _renderStage() {
+    const show = STAGE_MODES.has(this.mode);
+    this.stageBox.hidden = !show;
+    if (!show) return;
+    const max = Math.max(1, this.bestStage), stage = this.startStage();
+    this.stageBox.replaceChildren(
+      el('div', { class: 'stage-head' }, el('span', { class: 'label', text: 'Start at wave' }),
+        el('small', { class: 'muted', text: this.bestStage ? `Best cleared: wave ${this.bestStage}` : 'Clear waves to unlock later starts' })),
+      max > 1 ? stagePicker({ stage, max, onPick: (n) => { this.stage = n; localStorage.setItem('zd.stage', String(n)); this._renderStage(); } }) : null);
   }
 
   setQueue(ranked) {
@@ -115,7 +143,7 @@ export class MainMenu {
   setVisible(v) { if (v) this.scene?.start(); else this.scene?.stop(); }
 
   _name() { return this.nameInput.value.trim(); }
-  _play() { this.api.onQuick(this.mode, this._name(), this.ranked); }
+  _play() { this.api.onQuick(this.mode, this._name(), this.ranked, this.startStage()); }
 
   /** Reflect the signed-in account: the name comes from the account and can't be edited. */
   setAccount(acc) {
@@ -155,7 +183,7 @@ export function openBrowser({ fetchRooms, join }) {
     if (!res.rooms.length) return list.replaceChildren(el('div', { class: 'empty-state' }, icon('globe'), el('p', { text: 'No public rooms right now.' }), el('p', { text: 'Press PLAY on the main menu to start one!' })));
     list.replaceChildren(...res.rooms.map((r) => el('div', { class: 'room-item' },
       icon(MODE_RULES[r.mode]?.icon ?? 'swords', 'lg'),
-      el('div', {}, el('b', { text: `${r.ranked ? 'Ranked · ' : ''}${MODE_RULES[r.mode].label}` }), el('small', { text: `Host: ${r.leader}` })),
+      el('div', {}, el('b', { text: `${r.ranked ? 'Ranked · ' : ''}${MODE_RULES[r.mode].label}` }), el('small', { text: `Host: ${r.leader}${r.stage > 1 ? ` · starts at wave ${r.stage}` : ''}` })),
       el('span', { class: 'pill', text: `${r.players}/${r.capacity}` }),
       el('button', { class: 'btn small primary', disabled: r.players >= r.capacity, onClick: () => { m.close(); join(r.code); }, text: 'Join' }))));
   }

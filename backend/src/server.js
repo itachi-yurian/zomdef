@@ -8,7 +8,7 @@ import { SessionStore } from './auth/SessionStore.js';
 import { createAuthMiddleware } from './auth/authMiddleware.js';
 import { ProgressTokens } from './auth/ProgressTokens.js';
 import { rewardFor } from './services/rewards.js';
-import { levelForXp, unlocksAt } from '@zd/shared';
+import { levelForXp, unlocksAt, STAGE_MODES } from '@zd/shared';
 import { AccountService, createAccountRepo } from './services/AccountService.js';
 import { registerSocketHandlers } from './networking/socketHandlers.js';
 
@@ -46,10 +46,11 @@ export function createGameServer(overrides = {}) {
       if (!s) continue;
       const before = levelForXp(s.xp ?? 0);
       s.xp = (s.xp ?? 0) + rewardFor(p).xp;
+      if (STAGE_MODES.has(results.mode)) s.stage = Math.max(s.stage ?? 0, results.cleared ?? 0);
       const level = levelForXp(s.xp);
       const unlocked = [];
       for (let l = before + 1; l <= level; l++) unlocked.push(...unlocksAt(l));
-      net?.toSession(s, 'progress', { token: progress.sign(s.xp), xp: s.xp, level, gained: rewardFor(p).xp, unlocked });
+      net?.toSession(s, 'progress', { token: progress.sign(s.xp, s.stage ?? 0), xp: s.xp, level, gained: rewardFor(p).xp, unlocked, stage: s.stage ?? 0 });
     }
   };
   const hooks = {

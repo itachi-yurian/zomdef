@@ -90,3 +90,33 @@ export function levelBonuses(level) {
   const l = Math.min(level, RULES.maxPlayerLevel) - 1;
   return { maxHp: 100 + 4 * l, damageMult: 1 + 0.015 * l };
 }
+
+// ---- Stages: start a wave match from a wave you have already cleared --------------------------------
+/** Modes played in waves, where you can pick the starting wave (stage). */
+export const STAGE_MODES = new Set(['coop', 'homes', 'competitive']);
+export const MAX_STAGE = 200;
+/** Waves you may start from: 1 up to the best wave you have cleared. */
+export const stageCap = (bestCleared) => Math.max(1, Math.min(MAX_STAGE, Math.floor(Number(bestCleared) || 0)));
+/** Clamp a requested start wave to what someone who cleared `bestCleared` may pick. */
+export const clampStage = (stage, bestCleared) => Math.max(1, Math.min(stageCap(bestCleared), Math.floor(Number(stage) || 1)));
+
+/**
+ * What you start with when you skip ahead to wave `stage`: a bigger bag and the materials a team
+ * would roughly have gathered by then, so a late start is playable without being free.
+ */
+export function stageKit(stage) {
+  const k = Math.max(0, Math.floor(stage) - 1);
+  const bagLv = Math.min(BAG.slots.length, 1 + Math.floor(k / 4));
+  const want = { wood: 60 + 60 * k, stone: 10 + 40 * k, iron: 12 * k, gold: 4 * k };
+  const slots = bagSlots(bagLv);
+  const res = { wood: 0, stone: 0, iron: 0, gold: 0 };
+  // fill the bag a stack at a time, round-robin, so every material gets some room
+  for (let more = true; more;) {
+    more = false;
+    for (const r of RES) {
+      const add = Math.min(BAG.stack[r], want[r] - res[r], bagRoom(res, slots, r));
+      if (add > 0) { res[r] += add; more = true; }
+    }
+  }
+  return { bagLv, res };
+}

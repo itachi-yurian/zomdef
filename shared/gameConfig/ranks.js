@@ -29,11 +29,13 @@ export function rankFor(rp) {
 /**
  * RP change for one ranked match. Higher ranks are expected to do better, so the same result
  * gains less (or loses) as you climb.
- *   co-op: waves survived against the wave expected for your RP
+ *   co-op / homes: the highest wave (stage) you cleared against the wave expected for your RP.
+ *     Starting at a later stage counts: clear wave 12 and it scores as 12, however you got there.
+ *     Clearing nothing scores as 2 waves below where you started.
  *   versus / brawl / bomb: finishing place among the players
  * Leaving early always costs RANK_LEAVE_PENALTY.
  */
-export function rankDelta({ mode, wave = 0, place = 0, players = 1, left = false, won = false }, rp = 0) {
+export function rankDelta({ mode, wave = 0, cleared, stage = 1, place = 0, players = 1, left = false, won = false }, rp = 0) {
   if (left) return -RANK_LEAVE_PENALTY;
   rp = Math.max(0, rp);
   let d;
@@ -43,7 +45,8 @@ export function rankDelta({ mode, wave = 0, place = 0, players = 1, left = false
     if (won) d += 5;
   } else {
     const expected = 4 + rp / 220;
-    d = Math.round((wave - expected) * 7);
+    const reached = cleared === undefined ? wave : cleared > 0 ? cleared : Math.max(0, stage - 3);
+    d = Math.round((reached - expected) * 7);
     if (won) d += 15;
   }
   return Math.max(-35, Math.min(50, d));

@@ -3,7 +3,8 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 /**
  * Guest progress (total xp) lives on the player's device as a token the SERVER signed, so a
  * guest keeps their level and unlocked looks without an account, and cannot raise it by
- * editing the token. Format: base64url(JSON {v, xp, iat}) + "." + base64url(HMAC-SHA256).
+ * editing the token. Format: base64url(JSON {v, xp, st, iat}) + "." + base64url(HMAC-SHA256).
+ * `st` is the best wave they have cleared (the stages they may start from).
  */
 export class ProgressTokens {
   constructor(secret) {
@@ -16,13 +17,16 @@ export class ProgressTokens {
 
   _sig(body) { return createHmac('sha256', this.key).update(body).digest('base64url'); }
 
-  sign(xp) {
-    const body = Buffer.from(JSON.stringify({ v: 1, xp: Math.max(0, Math.floor(xp)), iat: Math.floor(Date.now() / 1000) })).toString('base64url');
+  sign(xp, stage = 0) {
+    const body = Buffer.from(JSON.stringify({ v: 1, xp: Math.max(0, Math.floor(xp)), st: Math.max(0, Math.floor(stage) || 0), iat: Math.floor(Date.now() / 1000) })).toString('base64url');
     return `${body}.${this._sig(body)}`;
   }
 
   /** @returns {number|null} the xp stored in a valid token, otherwise null */
-  verify(token) {
+  verify(token) { return this.read(token)?.xp ?? null; }
+
+  /** @returns {{xp:number, stage:number}|null} everything stored in a valid token */
+  read(token) {
     if (typeof token !== 'string') return null;
     const [body, sig, extra] = token.split('.');
     if (!body || !sig || extra !== undefined) return null;
@@ -30,7 +34,8 @@ export class ProgressTokens {
     if (want.length !== got.length || !timingSafeEqual(want, got)) return null;
     try {
       const d = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
-      return d?.v === 1 && Number.isSafeInteger(d.xp) && d.xp >= 0 ? d.xp : null;
+      if (d?.v !== 1 || !Number.isSafeInteger(d.xp) || d.xp < 0) return null;
+      return { xp: d.xp, stage: Number.isSafeInteger(d.st) && d.st > 0 ? d.st : 0 };
     } catch { return null; }
   }
 }

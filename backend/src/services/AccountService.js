@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { levelForXp, unlocksAt, rankDelta, rankFor } from '@zd/shared';
+import { levelForXp, unlocksAt, rankDelta, rankFor, STAGE_MODES } from '@zd/shared';
 import { SupabaseRepo } from './SupabaseRepo.js';
 
 /**
@@ -23,19 +23,21 @@ export class AccountService {
       if (!p.accountId || p.left) continue; // `left`: already saved when they left the match
       try {
         const reward = await this.repo.applyMatchResult(p.accountId, key, {
-          mode: results.mode, wave: results.wave, duration: results.durationSec, won: p.won, place: p.place,
+          // the stored "best wave" is the best wave CLEARED: it unlocks the stages you can start from
+          mode: results.mode, wave: STAGE_MODES.has(results.mode) ? results.cleared ?? 0 : 0, duration: results.durationSec, won: p.won, place: p.place,
           kills: p.kills, deaths: p.deaths, built: p.built, gathered: p.gathered, revives: p.revives, bossKills: p.bossKills, xp: p.xp,
         });
         const s = this.sessions.get(p.id);
         if (results.ranked && reward) {
           try {
             const before = s?.rp ?? (await this.repo.getProfile(p.accountId))?.progression?.rank_points ?? 0;
-            const delta = rankDelta({ mode: results.mode, wave: results.wave, place: p.place, players: results.size, left: results.outcome === 'left', won: p.won }, before);
+            const delta = rankDelta({ mode: results.mode, wave: results.wave, cleared: results.cleared, stage: results.stage, place: p.place, players: results.size, left: results.outcome === 'left', won: p.won }, before);
             const rp = await this.repo.applyRank(p.accountId, key, delta);
             reward.rank = { delta, rp, name: rankFor(rp).name, before: rankFor(before).name };
             if (s) s.rp = rp;
           } catch (e) { console.error('[accounts] could not apply rank for', p.accountId, e.message); }
         }
+        if (s && STAGE_MODES.has(results.mode)) s.stage = Math.max(s.stage ?? 0, results.cleared ?? 0);
         if (s && this.net) this.net.toSession(s, 'match:rewards', reward);
         if (s) {
           const before = levelForXp(s.xp ?? 0);
@@ -43,7 +45,7 @@ export class AccountService {
           // keep the menu, Customize and look checks on the new global level right away
           const level = levelForXp(s.xp ?? 0), unlocked = [];
           for (let l = before + 1; l <= level; l++) unlocked.push(...unlocksAt(l));
-          this.net?.toSession(s, 'progress', { account: true, xp: s.xp, level, gained: p.xp, unlocked, rp: s.rp ?? 0 });
+          this.net?.toSession(s, 'progress', { account: true, xp: s.xp, level, gained: p.xp, unlocked, rp: s.rp ?? 0, stage: s.stage ?? 0 });
         }
       } catch (e) {
         console.error('[accounts] could not apply match result for', p.accountId, e.message);
@@ -67,6 +69,7 @@ export class AccountService {
     session.color = p?.cosmetics.find((c) => c.kind === 'color' && c.equipped)?.value ?? null;
     session.xp = Math.max(0, Number(p?.progression?.xp) || 0); // unlocks looks the same way as guest progress
     session.rp = Math.max(0, Number(p?.progression?.rank_points) || 0);
+    session.stage = Math.max(session.stage ?? 0, Number(p?.stats?.highest_wave) || 0); // best wave cleared
   }
   async leaderboard({ sort }) { return { ok: true, sort, rows: await this.repo.leaderboard(sort, 20) }; }
 

@@ -10,7 +10,10 @@ export function showResults(root, results, { me, onContinue, onLeave }) {
   const winner = results.players.find((p) => p.id === results.winnerId)?.name ?? 'Nobody';
   let title = coop ? (results.outcome === 'defeat' ? (mode === 'homes' ? 'All Homes Lost' : 'Base Destroyed') : 'Match Over') : (won ? 'Victory!' : 'Match Over');
   let sub;
-  if (coop) sub = `${mode === 'homes' ? 'You' : 'Your team'} survived ${results.wave} wave${results.wave === 1 ? '' : 's'} in ${fmt(results.durationSec)}.`;
+  if (coop) {
+    const c = results.cleared ?? Math.max(0, results.wave - 1), st = results.stage ?? 1;
+    sub = `${mode === 'homes' ? 'You' : 'Your team'} ${c ? `cleared up to wave ${c}` : 'cleared no waves'}${st > 1 ? ` (started at wave ${st})` : ''} in ${fmt(results.durationSec)}.`;
+  }
   else if (mode === 'bomb') {
     const t = results.teams ?? { t: 'Attackers', ct: 'Defenders' };
     sub = results.winnerTeam ? `${t[results.winnerTeam]} win the match! ${fmt(results.durationSec)}.` : `It's a draw. ${fmt(results.durationSec)}.`;

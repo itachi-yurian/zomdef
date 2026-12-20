@@ -197,7 +197,7 @@ describe('one global level and ranked play', () => {
     await c.waitFor('match:init');
     const game = server.rooms.rooms.get(q.room.code).game;
     expect(game.ranked).toBe(true);
-    game.maxWave = 12;
+    game.maxWave = 12; game.cleared = 12; // ranked co-op scores the highest wave cleared
     game.buildings.damage(game.buildings.coreOf('coop'), 1e6, null);
     const reward = await c.waitFor('match:rewards');
     expect(reward.rank.delta).toBeGreaterThan(0);

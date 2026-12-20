@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { GAME_MODES, MODE_RULES, ROOM_STATUS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, colorValue, levelForXp } from '@zd/shared';
+import { GAME_MODES, MODE_RULES, ROOM_STATUS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, colorValue, levelForXp, STAGE_MODES, stageCap, clampStage } from '@zd/shared';
 import { GameRoom } from '../game/GameRoom.js';
 
 const fail = (error) => ({ ok: false, error });
@@ -33,6 +33,16 @@ export class RoomManager {
 
   _room(session) { return session.roomCode ? this.rooms.get(session.roomCode) ?? null : null; }
 
+  /**
+   * Highest wave this room may start from: whatever the leader has cleared. In ranked, everyone
+   * must have cleared it, so nobody climbs on someone else's progress.
+   */
+  _stageMax(room) {
+    if (!STAGE_MODES.has(room.mode)) return 1;
+    if (room.ranked) return Math.min(...[...room.members.keys()].map((id) => stageCap(this.sessions.get(id)?.stage)));
+    return stageCap(this.sessions.get(room.leaderId)?.stage);
+  }
+
   lobbyState(room) {
     const rules = MODE_RULES[room.mode];
     return {
@@ -40,6 +50,8 @@ export class RoomManager {
       mode: room.mode,
       isPrivate: room.isPrivate,
       ranked: !!room.ranked,
+      stage: STAGE_MODES.has(room.mode) ? Math.min(room.stage ?? 1, this._stageMax(room)) : 1,
+      stageMax: this._stageMax(room),
       status: room.status,
       capacity: rules.max,
       minPlayers: rules.min,
@@ -54,13 +66,14 @@ export class RoomManager {
   _broadcast(room) { this.net.toRoom(room.code, 'room:state', this.lobbyState(room)); }
 
   // ---- lobby actions -----------------------------------------------------
-  createRoom(session, { mode, isPrivate, ranked = false }) {
+  createRoom(session, { mode, isPrivate, ranked = false, stage = 1 }) {
     if (this._room(session)) return fail('already_in_room');
     if (ranked && (isPrivate || !session.accountId)) return fail(isPrivate ? 'ranked_is_public' : 'sign_in_for_ranked');
     if (this.rooms.size >= this.config.maxRooms) return fail('server_busy');
     const room = {
       code: this._newCode(), mode, isPrivate, ranked: !!ranked, status: ROOM_STATUS.LOBBY,
       leaderId: session.id, members: new Map(), game: null, createdAt: Date.now(),
+      stage: clampStage(stage, session.stage), // start wave, from the waves the creator has cleared
     };
     this.rooms.set(room.code, room);
     this._addMember(room, session);
@@ -87,16 +100,18 @@ export class RoomManager {
   }
 
   /** Join the fullest compatible public lobby, or open a new public one. */
-  quickMatch(session, mode, ranked = false) {
+  quickMatch(session, mode, ranked = false, stage = 1) {
     if (this._room(session)) return fail('already_in_room');
     if (ranked && !session.accountId) return fail('sign_in_for_ranked');
+    stage = STAGE_MODES.has(mode) ? clampStage(stage, session.stage) : 1;
     let best = null;
     for (const r of this.rooms.values()) {
       if (r.isPrivate || r.mode !== mode || r.status !== ROOM_STATUS.LOBBY || !!r.ranked !== ranked) continue;
+      if ((r.stage ?? 1) !== stage) continue; // only rooms starting at the same wave
       if (r.members.size >= MODE_RULES[r.mode].max) continue;
       if (!best || r.members.size > best.members.size) best = r;
     }
-    return best ? this.joinRoom(session, best.code) : this.createRoom(session, { mode, isPrivate: false, ranked });
+    return best ? this.joinRoom(session, best.code) : this.createRoom(session, { mode, isPrivate: false, ranked, stage });
   }
 
   /** Public listing. Deliberately minimal: no player ids, tokens or private rooms. */
@@ -111,6 +126,7 @@ export class RoomManager {
         ranked: !!r.ranked,
         players: r.members.size,
         capacity: MODE_RULES[r.mode].max,
+        stage: STAGE_MODES.has(r.mode) ? r.stage ?? 1 : null,
         leader: this.sessions.get(r.leaderId)?.username ?? '?',
       });
     }
@@ -136,6 +152,19 @@ export class RoomManager {
     return { ok: true };
   }
 
+  /** Leader picks the start wave, up to the waves they (in ranked: everyone) have cleared. */
+  setStage(session, stage) {
+    const room = this._room(session);
+    if (!room || room.status !== ROOM_STATUS.LOBBY) return fail('not_in_lobby');
+    if (room.leaderId !== session.id) return fail('not_leader');
+    if (!STAGE_MODES.has(room.mode)) return fail('no_stages_in_this_mode');
+    if (stage > this._stageMax(room)) return fail('stage_locked');
+    room.stage = stage;
+    for (const m of room.members.values()) m.ready = false;
+    this._broadcast(room);
+    return { ok: true, stage };
+  }
+
   startMatch(session) {
     const room = this._room(session);
     if (!room || room.status !== ROOM_STATUS.LOBBY) return fail('not_in_lobby');
@@ -154,6 +183,7 @@ export class RoomManager {
     });
     const game = new GameRoom({
       code: room.code, mode: room.mode, ranked: !!room.ranked, seed, members,
+      stage: Math.min(room.stage ?? 1, this._stageMax(room)), // checked again: the leader or the players may have changed
       emit: (event, payload) => this.net.toRoom(room.code, event, payload),
       emitTo: (pid, event, payload) => { const s = this.sessions.get(pid); if (s) this.net.toSession(s, event, payload); },
       tickRate: this.config.tickRate,

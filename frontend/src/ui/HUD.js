@@ -66,7 +66,7 @@ export class HUD {
     this.waveBar = el('i');
     this.waveComp = el('div', { class: 'w-comp' });
     this.codeEl = el('b', { class: 'code', text: init.code });
-    this.modeEl = el('span', { class: 'mode-label', text: `${init.ranked ? 'Ranked ' : ''}${MODE_RULES[init.mode]?.short ?? init.mode}` });
+    this.modeEl = el('span', { class: 'mode-label', text: `${init.ranked ? 'Ranked ' : ''}${MODE_RULES[init.mode]?.short ?? init.mode}${init.stage > 1 ? ` · W${init.stage}+` : ''}` });
     this.mode = init.mode;
     this.wavePanel = el('div', { class: 'hud-wave panel glass', id: 'hud-wave', role: 'status' },
       el('div', { class: 'w-row' }, icon('zombie'), this.waveTitle, this.waveSub),

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { levelForXp, sanitizeLook } from '@zd/shared';
 import {
-  chatSchema, saySchema, lookSchema, leaderboardSchema, friendNameSchema, equipSchema, createRoomSchema, joinRoomSchema, actionSchema, quickMatchSchema, listRoomsSchema, readySchema, setModeSchema, inputSchema,
+  chatSchema, saySchema, lookSchema, leaderboardSchema, friendNameSchema, equipSchema, createRoomSchema, joinRoomSchema, actionSchema, quickMatchSchema, listRoomsSchema, readySchema, setModeSchema, setStageSchema, inputSchema,
 } from '@zd/shared/schemas';
 import { RateLimiter, SOCKET_RATE_RULES } from './RateLimiter.js';
 import { RoomManager } from './RoomManager.js';
@@ -34,7 +34,7 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
     const xp = session.xp ?? 0;
     socket.emit('session', {
       id: session.id, token: session.token, username: session.username, signedIn: !!session.accountId,
-      xp, level: levelForXp(xp), rp: session.accountId ? session.rp ?? 0 : null, progress: !session.accountId && progress ? progress.sign(xp) : null,
+      xp, level: levelForXp(xp), rp: session.accountId ? session.rp ?? 0 : null, stage: session.stage ?? 0, progress: !session.accountId && progress ? progress.sign(xp, session.stage ?? 0) : null,
     });
 
     const limiter = new RateLimiter(SOCKET_RATE_RULES);
@@ -58,11 +58,12 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
 
     on('lobby:create', createRoomSchema, (d) => rooms.createRoom(session, d));
     on('lobby:join', joinRoomSchema, (d) => rooms.joinRoom(session, d.code));
-    on('lobby:quick', quickMatchSchema, (d) => rooms.quickMatch(session, d.mode, !!d.ranked));
+    on('lobby:quick', quickMatchSchema, (d) => rooms.quickMatch(session, d.mode, !!d.ranked, d.stage ?? 1));
     on('lobby:list', listRoomsSchema, (d) => ({ ok: true, rooms: rooms.listPublic(d?.mode) }));
     on('lobby:leave', z.any(), () => rooms.leave(session));
     on('lobby:ready', readySchema, (d) => rooms.setReady(session, d.ready));
     on('lobby:setMode', setModeSchema, (d) => rooms.setMode(session, d.mode));
+    on('lobby:setStage', setStageSchema, (d) => rooms.setStage(session, d.stage));
     on('lobby:start', z.any(), () => rooms.startMatch(session));
     on('game:action', actionSchema, (d) => rooms.handleAction(session, d));
     on('game:chat', chatSchema, (d) => rooms.chat(session, d.i));

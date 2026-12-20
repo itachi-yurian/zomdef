@@ -38,11 +38,11 @@ class App {
     this.menu = new MainMenu(this.screens.menu, {
       settings: this.settings,
       name: localStorage.getItem('zd.name') || '',
-      onQuick: (mode, name, ranked) => {
+      onQuick: (mode, name, ranked, stage = 1) => {
         if (ranked && !this.account.signedIn) { toast('Sign in to play Ranked — your rank is saved on your account.', 'info', 3500); openAccount(this); return; }
-        this.act(name, () => this.socket.request('lobby:quick', { mode, ranked: !!ranked }));
+        this.act(name, () => this.socket.request('lobby:quick', { mode, ranked: !!ranked, stage }));
       },
-      onCreate: (mode, isPrivate, name) => this.act(name, () => this.socket.request('lobby:create', { mode, isPrivate })),
+      onCreate: (mode, isPrivate, name, stage = 1) => this.act(name, () => this.socket.request('lobby:create', { mode, isPrivate, stage })),
       onJoin: (code, name) => this.act(name, () => this.socket.request('lobby:join', { code })),
       onBrowse: (name) => this.browse(name),
       onAccount: () => openAccount(this),
@@ -57,6 +57,7 @@ class App {
       onReady: (ready) => this.socket.request('lobby:ready', { ready }).then((r) => this.check(r)),
       onStart: () => this.socket.request('lobby:start').then((r) => this.check(r)),
       onMode: (mode) => this.socket.request('lobby:setMode', { mode }).then((r) => this.check(r)),
+      onStage: (stage) => this.socket.request('lobby:setStage', { stage }).then((r) => this.check(r)),
       onLeave: () => this.leave(),
     });
 
@@ -86,6 +87,7 @@ class App {
       if (sess.signedIn) { progress.setAccountXp(sess.xp ?? 0); this.menu.setRank(sess.rp ?? 0); }
       else { progress.setAccountXp(undefined); progress.save(sess.progress, sess.xp ?? 0); this.menu.setRank(null); }
       this.menu.setLevel(progress.shownLevel());
+      this.menu.setBestStage(sess.stage ?? 0);
       this.sendLook(loadLook());
     });
     s.on('progress', (p) => this.onProgress(p));
@@ -128,6 +130,11 @@ class App {
     if (p.account) { progress.setAccountXp(p.xp); this.menu.setRank(p.rp ?? 0); } // signed in: the account's xp (saved in the database)
     else if (!progress.save(p.token, p.xp)) return;
     this.menu.setLevel(progress.shownLevel());
+    if (p.stage !== undefined) {
+      const was = this.menu.bestStage;
+      this.menu.setBestStage(p.stage);
+      if (p.stage > was) setTimeout(() => toast(`🏁 Wave ${p.stage} unlocked — you can start there next time`, 'good', 5000), 1200);
+    }
     if (p.level > before) {
       const names = p.unlocked?.map((u) => u.name) ?? [];
       toast(`Level ${p.level}!${names.length ? ` Unlocked: ${names.join(', ')} — open Customize.` : ''}`, 'good', 6000);

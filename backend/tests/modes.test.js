@@ -269,3 +269,41 @@ describe('bomb defusal', () => {
     expect(ct.state).toBe(PSTATE.ALIVE);
   });
 });
+
+describe('stages: start from a wave you have cleared', () => {
+  it('a match can start at a later wave, with a bigger bag and materials', async () => {
+    const { stageKit, slotsUsed, bagSlots } = await import('@zd/shared');
+    const room = makeRoom('coop', 1, { firstPrepSeconds: 0.05 }, 42);
+    const late = new (room.constructor)({ code: 'STG', mode: 'coop', seed: 42, stage: 8, members: [{ id: 'p0', name: 'A' }], emit: () => {}, config: { firstPrepSeconds: 0.05 } });
+    const kit = stageKit(8);
+    expect(kit.bagLv).toBeGreaterThan(1);
+    expect(slotsUsed(kit.res)).toBeLessThanOrEqual(bagSlots(kit.bagLv));
+    expect(late.poolOf(late.players.get('p0')).res.wood).toBe(kit.res.wood);
+    late.tick(); late.tick();
+    expect(late.waves.get('coop').wave).toBe(8); // the first wave played is wave 8
+  });
+
+  it('brawl and bomb ignore stages', () => {
+    const b = new (makeRoom('coop', 1).constructor)({ code: 'STG', mode: 'bomb', seed: 3, stage: 9, members: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], emit: () => {} });
+    expect(b.stage).toBe(1);
+  });
+
+  it('clearing a wave is what counts', () => {
+    const room = makeRoom('coop', 1, { firstPrepSeconds: 0.05 });
+    expect(room.cleared).toBe(0);
+    const w = room.waves.get('coop');
+    w.start(); w.queue.length = 0;
+    room.removeTeamZombies('coop');
+    w.end();
+    expect(room.cleared).toBe(1);
+  });
+
+  it('ranked points follow the wave cleared, wherever you started', async () => {
+    const { rankDelta } = await import('@zd/shared');
+    const from1 = rankDelta({ mode: 'coop', wave: 9, cleared: 8, stage: 1 }, 0);
+    const from6 = rankDelta({ mode: 'coop', wave: 9, cleared: 8, stage: 6 }, 0);
+    expect(from6).toBe(from1);
+    expect(rankDelta({ mode: 'coop', wave: 12, cleared: 12 }, 0)).toBeGreaterThan(rankDelta({ mode: 'coop', wave: 5, cleared: 5 }, 0));
+    expect(rankDelta({ mode: 'coop', wave: 10, cleared: 0, stage: 10 }, 0)).toBeLessThan(rankDelta({ mode: 'coop', wave: 11, cleared: 10, stage: 10 }, 0));
+  });
+});

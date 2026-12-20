@@ -1,13 +1,14 @@
 import { el, toast } from './dom.js';
 import { rankBadge } from './AccountUI.js';
-import { MODE_RULES } from '@zd/shared';
+import { MODE_RULES, STAGE_MODES } from '@zd/shared';
+import { stagePicker } from './StagePicker.js';
 import { icon } from './icons.js';
 
 /** Lobby screen: renders the authoritative room state sent by the server (re-rendered on every change). */
 export class Lobby {
-  constructor(root, { onReady, onStart, onLeave, onMode }) {
+  constructor(root, { onReady, onStart, onLeave, onMode, onStage }) {
     this.root = root;
-    this.api = { onReady, onStart, onLeave, onMode };
+    this.api = { onReady, onStart, onLeave, onMode, onStage };
     this.bg = el('div', { class: 'menu-bg lobby-bg' });
     this.main = el('div', { class: 'menu-wrap' });
     root.replaceChildren(this.bg, this.main);
@@ -61,7 +62,11 @@ export class Lobby {
             el('div', {}, el('span', { class: 'label', text: 'Room code' }),
               el('div', { class: 'room-code', id: 'room-code', role: 'button', tabindex: '0', title: 'Copy room code', onClick: () => copy(st.code, 'Room code copied'), text: st.code })),
             el('button', { class: 'btn small icon', 'aria-label': 'Copy room code', onClick: () => copy(st.code, 'Room code copied') }, icon('copy')))),
-        el('div', { class: 'row', style: 'justify-content:space-between' }, el('span', { class: 'label', text: isLeader ? 'Mode (you lead)' : 'Mode (leader picks)' }), modeSel),
+        el('div', { class: 'stack mode-pick', style: 'gap:6px' }, el('span', { class: 'label', text: isLeader ? 'Mode (you lead)' : 'Mode (leader picks)' }), modeSel),
+        STAGE_MODES.has(st.mode) ? el('div', { class: 'stage-box', id: 'lobby-stage' },
+          el('div', { class: 'stage-head' }, el('span', { class: 'label', text: `Start at wave ${st.stage}` }),
+            el('small', { class: 'muted', text: isLeader ? (st.stageMax > 1 ? (st.ranked ? 'Ranked: waves everyone has cleared' : 'Waves you have cleared') : 'Clear waves to unlock later starts') : 'The leader picks' })),
+          isLeader && st.stageMax > 1 ? stagePicker({ stage: st.stage, max: st.stageMax, onPick: (n) => n !== st.stage && this.api.onStage?.(n) }) : null) : null,
         el('div', { class: 'row', style: 'justify-content:space-between' },
           el('span', { class: 'label', text: 'Players' }), el('span', { class: 'label', text: `${readyCount}/${connected} ready` })),
         el('ul', { class: 'members', id: 'members' }, members),

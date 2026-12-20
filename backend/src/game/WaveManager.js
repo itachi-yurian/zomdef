@@ -18,7 +18,7 @@ export class WaveManager {
   constructor(room, team) {
     this.room = room;
     this.team = team;
-    this.wave = 0; // last started wave
+    this.wave = Math.max(0, (room.stage ?? 1) - 1); // last started wave (a later stage skips the ones before)
     this.phase = 'prep';
     this.timer = room.cfg.firstPrepSeconds;
     this.queue = []; // [{t: type, at: {x,y}|null}] — popped from the end
@@ -158,6 +158,7 @@ export class WaveManager {
       if (ability) room.offerPerk(p); // wave abilities: after every boss wave
     }
     room.maxWave = Math.max(room.maxWave, this.wave);
+    room.cleared = Math.max(room.cleared ?? 0, this.wave);
     room.event({ k: 'clear', team: this.team, n: this.wave, ability });
     room.rules.onWaveCleared?.(this.team, this.wave);
   }

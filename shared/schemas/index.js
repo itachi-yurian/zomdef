@@ -19,12 +19,14 @@ export const handshakeAuthSchema = z.object({
   progress: z.string().max(400).optional(), // server-signed guest progress token (opaque to the client)
 });
 
-export const createRoomSchema = z.object({ mode: modeSchema, isPrivate: z.boolean() }).strict();
+const stageSchema = z.number().int().min(1).max(200);
+export const createRoomSchema = z.object({ mode: modeSchema, isPrivate: z.boolean(), stage: stageSchema.optional() }).strict();
 export const joinRoomSchema = z.object({ code: roomCodeSchema }).strict();
-export const quickMatchSchema = z.object({ mode: modeSchema, ranked: z.boolean().optional() }).strict();
+export const quickMatchSchema = z.object({ mode: modeSchema, ranked: z.boolean().optional(), stage: stageSchema.optional() }).strict();
 export const listRoomsSchema = z.object({ mode: modeSchema.optional() }).strict().nullish(); // socket.io turns `undefined` into `null`
 export const readySchema = z.object({ ready: z.boolean() }).strict();
 export const setModeSchema = z.object({ mode: modeSchema }).strict();
+export const setStageSchema = z.object({ stage: stageSchema }).strict();
 
 export const inputSchema = z
   .object({

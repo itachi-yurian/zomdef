@@ -37,7 +37,9 @@ export function createAuthMiddleware(sessions, { verifyAccessToken = null, onSig
     if (!username) return next(new Error('username_required'));
     if (!isNameAllowed(username)) return next(new Error('name_not_allowed'));
     const session = sessions.create(username);
-    session.xp = (progressToken && progress?.verify(progressToken)) || 0; // guest progress, only if the server signed it
+    const saved = progressToken ? progress?.read(progressToken) : null; // guest progress, only if the server signed it
+    session.xp = saved?.xp ?? 0;
+    session.stage = saved?.stage ?? 0; // best wave cleared: the stages they may start from
     socket.data.session = session;
     next();
   };
