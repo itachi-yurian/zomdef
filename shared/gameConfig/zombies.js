@@ -5,6 +5,12 @@ export const ZOMBIES = {
   brute:    { id: 2, name: 'Brute',    hp: 420, speed: 46,  radius: 17, reach: 22, dmg: 26, bDmg: 80,  interval: 1.4, aggro: 220, gold: 10, xp: 25, cost: 6,   color: '#8a5fb0' },
   exploder: { id: 3, name: 'Exploder', hp: 45,  speed: 88,  radius: 12, reach: 16, dmg: 0,  bDmg: 0,   interval: 1,   aggro: 380, gold: 4,  xp: 10, cost: 2.5, color: '#e5603a', explode: { radius: 75, dmg: 70, bDmg: 260, fuse: 0.9, trigger: 44 } },
   boss:     { id: 4, name: 'Boss',     hp: 3500, speed: 50, radius: 30, reach: 34, dmg: 40, bDmg: 120, interval: 1.6, aggro: 520, gold: 150, xp: 220, cost: 60, color: '#b02a3c' },
+  // New types go at the END: snapshots send the type as an index into ZOMBIE_BY_ID.
+  crawler:  { id: 5, name: 'Crawler',  hp: 22,  speed: 135, radius: 9,  reach: 13, dmg: 5,  bDmg: 2,   interval: 0.6, aggro: 420, gold: 1,  xp: 4,  cost: 0.8, color: '#a3b86a' },
+  // Takes only `shield.mult` damage from the front (within `shield.arc` radians of where it faces). Explosions ignore the shield.
+  shielder: { id: 6, name: 'Shielder', hp: 150, speed: 50,  radius: 14, reach: 18, dmg: 14, bDmg: 20,  interval: 1.1, aggro: 300, gold: 6,  xp: 14, cost: 3.5, color: '#6f8fa6', shield: { arc: 1.1, mult: 0.25 } },
+  // Bursts into `split.count` crawlers when killed.
+  splitter: { id: 7, name: 'Splitter', hp: 110, speed: 62,  radius: 15, reach: 19, dmg: 12, bDmg: 14,  interval: 1.0, aggro: 300, gold: 5,  xp: 12, cost: 4,   color: '#b56fb8', split: { into: 'crawler', count: 3, hpMult: 0.8 } },
 };
 export const ZOMBIE_BY_ID = Object.keys(ZOMBIES);
 

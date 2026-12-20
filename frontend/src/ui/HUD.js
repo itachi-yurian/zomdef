@@ -1,11 +1,12 @@
-import { WORLD_SIZE, TILE_SIZE, MAP_TILES, TERRAIN, MODE_RULES, RES, WEAPONS, WEAPON_ORDER, AMMO, ZOMBIES } from '@zd/shared';
+import { WORLD_SIZE, TILE_SIZE, MAP_TILES, TERRAIN, MODE_RULES, RES, WEAPONS, WEAPON_ORDER, AMMO, ZOMBIES, WAVE_ORDER, QUICK_CHAT, isEmojiChat, PERKS } from '@zd/shared';
 import { el } from './dom.js';
 import { openSettings } from './Settings.js';
-import { icon, ZOMBIE_ICONS } from './icons.js';
+import { icon, ZOMBIE_ICONS, PERK_ICONS } from './icons.js';
 import { RES_NAME } from './format.js';
 
 const OBJ_COLORS = { tree: '#2b8a3e', rock: '#8d97a2', iron: '#ff9d4d', house: '#c8553d', ruin: '#74736c', nest: '#8a4fd1', loot: '#ffd34d' };
-const Z_ORDER = ['walker', 'runner', 'brute', 'exploder', 'boss'];
+const Z_ORDER = WAVE_ORDER; // same order as the server's wave counts
+export const slotKey = (i) => String((i + 1) % 10); // hotbar keys 1-9, then 0
 const MINI = 160; // minimap backing resolution (CSS scales it per layout)
 const COUNTDOWN_FROM = 10; // big centre-screen countdown for the last N seconds before a wave
 const fmtTime = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -78,7 +79,11 @@ export class HUD {
     this.statusEl = el('div', { class: 'hud-status' }, this.connDot, this.pingEl, el('span', { class: 'sep', text: '·' }), icon('users'), this.playersEl, this.fpsEl);
     this.menuBtn = el('button', { class: 'btn small icon', id: 'btn-pause', 'aria-label': 'Menu', title: 'Menu (Esc)', onClick: () => this.togglePause() }, icon('menu'));
     this.miniWrap = el('div', { class: 'minimap-wrap panel glass' }, this.mini, this.statusEl);
-    const tr = el('div', { class: 'hud-tr' }, this.menuBtn, this.miniWrap);
+    this.chatBtn = el('button', { class: 'btn small icon', id: 'btn-chat', 'aria-label': 'Quick chat', title: 'Quick chat (T)', 'aria-expanded': 'false', onClick: () => this.toggleChat() }, icon('chat'));
+    this.chatPanel = el('div', { class: 'chat-panel panel glass', id: 'chat-panel', hidden: true, role: 'menu', 'aria-label': 'Quick chat' },
+      el('div', { class: 'chat-phrases' }, QUICK_CHAT.map((t, i) => (isEmojiChat(i) ? null : el('button', { class: 'btn small', role: 'menuitem', 'data-chat': i, onClick: () => this.sendChat(i) }, t))).filter(Boolean)),
+      el('div', { class: 'chat-emojis' }, QUICK_CHAT.map((t, i) => (isEmojiChat(i) ? el('button', { class: 'emoji', role: 'menuitem', 'data-chat': i, 'aria-label': `Send ${t}`, onClick: () => this.sendChat(i) }, t) : null)).filter(Boolean)));
+    const tr = el('div', { class: 'hud-tr' }, this.chatBtn, this.menuBtn, this.miniWrap);
 
     this.banner = el('div', { class: 'banner', hidden: true });
     this.alert = el('div', { class: 'alert', hidden: true, role: 'alert' });
@@ -122,7 +127,13 @@ export class HUD {
     this.stateSub = el('p');
     this.stateOverlay.append(this.stateTitle, this.stateSub);
 
-    this.layer.append(this.vignette, this.left, this.top, tr, this.banner, this.alert, this.countdown, this.placeInfo, this.bottom, this.btns, this.placeBar, this.stateOverlay);
+    // ---- perk choice after a cleared wave ---------------------------------------------------------
+    this.perkBox = el('div', { class: 'perk-box panel glass', id: 'perk-box', hidden: true, role: 'dialog', 'aria-label': 'Choose a perk' });
+    this.perkPill = el('button', { class: 'btn small accent perk-pill', id: 'perk-pill', hidden: true, onClick: () => { this._perkLater = false; this._perkKey = ''; } }, icon('star'), 'Pick a perk');
+    this._perkKey = '';
+    this._perkLater = false;
+
+    this.layer.append(this.vignette, this.left, this.top, tr, this.chatPanel, this.banner, this.alert, this.countdown, this.placeInfo, this.perkBox, this.perkPill, this.bottom, this.btns, this.placeBar, this.stateOverlay);
 
     this.pause = el('div', { class: 'overlay', hidden: true, onClick: (e) => e.target === this.pause && this.togglePause(false) },
       el('div', { class: 'dialog panel pause', role: 'dialog', 'aria-label': 'Paused' },
@@ -206,6 +217,40 @@ export class HUD {
   }
 
   destroy() { this.layer.replaceChildren(); document.body.classList.remove('touch-portrait'); }
+
+  toggleChat(force) {
+    const open = force === undefined ? this.chatPanel.hidden : force;
+    this.chatPanel.hidden = !open;
+    this.chatBtn.setAttribute('aria-expanded', String(open));
+  }
+
+  sendChat(i) {
+    this.toggleChat(false);
+    this.actions.chat?.(i);
+  }
+
+  /** Three perk cards while the server has an offer for us; "Later" folds them into a small button. */
+  _perks(perks) {
+    const offer = perks?.offer;
+    if (!offer?.length) { this.perkBox.hidden = true; this.perkPill.hidden = true; this._perkKey = ''; this._perkLater = false; return; }
+    const key = `${offer.join()}|${perks.pending}|${this._perkLater}`;
+    if (key === this._perkKey) return;
+    this._perkKey = key;
+    this.perkBox.hidden = this._perkLater;
+    this.perkPill.hidden = !this._perkLater;
+    if (this._perkLater) return;
+    const have = perks.have ?? {};
+    this.perkBox.replaceChildren(
+      el('div', { class: 'perk-head' },
+        el('b', { text: perks.pending > 1 ? `Choose a perk (${perks.pending} to pick)` : 'Wave cleared! Choose a perk' }),
+        el('button', { class: 'btn small ghost', onClick: () => { this._perkLater = true; this._perkKey = ''; } }, 'Later')),
+      el('div', { class: 'perk-cards' }, offer.map((id) => {
+        const P = PERKS[id], n = have[id] ?? 0;
+        return el('button', { class: 'perk-card', 'data-perk': id, onClick: (e) => { e.currentTarget.disabled = true; this.actions.pickPerk?.(id); } },
+          icon(PERK_ICONS[id] ?? 'star'), el('b', { text: P.name }), el('small', { text: P.desc }),
+          el('span', { class: 'perk-stack', text: n ? `${n}/${P.max} → ${n + 1}/${P.max}` : `new · max ${P.max}` }));
+      })));
+  }
 
   togglePause(force) {
     this.pause.hidden = force === undefined ? !this.pause.hidden : !force;
@@ -306,8 +351,8 @@ export class HUD {
       WEAPON_ORDER.forEach((id, i) => {
         if (!you.owned.includes(id)) return;
         const w = WEAPONS[id];
-        const slot = el('button', { class: `slot${w.tool ? ' tool' : ''}`, 'data-w': id, title: `${w.name} [${i + 1}]`, 'aria-label': w.name, onClick: () => this.actions.setWeapon(id) },
-          el('span', { class: 'k', text: String(i + 1) }), icon(id));
+        const slot = el('button', { class: `slot${w.tool ? ' tool' : ''}`, 'data-w': id, title: `${w.name} [${slotKey(i)}]`, 'aria-label': w.name, onClick: () => this.actions.setWeapon(id) },
+          el('span', { class: 'k', text: slotKey(i) }), icon(id));
         this.slots.set(id, slot);
         this.hotbar.append(slot);
       });
@@ -339,6 +384,7 @@ export class HUD {
     this.stateOverlay.hidden = !title;
     this.stateOverlay.dataset.state = String(st);
     if (title) { this._set('stt', this.stateTitle, 'text', title); this._set('sts', this.stateSub, 'text', sub); }
+    this._perks(st === 3 ? null : you.perks);
     const canAct = st === 0;
     this.btns.classList.toggle('disabled', !canAct);
     this.hotbar.classList.toggle('disabled', !canAct);

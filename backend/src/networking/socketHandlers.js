@@ -1,6 +1,7 @@
 import { z } from 'zod';
+import { levelForXp, sanitizeLook } from '@zd/shared';
 import {
-  leaderboardSchema, friendNameSchema, equipSchema, createRoomSchema, joinRoomSchema, actionSchema, quickMatchSchema, listRoomsSchema, readySchema, setModeSchema, inputSchema,
+  chatSchema, lookSchema, leaderboardSchema, friendNameSchema, equipSchema, createRoomSchema, joinRoomSchema, actionSchema, quickMatchSchema, listRoomsSchema, readySchema, setModeSchema, inputSchema,
 } from '@zd/shared/schemas';
 import { RateLimiter, SOCKET_RATE_RULES } from './RateLimiter.js';
 import { RoomManager } from './RoomManager.js';
@@ -15,7 +16,7 @@ export function createNet(io) {
   };
 }
 
-export function registerSocketHandlers(io, { sessions, config, hooks, accounts = null }) {
+export function registerSocketHandlers(io, { sessions, config, hooks, accounts = null, progress = null }) {
   const net = createNet(io);
   const rooms = new RoomManager({ net, config, sessions, hooks });
   if (accounts) accounts.net = net;
@@ -30,7 +31,11 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
       previous.disconnect(true);
     }
     rooms.onConnect(session, socket);
-    socket.emit('session', { id: session.id, token: session.token, username: session.username, signedIn: !!session.accountId });
+    const xp = session.xp ?? 0;
+    socket.emit('session', {
+      id: session.id, token: session.token, username: session.username, signedIn: !!session.accountId,
+      xp, level: levelForXp(xp), progress: !session.accountId && progress ? progress.sign(xp) : null,
+    });
 
     const limiter = new RateLimiter(SOCKET_RATE_RULES);
     const ack = (cb, res) => typeof cb === 'function' && cb(res);
@@ -60,6 +65,13 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
     on('lobby:setMode', setModeSchema, (d) => rooms.setMode(session, d.mode));
     on('lobby:start', z.any(), () => rooms.startMatch(session));
     on('game:action', actionSchema, (d) => rooms.handleAction(session, d));
+    on('game:chat', chatSchema, (d) => rooms.chat(session, d.i));
+    // Looks are checked against the level the SERVER knows; locked items fall back to the default.
+    on('look:set', lookSchema, (d) => {
+      const level = levelForXp(session.xp ?? 0);
+      session.look = sanitizeLook(d, level);
+      return { ok: true, look: session.look, level };
+    });
 
     // Accounts (always answered; guests / servers without a database get {ok:false,error}).
     const acct = (fn) => (d) => (accounts ? fn(d) : { ok: false, error: 'accounts_unavailable' });

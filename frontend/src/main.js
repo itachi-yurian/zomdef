@@ -16,6 +16,8 @@ import { registerServiceWorker } from './pwa/sw-register.js';
 import { toast, modal, el, errorText } from './ui/dom.js';
 import { AccountClient } from './auth/AccountClient.js';
 import { openAccount, openProfile, openLeaderboard, openFriends } from './ui/AccountUI.js';
+import { openCustomize, loadLook, progress } from './ui/Customize.js';
+import { isNameAllowed, sanitizeLook } from '@zd/shared';
 
 /**
  * App controller: owns the socket, switches between menu / lobby / game screens and
@@ -45,7 +47,9 @@ class App {
       onLeaderboard: () => openLeaderboard(this),
       onStats: () => openProfile(this),
       onSettings: () => openSettings(this.settings),
+      onCustomize: () => openCustomize({ onChange: (look) => this.sendLook(look) }),
     });
+    this.menu.setLevel(progress.shownLevel());
     this.lobby = new Lobby(this.screens.lobby, {
       onReady: (ready) => this.socket.request('lobby:ready', { ready }).then((r) => this.check(r)),
       onStart: () => this.socket.request('lobby:start').then((r) => this.check(r)),
@@ -54,6 +58,7 @@ class App {
     });
 
     const s = this.socket;
+    s.progressToken = () => progress.token; // guests: server-signed progress (level + unlocked looks)
     s.on('status', (st) => this.menu.setStatus(st === 'connected' ? 'Connected to server' : st === 'offline' ? '' : `Server: ${st}…`, st));
     // wake the (free, sleeping) server right away, and say so if it takes a while
     this.waker = new ServerWake();
@@ -75,7 +80,12 @@ class App {
         this.toMenu();
       }
       this.myId = sess.id;
+      if (sess.signedIn) progress.setAccountXp(sess.xp ?? 0);
+      else { progress.setAccountXp(undefined); progress.save(sess.progress, sess.xp ?? 0); }
+      this.menu.setLevel(progress.shownLevel());
+      this.sendLook(loadLook());
     });
+    s.on('progress', (p) => this.onProgress(p));
     s.on('room:state', (st) => this.onRoomState(st));
     s.on('room:left', () => this.toMenu());
     s.on('match:init', (init) => this.onMatchInit(init));
@@ -97,6 +107,23 @@ class App {
       history.replaceState(null, '', location.pathname);
       if (this.menu._name()) this.menu._join();
       else toast('Enter your name, then press "Join with Code".', 'info', 5000);
+    }
+  }
+
+  /** Tell the server which look we want; it checks the level and falls back to defaults for anything locked. */
+  sendLook(look) {
+    if (!this.socket.socket?.connected) return;
+    this.socket.request('look:set', sanitizeLook(look, 99));
+  }
+
+  /** Guest xp after a match (computed by the server): keep the new signed token and announce unlocks. */
+  onProgress(p) {
+    const before = progress.level;
+    if (!progress.save(p.token, p.xp)) return;
+    this.menu.setLevel(progress.shownLevel());
+    if (p.level > before) {
+      const names = p.unlocked?.map((u) => u.name) ?? [];
+      toast(`Level ${p.level}!${names.length ? ` Unlocked: ${names.join(', ')} — open Customize.` : ''}`, 'good', 6000);
     }
   }
 
@@ -126,6 +153,7 @@ class App {
   async connectAs(name) {
     const signed = this.account.signedIn && this.account.token;
     if (!signed && !/^[A-Za-z0-9 _-]{2,16}$/.test(name)) { toast(errorText('invalid_auth'), 'bad'); return false; }
+    if (!signed && !isNameAllowed(name)) { toast(errorText('name_not_allowed'), 'bad'); return false; }
     if (!signed) localStorage.setItem('zd.name', name);
     if (this._waking) return false; // already waiting for the server: ignore repeated taps
     const connect = () => this.socket.connect(signed ? this.account.username || name : name, signed ? this.account.token : null);

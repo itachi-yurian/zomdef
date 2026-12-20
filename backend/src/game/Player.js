@@ -1,13 +1,15 @@
-import { NET, WEAPONS, WEAPON_ORDER, STARTING_WEAPONS, STARTING_RESERVE, levelBonuses, xpToNext } from '@zd/shared';
+import { NET, WEAPONS, WEAPON_ORDER, STARTING_WEAPONS, STARTING_RESERVE, levelBonuses, xpToNext, perkMods, DEFAULT_LOOK } from '@zd/shared';
 
 export const PSTATE = { ALIVE: 0, DOWNED: 1, DEAD: 2, ELIMINATED: 3 };
 
 /** Server-side player entity. Clients never write to any of these fields. */
 export class GamePlayer {
-  constructor({ id, name, color, x, y, team, accountId = null }) {
+  constructor({ id, name, color, x, y, team, accountId = null, look = DEFAULT_LOOK }) {
     this.id = id;
     this.name = name;
     this.color = color;
+    this.hat = look.hat;
+    this.skin = look.skin;
     this.team = team; // 'coop' or the player's own id (competitive)
     this.accountId = accountId;
     this.x = x;
@@ -22,6 +24,14 @@ export class GamePlayer {
     this.maxHealth = levelBonuses(1).maxHp;
     this.health = this.maxHealth;
     this.dmgMult = 1;
+
+    // perks: stacks owned, the current offer (ids) and how many picks are still owed
+    this.perks = {};
+    this.perkOffer = null;
+    this.perkPending = 0;
+    this.mods = perkMods({});
+    this.lastHurt = -Infinity;
+    this.chatAt = -Infinity;
 
     // weapons & ammo
     this.owned = [...STARTING_WEAPONS];
@@ -83,15 +93,26 @@ export class GamePlayer {
       this.level++;
       leveled = true;
     }
-    if (leveled) {
-      const b = levelBonuses(this.level);
-      const gain = b.maxHp - this.maxHealth;
-      this.maxHealth = b.maxHp;
-      this.health = Math.min(this.maxHealth, this.health + gain + this.maxHealth * 0.2);
-      this.dmgMult = b.damageMult;
-    }
+    if (leveled) this.recalc(0.2);
     this.dirty = true;
     return leveled;
+  }
+
+  /** Re-derives max health and damage from level + perks. Any max-HP gain is also healed, plus `healFrac` of max. */
+  recalc(healFrac = 0) {
+    const b = levelBonuses(this.level);
+    this.mods = perkMods(this.perks);
+    const maxHp = Math.round(b.maxHp * this.mods.hp);
+    const gain = maxHp - this.maxHealth;
+    this.maxHealth = maxHp;
+    if (this.alive) this.health = Math.min(maxHp, this.health + Math.max(0, gain) + maxHp * healFrac);
+    this.dmgMult = b.damageMult * this.mods.dmg;
+    this.dirty = true;
+  }
+
+  addPerk(id) {
+    this.perks[id] = (this.perks[id] ?? 0) + 1;
+    this.recalc();
   }
 
   giveWeapon(id) {
@@ -136,6 +157,7 @@ export class GamePlayer {
       rl: Math.ceil(this.respawnLeft),
       rd: Math.round(this.reloadLeft * 100) / 100,
       kills: this.kills,
+      perks: { have: this.perks, offer: this.perkOffer, pending: this.perkPending },
     };
   }
 }

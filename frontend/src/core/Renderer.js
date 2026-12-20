@@ -511,6 +511,27 @@ export class Renderer {
     }
     const c = Math.cos(pr.aim), s = Math.sin(pr.aim);
     ctx.lineCap = 'round';
+    if (kind === 3) { // crossbow bolt: shaft, steel tip and red fletching
+      ctx.strokeStyle = INK; ctx.lineWidth = 3.4;
+      ctx.beginPath(); ctx.moveTo(pr.x - c * 14, pr.y - s * 14); ctx.lineTo(pr.x + c * 4, pr.y + s * 4); ctx.stroke();
+      ctx.strokeStyle = '#a5784a'; ctx.lineWidth = 1.8; ctx.stroke();
+      ctx.fillStyle = '#e04848'; ctx.strokeStyle = INK; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(pr.x - c * 14, pr.y - s * 14); ctx.lineTo(pr.x - c * 9 - s * 3.6, pr.y - s * 9 + c * 3.6); ctx.lineTo(pr.x - c * 9 + s * 3.6, pr.y - s * 9 - c * 3.6); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#dfe6ee';
+      ctx.beginPath(); ctx.moveTo(pr.x + c * 8, pr.y + s * 8); ctx.lineTo(pr.x + c * 3 - s * 2.6, pr.y + s * 3 + c * 2.6); ctx.lineTo(pr.x + c * 3 + s * 2.6, pr.y + s * 3 - c * 2.6); ctx.closePath(); ctx.fill(); ctx.stroke();
+      return;
+    }
+    if (kind === 4) { // grenade: a spinning green ball with a shadow below it
+      pr.t0 ??= time;
+      const age = time - pr.t0, lift = Math.sin(Math.min(1, age / 0.75) * Math.PI) * 10, spin = age * 14;
+      ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(pr.x, pr.y + 3, 5, 3, 0, 0, TAU); ctx.fill();
+      const gy = pr.y - lift;
+      ctx.fillStyle = '#4e7a3a'; ctx.strokeStyle = INK; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(pr.x, gy, 5, 0, TAU); ctx.fill(); ctx.stroke();
+      ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(pr.x - Math.cos(spin) * 4.4, gy - Math.sin(spin) * 4.4); ctx.lineTo(pr.x + Math.cos(spin) * 4.4, gy + Math.sin(spin) * 4.4); ctx.stroke();
+      ctx.fillStyle = (time * 8) % 1 > 0.5 ? '#ff5a3a' : '#ffd34d'; ctx.beginPath(); ctx.arc(pr.x + Math.cos(spin + 1.6) * 3, gy + Math.sin(spin + 1.6) * 3, 1.3, 0, TAU); ctx.fill();
+      return;
+    }
     if (kind === 2) { // acid spit with a dripping trail
       ctx.fillStyle = 'rgba(123,255,90,0.35)';
       ctx.beginPath(); ctx.arc(pr.x - c * 9, pr.y - s * 9, 3.4, 0, TAU); ctx.arc(pr.x - c * 16, pr.y - s * 16, 2.2, 0, TAU); ctx.fill();
@@ -618,6 +639,7 @@ export class Renderer {
       ctx.fillStyle = p.connected ? '#fff' : '#ff9a9a';
       ctx.fillText(label, p.x, ny);
     }
+    if (p.chat && p.chat.until > time) this._bubble(ctx, p, time, scale);
     if (downed) { // pulsing red ring, revive progress and dizzy stars
       const R = 12;
       ctx.strokeStyle = `rgba(255,70,70,${0.6 + Math.sin(time * 6) * 0.3})`; ctx.lineWidth = 3 / scale;
@@ -631,6 +653,27 @@ export class Renderer {
     }
   }
 }
+
+/** Quick-chat speech bubble above a player (screen-sized text; emojis are drawn bigger). */
+Renderer.prototype._bubble = function bubble(ctx, p, time, scale) {
+  const { text, until, emoji } = p.chat;
+  const left = until - time, pop = Math.min(1, (3.2 - left) * 8), fade = Math.min(1, left * 3);
+  const fs = (emoji ? 22 : 13) / scale * (0.7 + 0.3 * pop);
+  ctx.font = `${Math.round(fs * 4) / 4}px ${NAME_FONT}`;
+  ctx.textAlign = 'center';
+  const w = ctx.measureText(text).width + 14 / scale, h = fs + 10 / scale;
+  const bx = p.x, by = p.y - 30 - (this.showNames ? 14 / scale : 0) - h / 2;
+  ctx.globalAlpha = fade;
+  ctx.fillStyle = '#ffffff'; ctx.strokeStyle = INK; ctx.lineWidth = 2 / scale;
+  ctx.beginPath(); ctx.roundRect(bx - w / 2, by - h / 2, w, h, 7 / scale); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(bx - 4 / scale, by + h / 2 - 0.5 / scale); ctx.lineTo(bx, by + h / 2 + 6 / scale); ctx.lineTo(bx + 4 / scale, by + h / 2 - 0.5 / scale); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(bx - 4 / scale, by + h / 2); ctx.lineTo(bx, by + h / 2 + 6 / scale); ctx.lineTo(bx + 4 / scale, by + h / 2); ctx.stroke();
+  ctx.fillStyle = INK; ctx.textBaseline = 'middle';
+  ctx.fillText(text, bx, by + 1 / scale);
+  ctx.textBaseline = 'alphabetic';
+  ctx.globalAlpha = 1;
+  this._nameFont = null; // font changed
+};
 
 function star(ctx, x, y, r) {
   ctx.beginPath();

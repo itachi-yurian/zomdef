@@ -24,9 +24,9 @@ const MODES = {
  * Every control here is wired to a real server request — nothing is decorative.
  */
 export class MainMenu {
-  constructor(root, { onQuick, onCreate, onJoin, onBrowse, onAccount, onFriends, onLeaderboard, onStats, onSettings, settings, name }) {
+  constructor(root, { onQuick, onCreate, onJoin, onBrowse, onAccount, onFriends, onLeaderboard, onStats, onSettings, onCustomize, settings, name }) {
     this.root = root;
-    this.api = { onQuick, onCreate, onJoin, onBrowse, onAccount, onFriends, onLeaderboard, onStats, onSettings };
+    this.api = { onQuick, onCreate, onJoin, onBrowse, onAccount, onFriends, onLeaderboard, onStats, onSettings, onCustomize };
     this.settings = settings;
     this.mode = localStorage.getItem('zd.mode') === 'competitive' ? 'competitive' : 'coop';
 
@@ -72,6 +72,7 @@ export class MainMenu {
             el('button', { class: 'btn block', id: 'btn-browse', onClick: () => this.api.onBrowse(this._name()) }, icon('globe'), 'Browse Public Rooms'),
             el('p', { class: 'muted', style: 'font-size:13px', text: 'Share your room code or invite link — friends can join from any phone or computer.' }))),
         el('nav', { class: 'menu-nav panel glass', 'aria-label': 'More' },
+          this.customizeBtn = nav('btn-customize', 'shirt', 'Customize', () => this.api.onCustomize?.()),
           nav('btn-friends', 'users', 'Friends', () => this.api.onFriends?.()),
           nav('btn-leaderboard', 'trophy', 'Ranks', () => this.api.onLeaderboard?.()),
           nav('btn-stats', 'chart', 'Profile', () => this.api.onStats?.()),
@@ -107,6 +108,12 @@ export class MainMenu {
     this.status.replaceChildren(...(text ? [el('i', { class: `dot ${kind}` }), el('span', { text })] : []));
   }
   prefillCode(code) { this.codeInput.value = code; }
+  /** Level badge on the Customize button. */
+  setLevel(level) {
+    let b = this.customizeBtn.querySelector('.lvl-pip');
+    if (!b) { b = el('b', { class: 'lvl-pip' }); this.customizeBtn.append(b); }
+    b.textContent = `Lv ${level}`;
+  }
 }
 
 /** Public-room browser dialog. `fetchRooms()` -> Promise<rooms[]>, `join(code)`. */

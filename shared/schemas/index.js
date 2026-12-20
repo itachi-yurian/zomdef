@@ -16,6 +16,7 @@ export const handshakeAuthSchema = z.object({
   username: usernameSchema.optional(),
   reconnectToken: z.string().length(48).regex(/^[0-9a-f]+$/).optional(),
   accessToken: z.string().max(4096).optional(), // Supabase JWT (phase 7)
+  progress: z.string().max(400).optional(), // server-signed guest progress token (opaque to the client)
 });
 
 export const createRoomSchema = z.object({ mode: modeSchema, isPrivate: z.boolean() }).strict();
@@ -48,7 +49,11 @@ export const actionSchema = z.discriminatedUnion('t', [
   z.object({ t: z.literal('weapon'), w: buildType }).strict(),
   z.object({ t: z.literal('reload') }).strict(),
   z.object({ t: z.literal('buy'), what: z.enum(['weapon', 'ammo']), item: buildType }).strict(),
+  z.object({ t: z.literal('perk'), id: buildType }).strict(),
 ]);
+export const chatSchema = z.object({ i: z.number().int().min(0).max(63) }).strict();
+const lookId = z.string().regex(/^[a-z_]{2,20}$/);
+export const lookSchema = z.object({ hat: lookId, color: lookId, skin: lookId }).strict();
 
 // ---- accounts (phase 7) --------------------------------------------------------------------------
 export const leaderboardSchema = z.object({ sort: z.enum(['kills', 'wins', 'highest_wave', 'level']).default('kills') }).strict().nullish().transform((v) => v ?? { sort: 'kills' });

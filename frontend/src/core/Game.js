@@ -1,4 +1,4 @@
-import { generateMap, mapChecksum, TICK_MS, WORLD_SIZE, TILE_SIZE, BUILDINGS, buildingSize, RULES, WEAPON_ORDER, WEAPONS, RES } from '@zd/shared';
+import { generateMap, mapChecksum, TICK_MS, WORLD_SIZE, TILE_SIZE, BUILDINGS, buildingSize, RULES, WEAPON_ORDER, WEAPONS, RES, QUICK_CHAT, isEmojiChat, PERKS } from '@zd/shared';
 import { AssetManager } from './AssetManager.js';
 import { Camera } from './Camera.js';
 import { Renderer } from './Renderer.js';
@@ -18,7 +18,8 @@ import { graphicsLevel, lowerAutoQuality } from '../ui/Settings.js';
 import { muzzleDistance } from './art/characters.js';
 
 let sharedAssets = null;
-const WEAPON_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8'];
+const WEAPON_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0'];
+const NO_FLASH = new Set(['crossbow', 'grenade']); // weapons without a muzzle flash
 const RES_COLOR = { wood: '#e8b36a', stone: '#dfe6ee', iron: '#ffb067', gold: '#ffd34d' };
 const CHIP_COLOR = { wood: '#c9965a', stone: '#a9adb5', iron: '#9aa4b4', gold: '#ffd34d' }; // chips flying off when gathering
 const TURRET_MUZZLE = { basic_turret: 31, machine_gun_turret: 32, sniper_turret: 42, flame_turret: 26 };
@@ -67,6 +68,8 @@ export class Game {
       rotate: () => this.rotate(),
       placeAtPreview: () => this.placeAtPreview(),
       cancelBuild: () => this.cancelBuild(),
+      chat: (i) => this.chat(i),
+      pickPerk: (id) => this.pickPerk(id),
     };
     this.btn = { fire: false, use: false };
     this.hud = new HUD(root, { map: this.map, settings, onLeave, init, actions: this.actions, audio: this.audio });
@@ -265,10 +268,30 @@ export class Game {
           toast(e.id === this.me ? 'You were eliminated!' : `${name} was eliminated`, e.id === this.me ? 'bad' : 'warn');
           break;
         }
+        case 'chat': this.onChat(e); break;
         case 'fx': this.onFx(e); break;
         default: break; // 'zx' (zombie removed): snapshots already drop them
       }
     }
+  }
+
+  /** Quick chat: a speech bubble over the sender, plus a toast if they are off screen. */
+  onChat(e) {
+    const p = this.entities.get(e.p), text = QUICK_CHAT[e.i];
+    if (!p || !text) return;
+    p.chat = { text, until: this.time + 3.2, emoji: isEmojiChat(e.i) };
+    if (e.p !== this.me && !this._near(p.x, p.y, 520)) toast(`${p.name}: ${text}`, 'info', 2500);
+    this.audio.play('click');
+  }
+
+  async chat(i) {
+    const res = await this.socket.request('game:chat', { i });
+    if (!res?.ok && res?.error === 'too_fast') toast('Slow down a little', 'info', 1200);
+  }
+
+  async pickPerk(id) {
+    const r = await this.act({ t: 'perk', id });
+    if (r?.ok) { toast(`Perk: ${PERKS[id].name}`, 'good', 1800); this.audio.play('level'); }
   }
 
   _near(x, y, r = 700) {
@@ -319,9 +342,9 @@ export class Game {
       case 'shot':
         if (near) {
           const md = muzzleDistance(e.w);
-          fx.add('flash', e.x, e.y, 0.09, { a: e.a, d: md, big: e.w === 'shotgun' || e.w === 'sniper_rifle' });
+          if (!NO_FLASH.has(e.w)) fx.add('flash', e.x, e.y, 0.09, { a: e.a, d: md, big: e.w === 'shotgun' || e.w === 'sniper_rifle' });
           this._playerAt(e.x, e.y)?.attacked(false);
-          a.play('shot');
+          a.play(NO_FLASH.has(e.w) ? 'swing' : 'shot');
         }
         break;
       case 'swing':
@@ -359,7 +382,12 @@ export class Game {
         }
         break;
       }
-      case 'boom': // an exploder blew up
+      case 'block': // a shielder's shield stopped most of a hit
+        if (near) { fx.add('spark', e.x, e.y, 0.3, { seed: e.x + e.y, color: '#dfe6ee', n: 5 }); fx.add('num', e.x, e.y - 10, 0.5, { text: 'BLOCK', color: '#c7d2de', size: 11 }); }
+        break;
+      case 'split': fx.add('ring', e.x, e.y, 0.5, { color: '#d9a0dc', r: 40 }); if (near) fx.add('spark', e.x, e.y, 0.4, { seed: e.z, color: '#b56fb8', n: 8, size: 1.4 }); break;
+      case 'perk': fx.add('ring', e.x, e.y, 0.8, { color: '#f5c23a', r: 46 }); break;
+      case 'boom': // an exploder blew up (or a grenade)
         fx.add('boom', e.x, e.y, 0.7, { r: e.r });
         if (near) {
           fx.add('debris', e.x, e.y, 0.7, { color: '#5a4a3e', n: 7, size: 3, r: e.r * 0.9, seed: e.x });
@@ -526,6 +554,7 @@ export class Game {
   escape() {
     if (this.resultsOpen) return;
     if (this.build) return this.cancelBuild();
+    if (!this.hud.chatPanel.hidden) { this.hud.toggleChat(false); return; }
     if (this.buildMenu.open || this.inventory.open || this.inspect.open) { this.buildMenu.hide(); this.inventory.hide(); this.deselect(); return; }
     this.hud.togglePause();
   }
@@ -538,6 +567,7 @@ export class Game {
       case 'KeyR': if (this.build) this.rotate(); else this.reload(); return true;
       case 'KeyB': this.toggleBuildMenu(); return true;
       case 'KeyI': case 'Tab': this.toggleInventory(); return true;
+      case 'KeyT': this.hud.toggleChat(); return true;
       default: return false;
     }
   }
@@ -609,7 +639,7 @@ export class Game {
     this.interp.sample(now, this.sampled);
     this.interp.sampleChannel(now, 'z', this.zombies, 2, 3, 6);
     this.interp.sampleChannel(now, 'pr', this.projectiles, 2, 3, 4);
-    for (const pr of this.projectiles.values()) if (!pr.seen) { pr.seen = true; if (pr.row[1] !== 2) this._turretShot(pr); }
+    for (const pr of this.projectiles.values()) if (!pr.seen) { pr.seen = true; if (pr.row[1] <= 1) this._turretShot(pr); } // bullets and flames only
     this._updateEntities(dt);
     this.effects.update(dt);
     for (const b of this.cw.buildings.values()) if (b.hit > 0) b.hit -= dt;
@@ -691,6 +721,10 @@ export class Game {
   _inputStep() {
     const pred = this.prediction;
     if (!pred) return;
+    // other standing players block us like on the server, so walking into someone does not rubber-band
+    const others = (pred.others ??= []);
+    others.length = 0;
+    for (const p of this.drawPlayers) if (p.id !== this.me && p.state === 0) others.push(p);
     const alive = this.alive;
     this.input.getMove(this.mv);
     if (!alive || this.ended) { this.mv.mx = 0; this.mv.my = 0; }

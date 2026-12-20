@@ -27,6 +27,7 @@ export class AccountService {
         });
         const s = this.sessions.get(p.id);
         if (s && this.net) this.net.toSession(s, 'match:rewards', reward);
+        if (s) await this.refreshLook(s);
       } catch (e) {
         console.error('[accounts] could not apply match result for', p.accountId, e.message);
       }
@@ -47,6 +48,7 @@ export class AccountService {
     if (!session.accountId) return;
     const p = await this.repo.getProfile(session.accountId);
     session.color = p?.cosmetics.find((c) => c.kind === 'color' && c.equipped)?.value ?? null;
+    session.xp = Math.max(0, Number(p?.progression?.xp) || 0); // unlocks looks the same way as guest progress
   }
   async leaderboard({ sort }) { return { ok: true, sort, rows: await this.repo.leaderboard(sort, 20) }; }
 

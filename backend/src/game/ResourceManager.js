@@ -52,6 +52,7 @@ export class ResourceManager {
       room.removeNodeCollider(node.o);
       room.event({ k: 'n', id: node.o.id, hp: 0 });
     } else room.event({ k: 'n', id: node.o.id, hp: Math.max(1, Math.round((node.hp / node.max) * 100)) });
+    gain = Math.round(gain * (player.mods?.yield ?? 1));
     const got = room.poolOf(player).add(res, gain);
     player.gathered += got;
     room.addXp(player, 1);

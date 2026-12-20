@@ -20,6 +20,8 @@ export class SessionStore {
       connected: false,
       roomCode: null,
       accountId: extra.accountId ?? null, // Supabase user id once authenticated (phase 7)
+      xp: 0, // lifetime xp (guests: from their signed progress token; accounts: from the profile)
+      look: null, // chosen hat / colour / skin, checked against the level
     };
     this.byId.set(session.id, session);
     this.byToken.set(session.token, session);

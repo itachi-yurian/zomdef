@@ -1,4 +1,4 @@
-import { WEAPONS, PLAYER, TILE_SIZE } from '@zd/shared';
+import { WEAPONS, ZOMBIES, PLAYER, TILE_SIZE } from '@zd/shared';
 import { PSTATE } from './Player.js';
 
 const MAX_FX_PER_TICK = 80;
@@ -19,7 +19,7 @@ export class Combat {
     if (w.type !== 'ranged' || p.reloadLeft > 0) return false;
     const slot = p.weapons.get(p.cur);
     if (slot.mag >= w.magazine || p.reserve[w.ammo] <= 0) return false;
-    p.reloadLeft = w.reload;
+    p.reloadLeft = w.reload * p.mods.reload;
     p.reloadingWeapon = p.cur;
     p.dirty = true;
     return true;
@@ -43,19 +43,19 @@ export class Combat {
     if (!p.fire || !p.alive || p.attackCd > 0 || p.reloadLeft > 0) return;
     const w = p.weapon;
     if (w.type === 'melee') {
-      p.attackCd = w.interval;
+      p.attackCd = w.interval * p.mods.interval;
       this.melee(p, w);
       return;
     }
     const slot = p.weapons.get(p.cur);
     if (slot.mag <= 0) { this.startReload(p); return; }
     slot.mag--;
-    p.attackCd = w.interval;
+    p.attackCd = w.interval * p.mods.interval;
     p.dirty = true;
     const dmg = w.damage * p.dmgMult;
     for (let i = 0; i < w.pellets; i++) {
       const ang = p.aim + (this.room.rng() - 0.5) * 2 * w.spread;
-      this.spawn({ kind: 'bullet', x: p.x + Math.cos(p.aim) * 16, y: p.y + Math.sin(p.aim) * 16, angle: ang, speed: w.speed, range: w.range, damage: dmg, ownerId: p.id, team: p.team });
+      this.spawn({ kind: w.proj ?? 'bullet', x: p.x + Math.cos(p.aim) * 16, y: p.y + Math.sin(p.aim) * 16, angle: ang, speed: w.speed, range: w.range, damage: dmg, ownerId: p.id, team: p.team, pierce: w.pierce ?? false, aoe: w.aoe ?? 0 });
     }
     this.room.fx('shot', p.x, p.y, { a: p.aim, w: p.cur });
     if (slot.mag === 0) this.startReload(p);
@@ -74,7 +74,7 @@ export class Combat {
       return Math.abs(da) <= w.arc / 2 + 0.2;
     };
     room.zhash.forEachNear(p.x, p.y, w.range + 40, (z) => {
-      if (inCone(z.x, z.y, z.radius)) { this.damageZombie(z, dmg, p.id); hitSomething = true; }
+      if (inCone(z.x, z.y, z.radius)) { this.damageZombie(z, dmg, p.id, Math.atan2(p.y - z.y, p.x - z.x)); hitSomething = true; }
     });
     if (room.rules.pvp) {
       for (const q of room.players.values()) {
@@ -92,10 +92,12 @@ export class Combat {
   }
 
   // ---- projectiles --------------------------------------------------------------
-  spawn({ kind, x, y, angle, speed, range, damage, ownerId = null, team, pierce = false, hostile = false }) {
+  /** `pierce`: true = passes through everything, a number = passes through that many extra targets. `aoe`: explodes with this radius. */
+  spawn({ kind, x, y, angle, speed, range, damage, ownerId = null, team, pierce = false, hostile = false, aoe = 0 }) {
     this.projectiles.push({
       id: this.room.nextId(), kind, x, y, angle, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
-      speed, left: range, damage, ownerId, team, pierce, hostile, hits: pierce ? new Set() : null, age: 0,
+      speed, left: range, damage, ownerId, team, pierce: !!pierce, pl: pierce === true ? Infinity : (pierce | 0), hostile, aoe,
+      hits: pierce ? new Set() : null, age: 0,
     });
   }
 
@@ -111,12 +113,19 @@ export class Combat {
       for (let s = 0; s < n && !dead; s++) {
         pr.x += sx;
         pr.y += sy;
-        if (room.solid.circleBlocked(pr.x, pr.y, 2)) { room.fx('spark', pr.x, pr.y, {}); dead = true; break; }
+        if (room.solid.circleBlocked(pr.x, pr.y, 2)) {
+          if (pr.aoe) { pr.x -= sx; pr.y -= sy; } else room.fx('spark', pr.x, pr.y, {});
+          dead = true;
+          break;
+        }
         dead = this._hitTest(pr);
       }
       pr.left -= step;
       pr.age += dt;
-      if (dead || pr.left <= 0.01) list.splice(i, 1);
+      if (dead || pr.left <= 0.01) {
+        list.splice(i, 1);
+        if (pr.aoe) this.explode(pr);
+      }
     }
   }
 
@@ -133,34 +142,59 @@ export class Combat {
       return false;
     }
     let consumed = false;
-    room.zhash.forEachNear(pr.x, pr.y, 30, (z) => {
-      if (consumed && !pr.pierce) return;
+    room.zhash.forEachNear(pr.x, pr.y, 40, (z) => {
+      if (consumed || z.dead) return;
       if (pr.hits?.has(z.id)) return;
       if (Math.hypot(z.x - pr.x, z.y - pr.y) < z.radius + 3) {
+        if (pr.aoe) { consumed = true; return; } // grenades burst on contact; the blast does the damage
         pr.hits?.add(z.id);
-        this.damageZombie(z, pr.damage, pr.ownerId);
-        consumed = true;
+        this.damageZombie(z, pr.damage, pr.ownerId, pr.angle + Math.PI);
+        if (pr.pl > 0) pr.pl--; else consumed = true;
       }
     });
-    if (consumed && !pr.pierce) return true;
+    if (consumed) return true;
     if (room.rules.pvp) {
       for (const q of room.players.values()) {
         if (q.team === pr.team || !q.alive) continue;
         if (pr.hits?.has(q.id)) continue;
         if (Math.hypot(q.x - pr.x, q.y - pr.y) < PLAYER.radius + 3) {
+          if (pr.aoe) return true;
           pr.hits?.add(q.id);
           this.damagePlayer(q, pr.damage, pr.ownerId);
-          if (!pr.pierce) return true;
+          if (pr.pl > 0) pr.pl--; else return true;
         }
       }
       const b = this._buildingAt(pr.x, pr.y);
       if (b && b.team !== pr.team && !pr.hits?.has(`b${b.id}`)) {
+        if (pr.aoe) return true;
         pr.hits?.add(`b${b.id}`);
         this.damageBuilding(b, pr.damage, pr.ownerId);
-        if (!pr.pierce) return true;
+        if (pr.pl > 0) pr.pl--; else return true;
       }
     }
     return false;
+  }
+
+  /** Grenade blast: full damage at the centre, half at the edge. Hits zombies (shields do not help) and, in PvP, other teams. */
+  explode(pr) {
+    const room = this.room, R = pr.aoe;
+    room.fx('boom', pr.x, pr.y, { r: R });
+    const fall = (d, r) => pr.damage * (1 - 0.5 * Math.min(1, Math.max(0, d - r) / R));
+    const hit = [];
+    room.zhash.forEachNear(pr.x, pr.y, R + 40, (z) => { if (!z.dead && Math.hypot(z.x - pr.x, z.y - pr.y) < R + z.radius) hit.push(z); });
+    for (const z of hit) this.damageZombie(z, fall(Math.hypot(z.x - pr.x, z.y - pr.y), z.radius), pr.ownerId);
+    if (!room.rules.pvp) return;
+    for (const q of room.players.values()) {
+      if (q.team === pr.team || !q.alive) continue;
+      const d = Math.hypot(q.x - pr.x, q.y - pr.y);
+      if (d < R + PLAYER.radius) this.damagePlayer(q, fall(d, PLAYER.radius), pr.ownerId);
+    }
+    for (const b of [...room.buildings.list.values()]) {
+      if (b.team === pr.team) continue;
+      const r = (Math.max(b.w, b.h) * TILE_SIZE) / 2;
+      const d = Math.hypot(b.x - pr.x, b.y - pr.y);
+      if (d < R + r) this.damageBuilding(b, fall(d, r), pr.ownerId);
+    }
   }
 
   _buildingAt(x, y) {
@@ -173,8 +207,17 @@ export class Combat {
   }
 
   // ---- damage ----------------------------------------------------------------------
-  damageZombie(z, amount, sourcePlayerId) {
+  /** `fromAngle`: direction (radians, from the zombie) the hit came from; a shielder blocks most of a hit from the front. */
+  damageZombie(z, amount, sourcePlayerId, fromAngle = null) {
     if (z.dead || amount <= 0) return;
+    const sh = ZOMBIES[z.type].shield;
+    if (sh && fromAngle !== null) {
+      const da = Math.atan2(Math.sin(fromAngle - z.aim), Math.cos(fromAngle - z.aim));
+      if (Math.abs(da) < sh.arc) {
+        amount *= sh.mult;
+        if (this.room.fxBudget() > 0) this.room.fx('block', z.x + Math.cos(fromAngle) * z.radius, z.y + Math.sin(fromAngle) * z.radius, { z: z.id });
+      }
+    }
     z.hp -= amount;
     const src = sourcePlayerId ? this.room.players.get(sourcePlayerId) : null;
     if (src) src.damageDealt += Math.min(amount, z.hp + amount);
@@ -185,6 +228,7 @@ export class Combat {
   damagePlayer(p, amount, sourceId) {
     if (!p.alive || p.invuln > 0 || amount <= 0) return;
     p.health -= amount;
+    p.lastHurt = this.room.time;
     p.dirty = true;
     this.room.fx('hurt', p.x, p.y, { p: p.id, d: Math.round(amount) });
     if (p.health <= 0) { p.health = 0; this.room.rules.onPlayerHealthZero(p, sourceId); }

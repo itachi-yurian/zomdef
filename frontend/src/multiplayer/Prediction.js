@@ -1,4 +1,4 @@
-import { stepPlayer, TICK_DT } from '@zd/shared';
+import { stepPlayer, TICK_DT, PLAYER } from '@zd/shared';
 
 /**
  * Client-side prediction + server reconciliation for the local player.
@@ -16,6 +16,18 @@ export class Prediction {
     this.tmp = { x, y };
     this.errX = 0; // visual error smoothing after a correction
     this.errY = 0;
+    this.others = []; // other standing players ({x, y}): the server pushes overlapping players apart
+  }
+
+  /** Mirror of the server's player separation for our side: we move by half of any overlap. */
+  _pushOut(p) {
+    const min = PLAYER.radius * 2;
+    for (const o of this.others) {
+      const dx = p.x - o.x, dy = p.y - o.y, d2 = dx * dx + dy * dy;
+      if (d2 >= min * min || d2 < 1e-6) continue;
+      const d = Math.sqrt(d2), push = (min - d) / 2;
+      this.world.resolveCircle(p.x + (dx / d) * push, p.y + (dy / d) * push, PLAYER.radius, p);
+    }
   }
 
   /** Apply one input step; returns the command to send to the server. */
@@ -24,6 +36,7 @@ export class Prediction {
     this.prev.y = this.pos.y;
     const cmd = { seq: this.seq++, mx, my, aim };
     stepPlayer(this.world, this.pos, cmd, TICK_DT);
+    if (this.others.length) this._pushOut(this.pos);
     this.pending.push(cmd);
     if (this.pending.length > 120) this.pending.shift(); // ~6s without acks: stop growing
     return cmd;
@@ -43,7 +56,7 @@ export class Prediction {
     const t = this.tmp;
     t.x = sx;
     t.y = sy;
-    for (const cmd of this.pending) stepPlayer(this.world, t, cmd, TICK_DT);
+    for (const cmd of this.pending) { stepPlayer(this.world, t, cmd, TICK_DT); if (this.others.length) this._pushOut(t); }
     const dx = t.x - this.pos.x, dy = t.y - this.pos.y;
     const err = Math.hypot(dx, dy);
     if (err < 0.5) return 0; // within network rounding: keep the smooth predicted position

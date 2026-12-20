@@ -1,6 +1,4 @@
-import { RULES, waveSpec, ZOMBIES } from '@zd/shared';
-
-const ORDER = ['walker', 'runner', 'brute', 'exploder', 'boss'];
+import { RULES, waveSpec, ZOMBIES, WAVE_ORDER as ORDER } from '@zd/shared';
 
 /**
  * Wave progression for one team (the whole group in co-op, one per player in competitive).
@@ -73,7 +71,11 @@ export class WaveManager {
     const [base, per] = room.cfg.waveClearGold;
     const pool = room.pools.get(this.team);
     pool?.add('gold', base + per * this.wave);
-    for (const p of room.players.values()) if (p.team === this.team && p.state !== 3) { room.addXp(p, 10 + this.wave * 2); }
+    for (const p of room.players.values()) {
+      if (p.team !== this.team || p.state === 3) continue;
+      room.addXp(p, 10 + this.wave * 2);
+      room.offerPerk(p);
+    }
     room.maxWave = Math.max(room.maxWave, this.wave);
     room.event({ k: 'clear', team: this.team, n: this.wave });
     room.rules.onWaveCleared?.(this.team, this.wave);

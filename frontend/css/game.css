@@ -201,3 +201,37 @@
 
 .pause { width: min(380px, 100%); }
 .pause-room { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; }
+
+/* quick chat */
+.chat-panel { position: absolute; z-index: 6; right: calc(12px + var(--safe-r)); top: calc(60px + var(--safe-t)); width: min(300px, calc(100vw - 24px)); padding: var(--s2); border-radius: var(--r-lg); display: flex; flex-direction: column; gap: var(--s2); }
+.chat-phrases { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.chat-phrases .btn { min-width: 0; justify-content: center; white-space: nowrap; }
+.chat-emojis { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
+.chat-emojis .emoji { font-size: 22px; line-height: 1; padding: 6px 0; border-radius: 10px; border: 2px solid transparent; background: rgba(255, 255, 255, 0.06); cursor: pointer; }
+.chat-emojis .emoji:hover, .chat-emojis .emoji:focus-visible { border-color: rgba(255, 255, 255, 0.5); }
+.chat-emojis .emoji:active { transform: scale(0.9); }
+
+/* perk choice */
+.perk-box { position: absolute; z-index: 5; left: 50%; top: calc(50% + 34px); transform: translateX(-50%); width: min(560px, calc(100vw - 24px)); padding: var(--s3, 12px); border-radius: var(--r-lg); display: flex; flex-direction: column; gap: 10px; animation: perk-in 0.25s ease-out; }
+.perk-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font: 400 var(--fs-lg, 18px) var(--font-display); color: var(--accent-hi, #ffd34d); }
+.perk-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.perk-card { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 8px; border-radius: var(--r, 12px); border: var(--bw, 3px) solid var(--ink, #1a2230); background: linear-gradient(#3e5170, #2c3a52); color: #fff; cursor: pointer; text-align: center; box-shadow: 0 4px 0 #1b2533; transition: transform var(--t-fast, 0.1s); }
+.perk-card:hover, .perk-card:focus-visible { transform: translateY(-3px); border-color: var(--accent, #f5c23a); }
+.perk-card:active { transform: translateY(2px); box-shadow: 0 1px 0 #1b2533; }
+.perk-card:disabled { opacity: 0.6; }
+.perk-card .i { width: 34px; height: 34px; }
+.perk-card b { font: 400 16px var(--font-display); }
+.perk-card small { color: var(--text-2, #c9d3df); font-size: 12px; line-height: 1.25; }
+.perk-stack { margin-top: auto; font: 800 10px var(--font); letter-spacing: 0.04em; text-transform: uppercase; color: var(--accent-hi, #ffd34d); }
+.perk-pill { position: absolute; z-index: 5; left: 50%; transform: translateX(-50%); bottom: calc(150px + var(--safe-b)); animation: perk-pulse 1.4s ease-in-out infinite; }
+@keyframes perk-in { from { opacity: 0; } }
+@keyframes perk-pulse { 50% { transform: translateX(-50%) scale(1.06); } }
+@media (max-width: 520px) {
+  .perk-cards { gap: 6px; }
+  .perk-card { padding: 8px 4px; }
+  .perk-card small { font-size: 11px; }
+}
+@media (max-height: 430px) {
+  .perk-box { top: 46%; transform: translate(-50%, -50%); padding: 8px; }
+  .perk-card { padding: 6px 4px; } .perk-card .i { width: 26px; height: 26px; }
+}

@@ -68,7 +68,14 @@ const ICONS = {
   brute: F('M12 3c5.5 0 9 3.6 9 8.5S17.5 21 12 21 3 16.4 3 11.5 6.5 3 12 3Z', '#6aa04e') + L('M7 9.5l3 1M17 9.5l-3 1M8.5 15.5h7'),
   exploder: F('M12 4.5c4.4 0 7.5 3.4 7.5 7.8S16.4 20 12 20s-7.5-3.4-7.5-7.7S7.6 4.5 12 4.5Z', '#e9a24a') + L('M12 4.5V2.5M14.5 2l-1 1.5') + F('M9.5 11a1.4 1.4 0 1 1 0 2.8 1.4 1.4 0 0 1 0-2.8ZM14.5 11a1.4 1.4 0 1 1 0 2.8 1.4 1.4 0 0 1 0-2.8Z', '#fff'),
   boss: F('M12 5c5 0 8.5 3.4 8.5 8S17 21 12 21s-8.5-3.4-8.5-8S7 5 12 5Z', '#a45ad8') + F('M5.5 8 4 2.5 9 6ZM18.5 8 20 2.5 15 6Z', '#fff4d6') + F('M8.5 12l2.5 1.2-2.5 1ZM15.5 12 13 13.2l2.5 1Z', '#ef4b55') + L('M9 17.5h6'),
+  crawler: F('M3 15.5c0-3.6 3.4-6 8-6 3 0 5 .8 6.5 2.2l3.5-1.2-1 3.5 1 2.5-3.8-.6c-1.6 1.6-3.6 2.1-6.2 2.1-4.6 0-8-1-8-2.5Z', '#a3c46a') + L('M6 19.5l-1.5 1.5M10 19.5 9 21.5') + F('M15 12.4a1.1 1.1 0 1 1 0 2.2 1.1 1.1 0 0 1 0-2.2Z', '#fff'),
+  shielder: F('M10 4.5c3.9 0 6.5 3 6.5 7s-2.6 7.5-6.5 7.5-6.5-3.4-6.5-7.5 2.6-7 6.5-7Z', '#8fbf6a') + F('M15 3.5 21 5v13l-6 2.5Z', '#9aa6b2') + L('M18 8v8') + F('M8 10a1.3 1.3 0 1 1 0 2.6A1.3 1.3 0 0 1 8 10Z', '#fff'),
+  splitter: F('M12 3.5c4.8 0 8.5 3.6 8.5 8.3S16.8 20.5 12 20.5s-8.5-4-8.5-8.7S7.2 3.5 12 3.5Z', '#b56fb8') + F('M8.5 13.5a2.2 2.2 0 1 1 0 4.4 2.2 2.2 0 0 1 0-4.4ZM15.5 14a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z', '#d9a0dc') + L('M11 6.5l1 2-1 1.5') + F('M9.5 9a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4ZM14.5 9a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4Z', '#fff'),
   // ---- weapons & tools ----
+  crossbow: F('M3 12.5h14v2.5H3Z', '#9a6a3a') + L('M16 4c3 2.5 3 13.5 0 16') + L('M16 4 7 13.7 16 20', 'stroke-width="1.1"') + F('M14 13.2h7.5l-2-1.6v3.2Z', '#c3ccd6'),
+  grenade: F('M12 7.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13Z', '#5c8a44') + L('M6 14h12M12 7.5v13') + F('M10 4.5h4v3h-4Z', '#c3ccd6') + L('M14 5.5c2-1.5 4-1 4.5.8'),
+  chat: F('M4 5h16v10.5H11l-4.5 4v-4H4Z', '#fff') + L('M8 9.5h8M8 12.5h5'),
+  shirt: F('M8.5 4 4 6.5l1.5 4L7.5 10v10h9V10l2 .5 1.5-4L15.5 4a3.5 3 0 0 1-7 0Z', '#5aa9e6'),
   pistol: F('M3 7.5h15v4H11l-1 1.5H8l-1 6H3.5l1-7.5H3Z', '#5b6779') + F('M18 8.5h2.5v2H18Z', '#5b6779'),
   shotgun: F('M2 9h16.5v3H8.5L7 17H3.5l1.5-5H2Z', '#8a5a33') + F('M14 9h8v2.3h-8Z', '#5b6779'),
   assault_rifle: F('M2 9.5h17v3h-6l-1 2.5H9.5l.5-2.5H6.5l-1 4.5H2.5l1-4.5H2Z', '#4f5b6b') + F('M19 10h3v2h-3ZM11 12.5h2.5l.8 3.5h-2.5Z', '#4f5b6b'),
@@ -95,4 +102,5 @@ export function icon(name, cls = '') {
 
 /** Resource → icon name (resources share names with icons). */
 export const RES_ICONS = { wood: 'wood', stone: 'stone', iron: 'iron', gold: 'gold' };
-export const ZOMBIE_ICONS = { walker: 'zombie', runner: 'runner', brute: 'brute', exploder: 'exploder', boss: 'boss' };
+export const ZOMBIE_ICONS = { walker: 'zombie', runner: 'runner', brute: 'brute', exploder: 'exploder', boss: 'boss', crawler: 'crawler', shielder: 'shielder', splitter: 'splitter' };
+export const PERK_ICONS = { tough: 'heart', sharp: 'swords', rapid: 'crosshair', reload: 'reload', harvest: 'axe', scavenger: 'ammo', regen: 'plus' };

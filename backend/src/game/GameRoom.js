@@ -1,6 +1,7 @@
 import {
   generateMap, mapChecksum, CollisionWorld, stepPlayer, TICK_DT, PLAYER_COLORS, GAME_MODES, WORLD_SIZE, SOLID_KINDS, RULES,
-  ZOMBIES, WEAPONS, AMMO, createRng, BUILDINGS, canAfford, MODE_RULES,
+  ZOMBIES, WEAPONS, AMMO, createRng, BUILDINGS, canAfford, MODE_RULES, PLAYER, PERKS, rollPerkOffer, QUICK_CHAT, QUICK_CHAT_COOLDOWN,
+  sanitizeLook,
 } from '@zd/shared';
 import { GamePlayer, PSTATE } from './Player.js';
 import { GameLoop } from './GameLoop.js';
@@ -16,7 +17,7 @@ const BUDGET_CAP = 3; // ticks of movement a player may "bank" to ride out netwo
 const MAX_PER_TICK = 3;
 const VIEW_RADIUS = 950; // interest management: entities further than this are not sent
 const MAX_FX = 80;
-const PROJ_KIND = { bullet: 0, flame: 1, spit: 2 };
+const PROJ_KIND = { bullet: 0, flame: 1, spit: 2, bolt: 3, grenade: 4 };
 const fail = (error) => ({ ok: false, error });
 
 /**
@@ -103,7 +104,8 @@ export class GameRoom {
 
   _addPlayer(m, index) {
     const team = this.mode === GAME_MODES.COMPETITIVE ? m.id : 'coop';
-    const p = new GamePlayer({ id: m.id, name: m.name, color: this._colorFor(m, index), x: 0, y: 0, team, accountId: m.accountId ?? null });
+    const look = sanitizeLook(m.look, 99); // already checked against the player's level by the lobby
+    const p = new GamePlayer({ id: m.id, name: m.name, color: this._colorFor(m, index), x: 0, y: 0, team, accountId: m.accountId ?? null, look });
     this.players.set(p.id, p);
     return p;
   }
@@ -167,11 +169,65 @@ export class GameRoom {
       src.kills++;
       this.addXp(src, Math.round(T.xp * (1 + (z.dmgMult - 1) * 0.5)));
       if (z.type === 'boss') src.bossKills++;
-      if (this.rng() < 0.12) { src.reserve.pistol = Math.min(AMMO.pistol.max, src.reserve.pistol + 6); if (src.weapons.has('assault_rifle')) src.reserve.rifle = Math.min(AMMO.rifle.max, src.reserve.rifle + 12); src.dirty = true; }
+      if (this.rng() < src.mods.ammoDrop) this._dropAmmo(src);
     }
     this.fx('zdie', z.x, z.y, { t: T.id, z: z.id, g: gold });
     this.removeZombie(z, true);
     this.event({ k: 'zx', id: z.id });
+    if (T.split) this._split(z, T.split);
+  }
+
+  /** Ammo pickup from a kill: some pistol ammo, plus ammo for the weapon in hand. */
+  _dropAmmo(p) {
+    const give = (kind, n) => { if (p.reserve[kind] !== undefined) p.reserve[kind] = Math.min(AMMO[kind].max, p.reserve[kind] + n); };
+    give('pistol', 6);
+    const w = p.weapon;
+    if (w.ammo && w.ammo !== 'pistol') give(w.ammo, Math.max(1, Math.round(AMMO[w.ammo].pack / 5)));
+    p.dirty = true;
+  }
+
+  /** Splitter death: a few weaker crawlers burst out (they count towards the wave). */
+  _split(z, sp) {
+    const T = ZOMBIES[z.type];
+    const hpMult = (z.maxHp / T.hp) * sp.hpMult;
+    for (let i = 0; i < sp.count; i++) {
+      if (this.zombies.size >= this.cfg.maxZombies + 30) break;
+      const a = (i / sp.count) * Math.PI * 2 + this.rng();
+      this.zsys.spawn(sp.into, z.team, z.x + Math.cos(a) * 18, z.y + Math.sin(a) * 18, { hpMult, dmgMult: z.dmgMult });
+    }
+    this.fx('split', z.x, z.y, { z: z.id });
+  }
+
+  // ---- perks -----------------------------------------------------------------------------
+  /** One more perk pick for `p` (after a cleared wave). Picks queue up if the player is busy. */
+  offerPerk(p) {
+    if (!p.perkOffer) p.perkOffer = rollPerkOffer(p.perks, this.rng);
+    if (!p.perkOffer.length) { p.perkOffer = null; return; } // everything maxed
+    p.perkPending++;
+    p.dirty = true;
+  }
+
+  choosePerk(p, id) {
+    if (!p.perkOffer || !p.perkOffer.includes(id) || !PERKS[id]) return fail('not_offered');
+    p.addPerk(id);
+    p.perkPending = Math.max(0, p.perkPending - 1);
+    p.perkOffer = p.perkPending > 0 ? rollPerkOffer(p.perks, this.rng) : null;
+    if (p.perkOffer && !p.perkOffer.length) { p.perkOffer = null; p.perkPending = 0; }
+    p.dirty = true;
+    this.fx('perk', p.x, p.y, { p: p.id });
+    return { ok: true };
+  }
+
+  // ---- quick chat ------------------------------------------------------------------------
+  chat(playerId, i) {
+    const p = this.players.get(playerId);
+    if (!p || this.over) return fail('not_in_match');
+    if (!Number.isInteger(i) || i < 0 || i >= QUICK_CHAT.length) return fail('invalid_request');
+    if (this.time - p.chatAt < QUICK_CHAT_COOLDOWN) return fail('too_fast');
+    p.chatAt = this.time;
+    // Everyone in the match sees it (a canned phrase gives nothing away, even in competitive).
+    this.event({ k: 'chat', p: p.id, i });
+    return { ok: true };
   }
 
   // ---- player intents -----------------------------------------------------------------
@@ -219,6 +275,7 @@ export class GameRoom {
         return { ok: true };
       }
       case 'reload': return { ok: p.alive && this.combat.startReload(p) };
+      case 'perk': return this.choosePerk(p, a.id);
       case 'buy': {
         if (!p.alive) return fail('not_alive');
         if (!this.craftingNear(p)) return fail('need_crafting_station');
@@ -261,7 +318,7 @@ export class GameRoom {
       tickRate: this.tickRate,
       worldSize: WORLD_SIZE,
       you: forPlayerId,
-      players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, color: p.color, team: p.team })),
+      players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, color: p.color, team: p.team, hat: p.hat, skin: p.skin })),
       tick: this.tick_n,
       buildings: this.buildings.netList(),
       ...this.resources.snapshotState(),
@@ -281,6 +338,7 @@ export class GameRoom {
     for (const z of this.zombies.values()) this.zhash.insert(z);
 
     for (const p of this.players.values()) this._updatePlayer(p);
+    this._separatePlayers();
     this.rules.update(TICK_DT);
     if (this.over) return;
     for (const w of this.waves.values()) w.update(TICK_DT);
@@ -312,10 +370,40 @@ export class GameRoom {
       if (cmd.mx !== 0 || cmd.my !== 0) p.moving = true;
     }
     if (p.state === PSTATE.ELIMINATED) return;
+    if (p.alive && p.mods.regen > 0 && p.health < p.maxHealth && this.time - p.lastHurt >= 3) {
+      const before = Math.round(p.health);
+      p.health = Math.min(p.maxHealth, p.health + p.mods.regen * TICK_DT);
+      if (Math.round(p.health) !== before) p.dirty = true;
+    }
     this.combat.updatePlayer(p, TICK_DT);
     if (p.useEdge) {
       p.useEdge = false;
       if (p.alive) this._interact(p);
+    }
+  }
+
+  /**
+   * Players are solid to each other: overlapping pairs are pushed apart, each by half the
+   * overlap, so walking into someone shoves them along at half speed and nobody passes through.
+   * Downed/dead players can be walked over so they can be revived.
+   */
+  _separatePlayers() {
+    const list = [];
+    for (const p of this.players.values()) if (p.alive) list.push(p);
+    if (list.length < 2) return;
+    const min = PLAYER.radius * 2, out = this._sepOut ??= { x: 0, y: 0 };
+    for (let i = 0; i < list.length; i++) {
+      for (let j = i + 1; j < list.length; j++) {
+        const a = list[i], b = list[j];
+        let dx = b.x - a.x, dy = b.y - a.y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= min * min) continue;
+        let d = Math.sqrt(d2);
+        if (d < 1e-3) { dx = Math.cos(i * 2.4 + j); dy = Math.sin(i * 2.4 + j); d = 1; } // exactly on top: pick a fixed direction
+        const push = (min - d) / 2, nx = dx / d, ny = dy / d;
+        this.move.resolveCircle(a.x - nx * push, a.y - ny * push, PLAYER.radius, out); a.x = out.x; a.y = out.y;
+        this.move.resolveCircle(b.x + nx * push, b.y + ny * push, PLAYER.radius, out); b.x = out.x; b.y = out.y;
+      }
     }
   }
 

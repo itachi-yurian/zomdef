@@ -1,6 +1,8 @@
 /** Reward rules. Must stay in step with supabase/migrations (apply_match_result / level_for_xp / cosmetics seed). */
+import { levelForXp } from '@zd/shared';
+
+export { levelForXp };
 export const XP_CAP = 5000;
-export const levelForXp = (xp) => 1 + Math.floor(Math.sqrt(Math.max(0, xp) / 100));
 export function rewardFor(d) {
   const xp = Math.min(Math.max(0, d.xp), XP_CAP);
   const coins = Math.min(Math.max(0, d.wave) * 5 + (d.won ? 25 : 0) + Math.floor(Math.max(0, d.kills) / 4), 500);

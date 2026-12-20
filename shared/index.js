@@ -9,3 +9,7 @@ export * from './gameConfig/weapons.js';
 export * from './gameConfig/zombies.js';
 export * from './gameConfig/waves.js';
 export * from './gameConfig/placement.js';
+export * from './gameConfig/perks.js';
+export * from './gameConfig/chat.js';
+export * from './gameConfig/cosmetics.js';
+export * from './gameConfig/names.js';

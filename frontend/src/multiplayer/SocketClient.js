@@ -59,7 +59,7 @@ export class SocketClient {
       this._setStatus('connecting');
       const socket = io(backendUrl(), {
         // Evaluated again on every reconnect attempt, so the latest token is always used.
-        auth: (cb) => cb(this.accessToken ? { accessToken: this.accessToken, reconnectToken: this._token } : { username: this.username, reconnectToken: this._token }),
+        auth: (cb) => cb(this.accessToken ? { accessToken: this.accessToken, reconnectToken: this._token } : { username: this.username, reconnectToken: this._token, progress: this.progressToken?.() }),
         transports: ['websocket', 'polling'],
         reconnectionDelay: 500,
         reconnectionDelayMax: 3000,
@@ -89,7 +89,7 @@ export class SocketClient {
         this._setStatus(reason === 'io server disconnect' || reason === 'io client disconnect' ? 'offline' : 'reconnecting');
       });
       socket.io.on('reconnect_attempt', () => this._setStatus('reconnecting'));
-      for (const ev of ['room:state', 'room:left', 'match:init', 'match:snapshot', 'match:events', 'match:you', 'match:end', 'match:rewards', 'match:playerLeft', 'session:replaced']) {
+      for (const ev of ['room:state', 'room:left', 'match:init', 'match:snapshot', 'match:events', 'match:you', 'match:end', 'match:rewards', 'match:playerLeft', 'session:replaced', 'progress']) {
         socket.on(ev, (p) => this._emit(ev, p));
       }
       clearInterval(this._pingTimer);

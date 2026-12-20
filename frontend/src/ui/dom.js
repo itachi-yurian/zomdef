@@ -53,6 +53,9 @@ export function modal(title, body, { onClose, wide = false, head = null, bodyCla
 }
 
 const ERRORS = {
+  name_not_allowed: 'Please pick a different name.',
+  too_fast: 'Slow down a little.',
+  not_offered: 'That perk is no longer on offer.',
   room_not_found: 'Room not found. Check the code and try again.',
   room_full: 'That room is full.',
   match_in_progress: 'That match has already started.',

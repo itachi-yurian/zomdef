@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { GAME_MODES, MODE_RULES, ROOM_STATUS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from '@zd/shared';
+import { GAME_MODES, MODE_RULES, ROOM_STATUS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, colorValue } from '@zd/shared';
 import { GameRoom } from '../game/GameRoom.js';
 
 const fail = (error) => ({ ok: false, error });
@@ -143,7 +143,10 @@ export class RoomManager {
     for (const [id, m] of room.members) if (id !== room.leaderId && !m.ready) return fail('players_not_ready');
 
     const seed = randomInt(1, 2 ** 31);
-    const members = [...room.members.keys()].map((id) => ({ id, name: this.sessions.get(id).username, accountId: this.sessions.get(id).accountId, color: this.sessions.get(id).color ?? null }));
+    const members = [...room.members.keys()].map((id) => {
+      const s = this.sessions.get(id);
+      return { id, name: s.username, accountId: s.accountId, color: colorValue(s.look?.color) ?? s.color ?? null, look: s.look ?? null };
+    });
     const game = new GameRoom({
       code: room.code, mode: room.mode, seed, members,
       emit: (event, payload) => this.net.toRoom(room.code, event, payload),
@@ -175,6 +178,12 @@ export class RoomManager {
     }, this.config.resultsLingerMs ?? 15000);
     t.unref?.();
     room.lingerTimer = t;
+  }
+
+  chat(session, i) {
+    const room = this._room(session);
+    if (!room?.game) return fail('not_in_match');
+    return room.game.chat(session.id, i);
   }
 
   handleAction(session, action) {

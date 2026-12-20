@@ -20,6 +20,7 @@ export function loadConfig(overrides = {}) {
     gameRules: {}, // overrides of shared RULES (tests / tuning), e.g. { firstPrepSeconds: 5 }
     supabaseUrl: env.SUPABASE_URL || '',
     supabaseServiceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY || '', // server only, never sent to browsers
+    progressSecret: env.PROGRESS_SECRET || '', // signs guest progress tokens; set it so guest levels survive restarts
     ...overrides,
   };
 }

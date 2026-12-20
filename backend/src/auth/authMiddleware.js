@@ -1,4 +1,5 @@
 import { handshakeAuthSchema } from '@zd/shared/schemas';
+import { isNameAllowed } from '@zd/shared';
 
 /**
  * Socket.IO handshake middleware.
@@ -7,11 +8,11 @@ import { handshakeAuthSchema } from '@zd/shared/schemas';
  *  - Supabase access tokens are verified by `verifyAccessToken` once phase 7 wires it in;
  *    until then, presenting one is rejected rather than silently trusted.
  */
-export function createAuthMiddleware(sessions, { verifyAccessToken = null, onSignIn = null } = {}) {
+export function createAuthMiddleware(sessions, { verifyAccessToken = null, onSignIn = null, progress = null } = {}) {
   return (socket, next) => {
     const parsed = handshakeAuthSchema.safeParse(socket.handshake.auth ?? {});
     if (!parsed.success) return next(new Error('invalid_auth'));
-    const { username, reconnectToken, accessToken } = parsed.data;
+    const { username, reconnectToken, accessToken, progress: progressToken } = parsed.data;
 
     if (reconnectToken) {
       const s = sessions.getByToken(reconnectToken);
@@ -32,7 +33,10 @@ export function createAuthMiddleware(sessions, { verifyAccessToken = null, onSig
         .catch(() => next(new Error('invalid_token')));
     }
     if (!username) return next(new Error('username_required'));
-    socket.data.session = sessions.create(username);
+    if (!isNameAllowed(username)) return next(new Error('name_not_allowed'));
+    const session = sessions.create(username);
+    session.xp = (progressToken && progress?.verify(progressToken)) || 0; // guest progress, only if the server signed it
+    socket.data.session = session;
     next();
   };
 }

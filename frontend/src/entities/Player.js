@@ -7,6 +7,9 @@ export class ClientPlayer {
     this.id = info.id;
     this.name = info.name;
     this.color = info.color;
+    this.hat = info.hat ?? 'none'; // unlockable looks
+    this.wskin = info.skin ?? 'none';
+    this.chat = null; // {text, until} speech bubble
     this.hair = HAIR[index % HAIR.length];
     this.skin = SKIN[(index * 5 + 2) % SKIN.length];
     this.style = (index * 3 + 1) % 4; // hairdo: short, spiky, ponytail, beanie

@@ -33,14 +33,26 @@ unless `VITE_BACKEND_URL` is set, so LAN / phone testing works with `--host`).
   on-screen countdown with ticks ("BOSS WAVE" before boss waves).
 * **Loop:** gather wood/stone/iron with melee (trees, rocks, iron ore) → open loot chests → build walls,
   gates, traps, turrets, generators (gold), storage (cap), crafting station (buy weapons/ammo), repair station →
-  survive. Waves: runners from wave 6, brutes 11, exploders 16, a boss at 20 and every 10th wave (three boss variants).
+  survive. Waves: crawlers from wave 3, runners 6, shielders 8, brutes 11, splitters 13, exploders 16, a boss at 20 and
+  every 10th wave (three boss variants). **Shielders** block most damage from the front (flank them or use grenades);
+  **splitters** burst into crawlers when killed.
+* **Weapons:** pistol, shotgun, assault rifle, sniper, **crossbow** (bolts pierce 3 zombies) and **grenades** (thrown,
+  explode on contact), plus melee weapons and tools. Buy them and their ammo at a Crafting Station.
+* **Perks:** after every cleared wave each survivor picks one of three perks (more health, damage, fire rate, reload
+  speed, harvesting, ammo drops, regeneration). Each stacks a few times; the server applies them.
+* **Quick chat:** the chat button (or **T**) sends one of 8 phrases or 8 emojis as a bubble over your head. No typing.
+* **Players are solid:** you can't walk through each other (you push each other aside instead).
+* **Unlockable looks:** hats, character colours and weapon skins unlock as your level rises (menu → **Customize**).
+  Guests keep their level on the device as a server-signed token, so it can't be edited; the server re-checks every look.
+* **Names** are checked against a small bad-word filter (on the server too).
 * **Buildings:** 14 types, free grid placement with a green/red preview, 3 levels, upgrade / repair / demolish (50 % refund) / gate open-close / inspect.
 
 | | PC | Mobile |
 |---|---|---|
 | Move / aim | WASD / mouse | joystick bottom-left (fixed or floating, Settings → Controls) / right-half drag |
 | Attack | hold left mouse or Space | **Attack** button: hold to fire with aim assist, or drag it to aim like a second stick |
-| Weapons / tools | 1–8, bag (I / Tab) | hotbar, **Bag** button |
+| Weapons / tools | 1–9 and 0, bag (I / Tab) | hotbar, **Bag** button |
+| Quick chat | T | chat button (top right) |
 | Reload / Use | R / E | **Reload** / **Use** (hold to revive) |
 | Build | B, click to place (drag for walls), R rotate, right-click cancel | **Build** → pick → tap map → **Place** / Cancel |
 | Inspect building | right-click | tap it |
@@ -184,6 +196,9 @@ The game is an installable Progressive Web App (`frontend/public/manifest.webman
 * Setup: create a Supabase project, run `supabase/migrations/0001_init.sql`, set `SUPABASE_URL` +
   `SUPABASE_SERVICE_ROLE_KEY` on the **backend** and `VITE_SUPABASE_URL` + `VITE_SUPABASE_ANON_KEY` on the **frontend**.
   Without them the Account/Friends/Leaderboard/Stats buttons explain that accounts are not enabled.
+* **Guest levels:** without an account, XP is kept on the device in a token signed by the game server
+  (HMAC with `PROGRESS_SECRET`). Set `PROGRESS_SECRET` to a long random value on the backend so guest levels survive
+  server restarts; if it is missing the server makes a random one at boot (and warns).
 
 ## Known limitations
 * Art is drawn in code when the game loads (`frontend/src/core/art/`), in one cartoon style; there are no hand-made image files yet (see `frontend/public/assets/README.md`). Sound effects and music are synthesized with WebAudio (music: calm between waves, battle and boss tracks during them).

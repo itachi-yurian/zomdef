@@ -6,6 +6,9 @@ import { Server } from 'socket.io';
 import { loadConfig } from './config/index.js';
 import { SessionStore } from './auth/SessionStore.js';
 import { createAuthMiddleware } from './auth/authMiddleware.js';
+import { ProgressTokens } from './auth/ProgressTokens.js';
+import { rewardFor } from './services/rewards.js';
+import { levelForXp, unlocksAt } from '@zd/shared';
 import { AccountService, createAccountRepo } from './services/AccountService.js';
 import { registerSocketHandlers } from './networking/socketHandlers.js';
 
@@ -31,9 +34,34 @@ export function createGameServer(overrides = {}) {
   // Accounts are optional: without a repository everybody plays as a guest and nothing is persisted.
   const repo = overrides.accountRepo ?? createAccountRepo(config);
   const accounts = repo ? new AccountService({ repo, sessions }) : null;
-  io.use(createAuthMiddleware(sessions, accounts ? { verifyAccessToken: accounts.verifyAccessToken, onSignIn: (s) => accounts.refreshLook(s) } : overrides.auth));
-  const hooks = { ...overrides.hooks, onMatchEnd: (results, room) => { accounts?.onMatchEnd(results, room); overrides.hooks?.onMatchEnd?.(results, room); } };
-  const rooms = registerSocketHandlers(io, { sessions, config, hooks, accounts });
+  const progress = new ProgressTokens(config.progressSecret);
+  const auth = accounts ? { verifyAccessToken: accounts.verifyAccessToken, onSignIn: (s) => accounts.refreshLook(s) } : (overrides.auth ?? {});
+  io.use(createAuthMiddleware(sessions, { ...auth, progress }));
+  let net = null;
+  /** Guests: add the match xp (computed by the server, never sent by a client) to their signed progress token. */
+  const guestProgress = (results) => {
+    for (const p of results.players) {
+      if (p.accountId) continue;
+      const s = sessions.get(p.id);
+      if (!s) continue;
+      const before = levelForXp(s.xp ?? 0);
+      s.xp = (s.xp ?? 0) + rewardFor(p).xp;
+      const level = levelForXp(s.xp);
+      const unlocked = [];
+      for (let l = before + 1; l <= level; l++) unlocked.push(...unlocksAt(l));
+      net?.toSession(s, 'progress', { token: progress.sign(s.xp), xp: s.xp, level, gained: rewardFor(p).xp, unlocked });
+    }
+  };
+  const hooks = {
+    ...overrides.hooks,
+    onMatchEnd: (results, room) => {
+      try { guestProgress(results); } catch (e) { console.error('[progress] could not update guest progress', e); }
+      accounts?.onMatchEnd(results, room);
+      overrides.hooks?.onMatchEnd?.(results, room);
+    },
+  };
+  const rooms = registerSocketHandlers(io, { sessions, config, hooks, accounts, progress });
+  net = rooms.net;
 
   const startedAt = Date.now();
   app.get('/health', (_req, res) => res.json({ status: 'ok', uptimeSec: Math.round((Date.now() - startedAt) / 1000), ...rooms.stats() }));

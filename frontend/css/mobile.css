@@ -126,3 +126,12 @@
   .touch .minimap { width: 120px; height: 120px; }
   .touch .hud-left { width: 210px; }
 }
+.touch #btn-chat { width: var(--tap-sm); min-height: var(--tap-sm); }
+.touch .chat-panel { right: calc(8px + var(--safe-r)); top: calc(54px + var(--safe-t)); }
+@media (orientation: portrait) { .touch .hud-tr #btn-chat { order: 3; } }
+@media (max-height: 500px) {
+  .touch .chat-panel { width: min(460px, calc(100vw - 24px)); gap: 6px; padding: 6px; }
+  .touch .chat-phrases { grid-template-columns: repeat(4, 1fr); gap: 4px; }
+  .touch .chat-phrases .btn { min-height: 34px; padding: 4px 6px; font-size: 12px; }
+  .touch .chat-emojis .emoji { font-size: 18px; padding: 4px 0; }
+}

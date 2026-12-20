@@ -31,5 +31,6 @@ export const SOCKET_RATE_RULES = {
   'game:input': { rate: 30, burst: 12 }, // client sends 20/s; headroom for jitter, not for speed hacks
   'lobby:list': { rate: 2, burst: 4 },
   'game:action': { rate: 14, burst: 24 }, // build/upgrade/weapon swaps; a human cannot exceed this
+  'game:chat': { rate: 1, burst: 3 },
   default: { rate: 5, burst: 10 },
 };
