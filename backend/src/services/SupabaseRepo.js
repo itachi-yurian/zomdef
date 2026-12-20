@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { levelForXp, xpForLevel } from '@zd/shared';
 
 /**
  * Supabase-backed account repository. Uses the SERVICE ROLE key, so it must only ever run on
@@ -25,6 +26,16 @@ export class SupabaseRepo {
       p_kills: d.kills, p_deaths: d.deaths, p_built: d.built, p_gathered: d.gathered, p_revives: d.revives, p_boss_kills: d.bossKills, p_xp: d.xp,
     });
     if (error) throw new Error(error.message);
+    // Levels follow the game's current curve (shared levelForXp). The stored column is kept in step
+    // here so the leaderboard agrees even if the database still has an older level formula.
+    try {
+      const { data: g } = await this.db.from('player_progression').select('xp, level').eq('user_id', userId).maybeSingle();
+      if (g) {
+        const level = levelForXp(g.xp);
+        if (level !== g.level) await this.db.from('player_progression').update({ level }).eq('user_id', userId);
+        if (data && typeof data === 'object') { data.leveled_up = level > levelForXp(Math.max(0, g.xp - (data.xp ?? 0))); data.level = level; }
+      }
+    } catch (e) { console.error('[accounts] could not sync level', e.message); }
     return data;
   }
 
@@ -40,7 +51,7 @@ export class SupabaseRepo {
     if (!p.data) return null;
     const owned = new Map((c.data ?? []).map((r) => [r.cosmetic_id, r.equipped]));
     return {
-      username: p.data.username, stats: s.data, progression: { ...g.data, nextLevelXp: g.data.level ** 2 * 100 },
+      username: p.data.username, stats: s.data, progression: { ...g.data, level: levelForXp(g.data.xp), nextLevelXp: xpForLevel(levelForXp(g.data.xp) + 1) },
       cosmetics: (cat.data ?? []).filter((x) => owned.has(x.id)).map((x) => ({ id: x.id, name: x.name, kind: x.kind, value: x.value, equipped: owned.get(x.id) })),
       history: h.data ?? [],
     };

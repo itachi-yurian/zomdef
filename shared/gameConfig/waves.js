@@ -1,28 +1,43 @@
 import { ZOMBIES, BOSS_VARIANTS } from './zombies.js';
+import { RULES } from './rules.js';
 
 /**
  * Endless wave generator: one formula, no per-wave tables.
  *   - A "threat budget" grows with the wave number and is spent on the zombie types
- *     that are unlocked by then (see UNLOCK; boss every 10th wave from 20).
+ *     that are unlocked by then (see UNLOCK). A boss comes every 5th wave.
+ *   - From wave 7, every second wave also brings a HORDE: a big extra group that all comes
+ *     from one direction (the server picks the direction).
  *   - Health and damage multipliers keep growing for ever.
  */
-export const UNLOCK = { walker: 1, crawler: 3, runner: 6, shielder: 8, brute: 11, splitter: 13, exploder: 16 };
+export const UNLOCK = { walker: 1, crawler: 3, runner: 4, spitter: 6, shielder: 7, leaper: 9, brute: 10, splitter: 12, screamer: 13, exploder: 15 };
 // Share of the budget spent on each type once unlocked (walkers get the remainder).
-const SHARE = { crawler: 0.12, runner: 0.22, shielder: 0.12, brute: 0.24, splitter: 0.1, exploder: 0.12 };
-const SPECIALS = ['brute', 'splitter', 'shielder', 'exploder', 'runner', 'crawler']; // most expensive first
+const SHARE = { crawler: 0.1, runner: 0.18, spitter: 0.08, shielder: 0.1, leaper: 0.08, brute: 0.2, splitter: 0.08, screamer: 0.05, exploder: 0.1 };
+const SPECIALS = ['brute', 'splitter', 'shielder', 'screamer', 'spitter', 'exploder', 'leaper', 'runner', 'crawler']; // most expensive first
 /** Order of the per-type counts in the wave info sent to clients (the HUD shows them in this order). */
-export const WAVE_ORDER = ['walker', 'crawler', 'runner', 'shielder', 'brute', 'splitter', 'exploder', 'boss'];
+export const WAVE_ORDER = ['walker', 'crawler', 'runner', 'leaper', 'shielder', 'spitter', 'brute', 'splitter', 'screamer', 'exploder', 'raider', 'boss'];
 
-export const isBossWave = (w) => w >= 20 && w % 10 === 0;
-export const bossVariantFor = (w) => ((w / 10 - 2) % BOSS_VARIANTS.length + BOSS_VARIANTS.length) % BOSS_VARIANTS.length;
+export const BOSS_EVERY = 5;
+export const isBossWave = (w) => w >= BOSS_EVERY && w % BOSS_EVERY === 0;
+export const bossVariantFor = (w) => ((w / BOSS_EVERY - 1) % BOSS_VARIANTS.length + BOSS_VARIANTS.length) % BOSS_VARIANTS.length;
+export const isHordeWave = (w) => w >= RULES.hordeFirstWave && (w - RULES.hordeFirstWave) % RULES.hordeEvery === 0;
+/** Wave abilities (perks) are handed out after every boss wave. */
+export const givesAbility = (w) => isBossWave(w);
 
-export const waveBudget = (w, players = 1) => (4 + 2.2 * w + 0.1 * w * w) * (0.7 + 0.3 * players);
-export const hpMult = (w) => 1 + 0.07 * (w - 1) + 0.002 * (w - 1) ** 2;
-export const dmgMult = (w) => 1 + 0.03 * (w - 1);
+const playerScale = (players) => 0.7 + 0.3 * players;
+export const waveBudget = (w, players = 1) => (6 + 2.6 * w + 0.12 * w * w) * playerScale(players);
+export const hpMult = (w) => 1 + 0.09 * (w - 1) + 0.003 * (w - 1) ** 2;
+export const dmgMult = (w) => 1 + 0.04 * (w - 1);
+export const hordeSize = (w, players = 1) => Math.round((5 + 1.6 * w) * playerScale(players));
+export const raidSize = (w) => 3 + Math.floor(w / 5);
+/** Bosses get tougher with more players so a full lobby can't melt them in seconds. */
+export const bossHpScale = (players = 1) => 0.55 + 0.45 * players;
 
-/** @returns {{wave:number, counts:Record<string,number>, total:number, hpMult:number, dmgMult:number, boss:null|{count:number,variant:number}}} */
+/**
+ * @returns {{wave:number, counts:Record<string,number>, total:number, hpMult:number, dmgMult:number,
+ *   boss:null|{count:number,variant:number}, horde:null|Record<string,number>}}
+ */
 export function waveSpec(w, players = 1) {
-  const budget = waveBudget(w, players) * (isBossWave(w) ? 0.6 : 1);
+  const budget = waveBudget(w, players) * (isBossWave(w) ? 0.7 : 1);
   const counts = Object.fromEntries(WAVE_ORDER.map((t) => [t, 0]));
   let left = budget;
   for (const t of SPECIALS) {
@@ -36,9 +51,24 @@ export function waveSpec(w, players = 1) {
   counts.walker = Math.max(3, Math.floor(left / ZOMBIES.walker.cost));
   let boss = null;
   if (isBossWave(w)) {
-    boss = { count: 1 + Math.floor((w - 20) / 20), variant: bossVariantFor(w) };
+    boss = { count: 1 + Math.floor(w / 25), variant: bossVariantFor(w) };
     counts.boss = boss.count;
   }
+  let horde = null;
+  if (isHordeWave(w)) {
+    const n = hordeSize(w, players);
+    const runners = w >= UNLOCK.runner ? Math.round(n * 0.25) : 0;
+    const crawlers = Math.round(n * 0.15);
+    horde = { walker: n - runners - crawlers, runner: runners, crawler: crawlers };
+    for (const [t, k] of Object.entries(horde)) counts[t] += k;
+  }
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
-  return { wave: w, counts, total, hpMult: hpMult(w), dmgMult: dmgMult(w), boss };
+  return { wave: w, counts, total, hpMult: hpMult(w), dmgMult: dmgMult(w), boss, horde };
+}
+
+/** Compass name for an angle (screen coordinates: y grows downwards). */
+export function compassName(angle) {
+  const names = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'];
+  const i = Math.round(((angle % (Math.PI * 2)) + Math.PI * 2) / (Math.PI / 4)) % 8;
+  return names[i];
 }

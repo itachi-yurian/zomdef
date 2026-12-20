@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import { startServer, TestClient, startedMatch, sleep } from './helpers.js';
+import { RULES, STARTING_RESERVE } from '@zd/shared';
 
 let server;
 const clients = [];
@@ -18,17 +19,17 @@ describe('gameplay over the wire', () => {
     pa.x = c.x + 150; pa.y = c.y; // standing next to the base (server-side test setup)
     game.poolOf(pa).res.wood = 100;
 
-    const ok = await a.call('game:action', { t: 'build', type: 'wood_wall', tx: 46, ty: 40 });
+    const ok = await a.call('game:action', { t: 'build', type: 'wood_wall', tx: 62, ty: 56 });
     expect(ok).toMatchObject({ ok: true });
     const ev = await b.waitFor('match:events', (evs) => evs.some((e) => e.k === 'b+' && e.b.type === 'wood_wall'));
     const built = ev.find((e) => e.k === 'b+').b;
-    expect(built).toMatchObject({ tx: 46, ty: 40, team: 'coop', lv: 1, hp: 150 });
+    expect(built).toMatchObject({ tx: 62, ty: 56, team: 'coop', lv: 1, hp: 150 });
 
-    expect((await a.call('game:action', { t: 'build', type: 'wood_wall', tx: 46, ty: 40 })).error).toBe('overlap_building');
-    // co-op: a teammate may build with the shared pool too (stand them in range first: spawn spots vary)
+    expect((await a.call('game:action', { t: 'build', type: 'wood_wall', tx: 62, ty: 56 })).error).toBe('overlap_building');
+    // co-op: a teammate may build from their own bag too (stand them in range first: spawn spots vary)
     const pb = game.players.get(b.session.id);
     pb.x = c.x + 150; pb.y = c.y + 60;
-    expect((await b.call('game:action', { t: 'build', type: 'wood_wall', tx: 47, ty: 40 })).ok).toBe(true);
+    expect((await b.call('game:action', { t: 'build', type: 'wood_wall', tx: 63, ty: 56 })).ok).toBe(true);
   });
 
   it('rejects malformed or hostile actions and non-members', async () => {
@@ -46,10 +47,11 @@ describe('gameplay over the wire', () => {
     const { a, b } = await startedMatch(server);
     clients.push(a, b);
     const you = await a.waitFor('match:you');
-    expect(you.res).toMatchObject({ wood: 120, stone: 60 });
+    expect(you.res).toMatchObject(RULES.startResources);
+    expect(you.bag).toMatchObject({ lv: 1 });
     expect(you.owned).toEqual(['pistol', 'bat', 'axe', 'pickaxe']);
     expect(you.mags.pistol).toBe(12);
-    expect(you.reserve.pistol).toBe(48);
+    expect(you.reserve.pistol).toBe(STARTING_RESERVE.pistol);
     expect(a.init.youState.hp).toBe(100);
     expect(a.init.buildings.some((x) => x.type === 'core')).toBe(true);
     // snapshots carry wave info for the HUD

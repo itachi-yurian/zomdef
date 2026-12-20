@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { BUILDINGS, RULES, WEAPONS, waveSpec, TILE_SIZE } from '@zd/shared';
+import { BUILDINGS, RULES, WEAPONS, waveSpec, TILE_SIZE, MAP_TILES, BAG, STARTING_RESERVE, ZOMBIES } from '@zd/shared';
 import { PSTATE } from '../src/game/Player.js';
 import { makeRoom, P, step, run, idle, place, give, core, BASE_TILE, act, zombieOf } from './gameplay.helpers.js';
 
@@ -71,24 +71,53 @@ describe('resource gathering (server-authoritative)', () => {
     run(room, 20, 'p0', { aim: 0, fire: true });
     expect(room.poolOf(p).res.wood - before).toBeGreaterThanOrEqual(18);
   });
-  it('loot caches give supplies, sometimes rare, and respawn', () => {
-    const room = makeRoom('coop', 1, { nodeRespawnSeconds: { tree: 9, rock: 9, iron: 9, loot: 2 } });
-    const loot = room.map.objects.find((o) => o.kind === 'loot');
-    place(room, 0, loot.x + 20, loot.y);
-    const pool = room.poolOf(P(room));
-    const total = () => Object.values(pool.res).reduce((a, b) => a + b, 0) + P(room).reserve.pistol;
-    const t0 = total();
+  it('crates are personal: each player searches each crate once, then it refills for them later', () => {
+    const room = makeRoom('coop', 2, { containerRefillSeconds: 2 });
+    expect(room.map.objects.some((o) => o.kind === 'loot')).toBe(false); // no free chests lying around any more
+    const crate = room.map.objects.find((o) => o.kind === 'crate' && o.house === undefined);
+    for (const i of [0, 1]) place(room, i, crate.x + 24, crate.y);
+    const stuff = (i) => Object.values(room.poolOf(P(room, i)).res).reduce((a, b) => a + b, 0) + Object.values(P(room, i).reserve).reduce((a, b) => a + b, 0) + P(room, i).owned.length;
+    const b0 = stuff(1);
+    expect(room.resources.nearestCrate(P(room, 0), RULES.interactRange)?.o.id).toBe(crate.id);
     step(room, 'p0', { use: true });
-    expect(total()).toBeGreaterThan(t0);
-    expect(room.resources.loot.get(loot.id).alive).toBe(false);
+    expect(room.resources.nearestCrate(P(room, 0), RULES.interactRange)).toBe(null); // searched — for p0 only
+    expect(room.resources.nearestCrate(P(room, 1), RULES.interactRange)?.o.id).toBe(crate.id);
+    expect(stuff(1)).toBe(b0); // p1 got nothing from p0's search
+    expect(room.events.some((e) => e.k === 'fx' && e.f === 'loot' && e.p === 'p0')).toBe(true);
     idle(room, 20 * 3);
-    expect(room.resources.loot.get(loot.id).alive).toBe(true);
+    expect(room.resources.nearestCrate(P(room, 0), RULES.interactRange)?.o.id).toBe(crate.id); // refilled
   });
-  it('coop shares one pool; competitive keeps pools separate', () => {
+  it('every player has their own bag, in co-op too', () => {
     const co = makeRoom('coop', 2);
-    expect(co.poolOf(P(co, 0))).toBe(co.poolOf(P(co, 1)));
+    expect(co.poolOf(P(co, 0))).not.toBe(co.poolOf(P(co, 1)));
     const cp = makeRoom('competitive', 2);
     expect(cp.poolOf(P(cp, 0))).not.toBe(cp.poolOf(P(cp, 1)));
+  });
+  it('bags have slots: a full bag takes no more, and upgrading adds slots', () => {
+    const room = makeRoom('coop', 1);
+    const p = P(room), pool = room.poolOf(p);
+    expect(pool.slots).toBe(BAG.slots[0]);
+    pool.res = { wood: 0, stone: 0, iron: 0, gold: 0 };
+    expect(pool.add('wood', 10000)).toBe(BAG.slots[0] * BAG.stack.wood);
+    expect(pool.add('stone', 5)).toBe(0); // no free slot
+    expect(room.resources.give(p, 'stone', 3)).toBe(0);
+    pool.res = { wood: 500, stone: 500, iron: 500, gold: 500 };
+    expect(act(room, 0, { t: 'bag' }).ok).toBe(true);
+    expect(pool.slots).toBe(BAG.slots[1]);
+    expect(pool.res.wood).toBe(500 - BAG.upgrade[0].wood);
+  });
+  it('gold is rare: veins are far from the base and mining them is slow', () => {
+    const room = makeRoom('coop', 1);
+    const c = core(room);
+    const gold = room.map.objects.filter((o) => o.kind === 'gold');
+    expect(gold.length).toBeGreaterThan(0);
+    for (const g of gold) expect(Math.hypot(g.x - c.x, g.y - c.y)).toBeGreaterThan(700);
+    const n = room.resources.nodes.get(gold[0].id);
+    const p = P(room);
+    let got = 0;
+    for (let i = 0; i < 10; i++) got += room.resources.hit(p, n, 'pickaxe');
+    expect(got).toBeLessThan(5);
+    expect(room.resources.hit(p, n, 'axe')).toBe(0);
   });
 });
 
@@ -117,8 +146,9 @@ describe('building system', () => {
     const tree = room.map.objects.find((o) => o.kind === 'tree');
     place(room, 0, tree.x + 40, tree.y);
     expect(act(room, 0, { t: 'build', type: 'wood_wall', tx: Math.floor(tree.x / 32), ty: Math.floor(tree.y / 32) }).error).toBe('blocked');
-    expect(act(room, 0, { t: 'build', type: 'wood_wall', tx: 79, ty: 79 }).error).toBe('too_far');
-    expect(act(room, 0, { t: 'build', type: 'wood_gate', tx: 79, ty: 10 }).error).toBe('out_of_bounds'); // gate is 2 wide
+    expect(act(room, 0, { t: 'build', type: 'wood_wall', tx: MAP_TILES - 1, ty: MAP_TILES - 1 }).error).toBe('too_far');
+    place(room, 0, (MAP_TILES - 1) * 32, T.ty * 32);
+    expect(act(room, 0, { t: 'build', type: 'wood_gate', tx: MAP_TILES - 1, ty: T.ty }).error).toBe('out_of_bounds'); // gate is 2 wide
     expect(act(room, 0, { t: 'build', type: 'core', tx: 10, ty: 10 }).error).toBe('unknown_building');
     expect(act(room, 0, { t: 'build', type: 'nonsense', tx: 10, ty: 10 }).error).toBe('unknown_building');
     const nest = room.map.nests[0];
@@ -131,12 +161,13 @@ describe('building system', () => {
     place(room, 0, c.x + 150, c.y);
     expect(act(room, 0, { t: 'build', type: 'metal_wall', tx: T.tx, ty: T.ty }).error).toBe('cannot_afford');
     give(room, 0, { wood: 99, iron: 99, stone: 99 });
+    const woodLeft = room.poolOf(P(room)).res.wood - 99;
     place(room, 0, c.x - 300, c.y - 300);
     expect(act(room, 0, { t: 'build', type: 'wood_wall', tx: T.tx + 8, ty: T.ty }).error).toBe('too_far');
     place(room, 0, c.x + 150, c.y);
     place(room, 1, T.tx * 32 + 16, T.ty * 32 + 16);
     expect(act(room, 0, { t: 'build', type: 'wood_wall', tx: T.tx, ty: T.ty }).error).toBe('player_in_the_way');
-    expect(room.poolOf(P(room)).res.wood).toBe(219); // nothing was spent on the failures
+    expect(room.poolOf(P(room)).res.wood).toBe(woodLeft + 99); // nothing was spent on the failures
   });
   it('non-blocking traps can be placed under players; walls cannot', () => {
     const room = setup();
@@ -184,26 +215,38 @@ describe('building system', () => {
     expect(act(room, 0, { t: 'demolish', id: c.id }).error).toBe('not_demolishable');
     expect(act(room, 0, { t: 'upgrade', id: c.id }).error).toBe('not_upgradable');
   });
-  it('storage raises the resource cap', () => {
+  it('storage adds a bag slot for everyone on the team', () => {
     const room = setup();
-    expect(room.poolOf(P(room)).cap).toBe(400);
+    room.recomputeCaps();
+    const s0 = room.poolOf(P(room, 0)).slots, s1 = room.poolOf(P(room, 1)).slots;
     const id = act(room, 0, { t: 'build', type: 'storage', tx: T.tx, ty: T.ty }).id;
-    expect(room.poolOf(P(room)).cap).toBe(650);
+    expect(room.poolOf(P(room, 0)).slots).toBe(s0 + 1);
+    expect(room.poolOf(P(room, 1)).slots).toBe(s1 + 1);
     act(room, 0, { t: 'demolish', id });
-    expect(room.poolOf(P(room)).cap).toBe(400);
+    expect(room.poolOf(P(room, 0)).slots).toBe(s0);
   });
-  it('gates open and close, and cannot close on someone', () => {
+  it('doors open by themselves only for a teammate standing right in front, and never close on someone', () => {
     const room = setup();
     const id = act(room, 0, { t: 'build', type: 'wood_gate', tx: T.tx, ty: T.ty }).id;
     const b = room.buildings.list.get(id);
     expect(b.w).toBe(2);
-    expect(act(room, 0, { t: 'gate', id }).ok).toBe(true);
+    expect(act(room, 0, { t: 'gate', id }).error).toBe('doors_are_automatic');
+    place(room, 0, b.x, b.y + 90); place(room, 1, b.x + 400, b.y);
+    idle(room, 4);
+    expect(b.open).toBe(false); // a few steps away: stays shut
+    place(room, 0, b.x, b.y + 30); // right in front
+    idle(room, 4);
     expect(b.open).toBe(true);
     expect(room.move.rectBlocked(b.x - 10, b.y - 10, b.x + 10, b.y + 10)).toBe(false);
-    place(room, 1, b.x, b.y);
-    expect(act(room, 0, { t: 'gate', id }).error).toBe('something_in_the_way');
-    place(room, 1, b.x, b.y + 200);
-    expect(act(room, 0, { t: 'gate', id }).ok).toBe(true);
+    place(room, 0, b.x, b.y); // standing in the doorway
+    idle(room, 4);
+    expect(b.open).toBe(true);
+    place(room, 0, b.x, b.y + 200);
+    idle(room, 4);
+    expect(b.open).toBe(false);
+    // zombies never open it
+    zombieOf(room, 'walker', b.x, b.y + 30);
+    idle(room, 2);
     expect(b.open).toBe(false);
   });
   it('rotation swaps gate orientation', () => {
@@ -243,11 +286,11 @@ describe('building system', () => {
     const gen = act(room, 0, { t: 'build', type: 'generator', tx: T.tx, ty: T.ty });
     expect(gen.ok).toBe(true);
     const gold0 = room.poolOf(P(room)).res.gold;
-    idle(room, 20 * 13);
-    expect(room.poolOf(P(room)).res.gold).toBeGreaterThanOrEqual(gold0 + 2);
+    idle(room, 20 * (BUILDINGS.generator.generator.every + 1));
+    expect(room.poolOf(P(room)).res.gold).toBeGreaterThanOrEqual(gold0 + 1); // paid to the owner's bag
     const wall = act(room, 0, { t: 'build', type: 'wood_wall', tx: T.tx, ty: T.ty + 4 }).id;
-    const rep = act(room, 0, { t: 'build', type: 'repair_station', tx: T.tx + 3, ty: T.ty + 3 });
-    expect(rep.ok).toBe(true);
+    const rep = act(room, 0, { t: 'build', type: 'repair_station', tx: T.tx + 2, ty: T.ty + 4 });
+    expect(rep.error).toBeUndefined();
     const w = room.buildings.list.get(wall);
     room.buildings.damage(w, 100);
     const hp0 = w.hp;
@@ -263,12 +306,12 @@ describe('weapons and combat (server decides all damage)', () => {
     place(room, 0, c.x, c.y);
     const z = zombieOf(room, 'walker', c.x + 150, c.y);
     z.hp = 20;
-    const gold0 = room.poolOf(P(room)).res.gold;
     const p = P(room);
+    p.frac.gold = 0.99; // zombie gold is paid out on average; top it up so this one kill pays
     run(room, 25, 'p0', { aim: 0, fire: true });
     expect(p.weapons.get('pistol').mag).toBeLessThan(12);
     expect(room.zombies.has(z.id)).toBe(false);
-    expect(room.poolOf(p).res.gold).toBeGreaterThan(gold0);
+    expect(room.poolOf(p).res.gold).toBeGreaterThan(0);
     expect(p.kills).toBe(1);
     expect(p.xp + p.level).toBeGreaterThan(1);
   });
@@ -282,7 +325,7 @@ describe('weapons and combat (server decides all damage)', () => {
     expect(p.weapons.get('pistol').mag).toBe(2);
     run(room, 25, 'p0', { fire: false });
     expect(p.weapons.get('pistol').mag).toBe(12);
-    expect(p.reserve.pistol).toBe(48 - 10);
+    expect(p.reserve.pistol).toBe(STARTING_RESERVE.pistol - 10);
   });
   it('running dry auto-reloads; with no reserve the weapon stays empty', () => {
     const room = makeRoom('coop', 1);
@@ -407,8 +450,9 @@ describe('zombies', () => {
     place(room, 0, c.x - 200, c.y);
     give(room, 0, { stone: 500, wood: 500, iron: 200 });
     // ring of walls around the core so zombies must bash through
-    for (let tx = 36; tx <= 43; tx++) for (const ty of [36, 43]) act(room, 0, { t: 'build', type: 'wood_wall', tx, ty });
-    for (const tx of [36, 43]) for (let ty = 37; ty <= 42; ty++) act(room, 0, { t: 'build', type: 'wood_wall', tx, ty });
+    const o = c.tx - 3; // ring from core-3 to core+4
+    for (let tx = o; tx <= o + 7; tx++) for (const ty of [o, o + 7]) act(room, 0, { t: 'build', type: 'wood_wall', tx, ty });
+    for (const tx of [o, o + 7]) for (let ty = o + 1; ty <= o + 6; ty++) act(room, 0, { t: 'build', type: 'wood_wall', tx, ty });
     const walls = [...room.buildings.list.values()].filter((b) => b.type === 'wood_wall');
     expect(walls.length).toBeGreaterThan(15);
     const total0 = walls.reduce((a, b) => a + b.hp, 0);
@@ -491,8 +535,8 @@ describe('waves', () => {
     expect(w.wave).toBe(10);
     idle(room, 40);
     const z = [...room.zombies.values()][0];
-    expect(z.maxHp).toBeGreaterThan(waveSpec(1).hpMult * 60);
-    expect(z.dmgMult).toBeGreaterThan(1.2);
+    expect(z.maxHp).toBeGreaterThan(waveSpec(1).hpMult * ZOMBIES[z.type].hp);
+    expect(z.dmgMult).toBeGreaterThan(waveSpec(1).dmgMult);
   });
 });
 
@@ -552,7 +596,7 @@ describe('death, revival, respawn (co-op)', () => {
     const room = makeRoom('coop', 2);
     const c = core(room);
     place(room, 1, c.x + 300, c.y + 200);
-    give(room, 0, { gold: 100 });
+    give(room, 1, { gold: 100 }); // the penalty comes out of the dead player's own bag
     kill(room, 1);
     idle(room, 20 * (RULES.downedSeconds + 1));
     const p = P(room, 1);

@@ -2,6 +2,7 @@ import { createRequire } from 'node:module';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createServer } from 'vite';
 import { createGameServer } from '../../backend/src/server.js';
+import { RULES, BUILDINGS } from '@zd/shared';
 
 const require = createRequire(import.meta.url);
 const { chromium, devices } = require('playwright');
@@ -49,7 +50,7 @@ describe('gameplay in the browser', () => {
     await page.waitForTimeout(400);
 
     // HUD is backed by real server state
-    expect(await page.textContent('.res-wood b')).toBe('120');
+    expect(await page.textContent('.res-wood b')).toBe(String(RULES.startResources.wood));
     expect(await page.textContent('#hud-wave')).toMatch(/Wave 1/);
     expect(await page.locator('#hotbar .slot').count()).toBe(4); // pistol, bat, axe, pickaxe
     await page.screenshot({ path: `${SHOTS}/g1-start.png` });
@@ -73,7 +74,7 @@ describe('gameplay in the browser', () => {
       throw new Error(`build not applied; toasts=${JSON.stringify(await page.locator('.toast').allTextContents())} build=${JSON.stringify(await page.evaluate(() => window.__zd.game.build))}`);
     });
     await page.screenshot({ path: `${SHOTS}/g3-built.png` });
-    expect(await page.textContent('.res-wood b')).toBe('112'); // paid 8 wood
+    expect(await page.textContent('.res-wood b')).toBe(String(RULES.startResources.wood - BUILDINGS.wood_wall.build.wood)); // paid for the wall
 
     // cancel build mode, right-click the wall -> inspect panel -> upgrade
     await page.keyboard.press('Escape');
@@ -87,8 +88,9 @@ describe('gameplay in the browser', () => {
 
     // Skip the prep timer, then fight.
     room.waves.get('coop').timer = 0.05;
-    await page.waitForFunction(() => window.__zd.game.zombies.size > 0, null, { timeout: 8000 });
-    expect(await page.textContent('#hud-wave')).toMatch(/\d+ left/);
+    for (let t = 0; t < 80 && room.zombies.size === 0; t++) await new Promise((r) => setTimeout(r, 100)); // the map is big: they spawn far out of view
+    expect(room.zombies.size).toBeGreaterThan(0);
+    await page.waitForFunction(() => /\d+ left/.test(document.querySelector('#hud-wave').textContent), null, { timeout: 4000 });
     // Zombies spawn ~900 units away; bring them into pistol range so the test is quick.
     const sp = [...room.players.values()][0];
     [...room.zombies.values()].forEach((z, i) => { if (i < 2) { z.x = sp.x + 300 + i * 20; z.y = sp.y + 40; } else room.removeZombie(z, false); });
@@ -117,7 +119,7 @@ describe('gameplay in the browser', () => {
     await page.screenshot({ path: `${SHOTS}/g5-combat.png` });
 
     // weapon switching + inventory UI
-    await page.keyboard.press('5');
+    await page.keyboard.press('2');
     await page.waitForFunction(() => window.__zd.game.you.cur === 'bat');
     await page.click('#btn-bag');
     await page.waitForSelector('#inventory:not([hidden]) .card');

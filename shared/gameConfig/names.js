@@ -26,3 +26,13 @@ export function isNameAllowed(name) {
   for (const tok of base.split(/[^a-z]+/)) if (tok && (WHOLE_SET.has(tok) || WHOLE_SET.has(collapse(tok)))) return false;
   return !WHOLE_SET.has(joined) && !WHOLE_SET.has(c);
 }
+
+/**
+ * Typed chat filter: blocked words become stars, everything else stays as typed. Only printable
+ * text survives (no control characters), trimmed to 80 characters.
+ */
+export function filterChat(text) {
+  if (typeof text !== 'string') return '';
+  const clean = text.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e]/g, '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  return clean.replace(/[^\s]+/g, (word) => (isNameAllowed(word) ? word : '*'.repeat(Math.min(8, word.length))));
+}

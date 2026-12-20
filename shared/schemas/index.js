@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { USERNAME_RE, ROOM_CODE_LENGTH, ROOM_CODE_ALPHABET } from '../constants/index.js';
+import { USERNAME_RE, ROOM_CODE_LENGTH, ROOM_CODE_ALPHABET, MAP_TILES } from '../constants/index.js';
 
 // All client -> server payloads are validated with these schemas before use.
 
@@ -41,7 +41,7 @@ const id = z.number().int().min(0).max(1e9);
 const buildType = z.string().regex(/^[a-z_]{3,32}$/);
 // One-shot gameplay requests (answered with an ack). Everything is re-validated server-side.
 export const actionSchema = z.discriminatedUnion('t', [
-  z.object({ t: z.literal('build'), type: buildType, tx: z.number().int().min(0).max(79), ty: z.number().int().min(0).max(79), rot: z.number().int().min(0).max(1).optional() }).strict(),
+  z.object({ t: z.literal('build'), type: buildType, tx: z.number().int().min(0).max(MAP_TILES - 1), ty: z.number().int().min(0).max(MAP_TILES - 1), rot: z.number().int().min(0).max(1).optional() }).strict(),
   z.object({ t: z.literal('upgrade'), id }).strict(),
   z.object({ t: z.literal('repair'), id }).strict(),
   z.object({ t: z.literal('demolish'), id }).strict(),
@@ -50,7 +50,11 @@ export const actionSchema = z.discriminatedUnion('t', [
   z.object({ t: z.literal('reload') }).strict(),
   z.object({ t: z.literal('buy'), what: z.enum(['weapon', 'ammo']), item: buildType }).strict(),
   z.object({ t: z.literal('perk'), id: buildType }).strict(),
+  z.object({ t: z.literal('bag') }).strict(),
+  z.object({ t: z.literal('vehicle'), what: z.enum(['buy', 'ride']), item: buildType.optional() }).strict(),
 ]);
+/** Typed chat: short free text, filtered by the server before anyone sees it. */
+export const saySchema = z.object({ text: z.string().trim().min(1).max(80) }).strict();
 export const chatSchema = z.object({ i: z.number().int().min(0).max(63) }).strict();
 const lookId = z.string().regex(/^[a-z_]{2,20}$/);
 export const lookSchema = z.object({ hat: lookId, color: lookId, skin: lookId }).strict();

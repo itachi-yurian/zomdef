@@ -1,4 +1,4 @@
-import { CollisionWorld, SOLID_KINDS, BUILDINGS, TILE_SIZE, MAP_TILES, checkPlacement, buildingSize, RULES, canAfford } from '@zd/shared';
+import { CollisionWorld, SOLID_KINDS, DECOR_KINDS, BUILDINGS, TILE_SIZE, MAP_TILES, checkPlacement, buildingSize, RULES, canAfford, insideHouse } from '@zd/shared';
 
 /**
  * Client mirror of the world state the server announces: buildings, harvest nodes, loot.
@@ -9,12 +9,13 @@ export class ClientWorld {
   constructor(map) {
     this.map = map;
     this.objects = new Map(map.objects.map((o) => [o.id, o]));
+    this.houseById = new Map((map.houses ?? []).map((h) => [h.id, h]));
     this.move = new CollisionWorld(map.size); // statics + nodes + blocking buildings (walking, preview)
     for (const o of map.objects) if (SOLID_KINDS.has(o.kind)) this.move.add({ ...o });
     this.decor = new CollisionWorld(map.size);
-    for (const o of map.objects) if (o.kind === 'bush' || o.kind === 'loot') this.decor.add({ ...o });
+    for (const o of map.objects) if (DECOR_KINDS.has(o.kind)) this.decor.add({ ...o });
     this.nodeHp = new Map(); // id -> 1..100 (absent = untouched), 0 = gone
-    this.deadLoot = new Set();
+    this.searched = new Map(); // crate id -> performance.now() when it has loot for you again
     this.buildings = new Map();
     this.occ = new Set();
     this.tile = new Array(MAP_TILES * MAP_TILES).fill(null); // tile index -> building (for joined walls)
@@ -50,10 +51,49 @@ export class ClientWorld {
     this.occ.clear();
     for (const b of init.buildings ?? []) this.addBuilding(b).born = -2; // already standing: no pop-in
     for (const [id, hp] of init.nodes ?? []) this.setNode(id, hp);
-    this.deadLoot = new Set(init.loot ?? []);
+    this.searched.clear();
+    for (const [id, t] of init.searched ?? []) this.markSearched(id, t);
   }
 
   isDead(id) { return this.nodeHp.get(id) === 0; }
+
+  markSearched(id, seconds) { this.searched.set(id, performance.now() + seconds * 1000); }
+  isSearched(id) {
+    const t = this.searched.get(id);
+    if (t === undefined) return false;
+    if (t > performance.now()) return true;
+    this.searched.delete(id);
+    return false;
+  }
+
+  /** Nearest crate you can search within `r` (for the on-screen hint). */
+  crateNear(x, y, r) {
+    let best = null, bd = r * r;
+    for (const o of this.objects.values()) {
+      if (o.kind !== 'crate') continue;
+      if (o.house !== undefined && !insideHouse(this.houseById.get(o.house), x, y)) continue; // not through walls
+      const dx = o.x - x, dy = o.y - y, d = dx * dx + dy * dy;
+      if (d < bd && !this.isSearched(o.id)) { bd = d; best = o; }
+    }
+    return best;
+  }
+
+  /**
+   * Mirror of the server's automatic doors for the local player, so walking up to your own door
+   * doesn't bump into it while the server's "open" message is on its way. The server still decides.
+   */
+  autoGates(me, team) {
+    if (!me) return;
+    for (const b of this.buildings.values()) {
+      if (!BUILDINGS[b.type].gate || b.team !== team || b.open) continue;
+      const horiz = b.w >= b.h, hw = (b.w * TILE_SIZE) / 2, hh = (b.h * TILE_SIZE) / 2;
+      const along = horiz ? hw : hh, across = (horiz ? hh : hw) + 20;
+      const da = Math.abs(horiz ? me.x - b.x : me.y - b.y), dc = Math.abs(horiz ? me.y - b.y : me.x - b.x);
+      const want = da <= along - 4 && dc <= across;
+      if (want && b.collider) { this.move.remove(b.collider.id); b.collider = null; b.predOpen = true; }
+      else if (!want && b.predOpen) { b.predOpen = false; this._syncCollider(b); }
+    }
+  }
 
   setNode(id, hp) {
     const o = this.objects.get(id);
@@ -149,6 +189,12 @@ export const REASON_TEXT = {
   max_level: 'Already max level',
   full_health: 'Already at full health',
   need_crafting_station: 'Build a Crafting Station nearby first',
+  doors_are_automatic: 'Doors open by themselves when you walk up to them',
+  no_vehicle: 'Build a vehicle at a Crafting Station first',
+  vehicle_broken: 'Your vehicle is too damaged — let it repair a bit',
+  riding: "Get off your vehicle first",
+  not_for_sale: "That can't be bought",
+  too_fast: 'Slow down a little',
   already_owned: 'You already own that',
   something_in_the_way: 'Something is in the doorway',
   ammo_full: 'Ammo is full',

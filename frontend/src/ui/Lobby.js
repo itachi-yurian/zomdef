@@ -37,7 +37,7 @@ export class Lobby {
 
     const members = st.members.map((m, i) => el('li', { class: `member ${m.connected ? '' : 'offline'}` },
       el('span', { class: 'avatar', style: `background:${m.color || ['#ff5a5f', '#3ea6ff', '#ffc233', '#7bd957', '#c77dff', '#ff8c42'][i % 6]}`, text: m.name.slice(0, 1).toUpperCase() }),
-      el('span', { class: 'mname' }, el('span', { text: m.name }),
+      el('span', { class: 'mname' }, el('span', { text: m.lv ? `Lv ${m.lv} · ${m.name}` : m.name }),
         m.id === st.leaderId ? el('em', { class: 'crown', title: 'Room leader' }, icon('crown'), 'Leader') : null,
         m.id === myId ? el('em', { class: 'you', text: '(you)' }) : null),
       el('span', { class: `pill ${m.connected ? (m.ready ? 'good' : '') : 'bad'}`, text: !m.connected ? 'Offline' : m.ready ? 'Ready' : 'Not ready' })));

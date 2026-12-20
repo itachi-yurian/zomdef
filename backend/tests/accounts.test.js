@@ -109,7 +109,7 @@ describe('leaderboard, friends and cosmetics', () => {
 
   it('unlocks come from level, equipping is validated, and the equipped colour is used in the match', async () => {
     const lvl = repo.register('Lvl');
-    await repo.applyMatchResult(lvl.id, 'k', { mode: 'coop', wave: 5, duration: 60, won: false, place: 1, kills: 0, deaths: 0, built: 0, gathered: 0, revives: 0, bossKills: 0, xp: 450 }); // level 3
+    await repo.applyMatchResult(lvl.id, 'k', { mode: 'coop', wave: 5, duration: 60, won: false, place: 1, kills: 0, deaths: 0, built: 0, gathered: 0, revives: 0, bossKills: 0, xp: 1400 }); // level 3
     const c = await signIn(lvl.token);
     expect((await c.call('account:equip', { id: 'color_gold', equipped: true })).error).toBe('not_unlocked'); // needs level 8
     expect((await c.call('account:equip', { id: 'color_mint', equipped: true })).ok).toBe(true);
@@ -131,6 +131,7 @@ describe('rules parity: MemoryRepo vs the SQL migration', () => {
       create function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;
     `);
     await db.exec(readFileSync(new URL('../../supabase/migrations/0001_init.sql', import.meta.url), 'utf8'));
+    await db.exec(readFileSync(new URL('../../supabase/migrations/0002_level_curve.sql', import.meta.url), 'utf8'));
     const mem = new MemoryRepo();
     const m = mem.register('Parity');
     const uid = '44444444-4444-4444-4444-444444444444';

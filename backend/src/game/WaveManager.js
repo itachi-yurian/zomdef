@@ -1,9 +1,16 @@
-import { RULES, waveSpec, ZOMBIES, WAVE_ORDER as ORDER } from '@zd/shared';
+import {
+  RULES, waveSpec, ZOMBIES, WAVE_ORDER as ORDER, WORLD_SIZE, compassName, givesAbility, isBossWave, raidSize, bossHpScale,
+} from '@zd/shared';
+
+const EDGE = 70; // hordes and raiders walk in from just inside the map edge
 
 /**
  * Wave progression for one team (the whole group in co-op, one per player in competitive).
  * Phases: prep (build/repair/gather) -> active (spawning, then clearing) -> prep ...
- * Difficulty comes from `waveSpec` (a formula), never from per-wave tables.
+ * Difficulty comes from `waveSpec` (a formula), never from per-wave tables. On top of that:
+ *   - hordes (every second wave from wave 7) all come from one compass direction,
+ *   - raids (a random chance from wave 6) add a band of armed humans from another direction,
+ *   - now and then a stranded survivor appears somewhere on the map.
  */
 export class WaveManager {
   constructor(room, team) {
@@ -12,9 +19,10 @@ export class WaveManager {
     this.wave = 0; // last started wave
     this.phase = 'prep';
     this.timer = room.cfg.firstPrepSeconds;
-    this.queue = [];
+    this.queue = []; // [{t: type, at: {x,y}|null}] — popped from the end
     this.spawnCd = 0;
     this.spec = null;
+    this.raid = 0;
   }
 
   playerCount() {
@@ -33,33 +41,83 @@ export class WaveManager {
     this.spawnCd -= dt;
     while (this.queue.length && this.spawnCd <= 0) {
       if (room.zombies.size >= room.cfg.maxZombies) break; // active-zombie cap: the rest wait in the queue
-      this.spawnOne(this.queue.pop());
-      this.spawnCd += Math.max(0.2, 1.4 - 0.03 * this.wave);
+      const next = this.queue.pop();
+      this.spawnOne(next);
+      // groups (hordes / raiders) arrive in a quick stream; the rest trickle in
+      this.spawnCd += next.at ? 0.12 : Math.max(0.18, 1.3 - 0.035 * this.wave);
     }
     if (!this.queue.length && (room.teamCount.get(this.team) ?? 0) === 0) this.end();
   }
 
-  start() {
-    this.wave++;
-    this.phase = 'active';
-    this.spec = waveSpec(this.wave, this.playerCount());
-    const list = [];
-    for (const t of ORDER) for (let i = 0; i < this.spec.counts[t]; i++) list.push(t);
-    // shuffle (seeded by the room rng so matches stay reproducible in tests), bosses last => popped first? keep them mid-wave
-    for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(this.room.rng() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
-    this.queue = list;
-    this.spawnCd = 0;
-    this.room.event({ k: 'wave', team: this.team, n: this.wave, boss: !!this.spec.boss });
-    if (this.spec.boss) this.room.fx('boss', 0, 0, { team: this.team });
+  /** A point just inside the map edge in direction `angle` from the team's base. */
+  edgePoint(angle) {
+    const core = this.room.buildings.coreOf(this.team) ?? { x: WORLD_SIZE / 2, y: WORLD_SIZE / 2 };
+    const dx = Math.cos(angle), dy = Math.sin(angle);
+    let t = Infinity;
+    if (dx > 1e-6) t = Math.min(t, (WORLD_SIZE - EDGE - core.x) / dx);
+    if (dx < -1e-6) t = Math.min(t, (EDGE - core.x) / dx);
+    if (dy > 1e-6) t = Math.min(t, (WORLD_SIZE - EDGE - core.y) / dy);
+    if (dy < -1e-6) t = Math.min(t, (EDGE - core.y) / dy);
+    return { x: core.x + dx * t, y: core.y + dy * t };
   }
 
-  spawnOne(type) {
+  start() {
     const room = this.room;
-    const nests = room.map.nests;
-    const nest = nests[Math.floor(room.rng() * nests.length)];
-    const a = room.rng() * Math.PI * 2, r = 40 + room.rng() * 40;
-    room.zsys.spawn(type, this.team, nest.x + Math.cos(a) * r, nest.y + Math.sin(a) * r, {
-      hpMult: this.spec.hpMult, dmgMult: this.spec.dmgMult, variant: this.spec.boss?.variant ?? 0,
+    this.wave++;
+    this.phase = 'active';
+    const players = this.playerCount();
+    this.spec = waveSpec(this.wave, players);
+    const list = [];
+    const horde = this.spec.horde ?? {};
+    for (const t of ORDER) for (let i = 0; i < this.spec.counts[t] - (horde[t] ?? 0); i++) list.push({ t, at: null });
+    // shuffle (seeded by the room rng so matches stay reproducible in tests)
+    for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(room.rng() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
+    const ev = { k: 'wave', team: this.team, n: this.wave, boss: !!this.spec.boss };
+
+    // Horde: arrives in the middle of the wave, all from one direction.
+    if (this.spec.horde) {
+      const a = room.rng() * Math.PI * 2;
+      const at = this.edgePoint(a);
+      const group = [];
+      for (const [t, n] of Object.entries(horde)) for (let i = 0; i < n; i++) group.push({ t, at });
+      list.splice(Math.floor(list.length / 2), 0, ...group);
+      ev.horde = { n: group.length, dir: compassName(a), x: Math.round(at.x), y: Math.round(at.y) };
+    }
+    // Raid: armed humans from another direction, first thing in the wave.
+    this.raid = 0;
+    if (this.wave >= room.cfg.raidFirstWave && !isBossWave(this.wave) && room.rng() < room.cfg.raidChance) {
+      const a = room.rng() * Math.PI * 2;
+      const at = this.edgePoint(a);
+      this.raid = raidSize(this.wave);
+      for (let i = 0; i < this.raid; i++) list.push({ t: 'raider', at });
+      this.spec.counts.raider += this.raid;
+      this.spec.total += this.raid;
+      ev.raid = { n: this.raid, dir: compassName(a), x: Math.round(at.x), y: Math.round(at.y) };
+    }
+    this.queue = list;
+    this.spawnCd = 0;
+    room.event(ev);
+    if (this.spec.boss) room.fx('boss', 0, 0, { team: this.team });
+    if (this.team === 'coop' || room.waves.size <= 1 || this.team === [...room.waves.keys()][0]) {
+      if (room.rng() < room.cfg.survivorChance) room.survivors.spawnStranded(this.team, this.wave, this.spec);
+    }
+  }
+
+  spawnOne({ t: type, at }) {
+    const room = this.room;
+    let x, y;
+    if (at) {
+      const a = room.rng() * Math.PI * 2, r = room.rng() * 70;
+      x = at.x + Math.cos(a) * r; y = at.y + Math.sin(a) * r;
+    } else {
+      const nests = room.map.nests;
+      const nest = nests[Math.floor(room.rng() * nests.length)];
+      const a = room.rng() * Math.PI * 2, r = 40 + room.rng() * 40;
+      x = nest.x + Math.cos(a) * r; y = nest.y + Math.sin(a) * r;
+    }
+    const boss = type === 'boss';
+    room.zsys.spawn(type, this.team, x, y, {
+      hpMult: this.spec.hpMult * (boss ? bossHpScale(this.playerCount()) : 1), dmgMult: this.spec.dmgMult, variant: this.spec.boss?.variant ?? 0,
     });
   }
 
@@ -69,15 +127,15 @@ export class WaveManager {
     this.timer = room.cfg.prepSeconds;
     this.spec = null;
     const [base, per] = room.cfg.waveClearGold;
-    const pool = room.pools.get(this.team);
-    pool?.add('gold', base + per * this.wave);
+    const ability = givesAbility(this.wave);
     for (const p of room.players.values()) {
       if (p.team !== this.team || p.state === 3) continue;
-      room.addXp(p, 10 + this.wave * 2);
-      room.offerPerk(p);
+      room.resources.give(p, 'gold', Math.floor(base + per * this.wave));
+      room.addXp(p, 8 + this.wave * 2);
+      if (ability) room.offerPerk(p); // wave abilities: after every boss wave
     }
     room.maxWave = Math.max(room.maxWave, this.wave);
-    room.event({ k: 'clear', team: this.team, n: this.wave });
+    room.event({ k: 'clear', team: this.team, n: this.wave, ability });
     room.rules.onWaveCleared?.(this.team, this.wave);
   }
 
@@ -93,7 +151,8 @@ export class WaveManager {
       total: this.spec?.total ?? 0,
       c: this.phase === 'prep' ? ORDER.map((t) => next.counts[t]) : ORDER.map((t) => this.spec?.counts[t] ?? 0),
       boss: this.phase === 'prep' ? !!next.boss : !!this.spec?.boss,
+      horde: this.phase === 'prep' ? !!next.horde : !!this.spec?.horde,
     };
   }
 }
-export { ZOMBIES };
+export { ZOMBIES, RULES };

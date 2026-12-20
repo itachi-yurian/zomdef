@@ -93,10 +93,10 @@ export class Combat {
 
   // ---- projectiles --------------------------------------------------------------
   /** `pierce`: true = passes through everything, a number = passes through that many extra targets. `aoe`: explodes with this radius. */
-  spawn({ kind, x, y, angle, speed, range, damage, ownerId = null, team, pierce = false, hostile = false, aoe = 0 }) {
+  spawn({ kind, x, y, angle, speed, range, damage, bDamage = null, ownerId = null, team, pierce = false, hostile = false, aoe = 0 }) {
     this.projectiles.push({
       id: this.room.nextId(), kind, x, y, angle, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
-      speed, left: range, damage, ownerId, team, pierce: !!pierce, pl: pierce === true ? Infinity : (pierce | 0), hostile, aoe,
+      speed, left: range, damage, bDamage, ownerId, team, pierce: !!pierce, pl: pierce === true ? Infinity : (pierce | 0), hostile, aoe,
       hits: pierce ? new Set() : null, age: 0,
     });
   }
@@ -132,13 +132,16 @@ export class Combat {
   /** @returns {boolean} true if the projectile is consumed */
   _hitTest(pr) {
     const room = this.room;
-    if (pr.hostile) { // zombie spit: players and buildings
+    if (pr.hostile) { // spit / raider bullets: players, survivors and buildings
       for (const q of room.players.values()) {
         if (!q.alive || q.team !== pr.team) continue;
         if (Math.hypot(q.x - pr.x, q.y - pr.y) < PLAYER.radius + 5) { this.damagePlayer(q, pr.damage, null); room.fx('spark', pr.x, pr.y, {}); return true; }
       }
+      let hitAlly = null;
+      room.survivors.forEachAlive(pr.team, (s) => { if (!hitAlly && Math.hypot(s.x - pr.x, s.y - pr.y) < 17) hitAlly = s; });
+      if (hitAlly) { room.survivors.damage(hitAlly, pr.damage); room.fx('spark', pr.x, pr.y, {}); return true; }
       const b = this._buildingAt(pr.x, pr.y);
-      if (b) { this.damageBuilding(b, pr.damage * 1.5, null); return true; }
+      if (b) { this.damageBuilding(b, pr.bDamage ?? pr.damage * 1.5, null); return true; }
       return false;
     }
     let consumed = false;
@@ -227,6 +230,9 @@ export class Combat {
 
   damagePlayer(p, amount, sourceId) {
     if (!p.alive || p.invuln > 0 || amount <= 0) return;
+    amount *= p.mods?.armor ?? 1;
+    amount = this.room.absorbForVehicle(p, amount);
+    if (amount <= 0) return;
     p.health -= amount;
     p.lastHurt = this.room.time;
     p.dirty = true;

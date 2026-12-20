@@ -92,7 +92,8 @@ const ROCK_SHAPES = [
 /** A faceted boulder centred on (cx, cy). `ore` adds glowing veins of iron. */
 export function paintRock(g, cx, cy, look, ore) {
   const pts = ROCK_SHAPES[look % 3];
-  const base = ore ? '#5d6b86' : ['#a3abb5', '#98a1ac', '#aeb4ba'][look % 3];
+  const gold = ore === 'gold';
+  const base = gold ? '#6e5f4c' : ore ? '#5d6b86' : ['#a3abb5', '#98a1ac', '#aeb4ba'][look % 3];
   softShadow(g, cx + 4, cy + 12, 22, 7, 0.24);
   const path = () => { g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(cx + x, cy + y) : g.moveTo(cx + x, cy + y))); g.closePath(); };
   path(); g.fillStyle = darker(base, 0.28); g.fill(); // shaded body
@@ -106,10 +107,11 @@ export function paintRock(g, cx, cy, look, ore) {
   g.strokeStyle = darker(base, 0.45); g.lineWidth = 1.3; // crack
   g.beginPath(); g.moveTo(cx + 6, cy - 6); g.lineTo(cx + 9, cy + 1); g.lineTo(cx + 6, cy + 7); g.stroke();
   if (ore) {
+    const [glow, nug, hi] = gold ? ['rgba(255,215,80,0.45)', '#ffd34d', '#fff6c4'] : ['rgba(255,140,60,0.35)', '#ff9d4d', '#ffe0b8'];
     for (const [x, y, r] of [[-7, -3, 4], [7, -6, 3], [4, 6, 4.5], [-9, 8, 2.6], [12, 4, 2.2]]) {
-      g.fillStyle = 'rgba(255,140,60,0.35)'; g.beginPath(); g.arc(cx + x, cy + y, r * 1.6, 0, TAU); g.fill();
-      g.fillStyle = '#ff9d4d'; g.strokeStyle = INK; g.lineWidth = 1.3; g.beginPath(); g.arc(cx + x, cy + y, r, 0, TAU); g.fill(); g.stroke();
-      g.fillStyle = '#ffe0b8'; g.beginPath(); g.arc(cx + x - r * 0.3, cy + y - r * 0.3, r * 0.35, 0, TAU); g.fill();
+      g.fillStyle = glow; g.beginPath(); g.arc(cx + x, cy + y, r * 1.6, 0, TAU); g.fill();
+      g.fillStyle = nug; g.strokeStyle = INK; g.lineWidth = 1.3; g.beginPath(); g.arc(cx + x, cy + y, r, 0, TAU); g.fill(); g.stroke();
+      g.fillStyle = hi; g.beginPath(); g.arc(cx + x - r * 0.3, cy + y - r * 0.3, r * 0.35, 0, TAU); g.fill();
     }
   } else {
     g.fillStyle = darker(base, 0.15); g.strokeStyle = INK; g.lineWidth = 1.4; // a pebble at the foot
@@ -235,4 +237,94 @@ export function paintRuin(g, x, y, w, h, look) {
   g.fillStyle = '#2b3340'; for (let i = -7; i < 22; i += 6) { g.beginPath(); g.moveTo(x + 12 + i, y + h - 7); g.lineTo(x + 15 + i, y + h - 7); g.lineTo(x + 22 + i, y + h - 14); g.lineTo(x + 19 + i, y + h - 14); g.closePath(); g.fill(); }
   g.restore();
   g.strokeStyle = INK; g.lineWidth = 1.4; g.strokeRect(x + 12, y + h - 14, 22, 7);
+}
+
+// ---- searchable crates and furniture -----------------------------------------------------------------
+/** look: 0 wooden crate, 1 cupboard, 2 fridge. Drawn centred on (cx, cy). */
+export function paintCrate(g, cx, cy, look) {
+  softShadow(g, cx + 2, cy + 9, 14, 4.5, 0.26);
+  g.strokeStyle = INK; g.lineJoin = 'round';
+  if (look === 1) { // cupboard: wooden doors with knobs
+    g.fillStyle = '#8a5a34'; g.lineWidth = 2; g.beginPath(); g.roundRect(cx - 12, cy - 10, 24, 20, 2.5); g.fill(); g.stroke();
+    g.fillStyle = '#a8703f'; g.lineWidth = 1.4; g.beginPath(); g.roundRect(cx - 10, cy - 8, 9.5, 16, 1.5); g.roundRect(cx + 0.5, cy - 8, 9.5, 16, 1.5); g.fill(); g.stroke();
+    g.fillStyle = '#ffd34d'; g.beginPath(); g.arc(cx - 2.4, cy, 1.3, 0, TAU); g.arc(cx + 2.4, cy, 1.3, 0, TAU); g.fill();
+    return;
+  }
+  if (look === 2) { // fridge: tall white box, door handle
+    g.fillStyle = '#e6edf2'; g.lineWidth = 2; g.beginPath(); g.roundRect(cx - 10, cy - 12, 20, 24, 4); g.fill(); g.stroke();
+    g.strokeStyle = '#9aa6b2'; g.lineWidth = 1.4; g.beginPath(); g.moveTo(cx - 9, cy - 3); g.lineTo(cx + 9, cy - 3); g.stroke();
+    g.fillStyle = '#7a8694'; g.beginPath(); g.roundRect(cx + 4, cy - 10, 2.2, 5, 1); g.roundRect(cx + 4, cy, 2.2, 8, 1); g.fill();
+    g.fillStyle = '#ff6fae'; g.beginPath(); g.arc(cx - 4, cy + 5, 1.8, 0, TAU); g.fill(); // a fridge magnet
+    return;
+  }
+  // wooden crate with cross bracing
+  g.fillStyle = '#b07a3e'; g.lineWidth = 2; g.beginPath(); g.roundRect(cx - 11, cy - 11, 22, 22, 2.5); g.fill(); g.stroke();
+  g.strokeStyle = '#7d5226'; g.lineWidth = 2.2; g.beginPath(); g.moveTo(cx - 9, cy - 9); g.lineTo(cx + 9, cy + 9); g.moveTo(cx + 9, cy - 9); g.lineTo(cx - 9, cy + 9); g.stroke();
+  g.strokeStyle = INK; g.lineWidth = 1.4; g.strokeRect(cx - 8, cy - 8, 16, 16);
+  g.fillStyle = '#d9a35a'; g.fillRect(cx - 10, cy - 10, 20, 2.4);
+}
+
+// ---- walk-in houses -------------------------------------------------------------------------------
+const FLOORS = ['#b98a58', '#a8865e', '#9c7a52'];
+const HOUSE_WALLS = ['#e9dcc0', '#d8cfc0', '#e2d2b4'];
+/**
+ * Floor and walls of a house you can walk into, painted in the house's own space (0,0 = top-left).
+ * Walls are one tile thick; door gaps come from `house.doors` ('s' front, 'w'/'e' side).
+ */
+export function paintHouseBase(g, house, T) {
+  const W = house.tw * T, H = house.th * T, v = house.variant % 3;
+  g.fillStyle = 'rgba(0,0,0,0.22)'; g.beginPath(); g.roundRect(5, 7, W, H, 6); g.fill();
+  // floor planks
+  g.fillStyle = FLOORS[v]; g.fillRect(T * 0.5, T * 0.5, W - T, H - T);
+  g.strokeStyle = darker(FLOORS[v], 0.22); g.lineWidth = 1.2; g.beginPath();
+  for (let y = T; y < H - T * 0.5; y += 10) { g.moveTo(T * 0.5, y); g.lineTo(W - T * 0.5, y); }
+  g.stroke();
+  g.fillStyle = 'rgba(120,40,40,0.35)'; g.beginPath(); g.ellipse(W / 2, H / 2 + 6, W * 0.2, H * 0.14, 0, 0, TAU); g.fill(); // a rug
+  // walls: one tile thick, with a lighter top face
+  const wall = HOUSE_WALLS[v], top = lighter(wall, 0.25), side = darker(wall, 0.25);
+  const seg = (x, y, w, h) => {
+    g.fillStyle = side; g.strokeStyle = INK; g.lineWidth = 2.2;
+    g.beginPath(); g.rect(x, y + 6, w, h - 6); g.fill(); g.stroke(); // face
+    g.fillStyle = top; g.beginPath(); g.rect(x, y, w, h - 6); g.fill(); g.stroke(); // top
+    g.strokeStyle = darker(wall, 0.12); g.lineWidth = 1; g.beginPath(); // bricks on top
+    for (let yy = y + 8; yy < y + h - 6; yy += 8) { g.moveTo(x + 2, yy); g.lineTo(x + w - 2, yy); }
+    g.stroke();
+  };
+  const tx = house.tx, ty = house.ty, tw = house.tw, th = house.th;
+  const door = Math.floor((tw - 2) / 2);
+  const side2 = house.doors?.find((d) => d !== 's');
+  seg(0, 0, W, T);
+  seg(0, (th - 1) * T, door * T, T);
+  seg((door + 2) * T, (th - 1) * T, (tw - door - 2) * T, T);
+  for (const [sx, name] of [[0, 'w'], [(tw - 1) * T, 'e']]) {
+    if (side2 !== name) seg(sx, T, T, (th - 2) * T);
+    else {
+      const gap = 1 + Math.floor((th - 2 - 2) / 2);
+      if (gap > 1) seg(sx, T, T, (gap - 1) * T);
+      const after = th - 1 - gap - 2;
+      if (after > 0) seg(sx, (gap + 2) * T, T, after * T);
+    }
+  }
+  // door mats in the gaps
+  g.fillStyle = '#6a4428'; g.fillRect((door + 0.2) * T, (th - 1) * T + 10, T * 1.6, T - 14);
+  void tx; void ty;
+}
+
+/** The roof over a house, in the same space as paintHouseBase. Hidden while you are inside. */
+export function paintHouseRoof(g, house, T) {
+  const W = house.tw * T, H = house.th * T, v = house.variant % 3;
+  const [roof, roofD, roofL] = ROOFS[v];
+  const ry = -6, half = H / 2;
+  g.fillStyle = roofL; g.strokeStyle = INK; g.lineWidth = 2.8;
+  g.beginPath(); g.roundRect(-4, ry, W + 8, half + 1, [6, 6, 0, 0]); g.fill();
+  g.fillStyle = roof; g.beginPath(); g.rect(-4, ry + half, W + 8, H - half); g.fill();
+  g.strokeStyle = roofD; g.lineWidth = 1.6; g.beginPath();
+  for (let i = 1; i < 5; i++) { const yy = ry + (half * i) / 5; g.moveTo(-1, yy); g.lineTo(W + 1, yy); }
+  for (let i = 1; i < 5; i++) { const yy = ry + half + ((H - half) * i) / 5; g.moveTo(-1, yy); g.lineTo(W + 1, yy); }
+  g.stroke();
+  g.strokeStyle = INK; g.lineWidth = 2.8; g.beginPath(); g.roundRect(-4, ry, W + 8, H, [6, 6, 2, 2]); g.stroke();
+  g.fillStyle = roofD; g.fillRect(-4, ry + half - 2, W + 8, 4.5);
+  g.strokeStyle = INK; g.lineWidth = 1.6; g.strokeRect(-4, ry + half - 2, W + 8, 4.5);
+  g.fillStyle = '#8a7a68'; g.strokeStyle = INK; g.lineWidth = 2; g.beginPath(); g.rect(18, ry + 10, 16, 18); g.fill(); g.stroke(); // chimney
+  g.fillStyle = '#2b2520'; g.fillRect(21, ry + 13, 10, 5);
 }

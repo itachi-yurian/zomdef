@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { COSMETICS, levelForXp, rewardFor, XP_CAP } from './rewards.js';
+import { xpForLevel } from '@zd/shared';
 
 /**
  * In-memory implementation of the account repository (same contract as SupabaseRepo).
@@ -62,7 +63,7 @@ export class MemoryRepo {
     const u = this.users.get(userId);
     if (!u) return null;
     return {
-      username: u.username, stats: { ...u.stats }, progression: { ...u.prog, nextLevelXp: (u.prog.level) ** 2 * 100 },
+      username: u.username, stats: { ...u.stats }, progression: { ...u.prog, nextLevelXp: xpForLevel(u.prog.level + 1) },
       cosmetics: COSMETICS.filter((c) => u.cosmetics.has(c.id)).map((c) => ({ id: c.id, name: c.name, kind: c.kind, value: c.value, equipped: u.cosmetics.get(c.id) })),
       history: u.history.slice(0, 10),
     };

@@ -1,14 +1,15 @@
 import { RULES } from '@zd/shared';
 import { GameRules } from './GameRules.js';
 import { PSTATE } from '../Player.js';
-import { ResourcePool } from '../ResourceManager.js';
 import { WaveManager } from '../WaveManager.js';
 
-/** Cooperative survival: one shared base, pool and wave track. The team loses when the core falls. */
+/**
+ * Cooperative survival: one shared base and wave track; everyone keeps their own bag.
+ * The team loses when the core falls, or when every player is dead at the same time.
+ */
 export class CoopRules extends GameRules {
   setup() {
     const room = this.room;
-    room.pools.set('coop', new ResourcePool(room.cfg.startResources));
     room.buildings.addCore('coop', room.map.baseZone.x, room.map.baseZone.y);
     room.waves.set('coop', new WaveManager(room, 'coop'));
   }
@@ -33,6 +34,14 @@ export class CoopRules extends GameRules {
     this.room.fx('down', p.x, p.y, { p: p.id });
   }
 
+  /** Everybody dead at once (nobody alive or waiting to be revived): the run is over. */
+  checkAllDown() {
+    const room = this.room;
+    if (room.over || room.players.size === 0) return;
+    for (const p of room.players.values()) if (p.state !== PSTATE.DEAD) return;
+    room.finish({ reason: 'all_dead', winnerId: null });
+  }
+
   onCoreDestroyed() {
     this.room.finish({ reason: 'core_destroyed', winnerId: null });
   }
@@ -47,7 +56,10 @@ export class CoopRules extends GameRules {
           p.state = PSTATE.DEAD;
           p.deaths++;
           p.respawnLeft = RULES.respawnSeconds;
+          if (p.riding) p.ride(null);
           room.fx('die', p.x, p.y, { p: p.id });
+          this.checkAllDown();
+          if (room.over) return;
         }
       } else if (p.state === PSTATE.DEAD) {
         p.respawnLeft -= dt;
@@ -65,10 +77,8 @@ export class CoopRules extends GameRules {
     p.x = sp.x; p.y = sp.y;
     this.restore(p, RULES.respawnHpFraction);
     p.invuln = RULES.invulnAfterRespawnSeconds;
-    // configurable respawn penalty: some of the team's gold
-    const pool = room.pools.get('coop');
-    pool.res.gold = Math.max(0, pool.res.gold - room.cfg.respawnGoldPenalty);
-    pool.dirty = true;
+    // configurable respawn penalty: a little of your own gold
+    room.poolOf(p)?.take('gold', room.cfg.respawnGoldPenalty);
     room.fx('respawn', p.x, p.y, { p: p.id });
   }
 

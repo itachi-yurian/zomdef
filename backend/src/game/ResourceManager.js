@@ -1,39 +1,67 @@
-import { RULES, RES, WEAPONS, SOLID_KINDS } from '@zd/shared';
+import { RULES, RES, WEAPONS, SOLID_KINDS, AMMO, bagRoom, slotsUsed, insideHouse } from '@zd/shared';
 
-const NODE_KINDS = new Set(['tree', 'rock', 'iron']);
+const NODE_KINDS = new Set(['tree', 'rock', 'iron', 'gold']);
+const NODE_RES = { tree: 'wood', rock: 'stone', iron: 'iron', gold: 'gold' };
 
-/** Team resource pool: one per team in co-op ('coop'), one per player in competitive. */
+/**
+ * One player's bag. Holds whole units of each resource in a limited number of slots
+ * (see BAG in shared rules): anything that doesn't fit is lost, so a full bag is a real choice.
+ */
 export class ResourcePool {
-  constructor(start) {
-    this.res = { wood: 0, stone: 0, iron: 0, gold: 0, ...start };
-    this.cap = RULES.baseResourceCap;
+  constructor(start, slots = 6) {
+    this.res = { wood: 0, stone: 0, iron: 0, gold: 0 };
+    this.slots = slots;
     this.dirty = true;
+    this.full = false; // set when the last add didn't fit (the room tells the player)
+    for (const r of RES) this.add(r, start?.[r] ?? 0);
+    this.full = false;
   }
+  /** Adds as much as fits; returns how much was added. */
   add(r, n) {
+    n = Math.floor(n);
     if (n <= 0) return 0;
-    const before = this.res[r];
-    this.res[r] = r === 'gold' ? before + n : Math.min(this.cap, before + n);
-    this.dirty = true;
-    return this.res[r] - before;
+    const got = Math.min(n, bagRoom(this.res, this.slots, r));
+    if (got < n) this.full = true;
+    if (got > 0) { this.res[r] += got; this.dirty = true; }
+    return got;
   }
+  room(r) { return bagRoom(this.res, this.slots, r); }
+  get used() { return slotsUsed(this.res); }
   can(cost) { return RES.every((r) => this.res[r] >= (cost[r] ?? 0)); }
   spend(cost) { for (const r of RES) this.res[r] -= cost[r] ?? 0; this.dirty = true; }
   refund(cost) { for (const [r, n] of Object.entries(cost)) this.add(r, n); }
+  take(r, n) { const t = Math.min(this.res[r], n); this.res[r] -= t; if (t) this.dirty = true; return t; }
 }
 
 /**
- * Harvestable map objects (trees / rocks / iron) and loot caches. Server-authoritative:
- * clients only see hp fractions and "gone / back" events.
+ * Harvestable map objects (trees / rocks / steel / gold) and searchable crates. Server-authoritative:
+ * clients only see hp fractions and "gone / back" events. Crates are PERSONAL: every player can
+ * search each one, and it refills for that player a few minutes later.
  */
 export class ResourceManager {
   constructor(room) {
     this.room = room;
     this.nodes = new Map(); // id -> node
-    this.loot = new Map();
+    this.crates = new Map(); // id -> {o, searched: Map(playerId -> time it refills)}
+    this.houses = new Map((room.map.houses ?? []).map((h) => [h.id, h]));
     for (const o of room.map.objects) {
       if (NODE_KINDS.has(o.kind)) this.nodes.set(o.id, { o, kind: o.kind, hp: RULES.nodeHp[o.kind], max: RULES.nodeHp[o.kind], alive: true, respawnAt: 0 });
-      else if (o.kind === 'loot') this.loot.set(o.id, { o, alive: true, respawnAt: 0 });
+      else if (o.kind === 'crate') this.crates.set(o.id, { o, searched: new Map() });
     }
+  }
+
+  /** Adds `amount` (may be fractional: it carries over between hits) of `res` to the player's bag. */
+  give(player, res, amount) {
+    const room = this.room;
+    const pool = room.poolOf(player);
+    if (!pool) return 0;
+    player.frac[res] += amount;
+    const whole = Math.floor(player.frac[res] + 1e-9);
+    if (whole <= 0) return 0;
+    player.frac[res] -= whole;
+    const got = pool.add(res, whole);
+    if (got < whole) room.bagFull(player, res);
+    return got;
   }
 
   /** Apply a gathering hit. Returns the amount gained (or 0 if the weapon cannot gather). */
@@ -41,7 +69,7 @@ export class ResourceManager {
     const g = WEAPONS[weaponId].gather?.[node.kind];
     if (!g || !node.alive) return 0;
     node.hp -= g.dmg;
-    const res = node.kind === 'tree' ? 'wood' : node.kind === 'rock' ? 'stone' : 'iron';
+    const res = NODE_RES[node.kind];
     let gain = g.yield;
     const room = this.room;
     if (node.hp <= 0) {
@@ -52,11 +80,11 @@ export class ResourceManager {
       room.removeNodeCollider(node.o);
       room.event({ k: 'n', id: node.o.id, hp: 0 });
     } else room.event({ k: 'n', id: node.o.id, hp: Math.max(1, Math.round((node.hp / node.max) * 100)) });
-    gain = Math.round(gain * (player.mods?.yield ?? 1));
-    const got = room.poolOf(player).add(res, gain);
+    gain *= player.mods?.yield ?? 1;
+    const got = this.give(player, res, gain);
     player.gathered += got;
-    room.addXp(player, 1);
-    room.fx('gather', node.o.x, node.o.y, { res, n: gain });
+    if (got > 0) room.addXp(player, res === 'gold' ? 4 : res === 'iron' ? 2 : 1);
+    room.fx('gather', node.o.x, node.o.y, { res, n: got });
     return got;
   }
 
@@ -75,38 +103,60 @@ export class ResourceManager {
     return best;
   }
 
-  nearestLoot(x, y, range) {
+  /** Nearest crate this player can search right now. */
+  nearestCrate(p, range) {
     let best = null, bd = range;
-    for (const l of this.loot.values()) {
-      if (!l.alive) continue;
-      const d = Math.hypot(l.o.x - x, l.o.y - y);
-      if (d <= bd) { bd = d; best = l; }
+    for (const c of this.crates.values()) {
+      if ((c.searched.get(p.id) ?? -Infinity) > this.room.time) continue;
+      if (c.o.house !== undefined && !insideHouse(this.houses.get(c.o.house), p.x, p.y)) continue; // no looting through walls
+      const d = Math.hypot(c.o.x - p.x, c.o.y - p.y);
+      if (d <= bd) { bd = d; best = c; }
     }
     return best;
   }
 
-  /** Open a loot cache. Mostly supplies, occasionally a rare golden cache. */
-  openLoot(player, l) {
-    const room = this.room;
-    l.alive = false;
-    l.respawnAt = room.time + room.cfg.nodeRespawnSeconds.loot;
-    room.event({ k: 'l', id: l.o.id, alive: false });
-    const roll = room.rng();
-    const pool = room.poolOf(player);
-    let rare = false;
-    if (roll < 0.06) {
-      rare = true;
-      pool.add('gold', 120);
-      pool.add('iron', 20);
-      player.reserve.pistol = Math.min(240, player.reserve.pistol + 30);
-      room.addXp(player, 40);
-    } else if (roll < 0.5) { pool.add('wood', 25); pool.add('stone', 15); }
-    else if (roll < 0.8) { pool.add('iron', 10); pool.add('gold', 8); }
-    else { player.reserve.pistol = Math.min(240, player.reserve.pistol + 18); pool.add('gold', 5); }
-    room.addXp(player, 3);
-    room.fx('loot', l.o.x, l.o.y, { rare });
-    player.dirty = true;
-    return { rare };
+  /**
+   * Search a crate (variant 0, outdoors) or a cupboard / fridge (indoors, better loot).
+   * Mostly basic supplies; steel sometimes, gold rarely, and indoors a small chance of a weapon or a medkit.
+   */
+  search(p, c) {
+    const room = this.room, rng = room.rng;
+    const until = room.time + room.cfg.containerRefillSeconds;
+    c.searched.set(p.id, until);
+    room.emitTo(p.id, 'match:searched', { id: c.o.id, t: room.cfg.containerRefillSeconds });
+    const indoor = (c.o.variant ?? 0) > 0;
+    const found = [];
+    const add = (r, n) => { const got = this.give(p, r, n); if (got) found.push([r, got]); };
+    add('wood', 6 + Math.floor(rng() * 10));
+    if (rng() < 0.7) add('stone', 4 + Math.floor(rng() * 8));
+    if (rng() < (indoor ? 0.45 : 0.25)) add('iron', 2 + Math.floor(rng() * (indoor ? 6 : 4)));
+    if (rng() < (indoor ? 0.08 : 0.04)) add('gold', 1 + Math.floor(rng() * 2));
+    const ammo = (kind, n) => { if (p.reserve[kind] === undefined) return; const before = p.reserve[kind]; p.reserve[kind] = Math.min(AMMO[kind].max, before + n); if (p.reserve[kind] > before) found.push([kind, p.reserve[kind] - before]); };
+    if (rng() < 0.6) ammo('pistol', 8 + Math.floor(rng() * 10));
+    const w = p.weapon;
+    if (w.ammo && w.ammo !== 'pistol' && rng() < 0.4) ammo(w.ammo, Math.max(1, Math.round(AMMO[w.ammo].pack / 3)));
+    let item = null;
+    if (indoor) {
+      const roll = rng();
+      if (roll < 0.04) { // a weapon you don't have yet
+        const pick = ['smg', 'machete', 'shotgun', 'crossbow'].filter((id) => !p.weapons.has(id));
+        if (pick.length) { item = pick[Math.floor(rng() * pick.length)]; p.giveWeapon(item); const am = WEAPONS[item].ammo; if (am) ammo(am, AMMO[am].pack); }
+      } else if (roll < 0.2 && p.health < p.maxHealth) { p.health = Math.min(p.maxHealth, p.health + 35); item = 'medkit'; }
+    }
+    room.addXp(p, 2);
+    room.fx('loot', c.o.x, c.o.y, { p: p.id, rare: !!item || found.some(([r]) => r === 'gold'), item, found });
+    p.dirty = true;
+    return { ok: true, found, item };
+  }
+
+  /** Ids of crates this player searched and the seconds until each refills (for (re)joining clients). */
+  searchedBy(p) {
+    const out = [];
+    for (const c of this.crates.values()) {
+      const t = (c.searched.get(p.id) ?? 0) - this.room.time;
+      if (t > 0) out.push([c.o.id, Math.ceil(t)]);
+    }
+    return out;
   }
 
   update() {
@@ -119,19 +169,13 @@ export class ResourceManager {
       room.restoreNodeCollider(n.o);
       room.event({ k: 'n', id: n.o.id, hp: 100 });
     }
-    for (const l of this.loot.values()) {
-      if (l.alive || room.time < l.respawnAt) continue;
-      l.alive = true;
-      room.event({ k: 'l', id: l.o.id, alive: true });
-    }
   }
 
   /** Current state for clients that (re)join mid-match: only what deviates from the pristine map. */
   snapshotState() {
-    const nodes = [], loot = [];
+    const nodes = [];
     for (const n of this.nodes.values()) if (!n.alive || n.hp < n.max) nodes.push([n.o.id, n.alive ? Math.max(1, Math.round((n.hp / n.max) * 100)) : 0]);
-    for (const l of this.loot.values()) if (!l.alive) loot.push(l.o.id);
-    return { nodes, loot };
+    return { nodes };
   }
 }
 export { SOLID_KINDS };

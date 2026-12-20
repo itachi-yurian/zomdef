@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { generateMap, TILE_SIZE } from '@zd/shared';
+import { generateMap, TILE_SIZE, MAP_TILES } from '@zd/shared';
 import { ClientWorld } from '../src/systems/ClientWorld.js';
 import { Interpolation } from '../src/multiplayer/Interpolation.js';
 
@@ -23,12 +23,12 @@ describe('ClientWorld', () => {
     const { tx, ty } = freeTile(cw, 'wood_wall', me);
     cw.applyInit({ buildings: [{ id: 5, type: 'wood_wall', team: 'coop', owner: 'x', tx, ty, rot: 0, lv: 1, hp: 150, mx: 150, open: false }], nodes: [], loot: [] });
     expect(cw.buildings.size).toBe(1);
-    expect(cw.occ.has(ty * 80 + tx)).toBe(true);
+    expect(cw.occ.has(ty * MAP_TILES + tx)).toBe(true);
     // a solid building blocks movement and placement
     expect(cw.move.circleBlocked(tx * TILE_SIZE + 16, ty * TILE_SIZE + 16, 10)).toBe(true);
     expect(cw.previewPlacement('wood_wall', tx, ty, 0, me, rich)).toMatchObject({ ok: false, reason: 'overlap_building' });
     cw.removeBuilding(5);
-    expect(cw.occ.has(ty * 80 + tx)).toBe(false);
+    expect(cw.occ.has(ty * MAP_TILES + tx)).toBe(false);
     expect(cw.move.circleBlocked(tx * TILE_SIZE + 16, ty * TILE_SIZE + 16, 10)).toBe(false);
   });
 

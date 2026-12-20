@@ -41,7 +41,7 @@ export function createGameServer(overrides = {}) {
   /** Guests: add the match xp (computed by the server, never sent by a client) to their signed progress token. */
   const guestProgress = (results) => {
     for (const p of results.players) {
-      if (p.accountId) continue;
+      if (p.accountId || p.left) continue; // `left`: already saved when they left the match
       const s = sessions.get(p.id);
       if (!s) continue;
       const before = levelForXp(s.xp ?? 0);

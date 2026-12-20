@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { levelForXp, sanitizeLook } from '@zd/shared';
 import {
-  chatSchema, lookSchema, leaderboardSchema, friendNameSchema, equipSchema, createRoomSchema, joinRoomSchema, actionSchema, quickMatchSchema, listRoomsSchema, readySchema, setModeSchema, inputSchema,
+  chatSchema, saySchema, lookSchema, leaderboardSchema, friendNameSchema, equipSchema, createRoomSchema, joinRoomSchema, actionSchema, quickMatchSchema, listRoomsSchema, readySchema, setModeSchema, inputSchema,
 } from '@zd/shared/schemas';
 import { RateLimiter, SOCKET_RATE_RULES } from './RateLimiter.js';
 import { RoomManager } from './RoomManager.js';
@@ -66,6 +66,7 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
     on('lobby:start', z.any(), () => rooms.startMatch(session));
     on('game:action', actionSchema, (d) => rooms.handleAction(session, d));
     on('game:chat', chatSchema, (d) => rooms.chat(session, d.i));
+    on('game:say', saySchema, (d) => rooms.say(session, d.text));
     // Looks are checked against the level the SERVER knows; locked items fall back to the default.
     on('look:set', lookSchema, (d) => {
       const level = levelForXp(session.xp ?? 0);

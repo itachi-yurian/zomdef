@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
-import { ZOMBIES, WEAPONS, PLAYER, QUICK_CHAT, PERKS, isNameAllowed, sanitizeLook, levelForXp, waveSpec, WAVE_ORDER } from '@zd/shared';
+import { ZOMBIES, WEAPONS, PLAYER, QUICK_CHAT, PERKS, isNameAllowed, sanitizeLook, levelForXp, waveSpec, WAVE_ORDER, UNLOCK } from '@zd/shared';
 import { ProgressTokens } from '../src/auth/ProgressTokens.js';
 import { makeRoom, P, run, idle, place, core, act, zombieOf } from './gameplay.helpers.js';
 import { startServer, startedMatch, TestClient, sleep } from './helpers.js';
@@ -33,11 +33,11 @@ describe('new zombies', () => {
   it('crawlers are fast and fragile; waves add the new types in later waves only', () => {
     expect(ZOMBIES.crawler.speed).toBeGreaterThan(ZOMBIES.runner.speed);
     expect(ZOMBIES.crawler.hp).toBeLessThan(ZOMBIES.walker.hp);
-    expect(waveSpec(2).counts.crawler).toBe(0);
-    expect(waveSpec(3).counts.crawler).toBeGreaterThan(0);
-    expect(waveSpec(7).counts.shielder).toBe(0);
-    expect(waveSpec(8).counts.shielder).toBeGreaterThan(0);
-    expect(waveSpec(13).counts.splitter).toBeGreaterThan(0);
+    for (const [type, from] of Object.entries(UNLOCK)) {
+      if (from <= 1) continue;
+      expect(waveSpec(from - 1).counts[type] ?? 0).toBe(0);
+      expect(waveSpec(from + 2).counts[type]).toBeGreaterThan(0);
+    }
     const room = makeRoom('coop', 1);
     const wm = room.waves.get('coop');
     expect(wm.info().c.length).toBe(WAVE_ORDER.length);
@@ -73,7 +73,8 @@ describe('perks', () => {
   it('every survivor is offered 3 perks after a cleared wave and can pick one of them only', () => {
     const room = makeRoom('coop', 2);
     const wm = room.waves.get('coop');
-    wm.start(); wm.queue = []; idle(room, 2);
+    wm.wave = 4; wm.start(); wm.queue = []; idle(room, 2); // wave 5 is a boss wave: abilities come after it
+    expect(wm.wave).toBe(5);
     for (const z of [...room.zombies.values()]) room.removeZombie(z, false);
     idle(room, 2);
     const p = P(room);
@@ -91,7 +92,7 @@ describe('perks', () => {
     const p = P(room);
     const hp = p.maxHealth;
     p.addPerk('tough');
-    expect(p.maxHealth).toBe(Math.round(hp * 1.15));
+    expect(p.maxHealth).toBe(Math.round(hp * 1.2));
     p.addPerk('regen');
     room.combat.damagePlayer(p, 50, null);
     const hurt = p.health;
@@ -182,18 +183,18 @@ describe('over the wire', () => {
     clients.push(a, b);
     expect(a.session.level).toBe(1);
     const game = server.rooms.rooms.get(code).game;
-    game.players.get(a.session.id).xpEarned = 900;
+    game.players.get(a.session.id).xpEarned = 3200;
     game.buildings.damage(game.buildings.coreOf('coop'), 1e6, null);
     const prog = await a.waitFor('progress');
-    expect(prog.xp).toBe(900);
-    expect(prog.level).toBe(levelForXp(900));
-    expect(tokens.verify(prog.token)).toBe(900);
+    expect(prog.xp).toBe(3200);
+    expect(prog.level).toBe(levelForXp(3200));
+    expect(tokens.verify(prog.token)).toBe(3200);
     expect(prog.unlocked.length).toBeGreaterThan(0);
 
     // A new connection with that token starts at the same level and may wear level-4 items, not level-18 ones.
     const c = await TestClient.connect(server.url, 'Carol', { progress: prog.token });
     clients.push(c);
-    expect(c.session.xp).toBe(900);
+    expect(c.session.xp).toBe(3200);
     const r = await c.call('look:set', { hat: 'bandana', color: 'teal', skin: 'gold' });
     expect(r.look).toEqual({ hat: 'bandana', color: 'teal', skin: 'none' });
     // A forged token is ignored.
@@ -210,7 +211,7 @@ describe('over the wire', () => {
     await sleep(10);
   });
   it('the chosen look reaches the match', async () => {
-    const a = await TestClient.connect(server.url, 'Erin', { progress: new ProgressTokens('test-secret').sign(40000) });
+    const a = await TestClient.connect(server.url, 'Erin', { progress: new ProgressTokens('test-secret').sign(250000) });
     clients.push(a);
     await a.call('look:set', { hat: 'crown', color: 'navy', skin: 'neon' });
     await a.call('lobby:create', { mode: 'coop', isPrivate: true });

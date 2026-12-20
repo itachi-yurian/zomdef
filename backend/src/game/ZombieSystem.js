@@ -47,10 +47,13 @@ export class ZombieSystem {
       id: room.nextId(), type, team, x: pos.x, y: pos.y, radius: T.radius,
       maxHp: T.hp * hpMult, hp: T.hp * hpMult, dmgMult, aim: 0, state: 0,
       cd: 0.5, retarget: 0, tp: null, blocked: false, stuck: 0, fieldMode: 0,
-      slowUntil: 0, slowMult: 1, fuse: 0, windup: 0, charge: 0, chargeDir: 0, dead: false,
+      slowUntil: 0, slowMult: 1, hasteUntil: 0, hasteMult: 1, fuse: 0, windup: 0, charge: 0, chargeDir: 0, chargeSpeed: 0, leapHit: false, dead: false,
+      los: false, burst: 0,
       variant, ab: {}, spawnedAt: room.time,
     };
     if (type === 'boss') for (const a of BOSS_VARIANTS[variant].abilities) z.ab[a] = BOSS_ABILITY[a].cooldown * 0.6;
+    if (T.scream) z.ab.scream = T.scream.cooldown * 0.3;
+    if (T.leap) z.ab.leap = T.leap.cooldown * 0.5;
     room.zombies.set(z.id, z);
     room.teamCount.set(team, (room.teamCount.get(team) ?? 0) + 1);
     return z;
@@ -89,17 +92,25 @@ export class ZombieSystem {
     }
   }
 
+  /** Closest player (or survivor) of the zombie's team within its aggro range. */
   _pickTarget(z, T) {
     const room = this.room;
     let best = null, bs = Infinity;
-    for (const p of room.players.values()) {
-      if (!p.alive || p.team !== z.team) continue;
+    const consider = (p) => {
       const d = Math.hypot(p.x - z.x, p.y - z.y);
-      if (d > T.aggro) continue;
+      if (d > T.aggro) return;
       const score = T.prefersWeak ? d * (0.4 + p.health / p.maxHealth) : d;
       if (score < bs) { bs = score; best = p; }
-    }
+    };
+    for (const p of room.players.values()) if (p.alive && p.team === z.team) consider(p);
+    room.survivors.forEachAlive(z.team, consider);
     z.tp = best;
+  }
+
+  /** Damage a target that may be a player or a survivor. */
+  _hurt(t, amount) {
+    if (t.isAlly) this.room.survivors.damage(t, amount);
+    else this.room.combat.damagePlayer(t, amount, null);
   }
 
   _think(z, dt) {
@@ -125,12 +136,35 @@ export class ZombieSystem {
     const dToP = tp ? Math.hypot(tp.x - z.x, tp.y - z.y) : Infinity;
 
     if (z.type === 'boss') this._bossAbilities(z, dt, tp, dToP);
+    if (T.scream) this._scream(z, T.scream, dt, dToP);
+    if (T.leap && z.charge <= 0) this._leap(z, T.leap, dt, tp, dToP);
+    if (z.charge > 0 && z.leapHit === false && tp && T.leap && dToP <= T.reach + T.radius + PLAYER.radius) { // leap lands on the target
+      z.leapHit = true;
+      this._hurt(tp, T.leap.dmg * dm);
+      room.fx('zatk', z.x, z.y, { z: z.id });
+    }
+
+    // --- ranged (spitters, raiders): stop at a distance and shoot while they can see the target ---
+    if (T.ranged && tp && z.charge <= 0) {
+      const R = T.ranged;
+      if (z.retarget === 8 + (z.id % 5)) z.los = dToP <= R.range && room.lineClear(z.x, z.y, tp.x, tp.y); // re-checked with each retarget
+      if (z.los && dToP <= R.range) {
+        z.aim = Math.atan2(tp.y - z.y, tp.x - z.x);
+        if (z.cd <= 0) {
+          const a = z.aim + (room.rng() - 0.5) * 2 * R.spread;
+          room.combat.spawn({ kind: R.kind, x: z.x + Math.cos(a) * (z.radius + 4), y: z.y + Math.sin(a) * (z.radius + 4), angle: a, speed: R.speed, range: R.range + 40, damage: R.dmg * dm, bDamage: R.bDmg * dm, team: z.team, hostile: true });
+          room.fx('zshot', z.x, z.y, { z: z.id, a: Math.round(a * 100) / 100, k: R.kind === 'spit' ? 1 : 0 });
+          if (R.burst && ++z.burst < R.burst) z.cd = 0.16; else { z.burst = 0; z.cd = R.interval; }
+        }
+        if (dToP <= R.keep) { z.state = 1; return; } // close enough: stand and shoot
+      }
+    }
 
     // --- attack ---------------------------------------------------------------
     let attacking = false;
     if (tp && dToP <= T.reach + T.radius + PLAYER.radius) {
       if (z.type === 'exploder') this._lightFuse(z, T);
-      else if (z.cd <= 0) { room.combat.damagePlayer(tp, T.dmg * dm, null); z.cd = T.interval; room.fx('zatk', z.x, z.y, { z: z.id }); }
+      else if (z.cd <= 0) { this._hurt(tp, T.dmg * dm); z.cd = T.interval; room.fx('zatk', z.x, z.y, { z: z.id }); }
       attacking = true;
     }
     if (!attacking) {
@@ -178,19 +212,19 @@ export class ZombieSystem {
     const len = Math.hypot(dx, dy) || 1;
     dx /= len; dy /= len;
     z.aim = Math.atan2(dy, dx);
-    let speed = T.speed * (z.slowUntil > room.time ? z.slowMult : 1);
-    if (z.charge > 0) { // boss dash
+    let speed = T.speed * (z.slowUntil > room.time ? z.slowMult : 1) * (z.hasteUntil > room.time ? z.hasteMult : 1);
+    if (z.charge > 0) { // boss dash / leaper jump
       z.charge -= dt;
       z.state = 4;
       dx = Math.cos(z.chargeDir); dy = Math.sin(z.chargeDir);
-      speed = T.speed * BOSS_ABILITY.charge.speedMult;
+      speed = T.speed * (z.chargeSpeed || BOSS_ABILITY.charge.speedMult);
     }
     const ox = z.x, oy = z.y;
     room.move.resolveCircle(z.x + dx * speed * dt, z.y + dy * speed * dt, z.radius, this.tmp2);
     z.x = this.tmp2.x; z.y = this.tmp2.y;
     const moved = Math.hypot(z.x - ox, z.y - oy);
     z.blocked = moved < speed * dt * 0.45;
-    if (z.charge > 0 && z.blocked) { z.charge = 0; this._slamDamage(z, BOSS_ABILITY.charge.radius ?? 70, BOSS_ABILITY.charge.dmg, BOSS_ABILITY.charge.bDmg); }
+    if (z.charge > 0 && z.blocked) { z.charge = 0; if (z.type === 'boss') this._slamDamage(z, BOSS_ABILITY.charge.radius ?? 70, BOSS_ABILITY.charge.dmg, BOSS_ABILITY.charge.bDmg); }
     if (z.blocked && !useField) { if (++z.stuck > 12) { z.fieldMode = 50; z.stuck = 0; } } else z.stuck = 0;
 
     // soft separation so a horde doesn't stack on one pixel
@@ -207,6 +241,31 @@ export class ZombieSystem {
   }
 
   // ---- special attacks -----------------------------------------------------------
+  /** Screamer: when it spots a target, every zombie nearby speeds up for a few seconds. */
+  _scream(z, S, dt, dToP) {
+    z.ab.scream -= dt;
+    if (z.ab.scream > 0 || dToP > S.range) return;
+    z.ab.scream = S.cooldown;
+    const room = this.room, until = room.time + S.duration;
+    room.zhash.forEachNear(z.x, z.y, S.radius, (o) => {
+      if (o.dead || o.team !== z.team || Math.hypot(o.x - z.x, o.y - z.y) > S.radius) return;
+      o.hasteUntil = until; o.hasteMult = S.haste;
+    });
+    room.fx('scream', z.x, z.y, { z: z.id, r: S.radius });
+  }
+
+  /** Leaper: from mid range it jumps at the target; a hit on landing hurts. */
+  _leap(z, L, dt, tp, dToP) {
+    z.ab.leap -= dt;
+    if (z.ab.leap > 0 || !tp || dToP < L.min || dToP > L.max) return;
+    z.ab.leap = L.cooldown;
+    z.charge = L.duration;
+    z.chargeSpeed = L.speedMult;
+    z.chargeDir = Math.atan2(tp.y - z.y, tp.x - z.x);
+    z.leapHit = false;
+    this.room.fx('leap', z.x, z.y, { z: z.id });
+  }
+
   _lightFuse(z, T) {
     if (z.fuse > 0) return;
     z.fuse = T.explode.fuse;
@@ -221,6 +280,7 @@ export class ZombieSystem {
       const d = Math.hypot(p.x - z.x, p.y - z.y);
       if (d < e.radius + PLAYER.radius) room.combat.damagePlayer(p, e.dmg * dm * (1 - d / (e.radius * 1.6)), null);
     }
+    room.survivors.forEachAlive(z.team, (s) => { const d = Math.hypot(s.x - z.x, s.y - z.y); if (d < e.radius + 12) room.survivors.damage(s, e.dmg * dm * (1 - d / (e.radius * 1.6))); });
     for (const b of [...room.buildings.list.values()]) {
       if (Math.hypot(b.x - z.x, b.y - z.y) < e.radius + (Math.max(b.w, b.h) * TILE_SIZE) / 2) room.buildings.damage(b, e.bDmg * dm, null);
     }
@@ -234,6 +294,7 @@ export class ZombieSystem {
     for (const p of room.players.values()) {
       if (p.alive && p.team === z.team && Math.hypot(p.x - z.x, p.y - z.y) < radius + PLAYER.radius) room.combat.damagePlayer(p, dmg * dm, null);
     }
+    room.survivors.forEachAlive(z.team, (s) => { if (Math.hypot(s.x - z.x, s.y - z.y) < radius + 12) room.survivors.damage(s, dmg * dm); });
     for (const b of [...room.buildings.list.values()]) {
       if (Math.hypot(b.x - z.x, b.y - z.y) < radius + (Math.max(b.w, b.h) * TILE_SIZE) / 2) room.buildings.damage(b, bDmg * dm, null);
     }
@@ -258,7 +319,7 @@ export class ZombieSystem {
     if (z.ab.spit <= 0 && tp && dToP < A.spit.range) {
       z.ab.spit = A.spit.cooldown;
       const ang = Math.atan2(tp.y - z.y, tp.x - z.x);
-      for (const off of [-0.12, 0.12]) room.combat.spawn({ kind: 'spit', x: z.x, y: z.y, angle: ang + off, speed: A.spit.speed, range: A.spit.range, damage: A.spit.dmg * z.dmgMult, team: z.team, hostile: true });
+      for (const off of [-0.12, 0.12]) room.combat.spawn({ kind: 'spit', x: z.x, y: z.y, angle: ang + off, speed: A.spit.speed, range: A.spit.range, damage: A.spit.dmg * z.dmgMult, bDamage: A.spit.bDmg * z.dmgMult, team: z.team, hostile: true });
     }
   }
 

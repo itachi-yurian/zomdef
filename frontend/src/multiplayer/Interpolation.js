@@ -27,10 +27,11 @@ export class Interpolation {
     if (last && last.st >= st) return;
     const rows = new Map();
     for (const r of snap.p) rows.set(r[0], r);
-    const z = new Map(), pr = new Map();
+    const z = new Map(), pr = new Map(), h = new Map();
     if (snap.z) for (const r of snap.z) z.set(r[0], r);
     if (snap.pr) for (const r of snap.pr) pr.set(r[0], r);
-    this.buf.push({ st, rows, z, pr });
+    if (snap.h) for (const r of snap.h) h.set(r[0], r);
+    this.buf.push({ st, rows, z, pr, h });
     if (this.buf.length > BUFFER) this.buf.shift();
     this.ready = true;
   }

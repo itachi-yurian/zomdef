@@ -1,7 +1,7 @@
 import { TILE_SIZE, ZOMBIES, ZOMBIE_BY_ID } from '@zd/shared';
 import { paintZombie, zombieHalf, paintSplat } from './art/characters.js';
 import { paintBuilding, paintTurretHead, paintCrystal, MARGIN, BELOW } from './art/buildings.js';
-import { paintTrunk, paintCanopy, paintRock, paintBush, paintChest, paintNest, paintHouse, paintRuin, TREE_LOOKS } from './art/nature.js';
+import { paintTrunk, paintCanopy, paintRock, paintBush, paintCrate, paintNest, paintHouse, paintRuin, paintHouseBase, paintHouseRoof, TREE_LOOKS } from './art/nature.js';
 
 /**
  * GENERATED ART PIPELINE.
@@ -110,6 +110,21 @@ export class AssetManager {
     return s;
   }
 
+  /** Floor+walls and roof sprites of one walk-in house (cached per house). ax/ay = house top-left inside the sprite. */
+  house(h, T) {
+    const key = `H_${h.id}`;
+    let s = this.sprites.get(key);
+    if (!s) {
+      const W = h.tw * T, H = h.th * T, M = 10;
+      s = {
+        base: this._add(`${key}_b`, W + M * 2, H + M * 2, M, M, (g) => { g.translate(M, M); paintHouseBase(g, h, T); }),
+        roof: this._add(`${key}_r`, W + M * 2, H + M * 2, M, M, (g) => { g.translate(M, M); paintHouseRoof(g, h, T); }),
+      };
+      this.sprites.set(key, s);
+    }
+    return s;
+  }
+
   /** Lazily creates sprites that depend on dimensions (buildings, ruins). */
   getSized(kind, variant, w, h) {
     const key = `${kind}${variant}_${w}x${h}`;
@@ -196,9 +211,10 @@ export class AssetManager {
     for (let v = 0; v < 3; v++) {
       this._add(`rock${v}`, 60, 48, 28, 26, (g) => paintRock(g, 28, 24, v, false));
       this._add(`iron${v}`, 60, 48, 28, 26, (g) => paintRock(g, 28, 24, v, true));
+      this._add(`gold${v}`, 60, 48, 28, 26, (g) => paintRock(g, 28, 24, v, 'gold'));
+      this._add(`crate${v}`, 34, 34, 17, 17, (g) => paintCrate(g, 17, 17, v));
       this._add(`bush${v}`, 46, 38, 22, 20, (g) => paintBush(g, 22, 20, v));
     }
-    this._add('loot', 32, 30, 16, 17, (g) => paintChest(g, 16, 17));
     this._add('nest', 100, 84, 50, 44, (g) => paintNest(g, 50, 44));
   }
 }

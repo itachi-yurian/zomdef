@@ -8,7 +8,7 @@ const RICH = { wood: 1e9, stone: 1e9, iron: 1e9, gold: 1e9 }; // refunds are nev
 const CAT_ICON = { defense: 'shield', offense: 'crosshair', utility: 'wrench' };
 const DESC = {
   wood_wall: 'Cheap barrier', stone_wall: 'Sturdy barrier', metal_wall: 'Toughest barrier',
-  wood_gate: 'Wall you can open', reinforced_gate: 'Armoured gate',
+  wood_gate: 'Door that opens for your team', reinforced_gate: 'Armoured auto door',
   spike_trap: 'Hurts zombies that step on it', electric_trap: 'Shocks and slows · needs a Generator',
   basic_turret: 'Auto-shoots nearby zombies', machine_gun_turret: 'Very fast fire', sniper_turret: 'Huge range and damage', flame_turret: 'Burns crowds up close',
   generator: 'Makes gold · powers traps', storage: 'Raises resource cap', crafting_station: 'Buy weapons & ammo', repair_station: 'Heals nearby buildings',
@@ -78,7 +78,7 @@ export class BuildMenu {
   }
 }
 
-/** Panel for a selected building: stats + upgrade / repair / demolish / gate. */
+/** Panel for a selected building: stats + upgrade / repair / demolish. */
 export class InspectPanel {
   constructor(layer, { onAction, assets }) {
     this.onAction = onAction;
@@ -113,7 +113,6 @@ export class InspectPanel {
     const isCore = b.type === 'core';
     const rows = [];
     if (canManage) {
-      if (d.gate) rows.push(act('door', b.open ? 'Close' : 'Open', '', () => this.onAction('gate', b.id), true));
       if (!isCore && b.lv < MAX_BUILDING_LEVEL) rows.push(act('up', 'Upgrade', 'primary', () => this.onAction('upgrade', b.id), canPay(res, up), up));
       if (!isCore && b.lv >= MAX_BUILDING_LEVEL) rows.push(el('span', { class: 'maxed', text: 'Max level' }));
       if (rep) rows.push(act('wrench', 'Repair', 'success', () => this.onAction('repair', b.id), canPay(res, rep), rep));

@@ -1,10 +1,11 @@
-import { WORLD_SIZE, TILE_SIZE, MAP_TILES, TERRAIN, MODE_RULES, RES, WEAPONS, WEAPON_ORDER, AMMO, ZOMBIES, WAVE_ORDER, QUICK_CHAT, isEmojiChat, PERKS } from '@zd/shared';
+import { WORLD_SIZE, TILE_SIZE, MAP_TILES, TERRAIN, MODE_RULES, RES, WEAPONS, AMMO, ZOMBIES, WAVE_ORDER, QUICK_CHAT, isEmojiChat, PERKS, slotsUsed, bagRoom } from '@zd/shared';
 import { el } from './dom.js';
 import { openSettings } from './Settings.js';
 import { icon, ZOMBIE_ICONS, PERK_ICONS } from './icons.js';
 import { RES_NAME } from './format.js';
 
-const OBJ_COLORS = { tree: '#2b8a3e', rock: '#8d97a2', iron: '#ff9d4d', house: '#c8553d', ruin: '#74736c', nest: '#8a4fd1', loot: '#ffd34d' };
+const OBJ_COLORS = { tree: '#2b8a3e', rock: '#8d97a2', iron: '#ff9d4d', gold: '#ffd34d', house: '#b9a68a', hwall: '#7a4a32', ruin: '#74736c', nest: '#8a4fd1', crate: '#e0a35a' };
+const MARK_COLORS = { horde: '#ff3b3b', raid: '#ff8a3c', surv: '#7be8ff' };
 const Z_ORDER = WAVE_ORDER; // same order as the server's wave counts
 export const slotKey = (i) => String((i + 1) % 10); // hotbar keys 1-9, then 0
 const MINI = 160; // minimap backing resolution (CSS scales it per layout)
@@ -50,7 +51,7 @@ export class HUD {
       this.resEls[r] = { n, chip, v: -1 };
       res.append(chip);
     }
-    this.capEl = el('small', { class: 'cap' });
+    this.capEl = el('small', { class: 'cap', title: 'Bag slots used / total' });
     res.append(this.capEl);
     this.left = el('div', { class: 'hud-left' }, card, res);
 
@@ -83,6 +84,22 @@ export class HUD {
     this.chatPanel = el('div', { class: 'chat-panel panel glass', id: 'chat-panel', hidden: true, role: 'menu', 'aria-label': 'Quick chat' },
       el('div', { class: 'chat-phrases' }, QUICK_CHAT.map((t, i) => (isEmojiChat(i) ? null : el('button', { class: 'btn small', role: 'menuitem', 'data-chat': i, onClick: () => this.sendChat(i) }, t))).filter(Boolean)),
       el('div', { class: 'chat-emojis' }, QUICK_CHAT.map((t, i) => (isEmojiChat(i) ? el('button', { class: 'emoji', role: 'menuitem', 'data-chat': i, 'aria-label': `Send ${t}`, onClick: () => this.sendChat(i) }, t) : null)).filter(Boolean)));
+    this.chatInput = el('input', { class: 'chat-input', id: 'chat-input', type: 'text', maxlength: 80, placeholder: 'Type a message…', autocomplete: 'off', enterkeyhint: 'send', 'aria-label': 'Chat message' });
+    this.chatInput.addEventListener('keydown', (e) => {
+      e.stopPropagation(); // typing must not move the player
+      if (e.key === 'Escape') { this.chatInput.blur(); this.toggleChat(false); }
+    });
+    this.chatInput.addEventListener('keyup', (e) => e.stopPropagation());
+    const form = el('form', { class: 'chat-form' }, this.chatInput, el('button', { class: 'btn small primary', type: 'submit', 'aria-label': 'Send' }, icon('chat')));
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const text = this.chatInput.value.trim();
+      if (!text) return;
+      if (await this.actions.say?.(text)) { this.chatInput.value = ''; this.chatInput.blur(); this.toggleChat(false); }
+    });
+    this.chatPanel.prepend(form);
+    this.chatLogEl = el('div', { class: 'chat-log', id: 'chat-log', 'aria-live': 'polite' });
+    this._log = null;
     const tr = el('div', { class: 'hud-tr' }, this.chatBtn, this.menuBtn, this.miniWrap);
 
     this.banner = el('div', { class: 'banner', hidden: true });
@@ -112,6 +129,9 @@ export class HUD {
       this._tap('btn-reload', 'reload', 'Reload', () => actions.reload()),
       this._tap('btn-build', 'hammer', 'Build', () => actions.toggleBuild(), 'B'),
       this._tap('btn-bag', 'bag', 'Bag', () => actions.openInventory(), 'I'));
+    this.rideBtn = this._tap('btn-ride', 'motorcycle', 'Ride', () => actions.ride?.(), 'V');
+    this.rideBtn.hidden = true;
+    this.btns.append(this.rideBtn);
 
     // Build-mode controls (shown only while placing on touch)
     this.placeBar = el('div', { class: 'place-bar panel glass', id: 'place-bar', hidden: true },
@@ -119,6 +139,7 @@ export class HUD {
       el('button', { class: 'btn danger', id: 'btn-cancel-build', onClick: () => actions.cancelBuild() }, icon('close'), 'Cancel'),
       el('button', { class: 'btn primary', id: 'btn-place', onClick: () => actions.placeAtPreview() }, icon('check'), 'Place'));
     this.placeInfo = el('div', { class: 'place-info', hidden: true });
+    this.useHint = el('div', { class: 'use-hint', id: 'use-hint', hidden: true });
 
     // ---- full-screen state overlays ------------------------------------------------------------
     this.vignette = el('div', { class: 'vignette', hidden: true });
@@ -128,12 +149,12 @@ export class HUD {
     this.stateOverlay.append(this.stateTitle, this.stateSub);
 
     // ---- perk choice after a cleared wave ---------------------------------------------------------
-    this.perkBox = el('div', { class: 'perk-box panel glass', id: 'perk-box', hidden: true, role: 'dialog', 'aria-label': 'Choose a perk' });
-    this.perkPill = el('button', { class: 'btn small accent perk-pill', id: 'perk-pill', hidden: true, onClick: () => { this._perkLater = false; this._perkKey = ''; } }, icon('star'), 'Pick a perk');
+    this.perkBox = el('div', { class: 'perk-box panel glass', id: 'perk-box', hidden: true, role: 'dialog', 'aria-label': 'Choose a wave ability' });
+    this.perkPill = el('button', { class: 'btn small accent perk-pill', id: 'perk-pill', hidden: true, onClick: () => { this._perkLater = false; this._perkKey = ''; } }, icon('star'), 'Pick an ability');
     this._perkKey = '';
     this._perkLater = false;
 
-    this.layer.append(this.vignette, this.left, this.top, tr, this.chatPanel, this.banner, this.alert, this.countdown, this.placeInfo, this.perkBox, this.perkPill, this.bottom, this.btns, this.placeBar, this.stateOverlay);
+    this.layer.append(this.vignette, this.left, this.top, tr, this.chatPanel, this.chatLogEl, this.banner, this.alert, this.countdown, this.placeInfo, this.useHint, this.perkBox, this.perkPill, this.bottom, this.btns, this.placeBar, this.stateOverlay);
 
     this.pause = el('div', { class: 'overlay', hidden: true, onClick: (e) => e.target === this.pause && this.togglePause(false) },
       el('div', { class: 'dialog panel pause', role: 'dialog', 'aria-label': 'Paused' },
@@ -222,6 +243,41 @@ export class HUD {
     const open = force === undefined ? this.chatPanel.hidden : force;
     this.chatPanel.hidden = !open;
     this.chatBtn.setAttribute('aria-expanded', String(open));
+    if (!open && document.activeElement === this.chatInput) this.chatInput.blur();
+  }
+
+  setHint(text) {
+    this._set('hint', this.useHint, 'text', text);
+    this._set('hinth', this.useHint, 'hidden', !text);
+  }
+
+  focusChatInput() {
+    this.toggleChat(true);
+    this.chatInput.focus();
+  }
+
+  /** Chat lines on the side of the screen; each stays 5 minutes and fades out near the end. */
+  renderChatLog(log, now, life) {
+    this._log = { log, life };
+    this.chatLogEl.replaceChildren(...log.map((m) => {
+      const line = el('div', { class: `chat-line${m.me ? ' me' : ''}` }, el('b', { text: `${m.name}: ` }), el('span', { text: m.text }));
+      line.firstChild.style.color = m.color;
+      line._at = m.at;
+      return line;
+    }));
+    this._fadeLog(now);
+  }
+
+  _fadeLog(now) {
+    if (!this._log) return;
+    const { life } = this._log;
+    for (const line of [...this.chatLogEl.children]) {
+      const age = now - line._at;
+      if (age >= life) { line.remove(); continue; }
+      const left = life - age; // fade during the last 60 seconds
+      line.style.opacity = String(left < 60 ? Math.max(0.05, left / 60) : 1);
+    }
+    this._log.log.splice(0, this._log.log.length - this.chatLogEl.children.length);
   }
 
   sendChat(i) {
@@ -242,7 +298,7 @@ export class HUD {
     const have = perks.have ?? {};
     this.perkBox.replaceChildren(
       el('div', { class: 'perk-head' },
-        el('b', { text: perks.pending > 1 ? `Choose a perk (${perks.pending} to pick)` : 'Wave cleared! Choose a perk' }),
+        el('b', { text: perks.pending > 1 ? `Choose a wave ability (${perks.pending} to pick)` : 'Boss defeated! Choose a wave ability' }),
         el('button', { class: 'btn small ghost', onClick: () => { this._perkLater = true; this._perkKey = ''; } }, 'Later')),
       el('div', { class: 'perk-cards' }, offer.map((id) => {
         const P = PERKS[id], n = have[id] ?? 0;
@@ -280,9 +336,10 @@ export class HUD {
         g.fillRect(x * TILE_SIZE * k, y * TILE_SIZE * k, cell, cell);
       }
     for (const o of this.map.objects) {
-      if (o.kind === 'bush') continue;
+      if (!OBJ_COLORS[o.kind]) continue;
       g.fillStyle = OBJ_COLORS[o.kind];
-      const s = o.w ? Math.max(3, o.w * k) : Math.max(1.6, o.r * 2 * k);
+      if (o.w) { g.fillRect((o.x - o.w / 2) * k, (o.y - o.h / 2) * k, Math.max(1, o.w * k), Math.max(1, o.h * k)); continue; }
+      const s = Math.max(1.6, o.r * 2 * k);
       g.fillRect(o.x * k - s / 2, o.y * k - s / 2, s, s);
     }
     return c;
@@ -316,6 +373,8 @@ export class HUD {
     this.banner.hidden = s.status === 'connected';
     if (!this.banner.hidden) this.banner.textContent = s.status === 'reconnecting' ? 'Connection lost — reconnecting…' : navigator.onLine === false ? 'You are offline — check your internet connection' : 'Disconnected from the server';
 
+    this._logT = (this._logT ?? 0) + dt;
+    if (this._logT > 1) { this._logT = 0; this._fadeLog(game.time); }
     if (this._alertT > 0) { this._alertT -= dt; if (this._alertT <= 0) this.alert.hidden = true; }
 
     this._mt += dt;
@@ -338,9 +397,16 @@ export class HUD {
         e.v = v;
         e.n.textContent = v >= 10000 ? `${Math.floor(v / 1000)}k` : String(v);
       }
-      e.chip.classList.toggle('full', r !== 'gold' && v >= you.cap);
+      if (you.bag) e.chip.classList.toggle('full', bagRoom(you.res, you.bag.slots, r) <= 0);
     }
-    this._set('cap', this.capEl, 'text', `max ${you.cap}`);
+    if (you.bag) {
+      const used = slotsUsed(you.res);
+      this._set('cap', this.capEl, 'text', `🎒 ${used}/${you.bag.slots}`);
+      this.capEl.classList.toggle('full', used >= you.bag.slots);
+    }
+    const hasVeh = !!(you.veh && Object.keys(you.veh.own).length);
+    this._set('ride', this.rideBtn, 'hidden', !hasVeh);
+    if (hasVeh) this.rideBtn.classList.toggle('on', !!you.veh.ride);
 
     // hotbar (rebuilt only when ownership changes)
     const key = you.owned.join(',');
@@ -348,8 +414,7 @@ export class HUD {
       this._slotKey = key;
       this.hotbar.replaceChildren();
       this.slots.clear();
-      WEAPON_ORDER.forEach((id, i) => {
-        if (!you.owned.includes(id)) return;
+      you.owned.forEach((id, i) => {
         const w = WEAPONS[id];
         const slot = el('button', { class: `slot${w.tool ? ' tool' : ''}`, 'data-w': id, title: `${w.name} [${slotKey(i)}]`, 'aria-label': w.name, onClick: () => this.actions.setWeapon(id) },
           el('span', { class: 'k', text: slotKey(i) }), icon(id));
@@ -448,6 +513,17 @@ export class HUD {
     }
     g.fillStyle = '#ff3b3b';
     for (const z of game.zombies.values()) g.fillRect(z.x * k - 1.2, z.y * k - 1.2, 2.6, 2.6);
+    const pulse = 0.5 + 0.5 * Math.sin(game.time * 6);
+    for (const m of this.markers ?? []) {
+      if (m.until < game.time) continue;
+      g.beginPath();
+      g.arc(m.x * k, m.y * k, 3 + pulse * 3, 0, 7);
+      g.strokeStyle = MARK_COLORS[m.kind];
+      g.lineWidth = 2;
+      g.stroke();
+    }
+    g.fillStyle = '#7be8ff';
+    for (const h of game.humans ?? []) g.fillRect(h.x * k - 1.6, h.y * k - 1.6, 3.2, 3.2);
     const cam = game.camera;
     g.strokeStyle = 'rgba(255,255,255,0.85)';
     g.lineWidth = 1.5;

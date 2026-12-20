@@ -54,7 +54,7 @@ describe('new features in the browser', () => {
     watch(page, 'desk');
     // a player who has earned level 21 picks some looks first
     await page.goto(url);
-    await page.evaluate((t) => { localStorage.setItem('zd.progress', t); localStorage.setItem('zd.xp', '40000'); localStorage.setItem('zd.look', JSON.stringify({ hat: 'viking', color: 'navy', skin: 'gold' })); }, new ProgressTokens('e2e-secret').sign(40000));
+    await page.evaluate((t) => { localStorage.setItem('zd.progress', t); localStorage.setItem('zd.xp', '250000'); localStorage.setItem('zd.look', JSON.stringify({ hat: 'viking', color: 'navy', skin: 'gold' })); }, new ProgressTokens('e2e-secret').sign(250000));
     const room = await soloCoop(page, 'Looker');
     const me = [...room.players.values()][0];
     expect(me).toMatchObject({ hat: 'viking', skin: 'gold', color: '#3d5afe' });
@@ -66,8 +66,8 @@ describe('new features in the browser', () => {
     me.giveWeapon('crossbow'); me.giveWeapon('grenade'); me.reserve.bolt = 30; me.reserve.grenade = 6;
     await page.waitForTimeout(400);
     expect(await page.locator('#hotbar .slot').count()).toBe(6);
-    expect(await page.textContent('#hotbar .slot[data-w="grenade"] .k')).toBe('0');
-    await page.keyboard.press('Digit9');
+    expect(await page.textContent('#hotbar .slot[data-w="grenade"] .k')).toBe('6'); // keys follow the weapons you own
+    await page.keyboard.press('Digit5');
     await page.waitForFunction(() => window.__zd.game.you.cur === 'crossbow');
     await page.screenshot({ path: `${SHOTS}/f1-new-zombies.png` });
     await page.evaluate(() => window.__zd.game.camera.setZoom(2.6));
@@ -92,7 +92,7 @@ describe('new features in the browser', () => {
     expect(me.perks[pick]).toBe(1);
 
     // throw a grenade at the group
-    await page.keyboard.press('Digit0');
+    await page.keyboard.press('Digit6');
     await page.waitForFunction(() => window.__zd.game.you.cur === 'grenade');
     const hpBefore = [...room.zombies.values()].reduce((a, z) => a + z.hp, 0);
     const s = await page.evaluate(() => { const g = window.__zd.game, p = g.entities.get(g.me); return { x: g.camera.worldToScreenX(p.x + 140), y: g.camera.worldToScreenY(p.y) }; });
@@ -112,7 +112,7 @@ describe('new features in the browser', () => {
     const page = await ctx.newPage();
     watch(page, 'phone');
     await page.goto(url);
-    await page.evaluate((t) => { localStorage.setItem('zd.progress', t); localStorage.setItem('zd.xp', '900'); }, new ProgressTokens('e2e-secret').sign(900));
+    await page.evaluate((t) => { localStorage.setItem('zd.progress', t); localStorage.setItem('zd.xp', '3200'); }, new ProgressTokens('e2e-secret').sign(3200));
     await page.reload();
     expect(await page.textContent('#btn-customize .lvl-pip')).toBe('Lv 4');
     await page.click('#btn-customize');

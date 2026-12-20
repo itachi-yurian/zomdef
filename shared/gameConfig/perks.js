@@ -1,15 +1,18 @@
 /**
- * Perks: after every cleared wave each surviving player is offered PERK_CHOICES random perks
- * and keeps one. Each perk stacks up to `max` times. Effects are applied by the server only.
+ * Wave abilities (perks): after every boss wave each surviving player is offered PERK_CHOICES
+ * random abilities and keeps one. Each stacks up to `max` times. Effects are applied by the server only.
  */
 export const PERKS = {
-  tough: { name: 'Tough', desc: '+15% max health', max: 3 },
-  sharp: { name: 'Sharp', desc: '+10% damage', max: 3 },
-  rapid: { name: 'Trigger Happy', desc: 'Attack 12% faster', max: 3 },
-  reload: { name: 'Quick Hands', desc: 'Reload 20% faster', max: 2 },
-  harvest: { name: 'Lumberjack', desc: '+25% wood, stone and iron', max: 2 },
+  tough: { name: 'Tough', desc: '+20% max health', max: 3 },
+  sharp: { name: 'Sharp', desc: '+15% damage', max: 3 },
+  rapid: { name: 'Trigger Happy', desc: 'Attack 15% faster', max: 3 },
+  reload: { name: 'Quick Hands', desc: 'Reload 25% faster', max: 2 },
+  harvest: { name: 'Lumberjack', desc: '+35% wood, stone, steel and gold', max: 2 },
   scavenger: { name: 'Scavenger', desc: 'Zombies drop ammo more often', max: 2 },
-  regen: { name: 'Second Wind', desc: 'Heal 2 HP/s after 3 s without damage', max: 3 },
+  regen: { name: 'Second Wind', desc: 'Heal 3 HP/s after 3 s without damage', max: 3 },
+  armor: { name: 'Thick Skin', desc: 'Take 12% less damage', max: 3 },
+  vampire: { name: 'Bloodthirst', desc: 'Heal 4 HP for every kill', max: 2 },
+  packrat: { name: 'Pack Rat', desc: '+2 bag slots', max: 2 },
 };
 export const PERK_IDS = Object.keys(PERKS);
 export const PERK_CHOICES = 3;
@@ -18,13 +21,16 @@ export const PERK_CHOICES = 3;
 export function perkMods(have = {}) {
   const n = (id) => Math.min(have[id] ?? 0, PERKS[id].max);
   return {
-    hp: 1 + 0.15 * n('tough'),
-    dmg: 1 + 0.1 * n('sharp'),
-    interval: 0.88 ** n('rapid'),
-    reload: 0.8 ** n('reload'),
-    yield: 1 + 0.25 * n('harvest'),
-    ammoDrop: 0.12 + 0.1 * n('scavenger'),
-    regen: 2 * n('regen'),
+    hp: 1 + 0.2 * n('tough'),
+    dmg: 1 + 0.15 * n('sharp'),
+    interval: 0.85 ** n('rapid'),
+    reload: 0.75 ** n('reload'),
+    yield: 1 + 0.35 * n('harvest'),
+    ammoDrop: 0.1 + 0.1 * n('scavenger'),
+    regen: 3 * n('regen'),
+    armor: 0.88 ** n('armor'),
+    vampire: 4 * n('vampire'),
+    slots: 2 * n('packrat'),
   };
 }
 

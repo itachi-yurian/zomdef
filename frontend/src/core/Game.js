@@ -1,4 +1,7 @@
-import { generateMap, mapChecksum, TICK_MS, WORLD_SIZE, TILE_SIZE, BUILDINGS, buildingSize, RULES, WEAPON_ORDER, WEAPONS, RES, QUICK_CHAT, isEmojiChat, PERKS } from '@zd/shared';
+import {
+  generateMap, mapChecksum, TICK_MS, WORLD_SIZE, TILE_SIZE, MAP_TILES, BUILDINGS, buildingSize, RULES, WEAPON_ORDER, WEAPONS, RES, QUICK_CHAT, isEmojiChat, PERKS,
+  VEHICLES, VEHICLE_ORDER,
+} from '@zd/shared';
 import { AssetManager } from './AssetManager.js';
 import { Camera } from './Camera.js';
 import { Renderer } from './Renderer.js';
@@ -19,7 +22,8 @@ import { muzzleDistance } from './art/characters.js';
 
 let sharedAssets = null;
 const WEAPON_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0'];
-const NO_FLASH = new Set(['crossbow', 'grenade']); // weapons without a muzzle flash
+const NO_FLASH = new Set(['crossbow', 'grenade', 'flamethrower', 'rocket_launcher']); // weapons without a muzzle flash
+const CHAT_LOG_SECONDS = 300; // chat lines stay on the side of the screen for 5 minutes, fading out at the end
 const RES_COLOR = { wood: '#e8b36a', stone: '#dfe6ee', iron: '#ffb067', gold: '#ffd34d' };
 const CHIP_COLOR = { wood: '#c9965a', stone: '#a9adb5', iron: '#9aa4b4', gold: '#ffd34d' }; // chips flying off when gathering
 const TURRET_MUZZLE = { basic_turret: 31, machine_gun_turret: 32, sniper_turret: 42, flame_turret: 26 };
@@ -69,13 +73,20 @@ export class Game {
       placeAtPreview: () => this.placeAtPreview(),
       cancelBuild: () => this.cancelBuild(),
       chat: (i) => this.chat(i),
+      say: (text) => this.say(text),
       pickPerk: (id) => this.pickPerk(id),
+      ride: () => this.ride(),
     };
     this.btn = { fire: false, use: false };
     this.hud = new HUD(root, { map: this.map, settings, onLeave, init, actions: this.actions, audio: this.audio });
     this.buildMenu = new BuildMenu(this.hud.layer, { onPick: (t) => this.startBuild(t), assets: sharedAssets });
     this.inspect = new InspectPanel(this.hud.layer, { onAction: (kind, id) => this.manage(kind, id), assets: sharedAssets });
-    this.inventory = new InventoryUI(this.hud.layer, { onEquip: (id) => this.setWeapon(id), onBuy: (what, item) => this.buy(what, item) });
+    this.inventory = new InventoryUI(this.hud.layer, {
+      onEquip: (id) => this.setWeapon(id), onBuy: (what, item) => this.buy(what, item),
+      onBag: () => this.act({ t: 'bag' }).then((r) => { if (r.ok) { toast(`Bag upgraded — level ${r.lv}`, 'good', 1800); this.audio.play('upgrade'); } }),
+      onVehicle: (item) => this.act({ t: 'vehicle', what: 'buy', item }).then((r) => { if (r.ok) { toast(`${VEHICLES[item].name} built!`, 'good', 2200); this.audio.play('upgrade'); } }),
+      onRide: () => this.ride(),
+    });
 
     this.interp = new Interpolation();
     this.input = new InputManager(this.canvas, {
@@ -92,6 +103,10 @@ export class Game {
 
     this.entities = new Map(); // id -> ClientPlayer
     init.players.forEach((p, i) => this.entities.set(p.id, new ClientPlayer(p, i)));
+    this.humanRows = new Map(); // survivors (interpolated rows)
+    this.humanEnts = new Map(); // id -> ClientPlayer used to draw them
+    this.humans = [];
+    this.chatLog = []; // {name, text, at, color}
     this.sampled = new Map();
     this.zombies = new Map();
     this.projectiles = new Map();
@@ -123,12 +138,14 @@ export class Game {
     this.hurtFlash = 0; // red screen edge when the local player is hit
     this.shake = 0; // screen shake strength, 0..1
     this._calm = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    this.scene = { world: this.cw, players: this.drawPlayers, zombies: this.zombies, projectiles: this.projectiles, effects: this.effects, preview: null, selected: null, localId: this.me, time: 0, showGrid: false };
+    this.scene = { humans: this.humans, world: this.cw, players: this.drawPlayers, zombies: this.zombies, projectiles: this.projectiles, effects: this.effects, preview: null, selected: null, localId: this.me, time: 0, showGrid: false };
 
     this.offs = [
       socket.on('match:snapshot', (s) => this.onSnapshot(s)),
       socket.on('match:events', (evs) => this.onEvents(evs)),
       socket.on('match:you', (y) => { this.you = y; }),
+      socket.on('match:searched', ({ id, t }) => this.cw.markSearched(id, t)),
+      socket.on('match:notice', (n) => this.onNotice(n)),
       socket.on('match:end', (r) => this.onEnd(r)),
       socket.on('match:rewards', (r) => this.onRewards(r)),
       socket.on('match:playerLeft', ({ id }) => { this.entities.delete(id); this.sampled.delete(id); }),
@@ -253,16 +270,37 @@ export class Game {
           cw.removeBuilding(e.id);
           break;
         case 'n': cw.setNode(e.id, e.hp); break;
-        case 'l': if (e.alive) cw.deadLoot.delete(e.id); else cw.deadLoot.add(e.id); break;
         case 'wave':
           if (e.team === this.myTeam) {
             this.hud.flash(e.boss ? `⚠ BOSS WAVE ${e.n}!` : `Wave ${e.n} incoming!`, e.boss ? 'bad' : 'warn');
             this.audio.play('wave');
+            const mk = [];
+            if (e.horde) { mk.push({ x: e.horde.x, y: e.horde.y, kind: 'horde', until: this.time + 45 }); setTimeout(() => this.running && toast(`🧟 A horde of ${e.horde.n} is coming from the ${e.horde.dir}!`, 'bad', 5000), 1600); }
+            if (e.raid) { mk.push({ x: e.raid.x, y: e.raid.y, kind: 'raid', until: this.time + 45 }); setTimeout(() => this.running && toast(`🔫 Raiders attack from the ${e.raid.dir}! ${e.raid.n} armed humans`, 'bad', 5000), e.horde ? 3400 : 1600); }
+            this.hud.markers = [...(this.hud.markers ?? []).filter((m) => m.kind === 'surv'), ...mk];
           }
           break;
         case 'clear':
-          if (e.team === this.myTeam) { this.hud.flash(`Wave ${e.n} cleared!`, 'good'); this.audio.play('clear'); }
+          if (e.team === this.myTeam) {
+            this.hud.flash(`Wave ${e.n} cleared!`, 'good'); this.audio.play('clear');
+            if (e.ability) setTimeout(() => this.running && toast('Boss down! Pick a wave ability ✨', 'good', 3500), 900);
+          }
           break;
+        case 'surv':
+          if (e.team === this.myTeam) {
+            this.hud.markers = [...(this.hud.markers ?? []), { x: e.x, y: e.y, kind: 'surv', id: e.id, until: this.time + 600 }];
+            toast('🆘 A survivor is fighting for their life! Find them on the map.', 'warn', 5500);
+            this.audio.play('wave');
+          }
+          break;
+        case 'hjoin': {
+          const who = e.by === this.me ? 'You' : this.entities.get(e.by)?.name ?? 'A teammate';
+          toast(`🤝 ${who} rescued a survivor — they fight with you now!`, 'good', 3500);
+          this.hud.markers = (this.hud.markers ?? []).filter((m) => m.id !== e.id);
+          break;
+        }
+        case 'hx': toast('A survivor was killed', 'bad', 2200); this.hud.markers = (this.hud.markers ?? []).filter((m) => m.id !== e.id); break;
+        case 'say': this.onSay(e); break;
         case 'elim': {
           const name = this.entities.get(e.id)?.name ?? 'A player';
           toast(e.id === this.me ? 'You were eliminated!' : `${name} was eliminated`, e.id === this.me ? 'bad' : 'warn');
@@ -280,8 +318,44 @@ export class Game {
     const p = this.entities.get(e.p), text = QUICK_CHAT[e.i];
     if (!p || !text) return;
     p.chat = { text, until: this.time + 3.2, emoji: isEmojiChat(e.i) };
-    if (e.p !== this.me && !this._near(p.x, p.y, 520)) toast(`${p.name}: ${text}`, 'info', 2500);
+    this._log(p, text);
     this.audio.play('click');
+  }
+
+  /** Typed chat: bubble over the sender and a line in the chat log. */
+  onSay(e) {
+    const p = this.entities.get(e.p);
+    if (!p) return;
+    p.chat = { text: e.text, until: this.time + 5, dur: 5, emoji: false };
+    this._log(p, e.text);
+    this.audio.play('click');
+  }
+
+  _log(p, text) {
+    this.chatLog.push({ name: p.name, text, at: this.time, color: p.color, me: p.id === this.me });
+    if (this.chatLog.length > 30) this.chatLog.shift();
+    this.hud.renderChatLog?.(this.chatLog, this.time, CHAT_LOG_SECONDS);
+  }
+
+  async say(text) {
+    const t = String(text ?? '').trim().slice(0, 80);
+    if (!t) return false;
+    const res = await this.socket.request('game:say', { text: t });
+    if (!res?.ok) { toast(res?.error === 'too_fast' ? 'Slow down a little' : "Couldn't send that", 'info', 1400); return false; }
+    return true;
+  }
+
+  onNotice(n) {
+    if (n.k === 'bag_full') toast(`🎒 Bag full — no room for more ${n.res}. Upgrade your bag in the inventory.`, 'warn', 3000);
+    else if (n.k === 'vehicle_broken') { toast('💥 Your vehicle broke down! It repairs slowly while parked.', 'bad', 3000); this.audio.play('error'); }
+  }
+
+  /** Get on / off your vehicle. */
+  ride() {
+    if (!this.alive) return;
+    if (!this.you?.veh || !Object.keys(this.you.veh.own).length) { toast('Build a motorcycle or car at a Crafting Station first', 'info', 2200); return; }
+    this.cancelBuild();
+    this.act({ t: 'vehicle', what: 'ride' }).then((r) => { if (r.ok) this.audio.play(r.riding ? 'build' : 'click'); });
   }
 
   async chat(i) {
@@ -291,7 +365,7 @@ export class Game {
 
   async pickPerk(id) {
     const r = await this.act({ t: 'perk', id });
-    if (r?.ok) { toast(`Perk: ${PERKS[id].name}`, 'good', 1800); this.audio.play('level'); }
+    if (r?.ok) { toast(`Ability: ${PERKS[id].name}`, 'good', 1800); this.audio.play('level'); }
   }
 
   _near(x, y, r = 700) {
@@ -376,7 +450,6 @@ export class Game {
         if (near) {
           this.renderer.addRemains(e.x, e.y, e.t, z);
           fx.add('spark', z?.x ?? e.x, z?.y ?? e.y, 0.45, { seed: e.z, color: this.renderer.goo(e.t, z?.row), size: e.t === 4 ? 2.2 : 1.4, n: 7 });
-          if (e.g) fx.add('num', e.x, e.y - 6, 0.9, { text: `+${e.g}`, color: '#ffd34d', size: 13, icon: 'gold' });
           if (e.t === 4) { fx.add('dust', e.x, e.y, 1, { r: 70, color: '#9a8a74', seed: e.z }); this._shakeAt(e.x, e.y, 0.9); }
           a.play('zdie');
         }
@@ -412,7 +485,26 @@ export class Game {
         fx.add('num', e.x, e.y - 12, 0.9, { text: `+${e.n}`, color: RES_COLOR[e.res] ?? '#fff', size: 14, icon: e.res });
         if (near) { fx.add('debris', e.x, e.y, 0.45, { color: CHIP_COLOR[e.res] ?? '#c9965a', n: 4, size: 2.2, r: 20, seed: this.time * 7 }); a.play('gather'); }
         break;
-      case 'loot': fx.add('ring', e.x, e.y, 0.6, { color: e.rare ? '#b27bff' : '#ffd34d', r: 36 }); fx.add('spark', e.x, e.y, 0.5, { seed: 1, color: '#ffd34d' }); if (near) a.play('pickup'); break;
+      case 'loot': {
+        fx.add('ring', e.x, e.y, 0.6, { color: e.rare ? '#b27bff' : '#ffd34d', r: 36 });
+        if (e.p !== this.me) break; // what someone else found is their business
+        fx.add('spark', e.x, e.y, 0.5, { seed: 1, color: '#ffd34d' });
+        (e.found ?? []).forEach(([r, n], i) => fx.add('num', e.x, e.y - 14 - i * 15, 1.3, { text: `+${n}${RES_COLOR[r] ? '' : ` ${r}`}`, color: RES_COLOR[r] ?? '#c7e0ff', size: 13, icon: RES_COLOR[r] ? r : undefined }));
+        if (e.item === 'medkit') toast('🩹 Found a medkit: +35 HP', 'good', 2000);
+        else if (e.item) toast(`🎁 Found a ${WEAPONS[e.item]?.name ?? e.item}!`, 'good', 2600);
+        else if (!(e.found ?? []).length) toast('Nothing useful in here (or your bag is full)', 'info', 1800);
+        a.play('pickup');
+        break;
+      }
+      case 'zshot':
+        if (near) { if (!e.k) fx.add('flash', e.x, e.y, 0.08, { a: e.a, d: 22 }); a.play(e.k ? 'swing' : 'shot'); }
+        break;
+      case 'scream': fx.add('ring', e.x, e.y, 0.9, { color: '#f4f0e6', r: e.r }); fx.add('ring', e.x, e.y, 0.6, { color: '#ff9a9a', r: e.r * 0.6 }); if (near) { this.hud.flash('😱 A screamer is speeding the horde up!', 'warn', 1800); a.play('boss'); } break;
+      case 'leap': if (near) fx.add('dust', e.x, e.y, 0.5, { r: 26, color: '#9a8a74', seed: e.z }); break;
+      case 'ram': if (near) { fx.add('spark', e.x, e.y, 0.3, { seed: e.z, color: '#ffffff', n: 6 }); this._shakeAt(e.x, e.y, 0.25); a.play('hit'); } break;
+      case 'vehicle': fx.add('ring', e.x, e.y, 0.4, { color: e.on ? '#7be8ff' : '#ffffff', r: 34 }); break;
+      case 'hhurt': { const h = this.humanEnts.get(e.h); if (h) h.hurt = 0.2; break; }
+      case 'hdie': fx.add('disc', e.x, e.y, 0.6, { color: '#7be8ff', r: 40 }); break;
       case 'build': fx.add('ring', e.x, e.y, 0.4, { color: '#ffffff', r: 34 }); if (near) a.play('build'); break;
       case 'upgrade': fx.add('ring', e.x, e.y, 0.6, { color: '#7bd957', r: 44 }); fx.add('num', e.x, e.y - 14, 0.9, { text: '▲ UPGRADED', color: '#7bd957', size: 13 }); if (near) a.play('upgrade'); break;
       case 'repair': fx.add('spark', e.x, e.y, 0.5, { seed: 2, color: '#7bd957' }); break;
@@ -562,12 +654,14 @@ export class Game {
   onKey(code) {
     if (this.ended) return false;
     const wi = WEAPON_KEYS.indexOf(code);
-    if (wi >= 0) { this.setWeapon(WEAPON_ORDER[wi]); return true; }
+    if (wi >= 0) { const id = this.you?.owned?.[wi]; if (id) this.setWeapon(id); return true; } // number keys pick from the weapons you own
     switch (code) {
       case 'KeyR': if (this.build) this.rotate(); else this.reload(); return true;
       case 'KeyB': this.toggleBuildMenu(); return true;
       case 'KeyI': case 'Tab': this.toggleInventory(); return true;
       case 'KeyT': this.hud.toggleChat(); return true;
+      case 'Enter': this.hud.focusChatInput?.(); return true;
+      case 'KeyV': this.ride(); return true;
       default: return false;
     }
   }
@@ -601,8 +695,8 @@ export class Game {
 
   _computePreview() {
     const b = this.build, me = this.entities.get(this.me);
-    b.tx = Math.max(0, Math.min(79, Math.round(this.pv.x / TILE_SIZE - b.w / 2)));
-    b.ty = Math.max(0, Math.min(79, Math.round(this.pv.y / TILE_SIZE - b.h / 2)));
+    b.tx = Math.max(0, Math.min(MAP_TILES - b.w, Math.round(this.pv.x / TILE_SIZE - b.w / 2)));
+    b.ty = Math.max(0, Math.min(MAP_TILES - b.h, Math.round(this.pv.y / TILE_SIZE - b.h / 2)));
     const r = this.cw.previewPlacement(b.type, b.tx, b.ty, b.rot, me, this.you?.res);
     b.ok = !!r.ok && this.alive;
     b.reason = r.ok ? (this.alive ? null : 'not_alive') : r.reason;
@@ -639,6 +733,8 @@ export class Game {
     this.interp.sample(now, this.sampled);
     this.interp.sampleChannel(now, 'z', this.zombies, 2, 3, 6);
     this.interp.sampleChannel(now, 'pr', this.projectiles, 2, 3, 4);
+    this.interp.sampleChannel(now, 'h', this.humanRows, 1, 2, 3);
+    this._updateHumans(dt);
     for (const pr of this.projectiles.values()) if (!pr.seen) { pr.seen = true; if (pr.row[1] <= 1) this._turretShot(pr); } // bullets and flames only
     this._updateEntities(dt);
     this.effects.update(dt);
@@ -688,6 +784,7 @@ export class Game {
     this._fpsT += dt;
     if (this._fpsT >= 0.5) { this.fps = Math.round(this._frames / this._fpsT); this._frames = 0; this._fpsT = 0; this._watchFps(); }
     this.hud.update(this, dt);
+    this._useHint();
   }
 
   /**
@@ -732,6 +829,9 @@ export class Game {
     const sx = this.camera.worldToScreenX(local.x), sy = this.camera.worldToScreenY(local.y);
     this.localAim = this.input.getAim(sx, sy, this.mv, this.localAim);
 
+    // riding: vehicles move faster (the server applies the same multiplier)
+    pred.pos.speedMult = this.you?.veh?.ride ? VEHICLES[this.you.veh.ride].speed : 1;
+    this.cw.autoGates(pred.pos, this.myTeam);
     const k = this.input.keys;
     const wantFire = alive && !this.ended && !this.build && (this.input.mouse.down || this.btn.fire || k.has('Space'));
     const wantUse = alive && !this.ended && (this.btn.use || k.has('KeyE'));
@@ -767,6 +867,41 @@ export class Game {
     return z;
   }
 
+  /** "Use" prompt next to an unsearched crate or a survivor waiting for help. */
+  _useHint() {
+    const me = this.entities.get(this.me);
+    let text = '';
+    if (me && this.alive && !this.build) {
+      const key = this.input.touchMode ? 'Use' : 'E';
+      if (this.humans.some((h) => h.stranded && Math.hypot(h.x - me.x, h.y - me.y) < 90)) text = `${key}: rescue survivor`;
+      else if (this.cw.crateNear(me.x, me.y, RULES.interactRange)) text = `${key}: search crate`;
+    }
+    this.hud.setHint(text);
+  }
+
+  /** Survivors: drawn like players, from their interpolated snapshot rows. */
+  _updateHumans(dt) {
+    const out = this.humans;
+    out.length = 0;
+    for (const [id, h] of this.humanRows) {
+      let ent = this.humanEnts.get(id);
+      if (!ent) {
+        ent = new ClientPlayer({ id: `h${id}`, name: 'Survivor', color: '#8a9aa8', hat: id % 2 ? 'bandana' : 'cap' }, id);
+        ent.human = true;
+        this.humanEnts.set(id, ent);
+      }
+      ent.x = h.x; ent.y = h.y; ent.aim = h.aim;
+      ent.hpPct = h.row[4];
+      ent.stranded = h.row[5] === 0;
+      ent.name = ent.stranded ? 'Survivor — help!' : 'Survivor';
+      ent.state = 0;
+      if (h.row[6]) ent.attacked(false);
+      ent.animate(dt);
+      out.push(ent);
+    }
+    for (const id of this.humanEnts.keys()) if (!this.humanRows.has(id)) this.humanEnts.delete(id);
+  }
+
   _updateEntities(dt) {
     const list = this.drawPlayers;
     list.length = 0;
@@ -782,13 +917,14 @@ export class Game {
         ent.aim = this.localAim;
         const row = latest?.get(id);
         if (row) { ent.hp = row[4]; ent.connected = (row[5] & 1) === 1; ent.state = (row[5] >> 2) & 3; }
-        if (this.you) { ent.state = this.you.st; ent.hp = this.you.hp; ent.maxHp = this.you.maxHp; ent.wi = WEAPON_ORDER.indexOf(this.you.cur); }
+        if (this.you) { ent.state = this.you.st; ent.hp = this.you.hp; ent.maxHp = this.you.maxHp; ent.wi = WEAPON_ORDER.indexOf(this.you.cur); ent.vehicle = this.you.veh?.ride ? VEHICLE_ORDER.indexOf(this.you.veh.ride) + 1 : 0; }
       } else {
         const s = this.sampled.get(id);
         if (!s) continue;
         ent.x = s.x; ent.y = s.y; ent.aim = s.aim; ent.hp = s.hp;
         ent.connected = (s.flags & 1) === 1;
         ent.state = (s.flags >> 2) & 3;
+        ent.vehicle = (s.flags >> 4) & 3;
         const row = latest?.get(id);
         if (row) ent.wi = row[6] ?? 0;
       }

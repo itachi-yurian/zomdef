@@ -6,9 +6,10 @@ import { createRng } from './rng.js';
  * the same set of static objects, so the server only needs to send the seed.
  *
  * Object kinds:
- *   solid circles : tree, rock, iron, nest
- *   solid rects   : house, ruin           (x,y = centre, w,h)
- *   walk-through  : bush (decor), loot    (loot is an interactable, added in the resource phase)
+ *   solid circles : tree, rock, iron, gold, nest
+ *   solid rects   : ruin, hwall           (x,y = centre, w,h)
+ *   walk-through  : house (floor + roof art; its walls are separate `hwall` rects with door gaps),
+ *                   bush (decor), crate   (crates and cupboards you can search for loot)
  *
  * Layout intent:
  *   - Centre of the map is an open, dirt-ringed building area (cooperative base).
@@ -20,15 +21,28 @@ import { createRng } from './rng.js';
 
 export const TERRAIN = { GRASS: 0, DIRT: 1 };
 
-export const OBJECT_RADIUS = { tree: 14, rock: 16, iron: 16, nest: 30, bush: 14, loot: 10 };
-export const OBJECT_SIZE = { house: [96, 96], ruin: [128, 64] };
-export const SOLID_KINDS = new Set(['tree', 'rock', 'iron', 'nest', 'house', 'ruin']);
+export const OBJECT_RADIUS = { tree: 14, rock: 16, iron: 16, gold: 16, nest: 30, bush: 14, crate: 12 };
+export const OBJECT_SIZE = { ruin: [128, 64] };
+/** True when (x, y) is inside a house's walls (houses carry their tile rect). */
+export function insideHouse(h, x, y) {
+  if (!h) return false;
+  const T = TILE_SIZE;
+  return x > h.tx * T && x < (h.tx + h.tw) * T && y > h.ty * T && y < (h.ty + h.th) * T;
+}
+
+export const SOLID_KINDS = new Set(['tree', 'rock', 'iron', 'gold', 'nest', 'ruin', 'hwall']);
+/** Objects you walk over (they never block movement); crates can still be searched. */
+export const DECOR_KINDS = new Set(['bush', 'crate']);
+/** Crate looks: 0 wooden crate (outdoors), 1 cupboard, 2 fridge (indoors). */
+export const CRATE_LOOKS = ['Crate', 'Cupboard', 'Fridge'];
 
 const CENTER = WORLD_SIZE / 2;
+const S = WORLD_SIZE / 2560; // the layout was designed for a 2560 map; distances scale with the map
 const BASE_ZONE_RADIUS = 220; // free area around the map centre
-const SPAWN_RING_RADIUS = 880;
+const SPAWN_RING_RADIUS = Math.round(880 * S);
 const SPAWN_ZONE_RADIUS = 170;
 const EDGE_MARGIN = 48;
+const OUTER = Math.round(1200 * S); // outer edge of the playable band
 
 function rectCircleOverlap(rx, ry, rw, rh, cx, cy, cr) {
   const nx = Math.max(rx - rw / 2, Math.min(cx, rx + rw / 2));
@@ -53,11 +67,11 @@ export function generateMap(seed) {
   const baseZone = { x: CENTER, y: CENTER, radius: BASE_ZONE_RADIUS };
 
   const nests = [];
-  const nestCount = 4;
+  const nestCount = 6;
   const nestPhase = ringPhase + Math.PI / 6 + rng.next() * 0.2; // between spawn zones
   for (let i = 0; i < nestCount; i++) {
     const a = nestPhase + (i * Math.PI * 2) / nestCount + Math.PI / 4;
-    const r = 1050 + rng.next() * 60;
+    const r = 1050 * S + rng.next() * 80;
     nests.push({ x: Math.round(CENTER + Math.cos(a) * r), y: Math.round(CENTER + Math.sin(a) * r) });
   }
 
@@ -149,6 +163,7 @@ export function generateMap(seed) {
     const ext = extent(o);
     if (x < EDGE_MARGIN + ext || y < EDGE_MARGIN + ext || x > WORLD_SIZE - EDGE_MARGIN - ext || y > WORLD_SIZE - EDGE_MARGIN - ext) return null;
     if (inKeepClear(x, y, ext + 12)) return null;
+    for (const h of houses) if (x > h.tx * TILE_SIZE - ext - 10 && x < (h.tx + h.tw) * TILE_SIZE + ext + 10 && y > h.ty * TILE_SIZE - ext - 10 && y < (h.ty + h.th) * TILE_SIZE + ext + 10) return null; // nothing grows inside or on a house
     // Keep roads free of solid obstacles so navigation never gets frustrating.
     if (SOLID_KINDS.has(kind) && nearRoad(x, y, ext + 6)) return null;
     if (overlapsExisting(o, gap)) return null;
@@ -173,11 +188,54 @@ export function generateMap(seed) {
       const a = rng.next() * Math.PI * 2;
       const r = rng.range(minR, maxR);
       const rot = rng.chance(0.5) ? 1 : 0;
-      if (tryPlace(kind, CENTER + Math.cos(a) * r, CENTER + Math.sin(a) * r, gap, { rot, variant: rng.int(0, 2) })) placed++;
+      if (tryPlace(kind, CENTER + Math.cos(a) * r, CENTER + Math.sin(a) * r, gap, { rot, variant: kind === 'crate' ? 0 : rng.int(0, 2) })) placed++;
     }
   };
-  placeBand('house', 14, 420, 1150, 80);
-  placeBand('ruin', 10, 700, 1200, 60);
+  // Houses: tile-aligned so their 1-tile-thick walls line up with the navigation grid. Each has a
+  // door in the front wall (sometimes a side door too) and cupboards / fridges inside.
+  const houses = [];
+  const placeHouse = () => {
+    const W = rng.int(6, 7), H = rng.int(5, 6);
+    const a = rng.next() * Math.PI * 2, r = rng.range(460, OUTER - 60);
+    const tx = Math.floor((CENTER + Math.cos(a) * r) / TILE_SIZE - W / 2), ty = Math.floor((CENTER + Math.sin(a) * r) / TILE_SIZE - H / 2);
+    if (tx < 2 || ty < 2 || tx + W > MAP_TILES - 2 || ty + H > MAP_TILES - 2) return false;
+    const x = (tx + W / 2) * TILE_SIZE, y = (ty + H / 2) * TILE_SIZE, w = W * TILE_SIZE, h = H * TILE_SIZE;
+    const cand = { kind: 'house', x, y, w, h };
+    if (inKeepClear(x, y, extent(cand) + 12) || nearRoad(x, y, extent(cand) + 10) || overlapsExisting(cand, 70)) return false;
+    const house = { id: objects.length, kind: 'house', x, y, w, h, tx, ty, tw: W, th: H, variant: rng.int(0, 2) };
+    objects.push(house);
+    addToGrid(house);
+    const T = TILE_SIZE;
+    const wall = (x0, y0, tw, th) => { // in tiles
+      if (tw <= 0 || th <= 0) return;
+      const o = { id: objects.length, kind: 'hwall', x: (x0 + tw / 2) * T, y: (y0 + th / 2) * T, w: tw * T, h: th * T, house: house.id };
+      objects.push(o);
+    };
+    const door = tx + Math.floor((W - 2) / 2); // 2-tile front door
+    wall(tx, ty, W, 1); // back wall
+    wall(tx, ty + H - 1, door - tx, 1); // front wall, left of the door
+    wall(door + 2, ty + H - 1, tx + W - door - 2, 1); // front wall, right of the door
+    const side = rng.chance(0.5) ? (rng.chance(0.5) ? 'w' : 'e') : null; // optional side door
+    for (const sx of [tx, tx + W - 1]) {
+      const here = (sx === tx ? 'w' : 'e') === side;
+      if (!here) wall(sx, ty + 1, 1, H - 2);
+      else { // gap of 2 tiles in the middle of the side wall (or as much wall as is left)
+        const gap = ty + 1 + Math.floor((H - 2 - 2) / 2);
+        wall(sx, ty + 1, 1, gap - ty - 1);
+        wall(sx, gap + 2, 1, ty + H - 1 - gap - 2);
+      }
+    }
+    house.doors = side ? ['s', side] : ['s'];
+    // furniture to search, along the back wall and in a corner
+    const ix0 = (tx + 1) * T, iy0 = (ty + 1) * T, iw = (W - 2) * T;
+    const spots = [[ix0 + 18, iy0 + 16, 1], [ix0 + iw - 18, iy0 + 16, 2]];
+    if (rng.chance(0.6)) spots.push([ix0 + iw / 2, iy0 + 16, 1]);
+    for (const [cx, cy, look] of spots) objects.push({ id: objects.length, kind: 'crate', x: Math.round(cx), y: Math.round(cy), r: OBJECT_RADIUS.crate, variant: look, house: house.id });
+    houses.push(house);
+    return true;
+  };
+  for (let n = 0, tries = 0; n < 16 && tries < 600; tries++) if (placeHouse()) n++;
+  placeBand('ruin', 12, 700 * S, OUTER, 60);
 
   // Clustered resources: forests, rock fields, iron veins.
   const cluster = (kind, clusters, perCluster, spread, minR, maxR, gap) => {
@@ -192,15 +250,18 @@ export function generateMap(seed) {
       }
     }
   };
-  cluster('tree', 26, 16, 150, 300, 1150, 10);
-  cluster('rock', 16, 7, 90, 300, 1100, 8);
-  cluster('iron', 10, 4, 70, 520, 1150, 10); // rarer, further out
+  // Wood is everywhere, stone is common, steel is out in the wilds and gold is rare and far away.
+  cluster('tree', 44, 16, 150, 300, OUTER, 10);
+  cluster('rock', 22, 7, 90, 330, OUTER, 8);
+  cluster('iron', 12, 3, 70, 700, OUTER, 10);
+  cluster('gold', 6, 2, 40, 1000, OUTER + 40, 14);
   // Scattered singles so open ground isn't barren.
-  for (let i = 0; i < 90; i++) tryPlace('tree', rng.range(0, WORLD_SIZE), rng.range(0, WORLD_SIZE), 24, { variant: rng.int(0, 2) });
-  for (let i = 0; i < 40; i++) tryPlace('rock', rng.range(0, WORLD_SIZE), rng.range(0, WORLD_SIZE), 24, { variant: rng.int(0, 2) });
-  // Decor + loot (walk-through).
-  for (let i = 0; i < 160; i++) tryPlace('bush', rng.range(0, WORLD_SIZE), rng.range(0, WORLD_SIZE), 6, { variant: rng.int(0, 2) });
-  placeBand('loot', 26, 350, 1200, 120);
+  for (let i = 0; i < 170; i++) tryPlace('tree', rng.range(0, WORLD_SIZE), rng.range(0, WORLD_SIZE), 24, { variant: rng.int(0, 2) });
+  for (let i = 0; i < 60; i++) tryPlace('rock', rng.range(0, WORLD_SIZE), rng.range(0, WORLD_SIZE), 24, { variant: rng.int(0, 2) });
+  // Decor (walk-through) and wooden crates to search.
+  for (let i = 0; i < 300; i++) tryPlace('bush', rng.range(0, WORLD_SIZE), rng.range(0, WORLD_SIZE), 6, { variant: rng.int(0, 2) });
+  placeBand('crate', 34, 380, OUTER, 90);
+  for (const o of objects) if (o.kind === 'crate' && o.variant === undefined) o.variant = 0;
 
   return {
     seed: seed >>> 0,
@@ -210,6 +271,7 @@ export function generateMap(seed) {
     baseZone,
     spawnZones,
     nests,
+    houses,
   };
 }
 

@@ -1,7 +1,6 @@
 import { RULES } from '@zd/shared';
 import { GameRules } from './GameRules.js';
 import { PSTATE } from '../Player.js';
-import { ResourcePool } from '../ResourceManager.js';
 import { WaveManager } from '../WaveManager.js';
 
 /**
@@ -18,7 +17,6 @@ export class CompetitiveRules extends GameRules {
     for (const p of room.players.values()) {
       const zone = room.map.spawnZones[i++ % room.map.spawnZones.length];
       this.zones.set(p.id, zone);
-      room.pools.set(p.id, new ResourcePool(room.cfg.startResources));
       room.buildings.addCore(p.id, zone.x, zone.y);
       room.waves.set(p.id, new WaveManager(room, p.id));
     }

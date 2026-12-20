@@ -22,6 +22,10 @@ export const LOOKS = {
   crawler: { looks: 2, fps: 14 },
   shielder: { looks: 2, fps: 5 },
   splitter: { looks: 2, fps: 6 },
+  spitter: { looks: 2, fps: 7 },
+  screamer: { looks: 2, fps: 8 },
+  leaper: { looks: 2, fps: 11 },
+  raider: { looks: 3, fps: 9 },
 };
 
 /** Half the side of a zombie sprite in world units: arms reach well past the body radius. */
@@ -30,7 +34,7 @@ export const zombieHalf = (r) => Math.ceil(r * 1.95 + 5);
 /** Goo colour left behind when a zombie of this type (and boss variant) dies. */
 export function gooColor(type, look) {
   if (type === 'boss') return darker(BOSS_VARIANTS[look]?.tint ?? '#b02a3c', 0.25);
-  return { walker: '#5c9a36', runner: '#8f9a34', brute: '#6a3f8f', exploder: '#e0702a', crawler: '#7f9a3e', shielder: '#5c8a4a', splitter: '#9a4fa0' }[type] ?? '#5c9a36';
+  return { walker: '#5c9a36', runner: '#8f9a34', brute: '#6a3f8f', exploder: '#e0702a', crawler: '#7f9a3e', shielder: '#5c8a4a', splitter: '#9a4fa0', spitter: '#7fd44a', screamer: '#8a9a6a', leaper: '#8a6a34', raider: '#a3272f' }[type] ?? '#5c9a36';
 }
 
 // ---- colour helpers ------------------------------------------------------------------------
@@ -129,8 +133,99 @@ export function paintZombie(g, type, look, frame) {
     case 'crawler': return crawler(g, r, look, frame);
     case 'shielder': return shielder(g, r, look, frame);
     case 'splitter': return splitter(g, r, look, frame);
+    case 'spitter': return spitter(g, r, look, frame);
+    case 'screamer': return screamer(g, r, look, frame);
+    case 'leaper': return leaper(g, r, look, frame);
+    case 'raider': return raider(g, r, look, frame);
     default: return walker(g, r, look, frame);
   }
+}
+
+/** Spitter: hunched, with a bloated acid throat sac and green drool. */
+function spitter(g, r, look, f) {
+  const skin = look ? '#7cc45a' : '#6fb85a', skinD = darker(skin, 0.36), skinL = lighter(skin, 0.3);
+  const rag = look ? '#5a6a7a' : '#6a5a48';
+  const s = STRIDE[f];
+  foot(g, s * r * 0.5, -r * 0.42, r); foot(g, -s * r * 0.5, r * 0.42, r);
+  for (const side of [-1, 1]) {
+    const hx = r * 0.7 + side * s * r * 0.1, hy = side * r * 0.85;
+    limb(g, 0, side * r * 0.6, hx, hy, r * 0.32, skin);
+    ball(g, hx, hy, r * 0.2, r * 0.2, skin, skinD, null, 1.4);
+  }
+  ball(g, -r * 0.15, 0, r * 0.6, r * 0.88, rag, darker(rag, 0.36), lighter(rag, 0.2));
+  const hx = r * 0.25, hr = r * 0.5;
+  ball(g, hx + hr * 0.6, 0, hr * 0.75, hr * 0.9, '#b8f06a', '#5aa83a', '#e8ffb0', 1.8); // acid sac under the chin
+  g.fillStyle = 'rgba(40,90,20,0.45)'; for (const [x, y] of [[0.5, -0.3], [0.75, 0.25], [0.4, 0.35]]) { g.beginPath(); g.arc(hx + hr * x, y * hr, hr * 0.12, 0, TAU); g.fill(); }
+  ball(g, hx, 0, hr, hr, skin, skinD, skinL);
+  g.fillStyle = '#9be84a'; g.strokeStyle = INK; g.lineWidth = 1.2; // drool
+  g.beginPath(); g.ellipse(hx + hr * 1.35, 0, hr * 0.3, hr * 0.16, 0, 0, TAU); g.fill(); g.stroke();
+  eyes(g, hx + hr * 0.55, r * 0.18, r * 0.09, '#d8ff3a');
+}
+
+/** Screamer: thin and pale, mouth stretched wide open, long hair. */
+function screamer(g, r, look, f) {
+  const skin = look ? '#d9d2c4' : '#cfc8b8', skinD = darker(skin, 0.34), skinL = lighter(skin, 0.3);
+  const dress = look ? '#7a3a4a' : '#4a4a6a';
+  const s = STRIDE[f];
+  foot(g, s * r * 0.5, -r * 0.36, r, '#3a3440'); foot(g, -s * r * 0.5, r * 0.36, r, '#3a3440');
+  for (const side of [-1, 1]) { // arms flung back while screaming
+    const hx = -r * 0.5 + side * s * r * 0.1, hy = side * r * 1.15;
+    limb(g, 0, side * r * 0.55, hx, hy, r * 0.26, skin);
+    ball(g, hx, hy, r * 0.18, r * 0.18, skin, skinD, null, 1.3);
+  }
+  ball(g, -r * 0.12, 0, r * 0.52, r * 0.8, dress, darker(dress, 0.36), lighter(dress, 0.2));
+  const hx = r * 0.18, hr = r * 0.54;
+  hair(g, hx, hr * 1.15, look ? '#2a2420' : '#f0ead8');
+  ball(g, hx + hr * 0.08, 0, hr, hr * 0.92, skin, skinD, skinL);
+  g.fillStyle = '#2a0f14'; g.strokeStyle = INK; g.lineWidth = 1.4; // the scream
+  g.beginPath(); g.ellipse(hx + hr * 0.6, 0, hr * 0.38, hr * 0.42, 0, 0, TAU); g.fill(); g.stroke();
+  g.fillStyle = '#ff6a6a'; g.beginPath(); g.ellipse(hx + hr * 0.55, 0, hr * 0.14, hr * 0.18, 0, 0, TAU); g.fill();
+  eyes(g, hx + hr * 0.3, r * 0.32, r * 0.08, '#ffffff');
+}
+
+/** Leaper: crouched on long legs, ready to pounce, with claws out. */
+function leaper(g, r, look, f) {
+  const skin = look ? '#c9773a' : '#b8703a', skinD = darker(skin, 0.36), skinL = lighter(skin, 0.3);
+  const s = STRIDE[f];
+  for (const side of [-1, 1]) { // folded back legs
+    const kx = -r * 0.9 - side * s * r * 0.15, ky = side * r * 0.95;
+    limb(g, -r * 0.3, side * r * 0.45, kx, ky, r * 0.34, skinD, 1.6);
+    foot(g, kx + r * 0.5, ky * 1.05, r, '#3a2a20');
+  }
+  for (const side of [-1, 1]) { // claws forward
+    const hx = r * 1.15 + side * s * r * 0.12, hy = side * r * 0.62;
+    limb(g, r * 0.1, side * r * 0.5, hx, hy, r * 0.28, skin);
+    for (const c of [-1, 0, 1]) spike(g, hx + r * 0.1, hy + c * r * 0.1, hx + r * 0.45, hy + c * r * 0.18, r * 0.05);
+  }
+  ball(g, -r * 0.1, 0, r * 0.72, r * 0.7, skin, skinD, skinL); // hunched back
+  g.strokeStyle = skinD; g.lineWidth = 1.4; g.beginPath(); for (let i = 0; i < 4; i++) { const x = -r * 0.55 + i * r * 0.28; g.moveTo(x, -r * 0.18); g.lineTo(x + r * 0.08, r * 0.18); } g.stroke(); // spine
+  const hx = r * 0.58, hr = r * 0.44;
+  ball(g, hx, 0, hr, hr * 0.85, skin, skinD, skinL);
+  eyes(g, hx + hr * 0.5, r * 0.16, r * 0.09, '#ffd34d');
+}
+
+/** Raider: a hostile human in a bandana and vest, holding a rifle. Not a zombie! */
+const RAIDER_VESTS = ['#5a4a3a', '#3a4a3a', '#4a3a4a'];
+function raider(g, r, look, f) {
+  const skin = ['#e8b68a', '#c98f5f', '#a8714a'][look % 3], skinD = darker(skin, 0.3), skinL = lighter(skin, 0.3);
+  const vest = RAIDER_VESTS[look % 3], vestD = darker(vest, 0.38), vestL = lighter(vest, 0.25);
+  const s = STRIDE[f];
+  foot(g, s * r * 0.5, -r * 0.4, r, '#2a2a30'); foot(g, -s * r * 0.5, r * 0.4, r, '#2a2a30');
+  // rifle held forward in both hands
+  g.fillStyle = '#2b2b30'; g.strokeStyle = INK; g.lineWidth = 1.6;
+  g.beginPath(); g.roundRect(r * 0.3, -r * 0.2, r * 1.5, r * 0.32, 2); g.fill(); g.stroke();
+  g.fillStyle = '#6a4a2a'; g.beginPath(); g.roundRect(r * 0.05, -r * 0.24, r * 0.5, r * 0.4, 2); g.fill(); g.stroke(); // stock
+  limb(g, 0, -r * 0.6, r * 0.9, -r * 0.12, r * 0.3, vest, 1.6);
+  limb(g, 0, r * 0.6, r * 0.5, r * 0.05, r * 0.3, vest, 1.6);
+  ball(g, r * 0.9, -r * 0.1, r * 0.18, r * 0.18, skin, skinD, null, 1.3);
+  ball(g, r * 0.5, r * 0.05, r * 0.18, r * 0.18, skin, skinD, null, 1.3);
+  ball(g, -r * 0.12, 0, r * 0.58, r * 0.9, vest, vestD, vestL);
+  g.strokeStyle = '#c9a050'; g.lineWidth = 1.6; g.beginPath(); g.moveTo(-r * 0.5, -r * 0.7); g.lineTo(r * 0.2, r * 0.7); g.stroke(); // ammo belt
+  const hx = r * 0.06, hr = r * 0.55;
+  ball(g, hx, 0, hr, hr, skin, skinD, skinL);
+  ball(g, hx - hr * 0.1, 0, hr * 0.95, hr * 0.98, '#c0392b', '#7a1f1a', '#e06050', 1.8); // red bandana over the head
+  g.fillStyle = '#c0392b'; g.strokeStyle = INK; g.lineWidth = 1.2; g.beginPath(); g.moveTo(hx - hr * 0.9, -hr * 0.2); g.lineTo(hx - hr * 1.5, -hr * 0.45); g.lineTo(hx - hr * 1.4, hr * 0.05); g.closePath(); g.fill(); g.stroke(); // knot tails
+  g.fillStyle = INK; g.beginPath(); g.arc(hx + hr * 0.62, -r * 0.16, r * 0.07, 0, TAU); g.arc(hx + hr * 0.62, r * 0.16, r * 0.07, 0, TAU); g.fill(); // human eyes
 }
 
 /** Crawler: a legless torso dragging itself along on its arms, low and fast. */
@@ -409,6 +504,9 @@ const WEAPON_GEOM = { // gun length and where it starts, in player space (+x = f
   sniper_rifle: { len: 35, x0: 0 },
   crossbow: { len: 22, x0: 2 },
   grenade: { len: 4, x0: 9 },
+  smg: { len: 17, x0: 5 },
+  flamethrower: { len: 28, x0: 0 },
+  rocket_launcher: { len: 34, x0: -6 },
 };
 /** Weapon skins (unlockable): colours for the metal, wood/handle and blade parts. */
 const WSKINS = {
@@ -502,6 +600,22 @@ function gunPose(g, id, kick, body, skin, skinD, flash, ws) {
     }
   } else if (id === 'pistol') {
     g.fillStyle = metal; g.beginPath(); g.roundRect(x0, -2.2, len, 4.4, 1.6); g.fill(); g.stroke();
+  } else if (id === 'smg') {
+    const y = 1.4;
+    g.fillStyle = metal; g.beginPath(); g.roundRect(x0, y - 2.6, len * 0.7, 5.2, 1.6); g.fill(); g.stroke();
+    g.beginPath(); g.roundRect(x0 + len * 0.65, y - 1.3, len * 0.35, 2.6, 1); g.fill(); g.stroke();
+    g.beginPath(); g.roundRect(x0 + len * 0.3, y + 1.8, 3, 7, 1); g.fill(); g.stroke(); // long magazine
+  } else if (id === 'flamethrower') {
+    const y = 1.6;
+    g.fillStyle = flash ? '#ffffff' : '#c0392b'; g.beginPath(); g.roundRect(x0 - 2, y - 4.2, len * 0.42, 8.4, 3); g.fill(); g.stroke(); // fuel tank
+    g.fillStyle = metal; g.beginPath(); g.roundRect(x0 + len * 0.38, y - 1.8, len * 0.62, 3.6, 1.4); g.fill(); g.stroke(); // nozzle
+    g.fillStyle = flash ? '#ffffff' : '#ffb03a'; g.beginPath(); g.arc(x0 + len + 1, y, 1.8, 0, TAU); g.fill(); // pilot light
+  } else if (id === 'rocket_launcher') {
+    const y = 1.2;
+    g.fillStyle = flash ? '#ffffff' : ws?.metal ?? '#4e6a3a'; g.beginPath(); g.roundRect(x0, y - 3.6, len, 7.2, 3); g.fill(); g.stroke(); // tube
+    g.fillStyle = metal; g.beginPath(); g.roundRect(x0 + len * 0.4, y + 3, 3.2, 5, 1); g.fill(); g.stroke(); // grip
+    g.fillStyle = flash ? '#ffffff' : '#2b3340'; g.beginPath(); g.ellipse(x0 + len, y, 1.6, 3.4, 0, 0, TAU); g.fill();
+    if (kick < 1) { g.fillStyle = flash ? '#ffffff' : '#d23b2e'; g.beginPath(); g.moveTo(x0 + len + 6, y); g.lineTo(x0 + len, y - 3); g.lineTo(x0 + len, y + 3); g.closePath(); g.fill(); g.stroke(); } // loaded rocket
   } else {
     const y = 1.6;
     g.fillStyle = id === 'assault_rifle' ? metal : wood; // stock
@@ -530,6 +644,9 @@ function meleePose(g, id, swing, body, skin, skinD, flash, ws) {
   if (id === 'bat') {
     g.fillStyle = flash ? '#ffffff' : ws?.wood ?? '#c89a5a';
     g.beginPath(); g.moveTo(-6, -1.6); g.lineTo(20, -3.2); g.quadraticCurveTo(23, 0, 20, 3.2); g.lineTo(-6, 1.6); g.closePath(); g.fill(); g.stroke();
+  } else if (id === 'machete') {
+    g.fillStyle = handle; g.beginPath(); g.roundRect(-6, -1.6, 9, 3.2, 1.2); g.fill(); g.stroke();
+    g.fillStyle = blade; g.beginPath(); g.moveTo(3, -2); g.lineTo(22, -3.6); g.quadraticCurveTo(26, -1, 22, 2.6); g.lineTo(3, 2); g.closePath(); g.fill(); g.stroke();
   } else if (id === 'crowbar') {
     g.fillStyle = handle; g.beginPath(); g.roundRect(-6, -1.5, 25, 3, 1.4); g.fill(); g.stroke();
     g.beginPath(); g.moveTo(19, -1.5); g.quadraticCurveTo(24, -2, 23, -6); g.lineTo(21, -6); g.quadraticCurveTo(21.5, -3, 19, 1.5); g.closePath(); g.fill(); g.stroke();
@@ -640,4 +757,32 @@ function hairdo(g, p, hx, pal) {
     g.closePath(); g.fill(); g.stroke();
   }
   g.beginPath(); g.arc(hx, 0, HEAD, 0, TAU); g.lineWidth = 2; g.strokeStyle = INK; g.stroke();
+}
+
+// ---- vehicles (drawn under the rider, in the rider's space: +x = facing) -------------------------
+/** kind: 1 motorcycle, 2 car (VEHICLE_ORDER index + 1). */
+export function drawVehicle(g, kind, flash, moving, time) {
+  g.lineJoin = 'round';
+  const wob = moving ? Math.sin(time * 40) * 0.4 : 0;
+  if (kind === 1) {
+    g.fillStyle = 'rgba(0,0,0,0.25)'; g.beginPath(); g.ellipse(2, 3, 24, 9, 0, 0, TAU); g.fill();
+    for (const x of [-15, 17]) ballLive(g, x, wob, 6.5, 4, '#2b2b30', '#18181c', '#55555c', 1.8); // wheels
+    g.fillStyle = flash ? '#ffffff' : '#d23b2e'; g.strokeStyle = INK; g.lineWidth = 2;
+    g.beginPath(); g.roundRect(-12, -5, 26, 10, 4); g.fill(); g.stroke(); // body
+    g.fillStyle = flash ? '#ffffff' : '#2b3340'; g.beginPath(); g.roundRect(-10, -3.5, 12, 7, 3); g.fill(); g.stroke(); // seat
+    g.strokeStyle = INK; g.lineWidth = 2.6; g.beginPath(); g.moveTo(14, -9); g.lineTo(14, 9); g.stroke(); // handlebar
+    g.strokeStyle = '#c9d2dc'; g.lineWidth = 1.4; g.beginPath(); g.moveTo(14, -9); g.lineTo(14, 9); g.stroke();
+    g.fillStyle = '#ffe9a0'; g.beginPath(); g.arc(20, 0, 2.2, 0, TAU); g.fill(); // headlight
+    return;
+  }
+  g.fillStyle = 'rgba(0,0,0,0.25)'; g.beginPath(); g.roundRect(-24, -15, 54, 34, 8); g.fill();
+  for (const [x, y] of [[-14, -15], [-14, 15], [16, -15], [16, 15]]) ballLive(g, x, y + wob * 0.5, 6, 3.4, '#2b2b30', '#18181c', null, 1.6);
+  g.fillStyle = flash ? '#ffffff' : '#3e7fd1'; g.strokeStyle = INK; g.lineWidth = 2.4;
+  g.beginPath(); g.roundRect(-26, -15, 54, 30, 8); g.fill(); g.stroke(); // body
+  g.fillStyle = flash ? '#ffffff' : '#2f63a8'; g.beginPath(); g.roundRect(12, -13, 14, 26, 5); g.fill(); // hood
+  g.fillStyle = flash ? '#ffffff' : 'rgba(170,220,255,0.85)'; g.strokeStyle = INK; g.lineWidth = 1.6;
+  g.beginPath(); g.roundRect(4, -11, 7, 22, 3); g.fill(); g.stroke(); // windscreen
+  g.beginPath(); g.roundRect(-22, -10, 5, 20, 2); g.fill(); g.stroke(); // rear window
+  g.fillStyle = '#ffe9a0'; for (const y of [-9, 9]) { g.beginPath(); g.arc(27, y, 2.3, 0, TAU); g.fill(); }
+  g.fillStyle = '#ff5a5f'; for (const y of [-10, 10]) { g.beginPath(); g.arc(-26, y, 1.8, 0, TAU); g.fill(); }
 }

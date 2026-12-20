@@ -1,7 +1,7 @@
 import { RES } from '@zd/shared';
 
-export const RES_ICON = { wood: '🪵', stone: '🪨', iron: '⛓️', gold: '🪙' };
-export const RES_NAME = { wood: 'Wood', stone: 'Stone', iron: 'Iron', gold: 'Gold' };
+export const RES_ICON = { wood: '🪵', stone: '🪨', iron: '🔩', gold: '🪙' };
+export const RES_NAME = { wood: 'Wood', stone: 'Stone', iron: 'Steel', gold: 'Gold' };
 
 /** "🪵8 🪨10" — only non-zero entries. */
 export function costText(cost) {

@@ -32,5 +32,6 @@ export const SOCKET_RATE_RULES = {
   'lobby:list': { rate: 2, burst: 4 },
   'game:action': { rate: 14, burst: 24 }, // build/upgrade/weapon swaps; a human cannot exceed this
   'game:chat': { rate: 1, burst: 3 },
+  'game:say': { rate: 0.5, burst: 2 },
   default: { rate: 5, burst: 10 },
 };

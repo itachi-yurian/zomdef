@@ -11,13 +11,17 @@ describe('map generator', () => {
   it('differs between seeds', () => {
     expect(mapChecksum(generateMap(1))).not.toBe(mapChecksum(generateMap(2)));
   });
-  it('is 80x80 tiles / 2560 units and has every required object kind', () => {
+  it('is a big map with every required object kind, houses and no free chests', () => {
     const m = generateMap(7);
-    expect(m.size).toBe(2560);
+    expect(m.size).toBe(WORLD_SIZE);
+    expect(WORLD_SIZE).toBeGreaterThan(3000);
     expect(m.tiles.length).toBe(MAP_TILES * MAP_TILES);
     const kinds = new Set(m.objects.map((o) => o.kind));
-    for (const k of ['tree', 'rock', 'iron', 'house', 'ruin', 'bush', 'loot', 'nest']) expect(kinds.has(k), k).toBe(true);
+    for (const k of ['tree', 'rock', 'iron', 'gold', 'house', 'hwall', 'crate', 'ruin', 'bush', 'nest']) expect(kinds.has(k), k).toBe(true);
     expect(m.tiles.some((t) => t === TERRAIN.DIRT)).toBe(true);
+    expect(kinds.has('loot')).toBe(false);
+    expect(m.houses.length).toBeGreaterThan(5);
+    for (const h of m.houses) expect(m.objects.some((o) => o.kind === 'crate' && o.house === h.id), `house ${h.id} has loot`).toBe(true);
   });
   it('keeps base and spawn zones free of solid obstacles', () => {
     for (const seed of [1, 99, 2024]) {

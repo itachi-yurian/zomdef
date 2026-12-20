@@ -65,6 +65,7 @@ export class BuildingSystem {
   place(p, { type, tx, ty, rot = 0 }) {
     const room = this.room;
     if (!p.alive) return fail('not_alive');
+    if (p.riding) return fail('riding');
     const def = BUILDINGS[type];
     if (!def || def.unbuildable) return fail('unknown_building');
     const res = checkPlacement({ type, tx, ty, rot }, {
@@ -159,11 +160,25 @@ export class BuildingSystem {
     return { ok: true };
   }
 
-  toggleGate(p, id) {
-    const [b, err] = this._manage(p, id);
-    if (err) return err;
-    if (!BUILDINGS[b.type].gate) return fail('not_a_gate');
-    return this.setGate(b, !b.open);
+  /**
+   * Doors open by themselves while a friendly player stands right in front of (or in) the doorway,
+   * and close again once nobody is there. The zone is deliberately small: you have to walk up to it.
+   */
+  _autoGates() {
+    const room = this.room;
+    for (const b of this.list.values()) {
+      if (!BUILDINGS[b.type].gate) continue;
+      const horiz = b.w >= b.h;
+      const hw = (b.w * TILE_SIZE) / 2, hh = (b.h * TILE_SIZE) / 2;
+      const along = horiz ? hw : hh, across = (horiz ? hh : hw) + 20; // in line with the door, up to 20 units in front/behind
+      let want = false;
+      for (const q of room.players.values()) {
+        if (!q.alive || q.team !== b.team) continue;
+        const da = Math.abs(horiz ? q.x - b.x : q.y - b.y), dc = Math.abs(horiz ? q.y - b.y : q.x - b.x);
+        if (da <= along - 4 && dc <= across) { want = true; break; }
+      }
+      if (want !== b.open) this.setGate(b, want); // closing waits while anyone is still in the doorway
+    }
   }
   setGate(b, open) {
     if (open === b.open) return { ok: true };
@@ -223,6 +238,7 @@ export class BuildingSystem {
   // ---- active buildings -----------------------------------------------------
   update(dt) {
     const room = this.room;
+    if (room.tick_n % 2 === 0) this._autoGates();
     for (const b of this.list.values()) {
       const def = BUILDINGS[b.type];
       if (def.turret) this._turret(b, def, dt);
@@ -231,8 +247,9 @@ export class BuildingSystem {
         b.acc += dt;
         if (b.acc >= def.generator.every) {
           b.acc -= def.generator.every;
-          const pool = room.pools.get(b.team);
-          if (pool) { pool.add('gold', def.generator.gold[b.level - 1]); room.fx('gold', b.x, b.y, { n: def.generator.gold[b.level - 1] }); }
+          // gold goes into the bag of whoever built it (if they're still in the match)
+          const owner = room.players.get(b.ownerId);
+          if (owner) { const n = room.resources.give(owner, 'gold', def.generator.gold[b.level - 1]); if (n) room.fx('gold', b.x, b.y, { n }); }
         }
       } else if (def.repairer) {
         b.acc += dt;

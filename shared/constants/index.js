@@ -2,8 +2,8 @@
 // for both sides, which is exactly what we want (single source of truth).
 
 export const TILE_SIZE = 32;
-export const MAP_TILES = 80;
-export const WORLD_SIZE = TILE_SIZE * MAP_TILES; // 2560
+export const MAP_TILES = 112;
+export const WORLD_SIZE = TILE_SIZE * MAP_TILES; // 3584
 
 export const TICK_RATE = 20; // server simulation ticks per second
 export const TICK_MS = 1000 / TICK_RATE;

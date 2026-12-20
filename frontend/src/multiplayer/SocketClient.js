@@ -89,7 +89,7 @@ export class SocketClient {
         this._setStatus(reason === 'io server disconnect' || reason === 'io client disconnect' ? 'offline' : 'reconnecting');
       });
       socket.io.on('reconnect_attempt', () => this._setStatus('reconnecting'));
-      for (const ev of ['room:state', 'room:left', 'match:init', 'match:snapshot', 'match:events', 'match:you', 'match:end', 'match:rewards', 'match:playerLeft', 'session:replaced', 'progress']) {
+      for (const ev of ['room:state', 'room:left', 'match:init', 'match:snapshot', 'match:events', 'match:you', 'match:end', 'match:rewards', 'match:playerLeft', 'match:searched', 'match:notice', 'session:replaced', 'progress']) {
         socket.on(ev, (p) => this._emit(ev, p));
       }
       clearInterval(this._pingTimer);

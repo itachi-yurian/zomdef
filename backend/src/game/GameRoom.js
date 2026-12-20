@@ -1,15 +1,16 @@
 import {
   generateMap, mapChecksum, CollisionWorld, stepPlayer, TICK_DT, PLAYER_COLORS, GAME_MODES, WORLD_SIZE, SOLID_KINDS, RULES,
   ZOMBIES, WEAPONS, AMMO, createRng, BUILDINGS, canAfford, MODE_RULES, PLAYER, PERKS, rollPerkOffer, QUICK_CHAT, QUICK_CHAT_COOLDOWN,
-  sanitizeLook,
+  sanitizeLook, DECOR_KINDS, BAG, bagSlots, VEHICLES, VEHICLE_ABSORB, VEHICLE_REGEN, filterChat, RES_NAMES,
 } from '@zd/shared';
 import { GamePlayer, PSTATE } from './Player.js';
 import { GameLoop } from './GameLoop.js';
 import { SpatialHash } from './SpatialHash.js';
 import { Combat } from './Combat.js';
 import { BuildingSystem } from './BuildingSystem.js';
-import { ResourceManager } from './ResourceManager.js';
+import { ResourceManager, ResourcePool } from './ResourceManager.js';
 import { ZombieSystem } from './ZombieSystem.js';
+import { Survivors } from './Survivors.js';
 import { CoopRules } from './rules/CoopRules.js';
 import { CompetitiveRules } from './rules/CompetitiveRules.js';
 
@@ -17,7 +18,8 @@ const BUDGET_CAP = 3; // ticks of movement a player may "bank" to ride out netwo
 const MAX_PER_TICK = 3;
 const VIEW_RADIUS = 950; // interest management: entities further than this are not sent
 const MAX_FX = 80;
-const PROJ_KIND = { bullet: 0, flame: 1, spit: 2, bolt: 3, grenade: 4 };
+const PROJ_KIND = { bullet: 0, flame: 1, spit: 2, bolt: 3, grenade: 4, rocket: 5 };
+const SAY_COOLDOWN = 2.5; // seconds between typed messages
 const fail = (error) => ({ ok: false, error });
 
 /**
@@ -29,7 +31,7 @@ const fail = (error) => ({ ok: false, error });
  * Mode specific behaviour lives in `rules` (CoopRules / CompetitiveRules).
  */
 export class GameRoom {
-  constructor({ code, mode, seed, members, emit, emitTo = () => {}, tickRate = 20, config = {}, onEnd = null }) {
+  constructor({ code, mode, seed, members, emit, emitTo = () => {}, tickRate = 20, config = {}, onEnd = null, onLeave = null }) {
     this.code = code;
     this.mode = mode;
     this.seed = seed >>> 0;
@@ -37,6 +39,7 @@ export class GameRoom {
     this.emitTo = emitTo;
     this.tickRate = tickRate;
     this.onEnd = onEnd;
+    this.onLeave = onLeave; // (resultsForOnePlayer) when someone leaves before the end: their progress is saved
     this.cfg = { ...RULES, ...config };
     this.rng = createRng(this.seed ^ 0x9e3779b9).next;
     this.tick_n = 0;
@@ -53,7 +56,7 @@ export class GameRoom {
     this.solid = this._staticWorld();
     this.move = this._staticWorld();
     this.decor = new CollisionWorld(this.map.size);
-    for (const o of this.map.objects) if (o.kind === 'bush' || o.kind === 'loot') this.decor.add({ ...o });
+    for (const o of this.map.objects) if (DECOR_KINDS.has(o.kind)) this.decor.add({ ...o });
 
     this.players = new Map();
     this.departed = [];
@@ -71,6 +74,7 @@ export class GameRoom {
     this.combat = new Combat(this);
     this.resources = new ResourceManager(this);
     this.zsys = new ZombieSystem(this);
+    this.survivors = new Survivors(this);
     this.rules = mode === GAME_MODES.COMPETITIVE ? new CompetitiveRules(this) : new CoopRules(this);
 
     members.forEach((m, i) => this._addPlayer(m, i));
@@ -93,7 +97,8 @@ export class GameRoom {
 
   nextId() { return this._id++; }
   teamOf(p) { return this.rules.teamOf(p); }
-  poolOf(p) { return this.pools.get(p.team); }
+  /** Everyone has their own bag, in every mode. */
+  poolOf(p) { return this.pools.get(p.id); }
 
   /** A player's equipped colour cosmetic (validated hex, unique in the match) or the default palette. */
   _colorFor(m, index) {
@@ -105,8 +110,9 @@ export class GameRoom {
   _addPlayer(m, index) {
     const team = this.mode === GAME_MODES.COMPETITIVE ? m.id : 'coop';
     const look = sanitizeLook(m.look, 99); // already checked against the player's level by the lobby
-    const p = new GamePlayer({ id: m.id, name: m.name, color: this._colorFor(m, index), x: 0, y: 0, team, accountId: m.accountId ?? null, look });
+    const p = new GamePlayer({ id: m.id, name: m.name, color: this._colorFor(m, index), x: 0, y: 0, team, accountId: m.accountId ?? null, look, lv: Math.max(1, m.lv | 0) });
     this.players.set(p.id, p);
+    this.pools.set(p.id, new ResourcePool(this.cfg.startResources, bagSlots(1)));
     return p;
   }
 
@@ -133,14 +139,44 @@ export class GameRoom {
     return true;
   }
 
+  /** Bag sizes: own bag level + Pack Rat perks + one slot per Storage level the team owns. Never takes anything away. */
+  /** True when nothing solid (map obstacles, walls of houses, live resource nodes) is between the two points. */
+  lineClear(x0, y0, x1, y1) {
+    const d = Math.hypot(x1 - x0, y1 - y0), n = Math.ceil(d / 14);
+    for (let i = 1; i < n; i++) { const t = i / n; if (this.solid.circleBlocked(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, 2)) return false; }
+    return true;
+  }
+
   recomputeCaps() {
-    for (const [team, pool] of this.pools) {
-      let lv = 0;
-      for (const b of this.buildings.list.values()) if (b.team === team && b.type === 'storage') lv += b.level;
-      pool.cap = this.cfg.baseResourceCap + this.cfg.storageCapPerLevel * lv;
-      for (const r of ['wood', 'stone', 'iron']) pool.res[r] = Math.min(pool.res[r], pool.cap);
-      pool.dirty = true;
+    const storage = new Map();
+    for (const b of this.buildings.list.values()) if (b.type === 'storage') storage.set(b.team, (storage.get(b.team) ?? 0) + b.level);
+    for (const p of [...this.players.values()]) {
+      const pool = this.poolOf(p);
+      if (!pool) continue;
+      const slots = bagSlots(p.bagLv, storage.get(p.team) ?? 0) + (p.mods.slots ?? 0);
+      if (slots !== pool.slots) { pool.slots = slots; pool.dirty = true; }
     }
+  }
+
+  /** The bag couldn't take everything: tell that player (at most every few seconds per resource). */
+  bagFull(p, res) {
+    const key = `full:${res}`;
+    if ((p[key] ?? -Infinity) > this.time) return;
+    p[key] = this.time + 4;
+    this.emitTo(p.id, 'match:notice', { k: 'bag_full', res: RES_NAMES[res] });
+  }
+
+  upgradeBag(p) {
+    const cost = BAG.upgrade[p.bagLv - 1];
+    if (!cost) return fail('max_level');
+    const pool = this.poolOf(p);
+    if (!pool.can(cost)) return fail('cannot_afford');
+    pool.spend(cost);
+    p.bagLv++;
+    this.recomputeCaps();
+    p.dirty = true;
+    this.fx('upgrade', p.x, p.y, {});
+    return { ok: true, lv: p.bagLv };
   }
 
   addXp(p, n) {
@@ -162,16 +198,16 @@ export class GameRoom {
     if (z.dead) return;
     const T = ZOMBIES[z.type];
     z.dead = true;
-    const gold = Math.round(T.gold * (1 + (z.dmgMult - 1) * 0.5));
-    const rewardTeam = src?.team ?? z.team;
-    this.pools.get(rewardTeam)?.add('gold', gold);
+    const gold = T.gold * (1 + (z.dmgMult - 1) * 0.3); // an average: paid out in whole coins as it adds up
     if (src && src.state !== PSTATE.ELIMINATED) {
+      this.resources.give(src, 'gold', gold * (src.mods.yield ?? 1));
+      if (src.alive && src.mods.vampire > 0 && src.health < src.maxHealth) { src.health = Math.min(src.maxHealth, src.health + src.mods.vampire); src.dirty = true; }
       src.kills++;
       this.addXp(src, Math.round(T.xp * (1 + (z.dmgMult - 1) * 0.5)));
       if (z.type === 'boss') src.bossKills++;
       if (this.rng() < src.mods.ammoDrop) this._dropAmmo(src);
     }
-    this.fx('zdie', z.x, z.y, { t: T.id, z: z.id, g: gold });
+    this.fx('zdie', z.x, z.y, { t: T.id, z: z.id });
     this.removeZombie(z, true);
     this.event({ k: 'zx', id: z.id });
     if (T.split) this._split(z, T.split);
@@ -210,12 +246,72 @@ export class GameRoom {
   choosePerk(p, id) {
     if (!p.perkOffer || !p.perkOffer.includes(id) || !PERKS[id]) return fail('not_offered');
     p.addPerk(id);
+    if (id === 'packrat') this.recomputeCaps();
     p.perkPending = Math.max(0, p.perkPending - 1);
     p.perkOffer = p.perkPending > 0 ? rollPerkOffer(p.perks, this.rng) : null;
     if (p.perkOffer && !p.perkOffer.length) { p.perkOffer = null; p.perkPending = 0; }
     p.dirty = true;
     this.fx('perk', p.x, p.y, { p: p.id });
     return { ok: true };
+  }
+
+  // ---- vehicles ---------------------------------------------------------------------------
+  vehicleAction(p, { what, item }) {
+    if (what === 'buy') {
+      const v = VEHICLES[item];
+      if (!v) return fail('not_for_sale');
+      if (item in p.vehicles) return fail('already_owned');
+      if (!this.craftingNear(p)) return fail('need_crafting_station');
+      const pool = this.poolOf(p);
+      if (!pool.can(v.cost)) return fail('cannot_afford');
+      pool.spend(v.cost);
+      p.vehicles[item] = v.hp;
+      p.dirty = true;
+      this.fx('build', p.x, p.y, {});
+      return { ok: true };
+    }
+    // ride: get on the given vehicle (or the best one you own), or off if riding
+    if (!p.alive) return fail('not_alive');
+    if (p.riding) { p.ride(null); this.fx('vehicle', p.x, p.y, { p: p.id, on: 0 }); return { ok: true, riding: null }; }
+    const id = item && item in p.vehicles ? item : Object.keys(p.vehicles).sort((a, b) => VEHICLES[b].hp - VEHICLES[a].hp)[0];
+    if (!id) return fail('no_vehicle');
+    if (p.vehicles[id] < VEHICLES[id].hp * 0.15) return fail('vehicle_broken');
+    p.ride(id);
+    p.reloadLeft = 0;
+    this.fx('vehicle', p.x, p.y, { p: p.id, on: 1 });
+    return { ok: true, riding: id };
+  }
+
+  /** While riding: run over zombies (damage scales with how fast you're going); parked vehicles slowly repair. */
+  _vehicleTick(p, dt) {
+    for (const id of Object.keys(p.vehicles)) {
+      if (id !== p.riding && p.vehicles[id] < VEHICLES[id].hp) {
+        const before = Math.floor(p.vehicles[id]);
+        p.vehicles[id] = Math.min(VEHICLES[id].hp, p.vehicles[id] + VEHICLE_REGEN * dt);
+        if (Math.floor(p.vehicles[id]) !== before && Math.floor(p.vehicles[id]) % 10 === 0) p.dirty = true;
+      }
+    }
+    if (!p.riding || !p.moving || !p.alive) return;
+    const V = VEHICLES[p.riding];
+    this.zhash.forEachNear(p.x, p.y, 40, (z) => {
+      if (z.dead || Math.hypot(z.x - p.x, z.y - p.y) > z.radius + PLAYER.radius + 4) return;
+      if ((p.ramCd.get(z.id) ?? 0) > this.time) return;
+      p.ramCd.set(z.id, this.time + 0.6);
+      this.combat.damageZombie(z, V.ram * p.dmgMult, p.id);
+      this.fx('ram', z.x, z.y, { z: z.id });
+    });
+    if (this.tick_n % 100 === 0) for (const [k, t] of p.ramCd) if (t < this.time) p.ramCd.delete(k);
+  }
+
+  /** Damage meant for a rider: the vehicle takes most of it; at 0 it breaks and throws them off. Returns what reaches the rider. */
+  absorbForVehicle(p, amount) {
+    if (!p.riding) return amount;
+    const id = p.riding;
+    const taken = amount * VEHICLE_ABSORB;
+    p.vehicles[id] = Math.max(0, p.vehicles[id] - taken);
+    p.dirty = true;
+    if (p.vehicles[id] <= 0) { p.ride(null); this.fx('bdie', p.x, p.y, { w: 1 }); this.emitTo(p.id, 'match:notice', { k: 'vehicle_broken' }); }
+    return amount - taken;
   }
 
   // ---- quick chat ------------------------------------------------------------------------
@@ -227,6 +323,18 @@ export class GameRoom {
     p.chatAt = this.time;
     // Everyone in the match sees it (a canned phrase gives nothing away, even in competitive).
     this.event({ k: 'chat', p: p.id, i });
+    return { ok: true };
+  }
+
+  /** Typed chat: filtered here, seen by everyone in the match. */
+  say(playerId, text) {
+    const p = this.players.get(playerId);
+    if (!p || this.over) return fail('not_in_match');
+    if (this.time - p.sayAt < SAY_COOLDOWN) return fail('too_fast');
+    const clean = filterChat(text);
+    if (!clean) return fail('invalid_request');
+    p.sayAt = this.time;
+    this.event({ k: 'say', p: p.id, text: clean });
     return { ok: true };
   }
 
@@ -247,9 +355,16 @@ export class GameRoom {
     const p = this.players.get(playerId);
     if (!p) return;
     this.rules.onPlayerRemoved(p);
+    // Leaving early still counts: their stats and xp are saved now, and not again at the end.
+    if (!this.over && !p.saved) {
+      p.saved = true;
+      const results = this._resultsFor([p], 'left', null);
+      try { this.onLeave?.(results); } catch (e) { console.error('[game] onLeave failed', e); }
+    }
     this.departed.push(p);
     this.players.delete(playerId);
     this.emit('match:playerLeft', { id: playerId });
+    if (!this.over) this.rules.checkAllDown?.();
   }
 
   craftingNear(p) {
@@ -268,9 +383,12 @@ export class GameRoom {
       case 'upgrade': return this.buildings.upgrade(p, a.id);
       case 'repair': return this.buildings.repair(p, a.id);
       case 'demolish': return this.buildings.demolish(p, a.id);
-      case 'gate': return this.buildings.toggleGate(p, a.id);
+      case 'gate': return fail('doors_are_automatic');
+      case 'bag': return this.upgradeBag(p);
+      case 'vehicle': return this.vehicleAction(p, a);
       case 'weapon': {
         if (!p.alive || !p.weapons.has(a.w)) return fail('not_owned');
+        if (p.riding) p.ride(null);
         if (p.cur !== a.w) { p.cur = a.w; p.reloadLeft = 0; p.attackCd = Math.max(p.attackCd, 0.2); p.dirty = true; }
         return { ok: true };
       }
@@ -318,11 +436,12 @@ export class GameRoom {
       tickRate: this.tickRate,
       worldSize: WORLD_SIZE,
       you: forPlayerId,
-      players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, color: p.color, team: p.team, hat: p.hat, skin: p.skin })),
+      players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, color: p.color, team: p.team, hat: p.hat, skin: p.skin, lv: p.lv })),
       tick: this.tick_n,
       buildings: this.buildings.netList(),
       ...this.resources.snapshotState(),
-      youState: me ? me.toYou(this.poolOf(me), this.poolOf(me)?.cap ?? 0) : null,
+      searched: me ? this.resources.searchedBy(me) : [],
+      youState: me ? me.toYou(this.poolOf(me), this.poolOf(me)?.slots ?? 0) : null,
       over: this.over,
     };
   }
@@ -343,6 +462,7 @@ export class GameRoom {
     if (this.over) return;
     for (const w of this.waves.values()) w.update(TICK_DT);
     this.zsys.update(TICK_DT);
+    this.survivors.update(TICK_DT);
     this.buildings.update(TICK_DT);
     this.combat.update(TICK_DT);
     this.resources.update();
@@ -375,7 +495,9 @@ export class GameRoom {
       p.health = Math.min(p.maxHealth, p.health + p.mods.regen * TICK_DT);
       if (Math.round(p.health) !== before) p.dirty = true;
     }
-    this.combat.updatePlayer(p, TICK_DT);
+    this._vehicleTick(p, TICK_DT);
+    if (!p.riding) this.combat.updatePlayer(p, TICK_DT);
+    else p.attackCd = Math.max(0, p.attackCd - TICK_DT);
     if (p.useEdge) {
       p.useEdge = false;
       if (p.alive) this._interact(p);
@@ -411,15 +533,9 @@ export class GameRoom {
     for (const q of this.players.values()) {
       if (q.state === PSTATE.DOWNED && Math.hypot(q.x - p.x, q.y - p.y) <= this.cfg.reviveRange) return; // reviving takes priority
     }
-    const loot = this.resources.nearestLoot(p.x, p.y, this.cfg.interactRange);
-    if (loot) { this.resources.openLoot(p, loot); return; }
-    let best = null, bd = this.cfg.interactRange;
-    for (const b of this.buildings.list.values()) {
-      if (!BUILDINGS[b.type].gate || !this.rules.canManage(p, b)) continue;
-      const d = Math.hypot(b.x - p.x, b.y - p.y) - (b.w * 16);
-      if (d < bd) { bd = d; best = b; }
-    }
-    if (best) this.buildings.setGate(best, !best.open);
+    if (this.survivors.recruitNear(p)) return;
+    const crate = this.resources.nearestCrate(p, this.cfg.interactRange);
+    if (crate) this.resources.search(p, crate);
   }
 
   // ---- output --------------------------------------------------------------------------
@@ -451,6 +567,8 @@ export class GameRoom {
       }
       const wm = this.waves.get(p.team);
       const snap = { t: this.tick_n, p: rows, a: acks, z, pr };
+      const h = this.survivors.netRows(fx, fy, R2);
+      if (h) snap.h = h;
       if (wm) snap.w = wm.info();
       if (rv) snap.rv = rv;
       this.emitTo(p.id, 'match:snapshot', snap);
@@ -458,23 +576,36 @@ export class GameRoom {
 
     for (const p of this.players.values()) {
       const pool = this.poolOf(p);
-      if (p.dirty || pool?.dirty) this.emitTo(p.id, 'match:you', p.toYou(pool ?? { res: {} }, pool?.cap ?? 0));
+      if (p.dirty || pool?.dirty) this.emitTo(p.id, 'match:you', p.toYou(pool ?? { res: {} }, pool?.slots ?? 0));
     }
     for (const p of this.players.values()) p.dirty = false;
     for (const pool of this.pools.values()) pool.dirty = false;
   }
 
   // ---- end of match -------------------------------------------------------------------
+  /** Result rows. `left` marks players whose progress was already saved when they left. */
+  _rows(list, winnerId) {
+    return list.map((p) => ({
+      id: p.id, name: p.name, accountId: p.accountId, kills: p.kills, deaths: p.deaths, gathered: p.gathered,
+      built: p.built, revives: p.revives, damage: Math.round(p.damageDealt), level: p.level, xp: p.xpEarned, bossKills: p.bossKills,
+      won: p.id === winnerId, left: !!p.saved,
+    }));
+  }
+
+  _waveReached() { return Math.max(this.maxWave, ...[...this.waves.values()].map((w) => w.wave), 0); }
+
+  /** Results for just these players (someone leaving mid-match). */
+  _resultsFor(list, reason, winnerId) {
+    const players = this._rows(list, winnerId).map((r) => ({ ...r, left: false, place: 0 }));
+    return { mode: this.mode, reason, winnerId, wave: this._waveReached(), durationSec: Math.round(this.time), players, outcome: 'left' };
+  }
+
   finish({ reason, winnerId }) {
     if (this.over) return;
     this.over = true;
     this.loop.stop();
     const all = [...this.players.values(), ...this.departed];
-    const rows = all.map((p) => ({
-      id: p.id, name: p.name, accountId: p.accountId, kills: p.kills, deaths: p.deaths, gathered: p.gathered,
-      built: p.built, revives: p.revives, damage: Math.round(p.damageDealt), level: p.level, xp: p.xpEarned, bossKills: p.bossKills,
-      won: p.id === winnerId,
-    }));
+    const rows = this._rows(all, winnerId);
     let order = rows;
     if (this.mode === GAME_MODES.COMPETITIVE) {
       const elim = this.rules.placement; // first eliminated ... last eliminated
@@ -483,7 +614,7 @@ export class GameRoom {
     } else order = [...rows].sort((a, b) => b.kills - a.kills);
     order.forEach((r, i) => { r.place = i + 1; });
     const results = {
-      mode: this.mode, reason, winnerId, wave: Math.max(this.maxWave, ...[...this.waves.values()].map((w) => w.wave), 0),
+      mode: this.mode, reason, winnerId, wave: this._waveReached(),
       durationSec: Math.round(this.time), players: order,
       outcome: this.mode === GAME_MODES.COMPETITIVE ? 'versus' : 'defeat',
     };

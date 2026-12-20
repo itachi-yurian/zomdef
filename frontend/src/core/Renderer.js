@@ -1,5 +1,5 @@
 import { paintChunk } from './art/terrain.js';
-import { LOOKS, gooColor, drawPlayer } from './art/characters.js';
+import { LOOKS, gooColor, drawPlayer, drawVehicle } from './art/characters.js';
 import { TILE_SIZE, MAP_TILES, WORLD_SIZE, ZOMBIES, ZOMBIE_BY_ID, BUILDINGS, turretStats, WEAPON_ORDER } from '@zd/shared';
 
 const TAU = Math.PI * 2;
@@ -37,7 +37,14 @@ export class Renderer {
     this._k = 1; this._ox = 0; this._oy = 0; // world -> device transform, for fast setTransform
 
     // Static draw items, built once.
-    this.staticItems = map.objects.map((o) => {
+    this.houses = [];
+    this.staticItems = map.objects.filter((o) => o.kind !== 'hwall').map((o) => { // house walls are part of the house art
+      if (o.kind === 'house') { // floor + walls under everything; the roof is drawn in its own pass on top
+        const sp = assets.house(o, TILE_SIZE);
+        const it = { o, sprite: sp.base, roof: sp.roof, ext: Math.max(o.w, o.h) / 2 + 20, sortY: o.y - o.h / 2 - 40, _k: 5, fade: 1 };
+        this.houses.push(it);
+        return it;
+      }
       if (o.kind === 'tree') { // trunk + canopy; a third are pines, a few are in autumn colours
         const kind = o.id % 13 === 0 ? 'autumn' : o.id % 3 === 0 ? 'pine' : 'leafy';
         const canopy = assets.get(`canopy_${kind}${(o.variant ?? 0) % (kind === 'leafy' ? 3 : 2)}`);
@@ -45,7 +52,7 @@ export class Renderer {
       }
       let sprite;
       if (o.w) sprite = assets.getSized(o.kind, o.variant ?? 0, o.w, o.h);
-      else sprite = assets.get(o.kind === 'nest' || o.kind === 'loot' ? o.kind : `${o.kind}${o.variant ?? 0}`);
+      else sprite = assets.get(o.kind === 'nest' ? o.kind : `${o.kind}${o.variant ?? 0}`);
       const ext = o.w ? Math.max(o.w, o.h) / 2 + 12 : Math.max(sprite.w, sprite.h) / 2;
       return { o, sprite, ext, sortY: o.w ? o.y + o.h / 2 : o.y, _k: 0 };
     });
@@ -84,9 +91,10 @@ export class Renderer {
     list.length = 0;
     for (const it of this.staticItems) {
       if (!camera.sees(it.o.x, it.o.y, it.ext)) continue;
-      if (world.isDead(it.o.id) || (it.o.kind === 'loot' && world.deadLoot.has(it.o.id))) continue;
+      if (world.isDead(it.o.id)) continue;
       list.push(it);
     }
+    if (scene.humans) for (const h of scene.humans) { if (!camera.sees(h.x, h.y, 60)) continue; h._k = 3; h.sortY = h.y; list.push(h); }
     for (const b of world.buildings.values()) {
       if (!camera.sees(b.x, b.y, 80)) continue;
       b._k = 1; b.sortY = b.y + (b.h * TILE_SIZE) / 2 - (BUILDINGS[b.type].blocks ? 0 : 40);
@@ -106,24 +114,45 @@ export class Renderer {
         case 0: {
           const sp = it.sprite, o = it.o;
           if (o.kind === 'nest' && this.quality !== 'low') this._nestGlow(ctx, o, time);
+          const searched = o.kind === 'crate' && world.isSearched(o.id);
+          if (searched) ctx.globalAlpha = 0.45;
           ctx.drawImage(sp.canvas, o.x - sp.ax, o.y - sp.ay, sp.w, sp.h);
-          if (o.kind === 'loot' || o.kind === 'iron') this._glint(ctx, o, time);
+          if (searched) ctx.globalAlpha = 1;
+          else if (o.kind === 'crate' || o.kind === 'iron' || o.kind === 'gold') this._glint(ctx, o, time);
           const hp = world.nodeHp.get(o.id);
           if (hp !== undefined && hp > 0) this._bar(ctx, o.x, o.y - 30, 26, hp / 100, '#7bd957');
           break;
         }
         case 4: this._tree(ctx, it, me, time, world); break;
+        case 5: { const sp = it.sprite, o = it.o; ctx.drawImage(sp.canvas, o.x - o.w / 2 - sp.ax, o.y - o.h / 2 - sp.ay, sp.w, sp.h); break; }
         case 1: this._building(ctx, it, selected === it, zombies, time, s); break;
         case 2: this._zombie(ctx, it, time, s); break;
         default: this._player(ctx, it, localId === it.id, time, s);
       }
     }
 
+    this._roofs(ctx, camera, me, time);
     for (const pr of projectiles.values()) this._projectile(ctx, pr, time);
     this._sky(ctx, camera, scene, me); // clouds, night and lights: under the numbers and the build preview
     if (preview) this._preview(ctx, preview);
     effects.draw(ctx, camera);
     this._screen(ctx, scene);
+  }
+
+  /** Roofs cover houses; the one you are standing in fades away so you can see inside. */
+  _roofs(ctx, camera, me, time) {
+    const dt = Math.min(0.1, time - (this._roofT ?? time));
+    this._roofT = time;
+    for (const it of this.houses) {
+      const o = it.o;
+      const inside = me && Math.abs(me.x - o.x) < o.w / 2 && Math.abs(me.y - o.y) < o.h / 2;
+      it.fade += ((inside ? 0 : 1) - it.fade) * Math.min(1, dt * 8);
+      if (it.fade < 0.03 || !camera.sees(o.x, o.y, it.ext)) continue;
+      const sp = it.roof;
+      if (it.fade < 0.99) ctx.globalAlpha = it.fade;
+      ctx.drawImage(sp.canvas, o.x - o.w / 2 - sp.ax, o.y - o.h / 2 - sp.ay, sp.w, sp.h);
+      ctx.globalAlpha = 1;
+    }
   }
 
   /** A light pool for the night pass (no allocation: lights are reused). */
@@ -416,9 +445,10 @@ export class Renderer {
   /** A little star that twinkles on chests (and now and then on iron ore) so they catch the eye. */
   _glint(ctx, o, time) {
     if (this.quality === 'low') return;
-    const period = o.kind === 'loot' ? 2.2 : 4.5, t = ((time + o.id * 0.37) % period) / 0.5;
+    const box = o.kind === 'crate';
+    const period = box ? 2.6 : o.kind === 'gold' ? 2 : 4.5, t = ((time + o.id * 0.37) % period) / 0.5;
     if (t > 1) return;
-    const k = Math.sin(t * Math.PI), x = o.x + (o.kind === 'loot' ? 8 : 6), y = o.y - (o.kind === 'loot' ? 12 : 8), r = 5.5 * k;
+    const k = Math.sin(t * Math.PI), x = o.x + (box ? 8 : 6), y = o.y - (box ? 12 : 8), r = 5.5 * k;
     ctx.fillStyle = '#fffbe0';
     ctx.beginPath(); ctx.moveTo(x, y - r); ctx.lineTo(x + r * 0.25, y - r * 0.25); ctx.lineTo(x + r, y); ctx.lineTo(x + r * 0.25, y + r * 0.25);
     ctx.lineTo(x, y + r); ctx.lineTo(x - r * 0.25, y + r * 0.25); ctx.lineTo(x - r, y); ctx.lineTo(x - r * 0.25, y - r * 0.25); ctx.closePath(); ctx.fill();
@@ -532,6 +562,17 @@ export class Renderer {
       ctx.fillStyle = (time * 8) % 1 > 0.5 ? '#ff5a3a' : '#ffd34d'; ctx.beginPath(); ctx.arc(pr.x + Math.cos(spin + 1.6) * 3, gy + Math.sin(spin + 1.6) * 3, 1.3, 0, TAU); ctx.fill();
       return;
     }
+    if (kind === 5) { // rocket: body with fins and a flame trail
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.drawImage(this.assets.tint(this.assets.get('glow'), '#ff8a2a'), pr.x - c * 14 - 12, pr.y - s * 14 - 12, 24, 24);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.strokeStyle = 'rgba(200,200,200,0.35)'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(pr.x - c * 34, pr.y - s * 34); ctx.lineTo(pr.x - c * 12, pr.y - s * 12); ctx.stroke();
+      ctx.strokeStyle = INK; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(pr.x - c * 9, pr.y - s * 9); ctx.lineTo(pr.x + c * 7, pr.y + s * 7); ctx.stroke();
+      ctx.strokeStyle = '#5a7a3a'; ctx.lineWidth = 3.6; ctx.stroke();
+      ctx.fillStyle = '#d23b2e'; ctx.beginPath(); ctx.arc(pr.x + c * 7, pr.y + s * 7, 2.6, 0, TAU); ctx.fill();
+      this._light(pr.x, pr.y, 60, '#ff9a3a', 0.6);
+      return;
+    }
     if (kind === 2) { // acid spit with a dripping trail
       ctx.fillStyle = 'rgba(123,255,90,0.35)';
       ctx.beginPath(); ctx.arc(pr.x - c * 9, pr.y - s * 9, 3.4, 0, TAU); ctx.arc(pr.x - c * 16, pr.y - s * 16, 2.2, 0, TAU); ctx.fill();
@@ -618,12 +659,13 @@ export class Renderer {
       ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.ellipse(p.x, p.y + 3, 18 + Math.sin(time * 4) * 0.8, 14, 0, 0, TAU); ctx.stroke();
     }
-    if (this.shadows) this._shadow(ctx, p.x + 1.5, p.y + 6, 30, 17);
+    if (this.shadows) this._shadow(ctx, p.x + 1.5, p.y + 6, p.vehicle === 2 ? 58 : p.vehicle ? 46 : 30, p.vehicle ? 26 : 17);
     const flash = p.hurt > 0 && ((p.hurt * 28) | 0) % 2 === 0;
     if (p.kick > 0.3) this._light(p.x + Math.cos(p.aim) * 22, p.y + Math.sin(p.aim) * 22, 70, '#ffc46b', p.kick * 0.7);
     else if (!isLocal) this._light(p.x, p.y, 70, '#fff1c9', 0.22);
     this._place(ctx, p.x, p.y, p.aim, 1);
     if (downed) ctx.globalAlpha = 0.85;
+    if (p.vehicle && !downed) drawVehicle(ctx, p.vehicle, flash, p.moving, time);
     drawPlayer(ctx, p, WEAPON_ORDER[p.wi] ?? 'pistol', flash, downed, time);
     ctx.globalAlpha = 1;
     this._unplace(ctx);
@@ -634,11 +676,13 @@ export class Renderer {
       if (f !== this._nameFont || ctx.font !== this._nameFontSet) { ctx.font = f; this._nameFont = f; this._nameFontSet = ctx.font; }
       ctx.textAlign = 'center';
       ctx.lineWidth = 3.5 / scale; ctx.strokeStyle = 'rgba(29,43,58,0.9)'; ctx.lineJoin = 'round';
-      const label = p.connected ? p.name : `${p.name} (offline)`, ny = p.y - 24 - 2 / scale;
+      const base = p.human ? p.name : p.lv ? `Lv ${p.lv} · ${p.name}` : p.name;
+      const label = p.connected ? base : `${base} (offline)`, ny = p.y - 24 - 2 / scale;
       ctx.strokeText(label, p.x, ny);
-      ctx.fillStyle = p.connected ? '#fff' : '#ff9a9a';
+      ctx.fillStyle = p.human ? (p.state === 0 && p.stranded ? '#ffd34d' : '#9be8ff') : p.connected ? '#fff' : '#ff9a9a';
       ctx.fillText(label, p.x, ny);
     }
+    if (p.human && p.hpPct < 100) this._bar(ctx, p.x, p.y - 20, 26, p.hpPct / 100, '#7be8ff');
     if (p.chat && p.chat.until > time) this._bubble(ctx, p, time, scale);
     if (downed) { // pulsing red ring, revive progress and dizzy stars
       const R = 12;
@@ -656,8 +700,9 @@ export class Renderer {
 
 /** Quick-chat speech bubble above a player (screen-sized text; emojis are drawn bigger). */
 Renderer.prototype._bubble = function bubble(ctx, p, time, scale) {
-  const { text, until, emoji } = p.chat;
-  const left = until - time, pop = Math.min(1, (3.2 - left) * 8), fade = Math.min(1, left * 3);
+  const { until, emoji } = p.chat, dur = p.chat.dur ?? 3.2;
+  const text = p.chat.text.length > 36 ? `${p.chat.text.slice(0, 34)}…` : p.chat.text;
+  const left = until - time, pop = Math.min(1, (dur - left) * 8), fade = Math.min(1, left * 3);
   const fs = (emoji ? 22 : 13) / scale * (0.7 + 0.3 * pop);
   ctx.font = `${Math.round(fs * 4) / 4}px ${NAME_FONT}`;
   ctx.textAlign = 'center';

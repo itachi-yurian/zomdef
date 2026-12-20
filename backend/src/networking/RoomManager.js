@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { GAME_MODES, MODE_RULES, ROOM_STATUS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, colorValue } from '@zd/shared';
+import { GAME_MODES, MODE_RULES, ROOM_STATUS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, colorValue, levelForXp } from '@zd/shared';
 import { GameRoom } from '../game/GameRoom.js';
 
 const fail = (error) => ({ ok: false, error });
@@ -45,7 +45,7 @@ export class RoomManager {
       leaderId: room.leaderId,
       members: [...room.members.entries()].map(([id, m]) => {
         const s = this.sessions.get(id);
-        return { id, name: s?.username ?? '?', ready: id === room.leaderId ? true : m.ready, connected: !!s?.connected };
+        return { id, name: s?.username ?? '?', ready: id === room.leaderId ? true : m.ready, connected: !!s?.connected, lv: levelForXp(s?.xp ?? 0) };
       }),
     };
   }
@@ -145,7 +145,7 @@ export class RoomManager {
     const seed = randomInt(1, 2 ** 31);
     const members = [...room.members.keys()].map((id) => {
       const s = this.sessions.get(id);
-      return { id, name: s.username, accountId: s.accountId, color: colorValue(s.look?.color) ?? s.color ?? null, look: s.look ?? null };
+      return { id, name: s.username, accountId: s.accountId, color: colorValue(s.look?.color) ?? s.color ?? null, look: s.look ?? null, lv: levelForXp(s.xp ?? 0) };
     });
     const game = new GameRoom({
       code: room.code, mode: room.mode, seed, members,
@@ -154,6 +154,7 @@ export class RoomManager {
       tickRate: this.config.tickRate,
       config: { maxZombies: this.config.maxZombiesPerMatch, ...(this.config.gameRules ?? {}) },
       onEnd: (results) => this._onMatchEnd(room, results),
+      onLeave: (results) => { try { this.hooks.onMatchEnd?.(results, room); } catch (e) { console.error('[rooms] leave hook failed', e); } },
     });
     room.game = game;
     room.status = ROOM_STATUS.PLAYING;
@@ -184,6 +185,12 @@ export class RoomManager {
     const room = this._room(session);
     if (!room?.game) return fail('not_in_match');
     return room.game.chat(session.id, i);
+  }
+
+  say(session, text) {
+    const room = this._room(session);
+    if (!room?.game) return fail('not_in_match');
+    return room.game.say(session.id, text);
   }
 
   handleAction(session, action) {

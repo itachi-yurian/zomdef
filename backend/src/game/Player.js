@@ -1,12 +1,13 @@
-import { NET, WEAPONS, WEAPON_ORDER, STARTING_WEAPONS, STARTING_RESERVE, levelBonuses, xpToNext, perkMods, DEFAULT_LOOK } from '@zd/shared';
+import { NET, WEAPONS, WEAPON_ORDER, STARTING_WEAPONS, STARTING_RESERVE, levelBonuses, xpToNext, perkMods, DEFAULT_LOOK, VEHICLES, VEHICLE_ORDER } from '@zd/shared';
 
 export const PSTATE = { ALIVE: 0, DOWNED: 1, DEAD: 2, ELIMINATED: 3 };
 
 /** Server-side player entity. Clients never write to any of these fields. */
 export class GamePlayer {
-  constructor({ id, name, color, x, y, team, accountId = null, look = DEFAULT_LOOK }) {
+  constructor({ id, name, color, x, y, team, accountId = null, look = DEFAULT_LOOK, lv = 1 }) {
     this.id = id;
     this.name = name;
+    this.lv = lv; // profile level (what other players see next to the name), not the in-match level
     this.color = color;
     this.hat = look.hat;
     this.skin = look.skin;
@@ -32,6 +33,17 @@ export class GamePlayer {
     this.mods = perkMods({});
     this.lastHurt = -Infinity;
     this.chatAt = -Infinity;
+    this.sayAt = -Infinity;
+
+    // bag: level (slots come from it + team storage + perks) and fractional gathering left-overs
+    this.bagLv = 1;
+    this.frac = { wood: 0, stone: 0, iron: 0, gold: 0 };
+
+    // vehicles: owned ones keep their health for the match; `riding` is the one in use (or null)
+    this.vehicles = {}; // id -> hp
+    this.riding = null;
+    this.speedMult = 1;
+    this.ramCd = new Map(); // zombie id -> time it may be hit again
 
     // weapons & ammo
     this.owned = [...STARTING_WEAPONS];
@@ -73,6 +85,16 @@ export class GamePlayer {
   }
 
   get weapon() { return WEAPONS[this.cur]; }
+
+  /** Get on (or off, with null) a vehicle this player owns. */
+  ride(id) {
+    if (id && !(id in this.vehicles)) return false;
+    this.riding = id;
+    this.speedMult = id ? VEHICLES[id].speed : 1;
+    this.fire = false;
+    this.dirty = true;
+    return true;
+  }
   get alive() { return this.state === PSTATE.ALIVE; }
 
   /** Returns false when the command is a duplicate / out of order (ignored). */
@@ -123,7 +145,7 @@ export class GamePlayer {
     return true;
   }
 
-  /** Public (network) representation: [id,x,y,aim,hp,flags,weaponIdx]. flags: bit0 connected, bit1 moving, bits2-3 state */
+  /** Public (network) representation: [id,x,y,aim,hp,flags,weaponIdx]. flags: bit0 connected, bit1 moving, bits2-3 state, bits4-5 vehicle (0 none, else VEHICLE_ORDER index + 1) */
   toNet() {
     return [
       this.id,
@@ -131,18 +153,19 @@ export class GamePlayer {
       Math.round(this.y * 10) / 10,
       Math.round(this.aim * 100) / 100,
       Math.max(0, Math.round(this.health)),
-      (this.connected ? 1 : 0) | (this.moving ? 2 : 0) | (this.state << 2),
+      (this.connected ? 1 : 0) | (this.moving ? 2 : 0) | (this.state << 2) | ((this.riding ? VEHICLE_ORDER.indexOf(this.riding) + 1 : 0) << 4),
       WEAPON_ORDER.indexOf(this.cur),
     ];
   }
 
   /** Private state, sent only to this player (and spectators of nobody). */
-  toYou(pool, cap) {
+  toYou(pool, slots) {
     const mags = {};
     for (const [id, s] of this.weapons) mags[id] = s.mag;
     return {
       res: { ...pool.res },
-      cap,
+      bag: { lv: this.bagLv, slots },
+      veh: { own: { ...this.vehicles }, ride: this.riding },
       owned: this.owned,
       cur: this.cur,
       mags,

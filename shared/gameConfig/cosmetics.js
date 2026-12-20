@@ -2,8 +2,10 @@
  * Unlockable looks, earned by playing (profile level). Everybody can use the level-1 items.
  * The server checks the level before it accepts a look, so these cannot be unlocked by editing the client.
  */
-export const levelForXp = (xp) => 1 + Math.floor(Math.sqrt(Math.max(0, xp) / 100));
-export const xpForLevel = (level) => 100 * (Math.max(1, level) - 1) ** 2;
+// Profile levels get slower and slower: level 2 at 350 xp, 5 at 5,600, 10 at 28,350, 20 at 126,350.
+export const XP_PER_LEVEL_SQ = 350;
+export const levelForXp = (xp) => 1 + Math.floor(Math.sqrt(Math.max(0, xp) / XP_PER_LEVEL_SQ));
+export const xpForLevel = (level) => XP_PER_LEVEL_SQ * (Math.max(1, level) - 1) ** 2;
 
 export const HATS = [
   { id: 'none', name: 'No hat', level: 1 },

@@ -19,7 +19,7 @@ export class AccountService {
   async onMatchEnd(results, room) {
     const key = `${room.code}:${randomUUID()}`;
     for (const p of results.players) {
-      if (!p.accountId) continue;
+      if (!p.accountId || p.left) continue; // `left`: already saved when they left the match
       try {
         const reward = await this.repo.applyMatchResult(p.accountId, key, {
           mode: results.mode, wave: results.wave, duration: results.durationSec, won: p.won, place: p.place,
