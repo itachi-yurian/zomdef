@@ -1,6 +1,7 @@
 import { el, modal, toast } from './dom.js';
 import { accountsConfigured } from '../auth/AccountClient.js';
 import { icon } from './icons.js';
+import { isNameAllowed } from '@zd/shared';
 
 const pct = (a, b) => `${Math.max(0, Math.min(100, Math.round((a / b) * 100)))}%`;
 const err = (e) => ({ not_signed_in: 'Sign in to use this.', accounts_unavailable: 'Accounts are not enabled on this server.', user_not_found: 'No player with that name.', already_requested: 'Already requested.', cannot_friend_self: "That's you!", no_request: 'No pending request from that player.', not_unlocked: 'Not unlocked yet.' }[e] ?? `Something went wrong (${e}).`);
@@ -36,6 +37,8 @@ export function openAccount(app) {
       if (mode === 'in') await acc.signIn(email.value.trim(), pass.value);
       else {
         if (!/^[A-Za-z0-9 _-]{2,16}$/.test(uname.value.trim())) throw new Error('Username must be 2-16 letters, numbers, spaces, _ or -');
+        if (!isNameAllowed(uname.value.trim())) throw new Error('Please pick a different username.');
+        if (pass.value.length < 8) throw new Error('Password must be at least 8 characters.');
         const r = await acc.signUp(email.value.trim(), pass.value, uname.value.trim());
         if (r.needsConfirmation) { toast('Check your email to confirm your account, then sign in.', 'info', 6000); m.close(); return; }
       }

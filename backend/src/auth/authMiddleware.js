@@ -26,7 +26,9 @@ export function createAuthMiddleware(sessions, { verifyAccessToken = null, onSig
       if (!verifyAccessToken) return next(new Error('auth_unavailable'));
       return Promise.resolve(verifyAccessToken(accessToken))
         .then((user) => {
-          const session = sessions.create(user.username, { accountId: user.id });
+          // Account names are set outside the game, so they get the same filter; a blocked one plays under a neutral name.
+          const name = isNameAllowed(user.username) ? user.username : `Player ${String(user.id).slice(0, 4)}`;
+          const session = sessions.create(name, { accountId: user.id });
           socket.data.session = session;
           return Promise.resolve(onSignIn?.(session)).catch(() => {}).then(() => next());
         })
