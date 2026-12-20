@@ -1,7 +1,7 @@
 import {
   generateMap, mapChecksum, CollisionWorld, stepPlayer, TICK_DT, PLAYER_COLORS, GAME_MODES, WORLD_SIZE, SOLID_KINDS, RULES,
   ZOMBIES, WEAPONS, AMMO, createRng, BUILDINGS, canAfford, MODE_RULES, PLAYER, PERKS, rollPerkOffer, QUICK_CHAT, QUICK_CHAT_COOLDOWN,
-  sanitizeLook, DECOR_KINDS, BAG, bagSlots, VEHICLES, VEHICLE_ABSORB, VEHICLE_REGEN, filterChat, RES_NAMES,
+  sanitizeLook, DECOR_KINDS, BAG, bagSlots, VEHICLES, VEHICLE_ABSORB, VEHICLE_REGEN, filterChat, RES_NAMES, GEAR, BOMB, ZOMBIE_MODES,
 } from '@zd/shared';
 import { GamePlayer, PSTATE } from './Player.js';
 import { GameLoop } from './GameLoop.js';
@@ -13,6 +13,13 @@ import { ZombieSystem } from './ZombieSystem.js';
 import { Survivors } from './Survivors.js';
 import { CoopRules } from './rules/CoopRules.js';
 import { CompetitiveRules } from './rules/CompetitiveRules.js';
+import { HomesRules } from './rules/HomesRules.js';
+import { BrawlRules } from './rules/BrawlRules.js';
+import { BombRules } from './rules/BombRules.js';
+
+const RULE_CLASSES = { coop: CoopRules, competitive: CompetitiveRules, homes: HomesRules, brawl: BrawlRules, bomb: BombRules };
+// passenger seats in the vehicle's frame (+x = forward); seat 0 is the driver
+const SEATS = { motorcycle: [[-2, 0], [-14, 0]], car: [[5, -7], [5, 7], [-12, -7], [-12, 7]] };
 
 const BUDGET_CAP = 3; // ticks of movement a player may "bank" to ride out network jitter
 const MAX_PER_TICK = 3;
@@ -50,7 +57,9 @@ export class GameRoom {
     this.maxWave = 0;
     this.startedAt = Date.now();
 
-    this.map = generateMap(this.seed);
+    this.map = generateMap(this.seed, mode);
+    this.zombieMode = ZOMBIE_MODES.has(mode);
+    this.armorMult = BOMB.armor;
     this.checksum = mapChecksum(this.map);
     // `solid` = map obstacles + live resource nodes (bullets, placement). `move` = solid + buildings (walking).
     // They hold separate collider copies so spatial-hash stamps never interfere.
@@ -71,12 +80,12 @@ export class GameRoom {
     this.rv = new Map();
     this._fx = 0;
 
+    this.rules = new (RULE_CLASSES[mode] ?? CoopRules)(this);
     this.buildings = new BuildingSystem(this);
     this.combat = new Combat(this);
     this.resources = new ResourceManager(this);
     this.zsys = new ZombieSystem(this);
     this.survivors = new Survivors(this);
-    this.rules = mode === GAME_MODES.COMPETITIVE ? new CompetitiveRules(this) : new CoopRules(this);
 
     members.forEach((m, i) => this._addPlayer(m, i));
     this.rules.setup();
@@ -109,11 +118,12 @@ export class GameRoom {
   }
 
   _addPlayer(m, index) {
-    const team = this.mode === GAME_MODES.COMPETITIVE ? m.id : 'coop';
+    const team = this.rules.teamFor(m, index);
     const look = sanitizeLook(m.look, 99); // already checked against the player's level by the lobby
     const p = new GamePlayer({ id: m.id, name: m.name, color: this._colorFor(m, index), x: 0, y: 0, team, accountId: m.accountId ?? null, look, xp: m.xp ?? 0 });
     this.players.set(p.id, p);
-    this.pools.set(p.id, new ResourcePool(this.cfg.startResources, bagSlots(1)));
+    this.pools.set(p.id, new ResourcePool(this.rules.startResources ?? this.cfg.startResources, bagSlots(1)));
+    this.rules.loadout?.(p);
     return p;
   }
 
@@ -185,6 +195,100 @@ export class GameRoom {
     if (p.grantXp(n)) this.fx('level', p.x, p.y, { p: p.id, l: p.level });
   }
 
+  // ---- who can hurt whom -------------------------------------------------------------------
+  /** Can player `a` hurt player `b`? Turned players and humans are always enemies; otherwise only in PvP, between teams. */
+  hostile(a, b) {
+    if (a === b) return false;
+    if (a.zombie || b.zombie) return a.zombie !== b.zombie;
+    return this.rules.pvp && a.team !== b.team;
+  }
+  /** Can something fired by `team` (a player's shot, a turret) hurt player `q`? */
+  hostileTo(team, q) { return q.zombie || (this.rules.pvp && q.team !== team); }
+
+  // ---- infection -------------------------------------------------------------------------------
+  /** A zombie hit may infect: only in zombie modes, with someone else around to turn on. */
+  maybeInfect(p) {
+    if (!this.zombieMode || p.zombie || p.infected > 0 || p.state > PSTATE.DOWNED || this.players.size < 2) return false;
+    if (this.rng() >= this.cfg.infectChance) return false;
+    p.infected = this.cfg.infectSeconds;
+    p.dirty = true;
+    this.fx('infect', p.x, p.y, { p: p.id });
+    this.emitTo(p.id, 'match:notice', { k: 'infected', t: this.cfg.infectSeconds, have: p.gear.antidote });
+    return true;
+  }
+
+  /** Use an antidote: cures the bite. */
+  cure(p) {
+    if (p.infected <= 0) return fail('not_infected');
+    if (p.gear.antidote <= 0) return fail('no_antidote');
+    p.gear.antidote--;
+    p.infected = 0;
+    p.dirty = true;
+    this.fx('cure', p.x, p.y, { p: p.id });
+    return { ok: true };
+  }
+
+  /** The infection won: the player rises as a zombie that hunts the living (friends too) for a while. */
+  turn(p) {
+    if (p.zombie || p.state > PSTATE.DOWNED) return;
+    this.setRide(p, null);
+    this.unseat(p);
+    p.infected = 0;
+    p.zombie = true;
+    p.zombieLeft = this.cfg.zombieSeconds;
+    p.state = PSTATE.ALIVE;
+    p.downedLeft = 0;
+    p.reloadLeft = 0;
+    p.cur = 'claws';
+    p.speedMult = this.cfg.zombieSpeed;
+    p.recalc();
+    p.health = p.maxHealth;
+    p.invuln = 1;
+    p.dirty = true;
+    this.fx('turn', p.x, p.y, { p: p.id });
+    this.event({ k: 'turned', id: p.id });
+  }
+
+  /** Back to human (killed as a zombie, or it wore off): weapons back in hand. */
+  _unturn(p) {
+    p.zombie = false;
+    p.zombieLeft = 0;
+    p.speedMult = 1;
+    p.cur = p.weapons.has('pistol') ? 'pistol' : p.owned[0];
+    p.recalc();
+    p.dirty = true;
+  }
+
+  /** A turned player dropped to 0: they collapse and come back as a human (or are knocked out of Versus). */
+  turnedDown(p, sourceId) {
+    this._unturn(p);
+    const killer = sourceId ? this.players.get(sourceId) : null;
+    this.event({ k: 'cured', id: p.id, by: killer?.id ?? null });
+    if (this.rules.turnedDown) { this.rules.turnedDown(p, sourceId); return; }
+    if (killer && killer !== p) { killer.kills++; this.addXp(killer, 25); }
+    this.fx('die', p.x, p.y, { p: p.id });
+    p.state = PSTATE.DEAD;
+    p.deaths++;
+    p.health = 0;
+    p.respawnLeft = this.cfg.respawnSeconds;
+    p.dirty = true;
+  }
+
+  _infectionTick(p, dt) {
+    if (p.infected > 0 && p.state <= PSTATE.DOWNED) {
+      const before = Math.ceil(p.infected);
+      p.infected -= dt;
+      if (Math.ceil(p.infected) !== before) p.dirty = true;
+      if (p.infected <= 0) this.turn(p);
+    } else if (p.state > PSTATE.DOWNED) p.infected = 0; // dying clears the bite
+    if (p.zombie) {
+      const before = Math.ceil(p.zombieLeft);
+      p.zombieLeft -= dt;
+      if (Math.ceil(p.zombieLeft) !== before) p.dirty = true;
+      if (p.zombieLeft <= 0) { p.health = 0; this.turnedDown(p, null); }
+    }
+  }
+
   // ---- zombies ---------------------------------------------------------------------
   removeZombie(z, rewarded) {
     if (!this.zombies.delete(z.id)) return;
@@ -201,6 +305,7 @@ export class GameRoom {
     z.dead = true;
     const gold = T.gold * (1 + (z.dmgMult - 1) * 0.3); // an average: paid out in whole coins as it adds up
     if (src && src.state !== PSTATE.ELIMINATED) {
+      this.rules.onZombieKilled?.(src, z);
       this.resources.give(src, 'gold', gold * (src.mods.yield ?? 1));
       if (src.alive && src.mods.vampire > 0 && src.health < src.maxHealth) { src.health = Math.min(src.maxHealth, src.health + src.mods.vampire); src.dirty = true; }
       src.kills++;
@@ -271,9 +376,14 @@ export class GameRoom {
       this.fx('build', p.x, p.y, {});
       return { ok: true };
     }
-    // ride: get on the given vehicle (or the best one you own), or off if riding
+    // ride: get off if riding (or sitting in someone's), else hop into a teammate's vehicle next to you,
+    // else get on the given vehicle (or the best one you own)
     if (!p.alive) return fail('not_alive');
-    if (p.riding) { p.ride(null); this.fx('vehicle', p.x, p.y, { p: p.id, on: 0 }); return { ok: true, riding: null }; }
+    if (p.zombie) return fail('you_are_a_zombie');
+    if (p.seatOf) { this.unseat(p); return { ok: true, riding: null }; }
+    if (p.riding) { this.setRide(p, null); this.fx('vehicle', p.x, p.y, { p: p.id, on: 0 }); return { ok: true, riding: null }; }
+    const driver = this._freeSeatNear(p);
+    if (driver) return this.board(p, driver);
     const id = item && item in p.vehicles ? item : Object.keys(p.vehicles).sort((a, b) => VEHICLES[b].hp - VEHICLES[a].hp)[0];
     if (!id) return fail('no_vehicle');
     if (p.vehicles[id] < VEHICLES[id].hp * 0.15) return fail('vehicle_broken');
@@ -281,6 +391,67 @@ export class GameRoom {
     p.reloadLeft = 0;
     this.fx('vehicle', p.x, p.y, { p: p.id, on: 1 });
     return { ok: true, riding: id };
+  }
+
+  /** Get on/off your own vehicle. Getting off (or it breaking) drops every passenger too. */
+  setRide(p, id) {
+    if (!id) for (const pid of [...p.passengers]) { const q = this.players.get(pid); if (q) this.unseat(q); }
+    if (!id) p.passengers.length = 0;
+    return p.ride(id);
+  }
+
+  /** A teammate driving right next to `p` with a free seat. */
+  _freeSeatNear(p) {
+    let best = null, bd = 70;
+    for (const q of this.players.values()) {
+      if (q === p || !q.riding || !q.alive || q.zombie || q.team !== p.team) continue;
+      if (q.passengers.length + 1 >= VEHICLES[q.riding].seats) continue;
+      const d = Math.hypot(q.x - p.x, q.y - p.y);
+      if (d < bd) { bd = d; best = q; }
+    }
+    return best;
+  }
+
+  board(p, driver) {
+    if (p.riding) this.setRide(p, null);
+    p.seatOf = driver.id;
+    driver.passengers.push(p.id);
+    p.reloadLeft = 0;
+    p.dirty = driver.dirty = true;
+    this._placeSeated(driver);
+    this.fx('vehicle', p.x, p.y, { p: p.id, on: 1 });
+    return { ok: true, seat: driver.id };
+  }
+
+  /** Off the vehicle: placed on free ground beside it. */
+  unseat(p) {
+    if (!p.seatOf) return;
+    const driver = this.players.get(p.seatOf);
+    if (driver) driver.passengers = driver.passengers.filter((id) => id !== p.id);
+    p.seatOf = null;
+    p.dirty = true;
+    const out = { x: 0, y: 0 };
+    for (let i = 0; i < 8; i++) {
+      const a = p.aim + Math.PI / 2 + (i * Math.PI) / 4;
+      const x = p.x + Math.cos(a) * 34, y = p.y + Math.sin(a) * 34;
+      if (!this.move.circleBlocked(x, y, PLAYER.radius + 1)) { p.x = x; p.y = y; break; }
+    }
+    this.move.resolveCircle(p.x, p.y, PLAYER.radius, out); p.x = out.x; p.y = out.y;
+    this.fx('vehicle', p.x, p.y, { p: p.id, on: 0 });
+  }
+
+  /** Passengers sit at fixed seats of the driver's vehicle, turned the way it faces. */
+  _placeSeated(driver) {
+    const seats = SEATS[driver.riding] ?? [];
+    const c = Math.cos(driver.aim), sn = Math.sin(driver.aim);
+    driver.passengers.forEach((id, i) => {
+      const q = this.players.get(id);
+      const st = seats[i + 1];
+      if (!q || !st) return;
+      q.x = driver.x + st[0] * c - st[1] * sn;
+      q.y = driver.y + st[0] * sn + st[1] * c;
+      q.moving = driver.moving;
+    });
   }
 
   /** While riding: run over zombies (damage scales with how fast you're going); parked vehicles slowly repair. */
@@ -306,12 +477,13 @@ export class GameRoom {
 
   /** Damage meant for a rider: the vehicle takes most of it; at 0 it breaks and throws them off. Returns what reaches the rider. */
   absorbForVehicle(p, amount) {
-    if (!p.riding) return amount;
-    const id = p.riding;
+    const d = p.seatOf ? this.players.get(p.seatOf) : p; // passengers are shielded by the driver's vehicle
+    if (!d?.riding) return amount;
+    const id = d.riding;
     const taken = amount * VEHICLE_ABSORB;
-    p.vehicles[id] = Math.max(0, p.vehicles[id] - taken);
-    p.dirty = true;
-    if (p.vehicles[id] <= 0) { p.ride(null); this.fx('bdie', p.x, p.y, { w: 1 }); this.emitTo(p.id, 'match:notice', { k: 'vehicle_broken' }); }
+    d.vehicles[id] = Math.max(0, d.vehicles[id] - taken);
+    d.dirty = true;
+    if (d.vehicles[id] <= 0) { this.setRide(d, null); this.fx('bdie', d.x, d.y, { w: 1 }); this.emitTo(d.id, 'match:notice', { k: 'vehicle_broken' }); }
     return amount - taken;
   }
 
@@ -357,6 +529,8 @@ export class GameRoom {
     if (!p) return;
     // Leaving early still counts: their stats and xp are saved now (as a leave, before their
     // leaving can end the match), and not again at the end.
+    this.setRide(p, null);
+    this.unseat(p);
     if (!this.over && !p.saved) {
       p.saved = true;
       const results = this._resultsFor([p], 'left', null);
@@ -370,6 +544,7 @@ export class GameRoom {
   }
 
   craftingNear(p) {
+    if (this.rules.shopOpen) return this.rules.shopOpen(p);
     for (const b of this.buildings.list.values()) {
       if (b.type === 'crafting_station' && b.team === p.team && Math.hypot(b.x - p.x, b.y - p.y) <= this.cfg.craftRange) return true;
     }
@@ -380,7 +555,9 @@ export class GameRoom {
   handleAction(playerId, a) {
     const p = this.players.get(playerId);
     if (!p || this.over || p.state === PSTATE.ELIMINATED) return fail('not_in_match');
+    if (p.zombie && a.t !== 'perk') return fail('you_are_a_zombie');
     switch (a.t) {
+      case 'cure': return this.cure(p);
       case 'build': return this.buildings.place(p, a);
       case 'upgrade': return this.buildings.upgrade(p, a.id);
       case 'repair': return this.buildings.repair(p, a.id);
@@ -390,7 +567,7 @@ export class GameRoom {
       case 'vehicle': return this.vehicleAction(p, a);
       case 'weapon': {
         if (!p.alive || !p.weapons.has(a.w)) return fail('not_owned');
-        if (p.riding) p.ride(null);
+        if (p.riding) this.setRide(p, null);
         if (p.cur !== a.w) { p.cur = a.w; p.reloadLeft = 0; p.attackCd = Math.max(p.attackCd, 0.2); p.dirty = true; }
         return { ok: true };
       }
@@ -398,8 +575,19 @@ export class GameRoom {
       case 'perk': return this.choosePerk(p, a.id);
       case 'buy': {
         if (!p.alive) return fail('not_alive');
-        if (!this.craftingNear(p)) return fail('need_crafting_station');
+        if (!this.craftingNear(p)) return fail(this.rules.shopOpen ? 'shop_closed' : 'need_crafting_station');
+        if (this.rules.buy) return this.rules.buy(p, a);
         const pool = this.poolOf(p);
+        if (a.what === 'gear') {
+          const g = GEAR[a.item];
+          if (!g) return fail('not_for_sale');
+          if (p.gear[a.item] >= g.max) return fail('gear_full');
+          if (!pool.can(g.cost)) return fail('cannot_afford');
+          pool.spend(g.cost);
+          p.gear[a.item]++;
+          p.dirty = true;
+          return { ok: true };
+        }
         if (a.what === 'weapon') {
           const w = WEAPONS[a.item];
           if (!w || !w.cost) return fail('not_for_sale');
@@ -429,6 +617,7 @@ export class GameRoom {
     const me = this.players.get(forPlayerId);
     return {
       ranked: this.ranked,
+      teams: this.rules.teamNames?.() ?? null,
       // A refreshed/reconnected page restarts its prediction; it must continue numbering
       // after the last command the server saw, otherwise its inputs look like duplicates.
       resumeSeq: me ? me.lastReceivedSeq + 1 : 0,
@@ -461,6 +650,7 @@ export class GameRoom {
 
     for (const p of this.players.values()) this._updatePlayer(p);
     this._separatePlayers();
+    for (const p of this.players.values()) if (p.riding && p.passengers.length) this._placeSeated(p);
     this.rules.update(TICK_DT);
     if (this.over) return;
     for (const w of this.waves.values()) w.update(TICK_DT);
@@ -484,15 +674,18 @@ export class GameRoom {
       n++;
       p.lastProcessedSeq = cmd.seq;
       if (!p.alive) { p.fire = false; p.use = false; continue; } // downed / dead / eliminated: inputs are acknowledged but ignored
-      stepPlayer(this.move, p, cmd, TICK_DT);
+      if (!p.seatOf && !this.rules.frozen?.(p)) stepPlayer(this.move, p, cmd, TICK_DT); // passengers ride along
       p.aim = cmd.aim;
       p.fire = !!cmd.fire;
       const use = !!cmd.use;
       if (use && !p.use) p.useEdge = true;
       p.use = use;
-      if (cmd.mx !== 0 || cmd.my !== 0) p.moving = true;
+      if ((cmd.mx !== 0 || cmd.my !== 0) && !p.seatOf) p.moving = true;
     }
     if (p.state === PSTATE.ELIMINATED) return;
+    this._infectionTick(p, TICK_DT);
+    if (p.seatOf && (!p.alive || !this.players.get(p.seatOf)?.riding)) this.unseat(p);
+    if (p.riding && !p.alive) this.setRide(p, null);
     if (p.alive && p.mods.regen > 0 && p.health < p.maxHealth && this.time - p.lastHurt >= 3) {
       const before = Math.round(p.health);
       p.health = Math.min(p.maxHealth, p.health + p.mods.regen * TICK_DT);
@@ -514,7 +707,7 @@ export class GameRoom {
    */
   _separatePlayers() {
     const list = [];
-    for (const p of this.players.values()) if (p.alive) list.push(p);
+    for (const p of this.players.values()) if (p.alive && !p.seatOf && !p.passengers.length) list.push(p);
     if (list.length < 2) return;
     const min = PLAYER.radius * 2, out = this._sepOut ??= { x: 0, y: 0 };
     for (let i = 0; i < list.length; i++) {
@@ -533,10 +726,13 @@ export class GameRoom {
   }
 
   _interact(p) {
+    if (p.zombie) return;
+    if (this.rules.interact?.(p)) return;
     for (const q of this.players.values()) {
       if (q.state === PSTATE.DOWNED && Math.hypot(q.x - p.x, q.y - p.y) <= this.cfg.reviveRange) return; // reviving takes priority
     }
     if (this.survivors.recruitNear(p)) return;
+    if (!p.riding && !p.seatOf) { const d = this._freeSeatNear(p); if (d) { this.board(p, d); return; } }
     const crate = this.resources.nearestCrate(p, this.cfg.interactRange);
     if (crate) this.resources.search(p, crate);
   }
@@ -573,6 +769,8 @@ export class GameRoom {
       const h = this.survivors.netRows(fx, fy, R2);
       if (h) snap.h = h;
       if (wm) snap.w = wm.info();
+      const m = this.rules.hud?.(p);
+      if (m) snap.m = m;
       if (rv) snap.rv = rv;
       this.emitTo(p.id, 'match:snapshot', snap);
     }
@@ -591,7 +789,7 @@ export class GameRoom {
     return list.map((p) => ({
       id: p.id, name: p.name, accountId: p.accountId, kills: p.kills, deaths: p.deaths, gathered: p.gathered,
       built: p.built, revives: p.revives, damage: Math.round(p.damageDealt), level: p.level, xp: p.xpEarned, bossKills: p.bossKills,
-      won: p.id === winnerId, left: !!p.saved,
+      won: this.rules.won ? this.rules.won(p, winnerId) : p.id === winnerId, left: !!p.saved, score: p.score, team: p.team,
     }));
   }
 
@@ -610,7 +808,8 @@ export class GameRoom {
     const all = [...this.players.values(), ...this.departed];
     const rows = this._rows(all, winnerId);
     let order = rows;
-    if (this.mode === GAME_MODES.COMPETITIVE) {
+    if (this.rules.order) order = this.rules.order(rows, winnerId);
+    else if (this.mode === GAME_MODES.COMPETITIVE) {
       const elim = this.rules.placement; // first eliminated ... last eliminated
       const rank = (id) => (id === winnerId ? 0 : elim.length - elim.indexOf(id));
       order = [...rows].sort((a, b) => rank(a.id) - rank(b.id));
@@ -619,7 +818,9 @@ export class GameRoom {
     const results = {
       mode: this.mode, ranked: this.ranked, size: all.length, reason, winnerId, wave: this._waveReached(),
       durationSec: Math.round(this.time), players: order,
-      outcome: this.mode === GAME_MODES.COMPETITIVE ? 'versus' : 'defeat',
+      outcome: this.rules.outcome ?? (this.mode === GAME_MODES.COMPETITIVE ? 'versus' : 'defeat'),
+      winnerTeam: this.rules.winnerTeam ?? null,
+      teams: this.rules.teamNames?.() ?? null,
     };
     this.finalResults = results;
     this.out.push({ k: 'fx', f: 'end', x: 0, y: 0 });

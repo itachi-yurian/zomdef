@@ -116,7 +116,7 @@ export class ZombieSystem {
     const room = this.room;
     let goal = null, bd = Infinity;
     for (const p of room.players.values()) {
-      if (!p.alive || p.team !== z.team) continue;
+      if (!this.preys(z, p)) continue;
       const d = Math.hypot(p.x - z.x, p.y - z.y);
       if (d < bd) { bd = d; goal = p; }
     }
@@ -140,6 +140,9 @@ export class ZombieSystem {
     return false;
   }
 
+  /** Players a zombie goes after: living humans of its team (team '*' hunts everybody). Turned players are left alone. */
+  preys(z, p) { return p.alive && !p.zombie && (z.team === '*' || p.team === z.team); }
+
   /** Closest player (or survivor) of the zombie's team within its aggro range. */
   _pickTarget(z, T) {
     const room = this.room;
@@ -150,15 +153,16 @@ export class ZombieSystem {
       const score = T.prefersWeak ? d * (0.4 + p.health / p.maxHealth) : d;
       if (score < bs) { bs = score; best = p; }
     };
-    for (const p of room.players.values()) if (p.alive && p.team === z.team) consider(p);
-    room.survivors.forEachAlive(z.team, consider);
+    for (const p of room.players.values()) if (this.preys(z, p)) consider(p);
+    if (z.team !== '*') room.survivors.forEachAlive(z.team, consider);
     z.tp = best;
   }
 
-  /** Damage a target that may be a player or a survivor. */
-  _hurt(t, amount) {
-    if (t.isAlly) this.room.survivors.damage(t, amount);
-    else this.room.combat.damagePlayer(t, amount, null);
+  /** Damage a target that may be a player or a survivor. A zombie's bite can infect a player. */
+  _hurt(t, amount, z = null) {
+    if (t.isAlly) { this.room.survivors.damage(t, amount); return; }
+    this.room.combat.damagePlayer(t, amount, null);
+    if (z && !ZOMBIES[z.type].human && z.type !== 'boss') this.room.maybeInfect(t);
   }
 
   _think(z, dt) {
@@ -188,7 +192,7 @@ export class ZombieSystem {
     if (T.leap && z.charge <= 0) this._leap(z, T.leap, dt, tp, dToP);
     if (z.charge > 0 && z.leapHit === false && tp && T.leap && dToP <= T.reach + T.radius + PLAYER.radius) { // leap lands on the target
       z.leapHit = true;
-      this._hurt(tp, T.leap.dmg * dm);
+      this._hurt(tp, T.leap.dmg * dm, z);
       room.fx('zatk', z.x, z.y, { z: z.id });
     }
 
@@ -213,7 +217,7 @@ export class ZombieSystem {
     if (tp && dToP <= T.reach + T.radius + PLAYER.radius) {
       z.busyAt = room.time;
       if (z.type === 'exploder') this._lightFuse(z, T);
-      else if (z.cd <= 0) { this._hurt(tp, T.dmg * dm); z.cd = T.interval; room.fx('zatk', z.x, z.y, { z: z.id }); }
+      else if (z.cd <= 0) { this._hurt(tp, T.dmg * dm, z); z.cd = T.interval; room.fx('zatk', z.x, z.y, { z: z.id }); }
       attacking = true;
     }
     if (!attacking) {
@@ -326,11 +330,11 @@ export class ZombieSystem {
     const e = T.explode, room = this.room, dm = z.dmgMult;
     room.fx('boom', z.x, z.y, { r: e.radius });
     for (const p of room.players.values()) {
-      if (!p.alive || p.team !== z.team) continue;
+      if (!this.preys(z, p)) continue;
       const d = Math.hypot(p.x - z.x, p.y - z.y);
       if (d < e.radius + PLAYER.radius) room.combat.damagePlayer(p, e.dmg * dm * (1 - d / (e.radius * 1.6)), null);
     }
-    room.survivors.forEachAlive(z.team, (s) => { const d = Math.hypot(s.x - z.x, s.y - z.y); if (d < e.radius + 12) room.survivors.damage(s, e.dmg * dm * (1 - d / (e.radius * 1.6))); });
+    if (z.team !== '*') room.survivors.forEachAlive(z.team, (s) => { const d = Math.hypot(s.x - z.x, s.y - z.y); if (d < e.radius + 12) room.survivors.damage(s, e.dmg * dm * (1 - d / (e.radius * 1.6))); });
     for (const b of [...room.buildings.list.values()]) {
       if (Math.hypot(b.x - z.x, b.y - z.y) < e.radius + (Math.max(b.w, b.h) * TILE_SIZE) / 2) room.buildings.damage(b, e.bDmg * dm, null);
     }
@@ -342,9 +346,9 @@ export class ZombieSystem {
     const room = this.room, dm = z.dmgMult;
     room.fx('slam', z.x, z.y, { r: radius });
     for (const p of room.players.values()) {
-      if (p.alive && p.team === z.team && Math.hypot(p.x - z.x, p.y - z.y) < radius + PLAYER.radius) room.combat.damagePlayer(p, dmg * dm, null);
+      if (this.preys(z, p) && Math.hypot(p.x - z.x, p.y - z.y) < radius + PLAYER.radius) room.combat.damagePlayer(p, dmg * dm, null);
     }
-    room.survivors.forEachAlive(z.team, (s) => { if (Math.hypot(s.x - z.x, s.y - z.y) < radius + 12) room.survivors.damage(s, dmg * dm); });
+    if (z.team !== '*') room.survivors.forEachAlive(z.team, (s) => { if (Math.hypot(s.x - z.x, s.y - z.y) < radius + 12) room.survivors.damage(s, dmg * dm); });
     for (const b of [...room.buildings.list.values()]) {
       if (Math.hypot(b.x - z.x, b.y - z.y) < radius + (Math.max(b.w, b.h) * TILE_SIZE) / 2) room.buildings.damage(b, bDmg * dm, null);
     }

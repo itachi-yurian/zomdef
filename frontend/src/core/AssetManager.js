@@ -1,7 +1,7 @@
 import { TILE_SIZE, ZOMBIES, ZOMBIE_BY_ID } from '@zd/shared';
 import { paintZombie, zombieHalf, paintSplat } from './art/characters.js';
 import { paintBuilding, paintTurretHead, paintCrystal, MARGIN, BELOW } from './art/buildings.js';
-import { paintTrunk, paintCanopy, paintRock, paintBush, paintCrate, paintNest, paintHouse, paintRuin, paintHouseBase, paintHouseRoof, TREE_LOOKS } from './art/nature.js';
+import { paintTrunk, paintCanopy, paintRock, paintBush, paintCrate, paintNest, paintHouse, paintRuin, paintWreck, paintFence, paintHouseBase, paintHouseRoof, TREE_LOOKS } from './art/nature.js';
 
 /**
  * GENERATED ART PIPELINE.
@@ -130,7 +130,7 @@ export class AssetManager {
     const key = `${kind}${variant}_${w}x${h}`;
     let s = this.sprites.get(key);
     if (!s) {
-      const draw = kind === 'house' ? paintHouse : paintRuin;
+      const draw = kind === 'house' ? paintHouse : kind === 'wreck' ? paintWreck : kind === 'fence' ? paintFence : paintRuin;
       s = this._add(key, w + 14, h + 18, 7 + w / 2, 6 + h / 2, (g) => draw(g, 7, 6, w, h, variant));
     }
     return s;

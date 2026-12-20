@@ -104,21 +104,22 @@ export class Renderer {
       if (z.dead || !camera.sees(z.x, z.y, 60)) continue;
       z._k = 2; z.sortY = z.y; list.push(z);
     }
-    for (const p of players) { p._k = 3; p.sortY = p.y; list.push(p); }
+    for (const p of players) { p._k = 3; p.sortY = p.y + (p.seated ? 30 : 0); list.push(p); } // passengers sit on top of the car
     list.sort(bySortY);
     let me = null;
     for (const p of players) if (p.id === localId) me = p;
+    if (this.map.sites?.length) this._sites(ctx, camera, scene.mode, time);
     for (let i = 0; i < list.length; i++) {
       const it = list[i];
       switch (it._k) {
         case 0: {
           const sp = it.sprite, o = it.o;
           if (o.kind === 'nest' && this.quality !== 'low') this._nestGlow(ctx, o, time);
-          const searched = o.kind === 'crate' && world.isSearched(o.id);
-          if (searched) ctx.globalAlpha = 0.45;
+          const searched = (o.kind === 'crate' || o.kind === 'wreck') && world.isSearched(o.id);
+          if (searched) ctx.globalAlpha = o.kind === 'wreck' ? 0.7 : 0.45;
           ctx.drawImage(sp.canvas, o.x - sp.ax, o.y - sp.ay, sp.w, sp.h);
           if (searched) ctx.globalAlpha = 1;
-          else if (o.kind === 'crate' || o.kind === 'iron' || o.kind === 'gold') this._glint(ctx, o, time);
+          else if (o.kind === 'crate' || o.kind === 'wreck' || o.kind === 'iron' || o.kind === 'gold') this._glint(ctx, o, time);
           const hp = world.nodeHp.get(o.id);
           if (hp !== undefined && hp > 0) this._bar(ctx, o.x, o.y - 30, 26, hp / 100, '#7bd957');
           break;
@@ -652,6 +653,29 @@ export class Renderer {
     return c;
   }
 
+  /** Bomb mode: the two plant sites painted on the ground, and the dropped or planted bomb. */
+  _sites(ctx, camera, m, time) {
+    for (const st of this.map.sites) {
+      if (!camera.sees(st.x, st.y, st.r + 20)) continue;
+      const hot = m?.b === 'planted' && m.site === st.name;
+      ctx.fillStyle = hot ? 'rgba(255,90,95,0.22)' : 'rgba(255,211,77,0.14)';
+      ctx.strokeStyle = hot ? 'rgba(255,90,95,0.9)' : 'rgba(255,211,77,0.75)'; ctx.lineWidth = 4; ctx.setLineDash([16, 10]);
+      ctx.beginPath(); ctx.arc(st.x, st.y, st.r, 0, TAU); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
+      ctx.font = `900 64px ${NAME_FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = hot ? 'rgba(255,90,95,0.6)' : 'rgba(255,211,77,0.45)'; ctx.fillText(st.name, st.x, st.y);
+      ctx.textBaseline = 'alphabetic';
+    }
+    if (m?.bx !== null && m?.bx !== undefined && (m.b === 'planted' || m.b === 'dropped')) {
+      const x = m.bx, y = m.by, blink = m.b === 'planted' && (time * (m.t < 10 ? 4 : 1.5)) % 1 < 0.5;
+      if (m.b === 'planted') this._light(x, y, 90, '#ff5a5f', blink ? 0.8 : 0.3);
+      ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(x + 2, y + 6, 14, 5, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#5a4632'; ctx.strokeStyle = '#1d2b3a'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.roundRect(x - 12, y - 8, 24, 16, 3); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#c0392b'; ctx.fillRect(x - 9, y - 5, 5, 10); ctx.fillRect(x - 2, y - 5, 5, 10);
+      ctx.fillStyle = blink ? '#ff5a5f' : '#2b1010'; ctx.beginPath(); ctx.arc(x + 7, y, 2.6, 0, TAU); ctx.fill();
+    }
+  }
+
   _player(ctx, p, isLocal, time, scale) {
     if (p.state === 3 || p.state === 2) return; // eliminated, or dead and waiting to respawn
     const downed = p.state === 1;
@@ -659,18 +683,34 @@ export class Renderer {
       ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.ellipse(p.x, p.y + 3, 18 + Math.sin(time * 4) * 0.8, 14, 0, 0, TAU); ctx.stroke();
     }
-    if (this.shadows) this._shadow(ctx, p.x + 1.5, p.y + 6, p.vehicle === 2 ? 58 : p.vehicle ? 46 : 30, p.vehicle ? 26 : 17);
+    if (this.shadows && !p.seated) this._shadow(ctx, p.x + 1.5, p.y + 6, p.vehicle === 2 ? 58 : p.vehicle ? 46 : 30, p.vehicle ? 26 : 17);
+    if (p.zombie) { ctx.fillStyle = 'rgba(110,190,60,0.22)'; ctx.beginPath(); ctx.arc(p.x, p.y, 26, 0, TAU); ctx.fill(); }
     const flash = p.hurt > 0 && ((p.hurt * 28) | 0) % 2 === 0;
     if (p.kick > 0.3) this._light(p.x + Math.cos(p.aim) * 22, p.y + Math.sin(p.aim) * 22, 70, '#ffc46b', p.kick * 0.7);
     else if (!isLocal) this._light(p.x, p.y, 70, '#fff1c9', 0.22);
     this._place(ctx, p.x, p.y, p.aim, 1);
     if (downed) ctx.globalAlpha = 0.85;
     if (p.vehicle && !downed) drawVehicle(ctx, p.vehicle, flash, p.moving, time);
-    drawPlayer(ctx, p, WEAPON_ORDER[p.wi] ?? 'pistol', flash, downed, time);
+    if (p.zombie) { // turned: green skin, torn look, bare claws
+      const { skin, hat, hair, color } = p;
+      p.skin = '#8fbf6a'; p.hat = 'none'; p.hair = '#4f6b35'; p.color = '#7d8a6c'; // grey-green rags, rotten skin
+      drawPlayer(ctx, p, 'claws', flash, downed, time);
+      p.skin = skin; p.hat = hat; p.hair = hair; p.color = color;
+    } else drawPlayer(ctx, p, WEAPON_ORDER[p.wi] ?? 'pistol', flash, downed, time);
     ctx.globalAlpha = 1;
     this._unplace(ctx);
+    if (p.infected && !p.zombie) { // green bubbles rising over an infected player
+      ctx.fillStyle = 'rgba(130,210,80,0.85)';
+      for (let i = 0; i < 3; i++) { const k = (time * 0.8 + i / 3) % 1; ctx.beginPath(); ctx.arc(p.x - 8 + i * 8, p.y - 22 - k * 16, 2.5 * (1 - k) + 1, 0, TAU); ctx.fill(); }
+    }
+    if (p.bomb) { // the bomb carrier wears it on their back
+      const bx = p.x - Math.cos(p.aim) * 12, by = p.y - Math.sin(p.aim) * 12;
+      ctx.fillStyle = '#c0392b'; ctx.strokeStyle = '#1d2b3a'; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.roundRect(bx - 6, by - 4, 12, 8, 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = (time * 2) % 1 < 0.5 ? '#ff5a5f' : '#4a1010'; ctx.beginPath(); ctx.arc(bx, by, 1.8, 0, TAU); ctx.fill();
+    }
 
-    if (this.showNames) {
+    if (this.showNames && !p.seated) { // a passenger's name would sit on the driver's
       const fs = 13 / scale; // constant on-screen size regardless of zoom
       const f = `${Math.round(fs * 4) / 4}px ${NAME_FONT}`;
       if (f !== this._nameFont || ctx.font !== this._nameFontSet) { ctx.font = f; this._nameFont = f; this._nameFontSet = ctx.font; }

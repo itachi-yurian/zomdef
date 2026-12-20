@@ -73,6 +73,13 @@ export const RULES = Object.freeze({
   // A stranded survivor appears at the start of a wave with this chance.
   survivorChance: 0.05,
 
+  // Infection: a zombie hit can infect you. Without an antidote you turn into a zombie and hunt your friends.
+  infectChance: 0.06, // per zombie hit (bosses and raiders never infect)
+  infectSeconds: 75,
+  zombieHpMult: 1.5, // a turned player's health
+  zombieSpeed: 1.12,
+  zombieSeconds: 120, // a turned player collapses after this long and comes back as a human
+
   resultsLingerSeconds: 15,
   maxPlayerLevel: 30,
 });

@@ -4,20 +4,31 @@ import { icon } from './icons.js';
 /** End-of-match scoreboard. Shown over the (frozen) game; "Back to Lobby" is handled by the app. */
 export function showResults(root, results, { me, onContinue, onLeave }) {
   root.querySelector('.results')?.remove();
-  const won = results.winnerId ? results.winnerId === me : results.outcome === 'victory';
-  const coop = results.mode === 'coop';
-  const title = coop ? (results.outcome === 'defeat' ? 'Base Destroyed' : 'Match Over') : (won ? 'Victory!' : 'Match Over');
-  const sub = coop
-    ? `Your team survived ${results.wave} wave${results.wave === 1 ? '' : 's'} in ${fmt(results.durationSec)}.`
-    : `${results.players.find((p) => p.id === results.winnerId)?.name ?? 'Nobody'} is the last survivor. Wave ${results.wave}, ${fmt(results.durationSec)}.`;
-  const head = ['#', 'Player', 'Kills', 'Deaths', 'Built', 'Gathered', 'Revives', 'Level'];
+  const won = results.winnerTeam ? results.players.find((p) => p.id === me)?.won === true : results.winnerId ? results.winnerId === me : results.outcome === 'victory';
+  const mode = results.mode;
+  const coop = mode === 'coop' || mode === 'homes';
+  const winner = results.players.find((p) => p.id === results.winnerId)?.name ?? 'Nobody';
+  let title = coop ? (results.outcome === 'defeat' ? (mode === 'homes' ? 'All Homes Lost' : 'Base Destroyed') : 'Match Over') : (won ? 'Victory!' : 'Match Over');
+  let sub;
+  if (coop) sub = `${mode === 'homes' ? 'You' : 'Your team'} survived ${results.wave} wave${results.wave === 1 ? '' : 's'} in ${fmt(results.durationSec)}.`;
+  else if (mode === 'bomb') {
+    const t = results.teams ?? { t: 'Attackers', ct: 'Defenders' };
+    sub = results.winnerTeam ? `${t[results.winnerTeam]} win the match! ${fmt(results.durationSec)}.` : `It's a draw. ${fmt(results.durationSec)}.`;
+    if (!won && results.winnerTeam) title = 'Defeat';
+  } else if (mode === 'brawl') sub = `${winner} wins the brawl with the most points. ${fmt(results.durationSec)}.`;
+  else sub = `${winner} is the last survivor. Wave ${results.wave}, ${fmt(results.durationSec)}.`;
+  const scored = mode === 'brawl' || mode === 'bomb';
+  const teamName = (p) => (results.teams && p.team ? results.teams[p.team] : null);
+  const head = scored ? ['#', 'Player', mode === 'bomb' ? 'Team' : 'Points', 'Kills', 'Deaths', 'Level'] : ['#', 'Player', 'Kills', 'Deaths', 'Built', 'Gathered', 'Revives', 'Level'];
   const rows = results.players.map((p) => el('tr', { class: p.id === me ? 'me' : '' },
-    el('td', { text: String(p.place) }), el('td', {}, p.name, p.won ? icon('crown') : null), el('td', { text: String(p.kills) }), el('td', { text: String(p.deaths) }),
-    el('td', { text: String(p.built) }), el('td', { text: String(p.gathered) }), el('td', { text: String(p.revives) }), el('td', { text: String(p.level) })));
+    el('td', { text: String(p.place) }), el('td', {}, p.name, p.won ? icon('crown') : null),
+    ...(scored
+      ? [el('td', { text: mode === 'bomb' ? (teamName(p) ?? '') : String(p.score ?? 0) }), el('td', { text: String(p.kills) }), el('td', { text: String(p.deaths) }), el('td', { text: String(p.level) })]
+      : [el('td', { text: String(p.kills) }), el('td', { text: String(p.deaths) }), el('td', { text: String(p.built) }), el('td', { text: String(p.gathered) }), el('td', { text: String(p.revives) }), el('td', { text: String(p.level) })])));
   const node = el('div', { class: 'overlay results', id: 'results' },
     el('div', { class: 'dialog panel results-card', role: 'dialog', 'aria-label': title },
       el('div', { class: 'dialog-body' },
-        el('div', { class: 'results-hero' }, icon(won ? 'trophy' : coop ? 'shield' : 'zombie', 'xl'), el('h2', { class: won ? 'win' : 'lose', text: title }), el('p', { text: sub })),
+        el('div', { class: 'results-hero' }, icon(won ? 'trophy' : coop ? 'shield' : mode === 'bomb' ? 'bomb' : 'zombie', 'xl'), el('h2', { class: won ? 'win' : 'lose', text: title }), el('p', { text: sub })),
         el('div', { class: 'table-wrap' }, el('table', {}, el('thead', {}, el('tr', {}, head.map((h) => el('th', { text: h })))), el('tbody', {}, rows))),
         el('div', { class: 'row' },
           el('button', { class: 'btn', onClick: () => { node.remove(); onLeave(); } }, icon('logout'), 'Leave Room'),

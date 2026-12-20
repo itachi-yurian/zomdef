@@ -1,4 +1,4 @@
-import { CollisionWorld, SOLID_KINDS, DECOR_KINDS, BUILDINGS, TILE_SIZE, MAP_TILES, checkPlacement, buildingSize, RULES, canAfford, insideHouse } from '@zd/shared';
+import { CollisionWorld, SOLID_KINDS, DECOR_KINDS, BUILDINGS, TILE_SIZE, MAP_TILES, checkPlacement, buildingSize, RULES, canAfford, insideHouse, SEARCH_KINDS, searchDist } from '@zd/shared';
 
 /**
  * Client mirror of the world state the server announces: buildings, harvest nodes, loot.
@@ -68,12 +68,13 @@ export class ClientWorld {
 
   /** Nearest crate you can search within `r` (for the on-screen hint). */
   crateNear(x, y, r) {
-    let best = null, bd = r * r;
+    if (this.noLoot) return null;
+    let best = null, bd = r;
     for (const o of this.objects.values()) {
-      if (o.kind !== 'crate') continue;
+      if (!SEARCH_KINDS.has(o.kind)) continue;
       if (o.house !== undefined && !insideHouse(this.houseById.get(o.house), x, y)) continue; // not through walls
-      const dx = o.x - x, dy = o.y - y, d = dx * dx + dy * dy;
-      if (d < bd && !this.isSearched(o.id)) { bd = d; best = o; }
+      const d = searchDist(o, x, y);
+      if (d <= bd && !this.isSearched(o.id)) { bd = d; best = o; }
     }
     return best;
   }
@@ -201,4 +202,10 @@ export const REASON_TEXT = {
   not_demolishable: "The core can't be demolished",
   not_upgradable: "The core can't be upgraded",
   not_in_match: 'You are not in the match',
+  you_are_a_zombie: "You're a zombie — you can only bite!",
+  no_building_in_this_mode: 'No building in this mode',
+  shop_closed: 'Buying is only in your spawn at the start of a round',
+  not_infected: "You aren't infected",
+  no_antidote: 'You have no antidote — search houses and wrecks',
+  gear_full: "You can't carry more of those",
 };

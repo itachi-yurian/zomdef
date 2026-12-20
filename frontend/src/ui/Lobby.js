@@ -33,7 +33,7 @@ export class Lobby {
     };
 
     const modeSel = el('div', { class: 'segmented', role: 'group', 'aria-label': 'Game mode' }, ...Object.entries(MODE_RULES).map(([m, r]) => el('button', {
-      class: `seg ${st.mode === m ? 'on' : ''}`, disabled: !isLeader, 'aria-pressed': String(st.mode === m), onClick: () => this.api.onMode(m), text: m === 'coop' ? 'Co-op' : 'Versus', title: r.label,
+      class: `seg ${st.mode === m ? 'on' : ''}`, disabled: !isLeader, 'aria-pressed': String(st.mode === m), onClick: () => this.api.onMode(m), text: r.short, title: `${r.label} — ${r.desc}`,
     })));
 
     const members = st.members.map((m, i) => el('li', { class: `member ${m.connected ? '' : 'offline'}` },
@@ -54,7 +54,7 @@ export class Lobby {
           el('div', { class: 'stack', style: 'gap:6px' },
             el('span', { class: 'label', text: st.isPrivate ? 'Private room' : 'Public room' }),
             el('div', { class: 'row', style: 'gap:6px' },
-              el('span', { class: 'pill info' }, icon(st.mode === 'coop' ? 'shield' : 'swords'), MODE_RULES[st.mode].label),
+              el('span', { class: 'pill info' }, icon(MODE_RULES[st.mode]?.icon ?? 'shield'), MODE_RULES[st.mode].label),
               st.ranked ? el('span', { class: 'pill ranked', id: 'lobby-ranked' }, icon('trophy'), 'Ranked') : null,
               el('span', { class: 'pill cap', text: `${st.members.length}/${st.capacity} players` }))),
           el('div', { class: 'code-box sunk' },

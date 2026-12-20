@@ -12,7 +12,9 @@ export class GameRules {
   /** Called once after the room created players. Create teams, pools, cores and wave managers. */
   setup() { throw new Error('not implemented'); }
   spawnPoint() { throw new Error('not implemented'); }
-  teamOf() { throw new Error('not implemented'); }
+  teamOf(p) { return p.team; }
+  /** Team for a new player (called before setup): one shared team by default. */
+  teamFor() { return 'coop'; }
   canManage() { return false; }
   onPlayerHealthZero() {}
   onCoreDestroyed() {}

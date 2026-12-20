@@ -114,7 +114,11 @@ describe('player collision', () => {
   });
   it('walking into another player does not pass through them', () => {
     const room = makeRoom('coop', 2);
-    const { x, y } = open(room, 140, 80);
+    const c = core(room);
+    const clear = (yy) => { for (let xx = c.x + 40; xx < c.x + 320; xx += 8) if (room.move.circleBlocked(xx, yy, 30)) return false; return true; };
+    let y = c.y + 80;
+    for (let dy = 60; dy < 400 && !clear(y); dy += 10) y = c.y + (dy % 20 ? dy : -dy);
+    const x = c.x + 60;
     place(room, 0, x, y); place(room, 1, x + 60, y);
     run(room, 40, 'p0', { mx: 1 });
     expect(P(room, 0).x).toBeLessThan(P(room, 1).x);

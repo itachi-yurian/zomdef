@@ -7,6 +7,12 @@ export class ClientPlayer {
     this.id = info.id;
     this.name = info.name;
     this.color = info.color;
+    this.team = info.team;
+    this.zombie = false; // turned by an infection
+    this.infected = false;
+    this.seated = false; // passenger in a teammate's vehicle
+    this.bomb = false;
+    this.armor = false;
     this.lv = info.lv ?? 0; // global level shown on the name tag
     this.hat = info.hat ?? 'none'; // unlockable looks
     this.wskin = info.skin ?? 'none';

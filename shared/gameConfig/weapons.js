@@ -20,10 +20,12 @@ export const WEAPONS = {
   // Slow rocket with a big blast.
   rocket_launcher: { name: 'Rocket Launcher', type: 'ranged', damage: 190, interval: 1.4, range: 600, speed: 520, magazine: 1, reload: 2.4, ammo: 'rocket', pellets: 1, spread: 0.01, proj: 'rocket', aoe: 120, cost: { iron: 70, gold: 20 }, icon: '🚀' },
   // Wide, fast melee swing.
+  // Only infected players who turned use these: they cannot be bought, found or dropped.
+  claws: { name: 'Claws', type: 'melee', damage: 26, interval: 0.5, range: 50, arc: 1.4, cost: null, icon: '🧟', zombie: true },
   machete: { name: 'Machete', type: 'melee', damage: 34, interval: 0.36, range: 58, arc: 1.7, cost: { wood: 30, iron: 10 }, icon: '🗡️', gather: { tree: { dmg: 26, yield: 3 } } },
 };
 // New entries go at the END: snapshots send a player's weapon as an index into this list.
-export const WEAPON_ORDER = ['pistol', 'shotgun', 'assault_rifle', 'sniper_rifle', 'bat', 'crowbar', 'axe', 'pickaxe', 'crossbow', 'grenade', 'smg', 'flamethrower', 'rocket_launcher', 'machete'];
+export const WEAPON_ORDER = ['pistol', 'shotgun', 'assault_rifle', 'sniper_rifle', 'bat', 'crowbar', 'axe', 'pickaxe', 'crossbow', 'grenade', 'smg', 'flamethrower', 'rocket_launcher', 'machete', 'claws'];
 export const STARTING_WEAPONS = ['pistol', 'bat', 'axe', 'pickaxe'];
 
 /** Ammo packs are bought at a Crafting Station. */
@@ -41,13 +43,41 @@ export const STARTING_RESERVE = { pistol: 36, shell: 0, rifle: 0, sniper: 0, bol
 
 /**
  * Vehicles are built at a Crafting Station and are very expensive. A vehicle is yours for the
- * match: get on and off any time. Riding is faster and runs zombies over, but you cannot attack,
- * gather or build while riding, and zombie hits damage the vehicle first.
+ * match: get on and off any time. Riding is faster and runs zombies over, but the driver cannot attack,
+ * gather or build, and zombie hits damage the vehicle first. Teammates can hop on as passengers
+ * (`seats` counts the driver) and shoot while you drive.
  */
 export const VEHICLES = {
-  motorcycle: { name: 'Motorcycle', speed: 1.8, hp: 260, ram: 30, cost: { wood: 120, stone: 90, iron: 110, gold: 25 }, icon: '🏍️' },
-  car: { name: 'Car', speed: 1.5, hp: 700, ram: 60, cost: { wood: 150, stone: 120, iron: 150, gold: 40 }, icon: '🚗' },
+  motorcycle: { name: 'Motorcycle', seats: 2, speed: 1.8, hp: 260, ram: 30, cost: { wood: 120, stone: 90, iron: 110, gold: 25 }, icon: '🏍️' },
+  car: { name: 'Car', seats: 4, speed: 1.5, hp: 700, ram: 60, cost: { wood: 150, stone: 120, iron: 150, gold: 40 }, icon: '🚗' },
 };
 export const VEHICLE_ORDER = ['motorcycle', 'car'];
 export const VEHICLE_ABSORB = 0.8; // share of damage the vehicle takes for its rider
 export const VEHICLE_REGEN = 4; // hp per second while parked
+
+/** Gear: things you carry that are not weapons. */
+export const GEAR = {
+  antidote: { name: 'Antidote', desc: 'Cures a zombie bite before you turn', cost: { iron: 10, gold: 3 }, max: 3, icon: '💉' },
+};
+
+// ---- Bomb Defusal (no zombies): money instead of resources -------------------------------------------
+export const BOMB = Object.freeze({
+  winRounds: 5, // first team to this many round wins takes the match
+  maxRounds: 9,
+  buySeconds: 15, // buying is allowed this long after a round starts, in your own spawn
+  roundSeconds: 105,
+  postSeconds: 5,
+  bombSeconds: 35, // fuse once planted
+  plantSeconds: 3,
+  defuseSeconds: 5,
+  siteRadius: 110,
+  defuseRange: 46,
+  blastRadius: 330,
+  startMoney: 800, maxMoney: 9000,
+  winMoney: 3000, lossMoney: 1900, killMoney: 300, plantMoney: 300, defuseMoney: 300,
+  // what can be bought (weapons come with full ammo)
+  prices: { smg: 1200, shotgun: 1300, assault_rifle: 2700, sniper_rifle: 4750, crossbow: 1800, grenade: 300, machete: 300, armor: 650 },
+  armor: 0.7, // damage taken with armor
+  startWeapons: ['pistol', 'machete'],
+});
+export const BOMB_SHOP = ['smg', 'shotgun', 'crossbow', 'assault_rifle', 'sniper_rifle', 'grenade', 'armor'];

@@ -24,6 +24,9 @@ export class CompetitiveRules extends GameRules {
   }
 
   teamOf(p) { return p.id; }
+  teamFor(m) { return m.id; }
+  /** A turned player who is put down is out, like any death in Versus. */
+  turnedDown(p, sourceId) { this._eliminate(p, sourceId); }
 
   spawnPoint(index, playerId) {
     const zone = playerId ? this.zones.get(playerId) : this.room.map.spawnZones[index];

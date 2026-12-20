@@ -452,3 +452,5 @@ body.in-game:not(.touch-portrait) #toasts { top: calc(118px + var(--safe-t)); }
 .pill.ranked { background: #c77dff; color: #fff; }
 .reward-rank { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 6px; font-weight: 800; }
 .reward-rank .up { color: #7bd957; } .reward-rank .down { color: #ff7b7b; }
+.mode-cards > .mode-card:last-child:nth-child(odd) { grid-column: span 2; }
+.lobby .segmented { flex-wrap: wrap; justify-content: flex-end; }

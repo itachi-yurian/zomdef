@@ -7,6 +7,9 @@ import { levelForXp, xpForLevel } from '@zd/shared';
  * NOTE: the SQL itself is tested (PGlite); this adapter has NOT been exercised against a hosted
  * Supabase project in this repository's test suite.
  */
+/** The match history table only knows the two original modes: newer ones are filed under the closest one. */
+const dbMode = (m) => (m === 'coop' || m === 'competitive' ? m : m === 'homes' ? 'coop' : 'competitive');
+
 export class SupabaseRepo {
   constructor({ url, serviceRoleKey, client = null }) {
     this.db = client ?? createClient(url, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -22,7 +25,7 @@ export class SupabaseRepo {
 
   async applyMatchResult(userId, key, d) {
     const { data, error } = await this.db.rpc('apply_match_result', {
-      p_user: userId, p_match_key: key, p_mode: d.mode, p_wave: d.wave, p_duration: d.duration, p_won: d.won, p_place: d.place ?? 0,
+      p_user: userId, p_match_key: key, p_mode: dbMode(d.mode), p_wave: d.wave, p_duration: d.duration, p_won: d.won, p_place: d.place ?? 0,
       p_kills: d.kills, p_deaths: d.deaths, p_built: d.built, p_gathered: d.gathered, p_revives: d.revives, p_boss_kills: d.bossKills, p_xp: d.xp,
     });
     if (error) throw new Error(error.message);

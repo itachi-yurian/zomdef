@@ -518,9 +518,9 @@ const WSKINS = {
 export const muzzleDistance = (id) => { const w = WEAPON_GEOM[id]; return w ? w.x0 + w.len + 1 : 20; };
 
 function palette(p) {
-  if (p._pal?.color === p.color) return p._pal;
+  if (p._pal?.color === p.color && p._pal.skin === p.skin) return p._pal;
   p._pal = {
-    color: p.color, bodyD: darker(p.color, 0.28), bodyL: lighter(p.color, 0.3),
+    color: p.color, skin: p.skin, bodyD: darker(p.color, 0.28), bodyL: lighter(p.color, 0.3),
     skinD: darker(p.skin, 0.28), hairL: lighter(p.hair, 0.18), hat: darker(p.color, 0.2), hatBand: darker(p.color, 0.42),
   };
   return p._pal;
@@ -547,6 +547,15 @@ export function drawPlayer(g, p, weaponId, flash, downed, time) {
   const kick = (p.kick ?? 0) * 3.5;
   if (downed) { // arms flung out
     for (const side of [-1, 1]) { limb(g, 0, side * 8.5, 3, side * 15, 4.6, body, 1.6); ballLive(g, 3.5, side * 15.5, 3.3, 3.3, skin, skinD, null, 1.5); }
+  } else if (weaponId === 'claws') { // a turned player: both arms reaching forward, bare clawed hands
+    const reach = (p.swing ?? 0) * 5;
+    for (const side of [-1, 1]) {
+      limb(g, 1, side * 8.5, 13 + reach, side * 5.5, 4.6, body, 1.6);
+      ballLive(g, 14 + reach, side * 5.5, 3.4, 3.4, skin, skinD, null, 1.5);
+      g.strokeStyle = flash ? '#ffffff' : '#f4f0e6'; g.lineWidth = 1.1; g.beginPath();
+      for (const k of [-1.6, 0, 1.6]) { g.moveTo(16.5 + reach, side * 5.5 + k); g.lineTo(19.5 + reach, side * 5.5 + k * 1.3); }
+      g.stroke();
+    }
   } else if (WEAPON_GEOM[weaponId]) gunPose(g, weaponId, kick, body, skin, skinD, flash, WSKINS[p.wskin]);
   else meleePose(g, weaponId, p.swing ?? 0, body, skin, skinD, flash, WSKINS[p.wskin]);
 
@@ -556,11 +565,15 @@ export function drawPlayer(g, p, weaponId, flash, downed, time) {
   ballLive(g, hx, 0, HEAD, HEAD, skin, skinD, flash ? null : lighter(p.skin, 0.25));
   if (!flash && !FULL_HATS.has(p.hat)) hairdo(g, p, hx, pal);
   if (!flash && p.hat && p.hat !== 'none') drawHat(g, p.hat, hx, pal);
+  if (!flash && p.hat && p.hat !== 'none') return; // headgear covers the face from above: no eyes
   if (downed) { // dizzy X eyes
     g.strokeStyle = INK; g.lineWidth = 1.4;
     g.beginPath();
     for (const side of [-1, 1]) { const ex = hx + 4.4, ey = side * 2.8; g.moveTo(ex - 1.3, ey - 1.3); g.lineTo(ex + 1.3, ey + 1.3); g.moveTo(ex + 1.3, ey - 1.3); g.lineTo(ex - 1.3, ey + 1.3); }
     g.stroke();
+  } else if (weaponId === 'claws') { // glowing red zombie eyes
+    g.fillStyle = '#ff3b3b';
+    g.beginPath(); g.arc(hx + 4.6, -2.8, 1.6, 0, TAU); g.arc(hx + 4.6, 2.8, 1.6, 0, TAU); g.fill();
   } else {
     g.fillStyle = INK;
     g.beginPath(); g.arc(hx + 4.6, -2.8, 1.4, 0, TAU); g.arc(hx + 4.6, 2.8, 1.4, 0, TAU); g.fill();

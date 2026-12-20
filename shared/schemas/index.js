@@ -4,7 +4,7 @@ import { USERNAME_RE, ROOM_CODE_LENGTH, ROOM_CODE_ALPHABET, MAP_TILES } from '..
 // All client -> server payloads are validated with these schemas before use.
 
 export const usernameSchema = z.string().trim().regex(USERNAME_RE, 'Name must be 2-16 letters, numbers, space, _ or -');
-export const modeSchema = z.enum(['coop', 'competitive']);
+export const modeSchema = z.enum(['coop', 'homes', 'competitive', 'brawl', 'bomb']);
 export const roomCodeSchema = z
   .string()
   .trim()
@@ -48,7 +48,8 @@ export const actionSchema = z.discriminatedUnion('t', [
   z.object({ t: z.literal('gate'), id }).strict(),
   z.object({ t: z.literal('weapon'), w: buildType }).strict(),
   z.object({ t: z.literal('reload') }).strict(),
-  z.object({ t: z.literal('buy'), what: z.enum(['weapon', 'ammo']), item: buildType }).strict(),
+  z.object({ t: z.literal('buy'), what: z.enum(['weapon', 'ammo', 'gear']), item: buildType }).strict(),
+  z.object({ t: z.literal('cure') }).strict(),
   z.object({ t: z.literal('perk'), id: buildType }).strict(),
   z.object({ t: z.literal('bag') }).strict(),
   z.object({ t: z.literal('vehicle'), what: z.enum(['buy', 'ride']), item: buildType.optional() }).strict(),

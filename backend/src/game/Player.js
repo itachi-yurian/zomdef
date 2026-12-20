@@ -1,4 +1,4 @@
-import { NET, WEAPONS, WEAPON_ORDER, STARTING_WEAPONS, STARTING_RESERVE, levelBonuses, levelForXp, xpForLevel, perkMods, DEFAULT_LOOK, VEHICLES, VEHICLE_ORDER } from '@zd/shared';
+import { NET, WEAPONS, WEAPON_ORDER, STARTING_WEAPONS, STARTING_RESERVE, levelBonuses, levelForXp, xpForLevel, perkMods, DEFAULT_LOOK, VEHICLES, VEHICLE_ORDER, RULES } from '@zd/shared';
 
 const MATCH_XP_CAP = 5000;
 
@@ -46,6 +46,18 @@ export class GamePlayer {
     this.vehicles = {}; // id -> hp
     this.riding = null;
     this.speedMult = 1;
+    this.seatOf = null; // id of the teammate whose vehicle we sit in as a passenger
+    this.passengers = []; // ids riding along in our vehicle
+
+    // infection: seconds left before turning (0 = healthy); a turned player is a zombie for a while
+    this.infected = 0;
+    this.zombie = false;
+    this.zombieLeft = 0;
+    this.gear = { antidote: 0 };
+    this.money = 0; // Bomb Defusal
+    this.armor = false;
+    this.bomb = false; // carrying the bomb
+    this.score = 0; // Zombie Brawl points
     this.ramCd = new Map(); // zombie id -> time it may be hit again
 
     // weapons & ammo
@@ -89,11 +101,11 @@ export class GamePlayer {
 
   get weapon() { return WEAPONS[this.cur]; }
 
-  /** Get on (or off, with null) a vehicle this player owns. */
+  /** Get on (or off, with null) a vehicle this player owns. Use room.setRide so passengers get off too. */
   ride(id) {
     if (id && !(id in this.vehicles)) return false;
     this.riding = id;
-    this.speedMult = id ? VEHICLES[id].speed : 1;
+    this.speedMult = id ? VEHICLES[id].speed : this.zombie ? RULES.zombieSpeed : 1;
     this.fire = false;
     this.dirty = true;
     return true;
@@ -126,7 +138,7 @@ export class GamePlayer {
   recalc(healFrac = 0) {
     const b = levelBonuses(this.level);
     this.mods = perkMods(this.perks);
-    const maxHp = Math.round(b.maxHp * this.mods.hp);
+    const maxHp = Math.round(b.maxHp * this.mods.hp * (this.zombie ? RULES.zombieHpMult : 1));
     const gain = maxHp - this.maxHealth;
     this.maxHealth = maxHp;
     if (this.alive) this.health = Math.min(maxHp, this.health + Math.max(0, gain) + maxHp * healFrac);
@@ -147,7 +159,11 @@ export class GamePlayer {
     return true;
   }
 
-  /** Public (network) representation: [id,x,y,aim,hp,flags,weaponIdx]. flags: bit0 connected, bit1 moving, bits2-3 state, bits4-5 vehicle (0 none, else VEHICLE_ORDER index + 1) */
+  /**
+   * Public (network) representation: [id,x,y,aim,hp,flags,weaponIdx]. flags: bit0 connected, bit1 moving,
+   * bits2-3 state, bits4-5 vehicle (0 none, else VEHICLE_ORDER index + 1), bit6 turned zombie, bit7 infected,
+   * bit8 passenger, bit9 carries the bomb, bit10 armor.
+   */
   toNet() {
     return [
       this.id,
@@ -155,7 +171,8 @@ export class GamePlayer {
       Math.round(this.y * 10) / 10,
       Math.round(this.aim * 100) / 100,
       Math.max(0, Math.round(this.health)),
-      (this.connected ? 1 : 0) | (this.moving ? 2 : 0) | (this.state << 2) | ((this.riding ? VEHICLE_ORDER.indexOf(this.riding) + 1 : 0) << 4),
+      (this.connected ? 1 : 0) | (this.moving ? 2 : 0) | (this.state << 2) | ((this.riding ? VEHICLE_ORDER.indexOf(this.riding) + 1 : 0) << 4)
+        | (this.zombie ? 64 : 0) | (this.infected > 0 ? 128 : 0) | (this.seatOf ? 256 : 0) | (this.bomb ? 512 : 0) | (this.armor ? 1024 : 0),
       WEAPON_ORDER.indexOf(this.cur),
     ];
   }
@@ -167,7 +184,15 @@ export class GamePlayer {
     return {
       res: { ...pool.res },
       bag: { lv: this.bagLv, slots },
-      veh: { own: { ...this.vehicles }, ride: this.riding },
+      veh: { own: { ...this.vehicles }, ride: this.riding, seat: this.seatOf, pass: this.passengers.length },
+      inf: Math.ceil(this.infected),
+      zombie: this.zombie,
+      zl: Math.ceil(this.zombieLeft),
+      gear: { ...this.gear },
+      money: this.money,
+      armor: this.armor,
+      bomb: this.bomb,
+      score: this.score,
       owned: this.owned,
       cur: this.cur,
       mags,

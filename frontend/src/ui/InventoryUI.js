@@ -1,4 +1,4 @@
-import { WEAPONS, WEAPON_ORDER, AMMO, RES, BAG, VEHICLES, VEHICLE_ORDER, slotsUsed } from '@zd/shared';
+import { WEAPONS, WEAPON_ORDER, AMMO, RES, BAG, VEHICLES, VEHICLE_ORDER, slotsUsed, GEAR, BOMB, BOMB_SHOP } from '@zd/shared';
 import { el } from './dom.js';
 import { canPay, costNodes as costNodesRaw, RES_NAME } from './format.js';
 import { icon } from './icons.js';
@@ -8,7 +8,9 @@ const TOOL_HINT = { axe: 'best for wood', pickaxe: 'best for stone, steel & gold
 
 /** Inventory: resources, owned weapons (equip), ammo, and the crafting-station shop. */
 export class InventoryUI {
-  constructor(layer, { onEquip, onBuy, onBag, onVehicle, onRide }) {
+  constructor(layer, { onEquip, onBuy, onBag, onVehicle, onRide, onCure, mode }) {
+    this.onCure = onCure;
+    this.mode = mode;
     this.onEquip = onEquip;
     this.onBuy = onBuy;
     this.onBag = onBag;
@@ -27,16 +29,25 @@ export class InventoryUI {
 
   update(you, nearCraft) {
     if (!this.open || !you) return;
-    const key = `${this.tab}|${nearCraft}|${you.owned.join()}|${you.cur}|${JSON.stringify(you.res)}|${JSON.stringify(you.reserve)}|${JSON.stringify(you.mags)}|${JSON.stringify(you.bag)}|${JSON.stringify(you.veh)}`;
+    const bomb = this.mode === 'bomb';
+    if (bomb && this.tab === 'bag') this.tab = 'shop';
+    const key = `${this.tab}|${nearCraft}|${you.owned.join()}|${you.cur}|${JSON.stringify(you.res)}|${JSON.stringify(you.reserve)}|${JSON.stringify(you.mags)}|${JSON.stringify(you.bag)}|${JSON.stringify(you.veh)}|${JSON.stringify(you.gear)}|${you.inf}|${you.money}|${you.armor}`;
     if (key === this._key) return;
     this._key = key;
     this.nearCraft = nearCraft;
-    const tabs = el('div', { class: 'tabs', role: 'tablist' }, [['gear', 'pistol', 'Weapons'], ['bag', 'bag', 'Bag'], ['shop', 'hammer', 'Shop']].map(([id, ic, label]) =>
+    const tabList = bomb ? [['gear', 'pistol', 'Weapons'], ['shop', 'hammer', 'Buy']] : [['gear', 'pistol', 'Weapons'], ['bag', 'bag', 'Bag'], ['shop', 'hammer', 'Shop']];
+    const tabs = el('div', { class: 'tabs', role: 'tablist' }, tabList.map(([id, ic, label]) =>
       el('button', { class: `tab${id === this.tab ? ' on' : ''}`, role: 'tab', 'aria-selected': String(id === this.tab), onClick: () => { this.tab = id; this._key = ''; this.update(you, nearCraft); } }, icon(ic), label)));
-    const resRow = el('div', { class: 'res-row' }, RES.map((r) => el('span', { class: 'chip', title: RES_NAME[r] }, icon(r), el('b', { text: String(you.res[r] ?? 0) }))));
+    const resRow = bomb
+      ? el('div', { class: 'res-row' }, el('span', { class: 'chip money', title: 'Money' }, el('b', { text: `$${you.money ?? 0}` })), you.armor ? el('span', { class: 'chip', text: '🛡️ Armor' }) : null)
+      : el('div', { class: 'res-row' }, RES.map((r) => el('span', { class: 'chip', title: RES_NAME[r] }, icon(r), el('b', { text: String(you.res[r] ?? 0) }))));
     let body;
     if (this.tab === 'gear') {
-      body = el('div', { class: 'cards' }, WEAPON_ORDER.filter((id) => you.owned.includes(id)).map((id) => {
+      const anti = you.gear?.antidote ?? 0;
+      const gearCards = bomb ? [] : [el('button', { class: `card antidote${you.inf > 0 && anti > 0 ? ' sel' : anti ? '' : ' poor'}`, id: 'inv-antidote', disabled: !(you.inf > 0 && anti > 0), onClick: () => this.onCure?.() },
+        el('span', { class: 'tag', style: 'background:#2f9e44', text: 'GEAR' }), el('span', { class: 'emoji-ic', text: '💉' }), el('b', { text: `Antidote ×${anti}` }),
+        el('small', { text: you.inf > 0 ? (anti ? 'You are infected — tap to cure!' : 'Infected! Find one in houses or wrecks') : 'Cures a zombie bite before you turn' }))];
+      body = el('div', { class: 'cards' }, ...gearCards, ...WEAPON_ORDER.filter((id) => you.owned.includes(id)).map((id) => {
         const w = WEAPONS[id];
         const sub = w.type === 'ranged' ? `${you.mags[id] ?? 0} in mag · ${you.reserve[w.ammo] ?? 0} reserve` : (TOOL_HINT[id] ?? 'melee');
         return el('button', { class: `card${id === you.cur ? ' sel' : ''}`, 'data-w': id, onClick: () => this.onEquip(id) },
@@ -64,9 +75,27 @@ export class InventoryUI {
       body = el('div', { class: 'stack' },
         el('p', { class: 'hint', text: `Bag level ${lv} · ${used}/${slots} slots. Each slot holds ${RES.map((r) => `${BAG.stack[r]} ${RES_NAME[r].toLowerCase()}`).join(', ')}. Your loot is yours only — Storage buildings give your team +1 slot each.` }),
         grid, up);
+    } else if (bomb) {
+      const money = you.money ?? 0;
+      const note = el('p', { class: `hint${nearCraft ? ' ok' : ''}`, text: nearCraft ? 'Buy time — pick your gear!' : `You can buy in your spawn during the first ${BOMB.buySeconds} seconds of a round.` });
+      const items = BOMB_SHOP.map((id) => {
+        const price = BOMB.prices[id], w = WEAPONS[id];
+        const owned = id === 'armor' ? !!you.armor : you.owned.includes(id);
+        return el('button', { class: `card${owned || money < price || !nearCraft ? ' poor' : ''}`, disabled: owned, 'data-buy': id, onClick: () => this.onBuy(id === 'armor' ? 'gear' : 'weapon', id) },
+          id === 'armor' ? el('span', { class: 'emoji-ic', text: '🛡️' }) : icon(id), el('b', { text: id === 'armor' ? 'Armor' : w.name }),
+          el('small', { text: owned ? 'Owned' : id === 'armor' ? 'Take 30% less damage' : `${w.damage}${w.pellets > 1 ? '×' + w.pellets : ''} dmg` }),
+          owned ? null : el('span', { class: 'costs' }, el('span', { class: `cost${money < price ? ' short' : ''}`, text: `$${price}` })));
+      });
+      body = el('div', {}, note, el('div', { class: 'cards' }, items));
     } else {
       const note = el('p', { class: `hint${nearCraft ? ' ok' : ''}`, text: nearCraft ? 'Crafting Station in range — you can buy.' : 'Stand near a Crafting Station to buy. Build one from the Build menu.' });
       const items = [];
+      for (const [id, g] of Object.entries(GEAR)) {
+        const have = you.gear?.[id] ?? 0;
+        items.push(el('button', { class: `card${have >= g.max || !canPay(you.res, g.cost) ? ' poor' : ''}`, disabled: have >= g.max, 'data-buy': id, onClick: () => this.onBuy('gear', id) },
+          el('span', { class: 'emoji-ic', text: g.icon }), el('b', { text: g.name }), el('small', { text: `${g.desc} · have ${have}/${g.max}` }),
+          el('span', { class: 'costs' }, costNodes(you.res, g.cost))));
+      }
       for (const id of WEAPON_ORDER) {
         const w = WEAPONS[id];
         if (!w.cost) continue;

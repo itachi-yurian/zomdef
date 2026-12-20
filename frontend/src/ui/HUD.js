@@ -4,11 +4,13 @@ import { openSettings } from './Settings.js';
 import { icon, ZOMBIE_ICONS, PERK_ICONS } from './icons.js';
 import { RES_NAME } from './format.js';
 
-const OBJ_COLORS = { tree: '#2b8a3e', rock: '#8d97a2', iron: '#ff9d4d', gold: '#ffd34d', house: '#b9a68a', hwall: '#7a4a32', ruin: '#74736c', nest: '#8a4fd1', crate: '#e0a35a' };
+const OBJ_COLORS = { tree: '#2b8a3e', rock: '#8d97a2', iron: '#ff9d4d', gold: '#ffd34d', house: '#b9a68a', hwall: '#7a4a32', ruin: '#74736c', nest: '#8a4fd1', wreck: '#c4553a', fence: '#6f5436' };
 const MARK_COLORS = { horde: '#ff3b3b', raid: '#ff8a3c', surv: '#7be8ff' };
 const Z_ORDER = WAVE_ORDER; // same order as the server's wave counts
 export const slotKey = (i) => String((i + 1) % 10); // hotbar keys 1-9, then 0
 const MINI = 160; // minimap backing resolution (CSS scales it per layout)
+const MINI_VIEW = 2400; // the minimap shows this much of the world around you (the full map is twice as wide)
+const TERRAIN_RES = 480; // pixels of the whole-world minimap image
 const COUNTDOWN_FROM = 10; // big centre-screen countdown for the last N seconds before a wave
 const fmtTime = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
@@ -53,7 +55,10 @@ export class HUD {
     }
     this.capEl = el('small', { class: 'cap', title: 'Bag slots used / total' });
     res.append(this.capEl);
-    this.left = el('div', { class: 'hud-left' }, card, res);
+    if (init.mode === 'bomb') res.hidden = true; // money instead of resources
+    this.moneyEl = el('div', { class: 'hud-money panel glass', hidden: init.mode !== 'bomb' }, el('b', { text: '$0' }));
+    this.infBtn = el('button', { class: 'btn danger inf-pill', id: 'btn-antidote', hidden: true, onClick: () => actions.cure?.() });
+    this.left = el('div', { class: 'hud-left' }, card, res, this.moneyEl, this.infBtn);
 
     // ---- top-centre: wave status -------------------------------------------------------------
     this.waveTitle = el('b', { class: 'w-title', text: 'Wave 1' });
@@ -61,7 +66,8 @@ export class HUD {
     this.waveBar = el('i');
     this.waveComp = el('div', { class: 'w-comp' });
     this.codeEl = el('b', { class: 'code', text: init.code });
-    this.modeEl = el('span', { class: 'mode-label', text: `${init.ranked ? 'Ranked ' : ''}${init.mode === 'coop' ? 'Co-op' : 'Versus'}` });
+    this.modeEl = el('span', { class: 'mode-label', text: `${init.ranked ? 'Ranked ' : ''}${MODE_RULES[init.mode]?.short ?? init.mode}` });
+    this.mode = init.mode;
     this.wavePanel = el('div', { class: 'hud-wave panel glass', id: 'hud-wave', role: 'status' },
       el('div', { class: 'w-row' }, icon('zombie'), this.waveTitle, this.waveSub),
       el('div', { class: 'bar thin' }, this.waveBar),
@@ -130,6 +136,8 @@ export class HUD {
       this._tap('btn-build', 'hammer', 'Build', () => actions.toggleBuild(), 'B'),
       this._tap('btn-bag', 'bag', 'Bag', () => actions.openInventory(), 'I'));
     this.rideBtn = this._tap('btn-ride', 'motorcycle', 'Ride', () => actions.ride?.(), 'V');
+    this.buildBtn = this.btns.querySelector('#btn-build');
+    if (init.mode === 'bomb') this.buildBtn.hidden = true;
     this.rideBtn.hidden = true;
     this.btns.append(this.rideBtn);
 
@@ -326,7 +334,7 @@ export class HUD {
 
   /** Static terrain + objects rendered once to an offscreen canvas at minimap resolution. */
   _terrainImage() {
-    const S = MINI, k = S / WORLD_SIZE;
+    const S = TERRAIN_RES, k = S / WORLD_SIZE;
     const c = document.createElement('canvas');
     c.width = c.height = S;
     const g = c.getContext('2d');
@@ -361,8 +369,8 @@ export class HUD {
       this.nameEl.textContent = me.name;
       this.swatch.style.background = me.color;
     }
-    if (you) this._you(you);
-    this._wave(game.wave);
+    if (you) this._you(you, game);
+    if (game.modeInfo) this._modePanel(game.modeInfo, game); else this._wave(game.wave);
 
     const s = game.socket;
     this.connDot.className = `dot ${s.status}`;
@@ -400,7 +408,35 @@ export class HUD {
     this._set('zad', this.zArrow.lastChild, 'text', `${Math.round(bd / 32)}m`);
   }
 
-  _you(you) {
+  /** Brawl and Bomb have no waves: the top panel shows the score and timers instead. */
+  _modePanel(m, game) {
+    this.wavePanel.hidden = false;
+    this.countdown.hidden = true;
+    let title, sub, frac = 0, cls = '';
+    if (m.k === 'bomb') {
+      const mine = game.myTeam === 'ct' ? 1 : 0, names = game.teams ?? { t: 'Attackers', ct: 'Defenders' };
+      title = `Round ${m.r} · ${m.s[mine]} : ${m.s[1 - mine]}`;
+      if (m.ph === 1) sub = m.w ? `${m.w === game.myTeam ? 'You won the round' : 'Round lost'}` : 'Next round…';
+      else if (m.b === 'planted') { sub = `💣 Bomb at ${m.site} — ${m.t}s`; cls = 'boss'; }
+      else sub = `${fmtTime(m.t)}${m.buy ? ` · buy ${m.buy}s` : ''} · ${m.al[mine]} vs ${m.al[1 - mine]}`;
+      frac = m.b === 'planted' ? m.t / 35 : 0;
+      this._set('wcomp', this.waveComp, 'text', game.myTeam === 't' ? `You: ${names.t ?? 'Attackers'} — plant the bomb` : `You: ${names.ct ?? 'Defenders'} — protect the sites`);
+    } else {
+      const rank = m.top.findIndex(([id]) => id === game.me);
+      title = `Brawl · ${m.me} pts`;
+      sub = `${fmtTime(m.t)} left${rank >= 0 ? ` · #${rank + 1}` : ''}`;
+      const leader = m.top[0];
+      this._set('wcomp', this.waveComp, 'text', leader ? `Leader: ${game.entities.get(leader[0])?.name ?? '?'} (${leader[1]})` : '');
+      frac = Math.min(1, m.t / 480);
+    }
+    this._set('wtitle', this.waveTitle, 'text', title);
+    this._set('wsub', this.waveSub, 'text', sub);
+    this._set('wbar', this.waveBar, 'width', `${Math.round(frac * 100)}%`);
+    this.wavePanel.classList.toggle('boss', cls === 'boss');
+    this.wavePanel.classList.remove('prep', 'soon');
+  }
+
+  _you(you, game) {
     const hpMax = you.maxHp || 100;
     const frac = Math.max(0, Math.min(1, you.hp / hpMax));
     this._set('hpw', this.hpFill, 'width', `${frac * 100}%`);
@@ -423,9 +459,18 @@ export class HUD {
       this._set('cap', this.capEl, 'text', `🎒 ${used}/${you.bag.slots}`);
       this.capEl.classList.toggle('full', used >= you.bag.slots);
     }
-    const hasVeh = !!(you.veh && Object.keys(you.veh.own).length);
+    const seated = !!you.veh?.seat;
+    const hasVeh = !you.zombie && (seated || !!(you.veh && Object.keys(you.veh.own).length) || (!you.veh?.ride && !!game._driverNear?.()));
     this._set('ride', this.rideBtn, 'hidden', !hasVeh);
-    if (hasVeh) this.rideBtn.classList.toggle('on', !!you.veh.ride);
+    if (hasVeh) this.rideBtn.classList.toggle('on', !!you.veh?.ride || seated);
+    this._set('ridel', this.rideBtn.lastChild, 'text', seated ? 'Get off' : you.veh?.ride ? `Ride${you.veh.pass ? ` +${you.veh.pass}` : ''}` : Object.keys(you.veh?.own ?? {}).length ? 'Ride' : 'Hop in');
+    this._set('bmoney', this.moneyEl.firstChild, 'text', `$${you.money ?? 0}${you.armor ? ' · 🛡️' : ''}`);
+    if (this.mode !== 'bomb') this._set('bbuild', this.buildBtn, 'hidden', !!you.zombie);
+    // infection: a big button to use the antidote, then the time left as a zombie
+    const inf = you.inf > 0 && !you.zombie, anti = you.gear?.antidote ?? 0;
+    this._set('infh', this.infBtn, 'hidden', !inf && !you.zombie);
+    this._set('inft', this.infBtn, 'text', you.zombie ? `🧟 Zombie — ${you.zl}s left` : inf ? (anti ? `💉 Infected ${you.inf}s — tap to cure (${anti})` : `🦠 Infected ${you.inf}s — find an antidote!`) : '');
+    this.infBtn.disabled = !inf || !anti;
 
     // hotbar (rebuilt only when ownership changes)
     const key = you.owned.join(',');
@@ -463,7 +508,8 @@ export class HUD {
     const st = you.st;
     let title = '', sub = '';
     if (st === 1) { title = 'You are down!'; sub = `A teammate can revive you (hold Use near you). Bleeding out in ${you.dl}s…`; }
-    else if (st === 2) { title = 'You died'; sub = `Respawning in ${you.rl}s (small gold penalty)`; }
+    else if (st === 2 && this.mode === 'bomb') { title = 'You died'; sub = 'You are back next round.'; }
+    else if (st === 2) { title = 'You died'; sub = this.mode === 'brawl' ? `Back in the fight in ${you.rl}s` : `Respawning in ${you.rl}s (small gold penalty)`; }
     else if (st === 3) { title = 'Eliminated'; sub = 'Spectating until the match ends.'; }
     this.stateOverlay.hidden = !title;
     this.stateOverlay.dataset.state = String(st);
@@ -523,8 +569,21 @@ export class HUD {
   }
 
   _minimap(game) {
-    const g = this.mctx, k = MINI / WORLD_SIZE;
-    g.drawImage(this.terrain, 0, 0);
+    const g = this.mctx, k = MINI / MINI_VIEW, me = game.entities.get(game.me);
+    // a window of the world around you (the arena in Bomb), so the big map stays big
+    const a = this.map.arena;
+    const cx = a ? (a.x0 + a.x1) / 2 : Math.max(MINI_VIEW / 2, Math.min(WORLD_SIZE - MINI_VIEW / 2, me?.x ?? WORLD_SIZE / 2));
+    const cy = a ? (a.y0 + a.y1) / 2 : Math.max(MINI_VIEW / 2, Math.min(WORLD_SIZE - MINI_VIEW / 2, me?.y ?? WORLD_SIZE / 2));
+    const ox = cx - MINI_VIEW / 2, oy = cy - MINI_VIEW / 2, tk = TERRAIN_RES / WORLD_SIZE;
+    g.fillStyle = '#3f7d2f'; g.fillRect(0, 0, MINI, MINI);
+    g.drawImage(this.terrain, ox * tk, oy * tk, MINI_VIEW * tk, MINI_VIEW * tk, 0, 0, MINI, MINI);
+    g.save(); g.translate(-ox * k, -oy * k);
+    for (const st of this.map.sites ?? []) {
+      g.strokeStyle = '#ffd34d'; g.lineWidth = 1.5; g.beginPath(); g.arc(st.x * k, st.y * k, st.r * k, 0, 7); g.stroke();
+      g.fillStyle = '#ffd34d'; g.font = '900 11px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(st.name, st.x * k, st.y * k);
+    }
+    const m = game.modeInfo;
+    if (m?.bx !== null && m?.bx !== undefined) { g.fillStyle = (game.time * 3) % 1 < 0.5 ? '#ff3b3b' : '#fff'; g.fillRect(m.bx * k - 3, m.by * k - 3, 6, 6); }
     for (const b of game.cw.buildings.values()) {
       g.fillStyle = b.type === 'core' ? '#ffd34d' : b.team === game.myTeam ? '#f4efe0' : '#ff9a9a';
       const s = Math.max(2, b.w * TILE_SIZE * k);
@@ -557,14 +616,17 @@ export class HUD {
     g.lineWidth = 1.5;
     g.strokeRect((cam.x - cam.worldViewW / 2) * k, (cam.y - cam.worldViewH / 2) * k, cam.worldViewW * k, cam.worldViewH * k);
     for (const p of game.drawPlayers) {
+      // enemies stay off your map in the PvP modes: find them yourself
+      if (p.id !== game.me && ((this.mode === 'bomb' && p.team !== game.myTeam) || this.mode === 'brawl')) continue;
       g.beginPath();
       g.arc(p.x * k, p.y * k, p.id === game.me ? 4 : 3.2, 0, 7);
       g.fillStyle = p.color;
       g.fill();
       g.lineWidth = 1.4;
-      g.strokeStyle = '#1a2230';
+      g.strokeStyle = p.zombie ? '#5fae3a' : '#1a2230';
       g.stroke();
     }
+    g.restore();
   }
 }
 export { AMMO };

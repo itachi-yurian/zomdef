@@ -15,10 +15,8 @@ export const LOGO = `
   <path d="M48 88v8m10-6v9m10-9v8" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
 </svg>`;
 
-const MODES = {
-  coop: { id: 'btn-coop', icon: 'shield', title: 'Co-op', sub: '1–6 players · defend one shared base' },
-  competitive: { id: 'btn-versus', icon: 'swords', title: 'Versus', sub: '2–6 players · last base standing' },
-};
+const MODE_IDS = { coop: 'btn-coop', competitive: 'btn-versus', homes: 'btn-homes', brawl: 'btn-brawl', bomb: 'btn-bomb' };
+const MODES = Object.fromEntries(['coop', 'homes', 'competitive', 'brawl', 'bomb'].map((m) => [m, { id: MODE_IDS[m], icon: MODE_RULES[m].icon, title: MODE_RULES[m].short, sub: MODE_RULES[m].desc }]));
 
 /**
  * Main menu. Pick a mode, press PLAY (quick match), or set up a private game with friends.
@@ -29,7 +27,7 @@ export class MainMenu {
     this.root = root;
     this.api = { onQuick, onCreate, onJoin, onBrowse, onAccount, onFriends, onLeaderboard, onStats, onSettings, onCustomize };
     this.settings = settings;
-    this.mode = localStorage.getItem('zd.mode') === 'competitive' ? 'competitive' : 'coop';
+    this.mode = MODES[localStorage.getItem('zd.mode')] ? localStorage.getItem('zd.mode') : 'coop';
     this.ranked = localStorage.getItem('zd.queue') === 'ranked';
     this.queueBtns = [['classic', 'Classic', 'Just for fun'], ['ranked', 'Ranked', 'Climb the ranks']].map(([q, t, sub]) => el('button', {
       class: `seg queue-${q}`, id: `btn-${q}`, 'data-queue': q, onClick: () => this.setQueue(q === 'ranked'),
@@ -146,7 +144,7 @@ export function openBrowser({ fetchRooms, join }) {
     el('div', { class: 'row', style: 'flex-wrap:nowrap' },
       el('select', { class: 'field', id: 'browse-filter', 'aria-label': 'Filter by mode', onChange: (e) => { filter = e.target.value; refresh(); } },
         el('option', { value: '', text: 'All modes' }),
-        el('option', { value: 'coop', text: 'Cooperative' }), el('option', { value: 'competitive', text: 'Competitive' })),
+        Object.entries(MODE_RULES).map(([m, r]) => el('option', { value: m, text: r.label }))),
       el('button', { class: 'btn icon', 'aria-label': 'Refresh', onClick: () => refresh() }, icon('refresh'))),
     list);
   const m = modal('Public Rooms', body);
@@ -156,7 +154,7 @@ export function openBrowser({ fetchRooms, join }) {
     if (!res.ok) return list.replaceChildren(el('div', { class: 'empty-state' }, icon('wifi'), el('p', { text: errorText(res.error) })));
     if (!res.rooms.length) return list.replaceChildren(el('div', { class: 'empty-state' }, icon('globe'), el('p', { text: 'No public rooms right now.' }), el('p', { text: 'Press PLAY on the main menu to start one!' })));
     list.replaceChildren(...res.rooms.map((r) => el('div', { class: 'room-item' },
-      icon(r.mode === 'coop' ? 'shield' : 'swords', 'lg'),
+      icon(MODE_RULES[r.mode]?.icon ?? 'swords', 'lg'),
       el('div', {}, el('b', { text: `${r.ranked ? 'Ranked · ' : ''}${MODE_RULES[r.mode].label}` }), el('small', { text: `Host: ${r.leader}` })),
       el('span', { class: 'pill', text: `${r.players}/${r.capacity}` }),
       el('button', { class: 'btn small primary', disabled: r.players >= r.capacity, onClick: () => { m.close(); join(r.code); }, text: 'Join' }))));

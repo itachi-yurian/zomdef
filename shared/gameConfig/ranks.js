@@ -30,14 +30,14 @@ export function rankFor(rp) {
  * RP change for one ranked match. Higher ranks are expected to do better, so the same result
  * gains less (or loses) as you climb.
  *   co-op: waves survived against the wave expected for your RP
- *   versus: finishing place among the players
+ *   versus / brawl / bomb: finishing place among the players
  * Leaving early always costs RANK_LEAVE_PENALTY.
  */
 export function rankDelta({ mode, wave = 0, place = 0, players = 1, left = false, won = false }, rp = 0) {
   if (left) return -RANK_LEAVE_PENALTY;
   rp = Math.max(0, rp);
   let d;
-  if (mode === 'competitive') {
+  if (mode === 'competitive' || mode === 'brawl' || mode === 'bomb') {
     const n = Math.max(2, players), p = Math.min(Math.max(1, place || n), n);
     d = Math.round(40 - ((p - 1) / (n - 1)) * 65) - Math.floor(rp / 400);
     if (won) d += 5;

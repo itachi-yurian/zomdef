@@ -73,17 +73,17 @@ export class Combat {
       da = Math.atan2(Math.sin(da), Math.cos(da));
       return Math.abs(da) <= w.arc / 2 + 0.2;
     };
-    room.zhash.forEachNear(p.x, p.y, w.range + 40, (z) => {
+    if (!p.zombie) room.zhash.forEachNear(p.x, p.y, w.range + 40, (z) => { // turned players leave zombies alone
       if (inCone(z.x, z.y, z.radius)) { this.damageZombie(z, dmg, p.id, Math.atan2(p.y - z.y, p.x - z.x)); hitSomething = true; }
     });
-    if (room.rules.pvp) {
-      for (const q of room.players.values()) {
-        if (q === p || q.team === p.team || !q.alive) continue;
-        if (inCone(q.x, q.y, PLAYER.radius)) { this.damagePlayer(q, dmg, p.id); hitSomething = true; }
-      }
+    for (const q of room.players.values()) {
+      if (q === p || !q.alive || !room.hostile(p, q)) continue;
+      if (inCone(q.x, q.y, PLAYER.radius)) { this.damagePlayer(q, dmg, p.id); hitSomething = true; }
+    }
+    if (room.rules.pvp || p.zombie) { // a turned player smashes anyone's buildings, even their own team's
       for (const b of room.buildings.list.values()) {
-        if (b.team === p.team) continue;
-        if (inCone(b.x, b.y, (Math.max(b.w, b.h) * TILE_SIZE) / 2)) { this.damageBuilding(b, dmg, p.id); hitSomething = true; }
+        if (b.team === p.team && !p.zombie) continue;
+        if (inCone(b.x, b.y, (Math.max(b.w, b.h) * TILE_SIZE) / 2)) { this.damageBuilding(b, dmg * (p.zombie ? 2 : 1), p.id); hitSomething = true; }
       }
     }
     const node = w.gather ? room.resources.nearestInCone(p.x, p.y, p.aim, w.range, w.arc) : null;
@@ -134,7 +134,7 @@ export class Combat {
     const room = this.room;
     if (pr.hostile) { // spit / raider bullets: players, survivors and buildings
       for (const q of room.players.values()) {
-        if (!q.alive || q.team !== pr.team) continue;
+        if (!q.alive || q.zombie || (pr.team !== '*' && q.team !== pr.team)) continue;
         if (Math.hypot(q.x - pr.x, q.y - pr.y) < PLAYER.radius + 5) { this.damagePlayer(q, pr.damage, null); room.fx('spark', pr.x, pr.y, {}); return true; }
       }
       let hitAlly = null;
@@ -156,10 +156,10 @@ export class Combat {
       }
     });
     if (consumed) return true;
-    if (room.rules.pvp) {
-      for (const q of room.players.values()) {
-        if (q.team === pr.team || !q.alive) continue;
-        if (pr.hits?.has(q.id)) continue;
+    for (const q of room.players.values()) {
+      if (!q.alive || q.id === pr.ownerId || !room.hostileTo(pr.team, q)) continue;
+      if (pr.hits?.has(q.id)) continue;
+      {
         if (Math.hypot(q.x - pr.x, q.y - pr.y) < PLAYER.radius + 3) {
           if (pr.aoe) return true;
           pr.hits?.add(q.id);
@@ -167,6 +167,8 @@ export class Combat {
           if (pr.pl > 0) pr.pl--; else return true;
         }
       }
+    }
+    if (room.rules.pvp) {
       const b = this._buildingAt(pr.x, pr.y);
       if (b && b.team !== pr.team && !pr.hits?.has(`b${b.id}`)) {
         if (pr.aoe) return true;
@@ -186,12 +188,12 @@ export class Combat {
     const hit = [];
     room.zhash.forEachNear(pr.x, pr.y, R + 40, (z) => { if (!z.dead && Math.hypot(z.x - pr.x, z.y - pr.y) < R + z.radius) hit.push(z); });
     for (const z of hit) this.damageZombie(z, fall(Math.hypot(z.x - pr.x, z.y - pr.y), z.radius), pr.ownerId);
-    if (!room.rules.pvp) return;
     for (const q of room.players.values()) {
-      if (q.team === pr.team || !q.alive) continue;
+      if (!q.alive || !room.hostileTo(pr.team, q)) continue;
       const d = Math.hypot(q.x - pr.x, q.y - pr.y);
       if (d < R + PLAYER.radius) this.damagePlayer(q, fall(d, PLAYER.radius), pr.ownerId);
     }
+    if (!room.rules.pvp) return;
     for (const b of [...room.buildings.list.values()]) {
       if (b.team === pr.team) continue;
       const r = (Math.max(b.w, b.h) * TILE_SIZE) / 2;
@@ -230,14 +232,19 @@ export class Combat {
 
   damagePlayer(p, amount, sourceId) {
     if (!p.alive || p.invuln > 0 || amount <= 0) return;
-    amount *= p.mods?.armor ?? 1;
+    amount *= (p.mods?.armor ?? 1) * (p.armor ? this.room.armorMult : 1);
     amount = this.room.absorbForVehicle(p, amount);
     if (amount <= 0) return;
     p.health -= amount;
     p.lastHurt = this.room.time;
     p.dirty = true;
     this.room.fx('hurt', p.x, p.y, { p: p.id, d: Math.round(amount) });
-    if (p.health <= 0) { p.health = 0; this.room.rules.onPlayerHealthZero(p, sourceId); }
+    if (sourceId && sourceId !== p.id) p.lastHitBy = sourceId;
+    if (p.health <= 0) {
+      p.health = 0;
+      if (p.zombie) this.room.turnedDown(p, sourceId);
+      else this.room.rules.onPlayerHealthZero(p, sourceId);
+    }
   }
 
   damageBuilding(b, amount, sourceId) {

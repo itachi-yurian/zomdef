@@ -1,4 +1,4 @@
-import { RULES, RES, WEAPONS, SOLID_KINDS, AMMO, bagRoom, slotsUsed, insideHouse } from '@zd/shared';
+import { RULES, RES, WEAPONS, SOLID_KINDS, AMMO, GEAR, bagRoom, slotsUsed, insideHouse, SEARCH_KINDS, searchDist } from '@zd/shared';
 
 const NODE_KINDS = new Set(['tree', 'rock', 'iron', 'gold']);
 const NODE_RES = { tree: 'wood', rock: 'stone', iron: 'iron', gold: 'gold' };
@@ -46,7 +46,7 @@ export class ResourceManager {
     this.houses = new Map((room.map.houses ?? []).map((h) => [h.id, h]));
     for (const o of room.map.objects) {
       if (NODE_KINDS.has(o.kind)) this.nodes.set(o.id, { o, kind: o.kind, hp: RULES.nodeHp[o.kind], max: RULES.nodeHp[o.kind], alive: true, respawnAt: 0 });
-      else if (o.kind === 'crate') this.crates.set(o.id, { o, searched: new Map() });
+      else if (SEARCH_KINDS.has(o.kind) && !room.rules.noLoot) this.crates.set(o.id, { o, searched: new Map() });
     }
   }
 
@@ -109,7 +109,7 @@ export class ResourceManager {
     for (const c of this.crates.values()) {
       if ((c.searched.get(p.id) ?? -Infinity) > this.room.time) continue;
       if (c.o.house !== undefined && !insideHouse(this.houses.get(c.o.house), p.x, p.y)) continue; // no looting through walls
-      const d = Math.hypot(c.o.x - p.x, c.o.y - p.y);
+      const d = searchDist(c.o, p.x, p.y);
       if (d <= bd) { bd = d; best = c; }
     }
     return best;
@@ -124,9 +124,11 @@ export class ResourceManager {
     const until = room.time + room.cfg.containerRefillSeconds;
     c.searched.set(p.id, until);
     room.emitTo(p.id, 'match:searched', { id: c.o.id, t: room.cfg.containerRefillSeconds });
-    const indoor = (c.o.variant ?? 0) > 0;
     const found = [];
     const add = (r, n) => { const got = this.give(p, r, n); if (got) found.push([r, got]); };
+    const gear = (id) => { if (p.gear[id] < GEAR[id].max) { p.gear[id]++; found.push([id, 1]); return true; } return false; };
+    if (c.o.kind === 'wreck') return this._salvage(p, c, found, add, gear);
+    const indoor = (c.o.variant ?? 0) > 0;
     add('wood', 6 + Math.floor(rng() * 10));
     if (rng() < 0.7) add('stone', 4 + Math.floor(rng() * 8));
     if (rng() < (indoor ? 0.45 : 0.25)) add('iron', 2 + Math.floor(rng() * (indoor ? 6 : 4)));
@@ -136,15 +138,44 @@ export class ResourceManager {
     const w = p.weapon;
     if (w.ammo && w.ammo !== 'pistol' && rng() < 0.4) ammo(w.ammo, Math.max(1, Math.round(AMMO[w.ammo].pack / 3)));
     let item = null;
+    if (indoor && rng() < (c.o.variant === 2 ? 0.1 : 0.07)) gear('antidote'); // medicine in the kitchen and cupboards
     if (indoor) {
       const roll = rng();
-      if (roll < 0.04) { // a weapon you don't have yet
+      if (roll < (room.rules.weaponLoot ?? 0.04)) { // a weapon you don't have yet
         const pick = ['smg', 'machete', 'shotgun', 'crossbow'].filter((id) => !p.weapons.has(id));
         if (pick.length) { item = pick[Math.floor(rng() * pick.length)]; p.giveWeapon(item); const am = WEAPONS[item].ammo; if (am) ammo(am, AMMO[am].pack); }
       } else if (roll < 0.2 && p.health < p.maxHealth) { p.health = Math.min(p.maxHealth, p.health + 35); item = 'medkit'; }
     }
     room.addXp(p, 2);
     room.fx('loot', c.o.x, c.o.y, { p: p.id, rare: !!item || found.some(([r]) => r === 'gold'), item, found });
+    p.dirty = true;
+    return { ok: true, found, item };
+  }
+
+  /**
+   * A wrecked car: whatever still works can be taken. Mostly steel scrap and fuel from the tank, sometimes
+   * ammo and a first-aid kit from the glovebox, now and then the gun somebody left in it.
+   */
+  _salvage(p, c, found, add, gear) {
+    const room = this.room, rng = room.rng;
+    add('iron', 2 + Math.floor(rng() * 5));
+    if (rng() < 0.5) add('stone', 2 + Math.floor(rng() * 5)); // glass and bits of engine block
+    if (rng() < 0.3) add('wood', 3 + Math.floor(rng() * 6)); // seats and a pallet in the boot
+    if (rng() < 0.05) add('gold', 1);
+    const ammo = (kind, n) => { if (p.reserve[kind] === undefined) return; const before = p.reserve[kind]; p.reserve[kind] = Math.min(AMMO[kind].max, before + n); if (p.reserve[kind] > before) found.push([kind, p.reserve[kind] - before]); };
+    if (rng() < 0.55) ammo('fuel', 20 + Math.floor(rng() * 30));
+    if (rng() < 0.45) ammo('pistol', 10 + Math.floor(rng() * 12));
+    if (rng() < 0.2) ammo(rng() < 0.5 ? 'shell' : 'rifle', 8 + Math.floor(rng() * 10));
+    let item = null;
+    const roll = rng();
+    if (roll < 0.06) gear('antidote');
+    else if (roll < 0.2 && p.health < p.maxHealth) { p.health = Math.min(p.maxHealth, p.health + 30); item = 'medkit'; }
+    else if (roll < 0.2 + (room.rules.weaponLoot ?? 0.03)) {
+      const pick = ['shotgun', 'smg', 'crowbar', 'flamethrower'].filter((id) => !p.weapons.has(id));
+      if (pick.length) { item = pick[Math.floor(rng() * pick.length)]; p.giveWeapon(item); const am = WEAPONS[item].ammo; if (am) ammo(am, AMMO[am].pack); }
+    }
+    room.addXp(p, 3);
+    room.fx('loot', c.o.x, c.o.y, { p: p.id, rare: !!item || found.some(([r]) => r === 'gold' || r === 'antidote'), item, found, wreck: 1 });
     p.dirty = true;
     return { ok: true, found, item };
   }

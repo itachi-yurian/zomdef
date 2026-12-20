@@ -19,17 +19,17 @@ describe('gameplay over the wire', () => {
     pa.x = c.x + 150; pa.y = c.y; // standing next to the base (server-side test setup)
     game.poolOf(pa).res.wood = 100;
 
-    const ok = await a.call('game:action', { t: 'build', type: 'wood_wall', tx: 62, ty: 56 });
+    const ok = await a.call('game:action', { t: 'build', type: 'wood_wall', tx: 81, ty: 75 });
     expect(ok).toMatchObject({ ok: true });
     const ev = await b.waitFor('match:events', (evs) => evs.some((e) => e.k === 'b+' && e.b.type === 'wood_wall'));
     const built = ev.find((e) => e.k === 'b+').b;
-    expect(built).toMatchObject({ tx: 62, ty: 56, team: 'coop', lv: 1, hp: 150 });
+    expect(built).toMatchObject({ tx: 81, ty: 75, team: 'coop', lv: 1, hp: 150 });
 
-    expect((await a.call('game:action', { t: 'build', type: 'wood_wall', tx: 62, ty: 56 })).error).toBe('overlap_building');
+    expect((await a.call('game:action', { t: 'build', type: 'wood_wall', tx: 81, ty: 75 })).error).toBe('overlap_building');
     // co-op: a teammate may build from their own bag too (stand them in range first: spawn spots vary)
     const pb = game.players.get(b.session.id);
     pb.x = c.x + 150; pb.y = c.y + 60;
-    expect((await b.call('game:action', { t: 'build', type: 'wood_wall', tx: 63, ty: 56 })).ok).toBe(true);
+    expect((await b.call('game:action', { t: 'build', type: 'wood_wall', tx: 82, ty: 75 })).ok).toBe(true);
   });
 
   it('rejects malformed or hostile actions and non-members', async () => {

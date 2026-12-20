@@ -1,5 +1,5 @@
 import { GameRoom } from '../src/game/GameRoom.js';
-import { TILE_SIZE } from '@zd/shared';
+import { TILE_SIZE, MAP_TILES } from '@zd/shared';
 
 export function makeRoom(mode = 'coop', n = 2, config = {}, seed = 42) {
   const events = [];
@@ -30,6 +30,6 @@ export const tile = (v) => Math.floor(v / TILE_SIZE);
 export const give = (room, i, res) => { const pool = room.poolOf(P(room, i)); pool.slots = Math.max(pool.slots, 999); for (const [k, v] of Object.entries(res)) pool.res[k] += v; };
 export const core = (room, team = 'coop') => room.buildings.coreOf(team);
 /** A walkable open spot near the base: east of the core. */
-export const BASE_TILE = { tx: 62, ty: 56 };
+export const BASE_TILE = { tx: MAP_TILES / 2 + 6, ty: MAP_TILES / 2 };
 export const act = (room, i, a) => room.handleAction(`p${i}`, a);
 export const zombieOf = (room, type, x, y, team = 'coop', opts) => room.zsys.spawn(type, team, x, y, opts);

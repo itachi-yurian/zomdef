@@ -1,7 +1,7 @@
 import { rankBadge } from '../ui/AccountUI.js';
 import {
   generateMap, mapChecksum, TICK_MS, WORLD_SIZE, TILE_SIZE, MAP_TILES, BUILDINGS, buildingSize, RULES, WEAPON_ORDER, WEAPONS, RES, QUICK_CHAT, isEmojiChat, PERKS,
-  VEHICLES, VEHICLE_ORDER,
+  VEHICLES, VEHICLE_ORDER, MODE_RULES, BOMB, SEARCH_KINDS, ZOMBIE_MODES,
 } from '@zd/shared';
 import { AssetManager } from './AssetManager.js';
 import { Camera } from './Camera.js';
@@ -49,10 +49,13 @@ export class Game {
     this.myTeam = init.players.find((p) => p.id === this.me)?.team;
 
     // The world is rebuilt locally from the seed; the checksum proves it matches the server's.
-    this.map = generateMap(init.seed);
+    this.map = generateMap(init.seed, init.mode);
+    this.modeInfo = null; // per-mode HUD info from the server (snap.m): bomb rounds, brawl scores
+    this.teams = init.teams ?? null;
     if (mapChecksum(this.map) !== init.checksum) console.warn('[game] map checksum mismatch: client/server worlds differ');
     this.cw = new ClientWorld(this.map);
     this.cw.applyInit(init);
+    this.cw.noLoot = init.mode === 'bomb';
     this._setupZones(init);
 
     sharedAssets ??= new AssetManager();
@@ -77,6 +80,7 @@ export class Game {
       say: (text) => this.say(text),
       pickPerk: (id) => this.pickPerk(id),
       ride: () => this.ride(),
+      cure: () => this.cure(),
     };
     this.btn = { fire: false, use: false };
     this.hud = new HUD(root, { map: this.map, settings, onLeave, init, actions: this.actions, audio: this.audio });
@@ -87,6 +91,8 @@ export class Game {
       onBag: () => this.act({ t: 'bag' }).then((r) => { if (r.ok) { toast(`Bag upgraded — level ${r.lv}`, 'good', 1800); this.audio.play('upgrade'); } }),
       onVehicle: (item) => this.act({ t: 'vehicle', what: 'buy', item }).then((r) => { if (r.ok) { toast(`${VEHICLES[item].name} built!`, 'good', 2200); this.audio.play('upgrade'); } }),
       onRide: () => this.ride(),
+      onCure: () => this.cure(),
+      mode: init.mode,
     });
 
     this.interp = new Interpolation();
@@ -248,6 +254,7 @@ export class Game {
     const now = performance.now();
     this.interp.push(s, now);
     if (s.w) this.wave = s.w;
+    this.modeInfo = s.m ?? null;
     this.rv.clear();
     if (s.rv) for (const [id, v] of s.rv) this.rv.set(id, v / 100);
     const row = this.interp.latest?.get(this.me);
@@ -255,6 +262,8 @@ export class Game {
     if (!this.prediction) {
       this.prediction = new Prediction(this.cw.move, row[1], row[2], this.resumeSeq);
       this.camera.snapNext = true;
+    } else if (row[5] & 256) { // sitting in someone's vehicle: the server moves us, so follow it exactly
+      this.prediction.reset(row[1], row[2]);
     } else {
       this.prediction.reconcile(row[1], row[2], s.a[this.me] ?? -1);
     }
@@ -312,6 +321,36 @@ export class Game {
         }
         case 'chat': this.onChat(e); break;
         case 'fx': this.onFx(e); break;
+        case 'turned': {
+          const mine = e.id === this.me, name = this.entities.get(e.id)?.name ?? 'A player';
+          if (mine) { this.hud.flash('🧟 YOU TURNED! Hunt the survivors', 'bad', 4000); this.cancelBuild(); this.buildMenu.hide(); }
+          else toast(`🧟 ${name} turned into a zombie — watch out!`, 'bad', 3500);
+          this.audio.play('boss');
+          break;
+        }
+        case 'cured': {
+          const name = this.entities.get(e.id)?.name ?? 'A player';
+          if (e.id === this.me) toast(e.by ? '🧍 You were put down — you are human again' : '🧍 The infection wore off — you are human again', 'good', 3000);
+          else toast(`🧍 ${name} is human again`, 'info', 2500);
+          break;
+        }
+        case 'round': this.hud.flash(`Round ${e.n} — ${e.s[0]} : ${e.s[1]}`, 'warn', 2400); this.audio.play('wave'); break;
+        case 'roundEnd': {
+          const mine = e.w === this.myTeam;
+          const why = { exploded: 'The bomb exploded', defused: 'The bomb was defused', eliminated: 'Team eliminated', time: 'Time ran out' }[e.why] ?? '';
+          this.hud.flash(`${mine ? 'Round won!' : 'Round lost'}${why ? ` — ${why}` : ''}`, mine ? 'good' : 'bad', 3200);
+          this.audio.play(mine ? 'clear' : 'down');
+          break;
+        }
+        case 'bomb':
+          if (e.s === 'planted') { this.hud.flash(`💣 Bomb planted at site ${e.site}!`, 'bad', 3000); this.audio.play('boss'); }
+          else if (e.s === 'dropped' && this.myTeam === 't') toast('💣 The bomb was dropped — pick it up!', 'warn', 2500);
+          else if (e.s === 'taken' && e.id === this.me) toast('💣 You have the bomb — plant it at site A or B', 'good', 3000);
+          break;
+        case 'home_lost':
+          if (e.id === this.myTeam) { this.hud.flash('💔 Your crystal was destroyed!', 'bad', 3500); this.audio.play('down'); }
+          else toast(`💔 ${this.entities.get(e.id)?.name ?? 'A player'} lost their crystal`, 'warn', 3000);
+          break;
         default: break; // 'zx' (zombie removed): snapshots already drop them
       }
     }
@@ -351,15 +390,37 @@ export class Game {
 
   onNotice(n) {
     if (n.k === 'bag_full') toast(`🎒 Bag full — no room for more ${n.res}. Upgrade your bag in the inventory.`, 'warn', 3000);
-    else if (n.k === 'vehicle_broken') { toast('💥 Your vehicle broke down! It repairs slowly while parked.', 'bad', 3000); this.audio.play('error'); }
+    else if (n.k === 'infected') {
+      this.hud.flash('🦠 You got bitten — you are infected!', 'bad', 3000);
+      toast(n.have ? `Use an antidote within ${n.t}s or you turn!` : `Find an antidote within ${n.t}s (houses, car wrecks) or you turn!`, 'bad', 5000);
+      this.audio.play('hurt');
+    } else if (n.k === 'vehicle_broken') { toast('💥 Your vehicle broke down! It repairs slowly while parked.', 'bad', 3000); this.audio.play('error'); }
   }
 
   /** Get on / off your vehicle. */
   ride() {
     if (!this.alive) return;
-    if (!this.you?.veh || !Object.keys(this.you.veh.own).length) { toast('Build a motorcycle or car at a Crafting Station first', 'info', 2200); return; }
+    const v = this.you?.veh;
+    if (!v?.seat && !v?.ride && !(v && Object.keys(v.own).length) && !this._driverNear()) { toast('Build a motorcycle or car at a Crafting Station first — or hop in a friend\'s', 'info', 2400); return; }
     this.cancelBuild();
-    this.act({ t: 'vehicle', what: 'ride' }).then((r) => { if (r.ok) this.audio.play(r.riding ? 'build' : 'click'); });
+    this.act({ t: 'vehicle', what: 'ride' }).then((r) => { if (r.ok) this.audio.play(r.riding || r.seat ? 'build' : 'click'); });
+  }
+
+  /** A teammate driving right next to us with a free seat (the server makes the real check). */
+  _driverNear() {
+    const me = this.entities.get(this.me);
+    if (!me) return null;
+    for (const p of this.drawPlayers) {
+      if (p.id === this.me || !p.vehicle || p.seated || p.zombie || p.state !== 0) continue;
+      if (p.team !== this.myTeam) continue; // teammates only
+      if (Math.hypot(p.x - me.x, p.y - me.y) < 70) return p;
+    }
+    return null;
+  }
+
+  cure() {
+    if (!this.you?.inf) { toast(REASON_TEXT.not_infected, 'info', 1600); return; }
+    this.act({ t: 'cure' }).then((r) => { if (r.ok) { toast('💉 Cured!', 'good', 1800); this.audio.play('revive'); } });
   }
 
   async chat(i) {
@@ -464,8 +525,18 @@ export class Game {
         break;
       case 'split': fx.add('ring', e.x, e.y, 0.5, { color: '#d9a0dc', r: 40 }); if (near) fx.add('spark', e.x, e.y, 0.4, { seed: e.z, color: '#b56fb8', n: 8, size: 1.4 }); break;
       case 'perk': fx.add('ring', e.x, e.y, 0.8, { color: '#f5c23a', r: 46 }); break;
-      case 'boom': // an exploder blew up (or a grenade)
-        fx.add('boom', e.x, e.y, 0.7, { r: e.r });
+      case 'infect': fx.add('ring', e.x, e.y, 0.6, { color: '#8fdc5a', r: 36 }); break;
+      case 'cure': fx.add('ring', e.x, e.y, 0.8, { color: '#7be8ff', r: 50 }); fx.add('num', e.x, e.y - 18, 1, { text: 'CURED', color: '#7be8ff', size: 15 }); break;
+      case 'turn':
+        fx.add('ring', e.x, e.y, 0.9, { color: '#5fae3a', r: 70 });
+        fx.add('spark', e.x, e.y, 0.6, { seed: e.x, color: '#7bc043', n: 10, size: 1.6 });
+        if (near) { this._shakeAt(e.x, e.y, 0.4); a.play('zdie'); }
+        break;
+      case 'plant': fx.add('ring', e.x, e.y, 0.9, { color: '#ff5a5f', r: 60 }); if (near) a.play('build'); break;
+      case 'defuse': fx.add('ring', e.x, e.y, 0.9, { color: '#7be8ff', r: 60 }); fx.add('num', e.x, e.y - 18, 1.2, { text: 'DEFUSED', color: '#7be8ff', size: 16 }); a.play('revive'); break;
+      case 'boom': // an exploder blew up (or a grenade, or the bomb)
+        fx.add('boom', e.x, e.y, e.big ? 1.3 : 0.7, { r: e.r });
+        if (e.big) { this._shakeAt(this.camera.x, this.camera.y, 1); a.play('boom'); }
         if (near) {
           fx.add('debris', e.x, e.y, 0.7, { color: '#5a4a3e', n: 7, size: 3, r: e.r * 0.9, seed: e.x });
           this.renderer.addScorch(e.x, e.y, e.r * 0.75);
@@ -494,7 +565,8 @@ export class Game {
         if (e.p !== this.me) break; // what someone else found is their business
         fx.add('spark', e.x, e.y, 0.5, { seed: 1, color: '#ffd34d' });
         (e.found ?? []).forEach(([r, n], i) => fx.add('num', e.x, e.y - 14 - i * 15, 1.3, { text: `+${n}${RES_COLOR[r] ? '' : ` ${r}`}`, color: RES_COLOR[r] ?? '#c7e0ff', size: 13, icon: RES_COLOR[r] ? r : undefined }));
-        if (e.item === 'medkit') toast('🩹 Found a medkit: +35 HP', 'good', 2000);
+        if (e.item === 'antidote') toast('💉 Found an antidote!', 'good', 2400);
+        else if (e.item === 'medkit') toast('🩹 Found a medkit: +35 HP', 'good', 2000);
         else if (e.item) toast(`🎁 Found a ${WEAPONS[e.item]?.name ?? e.item}!`, 'good', 2600);
         else if (!(e.found ?? []).length) toast('Nothing useful in here (or your bag is full)', 'info', 1800);
         a.play('pickup');
@@ -722,6 +794,7 @@ export class Game {
   canManage(b) { return b.team === this.myTeam; }
 
   nearCrafting() {
+    if (this.init.mode === 'bomb') return (this.modeInfo?.buy ?? 0) > 0;
     const me = this.entities.get(this.me);
     if (!me) return false;
     for (const b of this.cw.buildings.values()) {
@@ -772,10 +845,11 @@ export class Game {
     this._syncBuildUi();
 
     // music follows the match: calm while building, battle during a wave, boss on a boss wave
-    this.audio.setTrack(this.ended ? null : this.wave?.ph === 1 ? (this.wave.boss ? 'boss' : 'battle') : 'calm');
+    const pvpMode = this.init.mode === 'bomb' || this.init.mode === 'brawl';
+    this.audio.setTrack(this.ended ? null : pvpMode ? (this.modeInfo?.b === 'planted' ? 'boss' : 'battle') : this.wave?.ph === 1 ? (this.wave.boss ? 'boss' : 'battle') : 'calm');
     this.audio.updateMusic();
     // mood: night falls while a wave attacks, a red edge when hurt or nearly dead
-    this.night += ((this.wave?.ph === 1 ? 1 : 0) - this.night) * (1 - Math.exp(-dt * 0.7));
+    this.night += ((this.wave?.ph === 1 && !pvpMode ? 1 : 0) - this.night) * (1 - Math.exp(-dt * 0.7));
     if (this.hurtFlash > 0) this.hurtFlash = Math.max(0, this.hurtFlash - dt * 2.4);
     const sc = this.scene;
     sc.time = this.time;
@@ -783,6 +857,7 @@ export class Game {
     sc.selected = this.selected;
     sc.showGrid = !!this.build;
     sc.night = this.night;
+    sc.mode = this.modeInfo;
     sc.hurt = this.hurtFlash;
     sc.lowHp = !!this.you && this.you.st === 0 && this.you.hp / (this.you.maxHp || 100) < 0.3;
     this.renderer.showNames = this.settings.showNames;
@@ -841,13 +916,14 @@ export class Game {
     for (const p of this.drawPlayers) if (p.id !== this.me && p.state === 0) others.push(p);
     const alive = this.alive;
     this.input.getMove(this.mv);
-    if (!alive || this.ended) { this.mv.mx = 0; this.mv.my = 0; }
+    const seated = !!this.you?.veh?.seat;
+    if (!alive || this.ended || seated || this._frozen()) { this.mv.mx = 0; this.mv.my = 0; }
     const local = this.entities.get(this.me);
     const sx = this.camera.worldToScreenX(local.x), sy = this.camera.worldToScreenY(local.y);
     this.localAim = this.input.getAim(sx, sy, this.mv, this.localAim);
 
     // riding: vehicles move faster (the server applies the same multiplier)
-    pred.pos.speedMult = this.you?.veh?.ride ? VEHICLES[this.you.veh.ride].speed : 1;
+    pred.pos.speedMult = this.you?.veh?.ride ? VEHICLES[this.you.veh.ride].speed : this.you?.zombie ? RULES.zombieSpeed : 1;
     this.cw.autoGates(pred.pos, this.myTeam);
     const k = this.input.keys;
     const wantFire = alive && !this.ended && !this.build && (this.input.mouse.down || this.btn.fire || k.has('Space'));
@@ -862,6 +938,21 @@ export class Game {
     this.socket.sendInput(cmd);
   }
 
+  /** Bomb mode: everyone stands still in the freeze before a round. Planting/defusing also roots you. */
+  _frozen() {
+    const m = this.modeInfo;
+    return !!m && m.k === 'bomb' && m.ph === 1;
+  }
+
+  /** Players we can hurt: other teams in PvP modes, and anyone on the other side of a zombie bite. */
+  _hostile(p) {
+    if (p.id === this.me || p.state !== 0) return false;
+    const meZ = !!this.you?.zombie;
+    if (meZ || p.zombie) return meZ !== !!p.zombie;
+    const pvp = this.init.mode === 'competitive' || this.init.mode === 'brawl' || this.init.mode === 'bomb';
+    return pvp && p.team !== this.myTeam;
+  }
+
   /**
    * Aim assist (touch only, client-side aim — the server still validates every hit).
    * Guns: nearest zombie in range. Melee weapons and tools: a zombie right next to you first,
@@ -874,8 +965,10 @@ export class Game {
       for (const o of iter) { if (!ok(o)) continue; const dx = o.x - me.x, dy = o.y - me.y, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = o; } }
       return best;
     };
-    if (w.type === 'ranged') return nearest(this.zombies.values(), Math.min(520, w.range));
-    const z = nearest(this.zombies.values(), w.range + 46);
+    const targets = this.you?.zombie ? [] : [...this.zombies.values()];
+    for (const p of this.drawPlayers) if (this._hostile(p)) targets.push(p);
+    if (w.type === 'ranged') return nearest(targets, Math.min(520, w.range));
+    const z = nearest(targets, w.range + 46);
     if (z && !w.tool) return z;
     if (w.gather) {
       const node = nearest(this.map.objects, w.range + 40, (o) => w.gather[o.kind] && !this.cw.isDead(o.id));
@@ -890,8 +983,14 @@ export class Game {
     let text = '';
     if (me && this.alive && !this.build) {
       const key = this.input.touchMode ? 'Use' : 'E';
-      if (this.humans.some((h) => h.stranded && Math.hypot(h.x - me.x, h.y - me.y) < 90)) text = `${key}: rescue survivor`;
-      else if (this.cw.crateNear(me.x, me.y, RULES.interactRange)) text = `${key}: search crate`;
+      const m = this.modeInfo;
+      const crate = this.you?.zombie ? null : this.cw.crateNear(me.x, me.y, RULES.interactRange);
+      if (m?.k === 'bomb' && m.pr > 0) text = `${this.myTeam === 't' ? 'Planting' : 'Defusing'}… ${m.pr}%`;
+      else if (m?.k === 'bomb' && this.you?.bomb && this.map.sites?.some((st) => Math.hypot(st.x - me.x, st.y - me.y) < BOMB.siteRadius)) text = `Hold ${key}: plant the bomb`;
+      else if (m?.k === 'bomb' && this.myTeam === 'ct' && m.b === 'planted' && m.bx !== null && Math.hypot(m.bx - me.x, m.by - me.y) < BOMB.defuseRange) text = `Hold ${key}: defuse the bomb`;
+      else if (this.humans.some((h) => h.stranded && Math.hypot(h.x - me.x, h.y - me.y) < 90)) text = `${key}: rescue survivor`;
+      else if (crate) text = `${key}: ${crate.kind === 'wreck' ? 'search wreck' : 'search crate'}`;
+      else if (!this.you?.veh?.ride && !this.you?.veh?.seat && !this.you?.zombie && this._driverNear()) text = `${key}: hop in`;
     }
     this.hud.setHint(text);
   }
@@ -934,7 +1033,12 @@ export class Game {
         ent.aim = this.localAim;
         const row = latest?.get(id);
         if (row) { ent.hp = row[4]; ent.connected = (row[5] & 1) === 1; ent.state = (row[5] >> 2) & 3; }
-        if (this.you) { ent.state = this.you.st; ent.hp = this.you.hp; ent.maxHp = this.you.maxHp; ent.wi = WEAPON_ORDER.indexOf(this.you.cur); ent.vehicle = this.you.veh?.ride ? VEHICLE_ORDER.indexOf(this.you.veh.ride) + 1 : 0; }
+        if (row) this._flags(ent, row[5]);
+        if (this.you) {
+          ent.state = this.you.st; ent.hp = this.you.hp; ent.maxHp = this.you.maxHp; ent.wi = WEAPON_ORDER.indexOf(this.you.cur); ent.vehicle = this.you.veh?.ride ? VEHICLE_ORDER.indexOf(this.you.veh.ride) + 1 : 0;
+          ent.zombie = !!this.you.zombie; ent.infected = this.you.inf > 0; ent.seated = !!this.you.veh?.seat; ent.bomb = !!this.you.bomb; ent.armor = !!this.you.armor;
+        }
+        if (ent.seated) { const s = this.sampled.get(id); if (s) { ent.x = s.x; ent.y = s.y; } } // a passenger goes where the driver goes
       } else {
         const s = this.sampled.get(id);
         if (!s) continue;
@@ -942,6 +1046,7 @@ export class Game {
         ent.connected = (s.flags & 1) === 1;
         ent.state = (s.flags >> 2) & 3;
         ent.vehicle = (s.flags >> 4) & 3;
+        this._flags(ent, s.flags);
         const row = latest?.get(id);
         if (row) ent.wi = row[6] ?? 0;
       }
@@ -949,6 +1054,12 @@ export class Game {
       ent.animate(dt);
       list.push(ent);
     }
+    // passengers are drawn after (on top of) the vehicle they sit in
+    list.sort((a, b) => (a.seated ? 1 : 0) - (b.seated ? 1 : 0));
+  }
+
+  _flags(ent, f) {
+    ent.zombie = (f & 64) !== 0; ent.infected = (f & 128) !== 0; ent.seated = (f & 256) !== 0; ent.bomb = (f & 512) !== 0; ent.armor = (f & 1024) !== 0;
   }
 }
 

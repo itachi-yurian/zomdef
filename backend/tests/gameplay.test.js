@@ -74,8 +74,9 @@ describe('resource gathering (server-authoritative)', () => {
   it('crates are personal: each player searches each crate once, then it refills for them later', () => {
     const room = makeRoom('coop', 2, { containerRefillSeconds: 2 });
     expect(room.map.objects.some((o) => o.kind === 'loot')).toBe(false); // no free chests lying around any more
-    const crate = room.map.objects.find((o) => o.kind === 'crate' && o.house === undefined);
-    for (const i of [0, 1]) place(room, i, crate.x + 24, crate.y);
+    expect(room.map.objects.some((o) => o.kind === 'crate' && o.house === undefined)).toBe(false); // loot only in houses and wrecks
+    const crate = room.map.objects.find((o) => o.kind === 'wreck'); // a wrecked car: searched the same way
+    for (const i of [0, 1]) place(room, i, crate.x + crate.w / 2 + 16, crate.y);
     const stuff = (i) => Object.values(room.poolOf(P(room, i)).res).reduce((a, b) => a + b, 0) + Object.values(P(room, i).reserve).reduce((a, b) => a + b, 0) + P(room, i).owned.length;
     const b0 = stuff(1);
     expect(room.resources.nearestCrate(P(room, 0), RULES.interactRange)?.o.id).toBe(crate.id);
@@ -263,7 +264,7 @@ describe('building system', () => {
 
     const cp = makeRoom('competitive', 2);
     const z0 = cp.rules.zones.get('p0');
-    place(cp, 0, z0.x + 100, z0.y);
+    place(cp, 0, z0.x + 80, z0.y);
     give(cp, 0, { wood: 200, stone: 200 });
     const tx = Math.floor((z0.x + 140) / 32), ty = Math.floor(z0.y / 32);
     const r = act(cp, 0, { t: 'build', type: 'wood_wall', tx, ty });
@@ -289,7 +290,7 @@ describe('building system', () => {
     idle(room, 20 * (BUILDINGS.generator.generator.every + 1));
     expect(room.poolOf(P(room)).res.gold).toBeGreaterThanOrEqual(gold0 + 1); // paid to the owner's bag
     const wall = act(room, 0, { t: 'build', type: 'wood_wall', tx: T.tx, ty: T.ty + 4 }).id;
-    const rep = act(room, 0, { t: 'build', type: 'repair_station', tx: T.tx + 2, ty: T.ty + 4 });
+    const rep = act(room, 0, { t: 'build', type: 'repair_station', tx: T.tx - 3, ty: T.ty + 3 });
     expect(rep.error).toBeUndefined();
     const w = room.buildings.list.get(wall);
     room.buildings.damage(w, 100);
@@ -415,8 +416,9 @@ describe('zombies', () => {
   it('walkers path to the core and attack it', () => {
     const room = makeRoom('coop', 1);
     const c = core(room);
-    place(room, 0, c.x - 700, c.y - 700); // far from the zombie so it goes for the base, not the player
-    const z = zombieOf(room, 'walker', c.x + 400, c.y + 100);
+    const zone = room.map.spawnZones[0], d = Math.hypot(zone.x - c.x, zone.y - c.y);
+    place(room, 0, c.x - (zone.x - c.x) / d * 700, c.y - (zone.y - c.y) / d * 700); // far from the zombie so it goes for the base, not the player
+    const z = zombieOf(room, 'walker', c.x + (zone.x - c.x) / d * 400, c.y + (zone.y - c.y) / d * 400); // on the road to a spawn zone
     const d0 = Math.hypot(z.x - c.x, z.y - c.y);
     idle(room, 40);
     expect(Math.hypot(z.x - c.x, z.y - c.y)).toBeLessThan(d0 - 30);

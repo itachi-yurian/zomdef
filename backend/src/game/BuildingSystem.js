@@ -65,7 +65,9 @@ export class BuildingSystem {
   place(p, { type, tx, ty, rot = 0 }) {
     const room = this.room;
     if (!p.alive) return fail('not_alive');
-    if (p.riding) return fail('riding');
+    if (p.riding || p.seatOf) return fail('riding');
+    if (p.zombie) return fail('you_are_a_zombie');
+    if (room.rules.noBuild) return fail('no_building_in_this_mode');
     const def = BUILDINGS[type];
     if (!def || def.unbuildable) return fail('unknown_building');
     const res = checkPlacement({ type, tx, ty, rot }, {
@@ -173,7 +175,7 @@ export class BuildingSystem {
       const along = horiz ? hw : hh, across = (horiz ? hh : hw) + 20; // in line with the door, up to 20 units in front/behind
       let want = false;
       for (const q of room.players.values()) {
-        if (!q.alive || q.team !== b.team) continue;
+        if (!q.alive || q.zombie || q.team !== b.team) continue;
         const da = Math.abs(horiz ? q.x - b.x : q.y - b.y), dc = Math.abs(horiz ? q.y - b.y : q.x - b.x);
         if (da <= along - 4 && dc <= across) { want = true; break; }
       }
@@ -277,12 +279,10 @@ export class BuildingSystem {
       const d = Math.hypot(z.x - b.x, z.y - b.y);
       if (d < bd) { bd = d; best = z; }
     });
-    if (room.rules.pvp) {
-      for (const q of room.players.values()) {
-        if (q.team === b.team || !q.alive || q.invuln > 0) continue;
-        const d = Math.hypot(q.x - b.x, q.y - b.y);
-        if (d < bd) { bd = d; best = q; }
-      }
+    for (const q of room.players.values()) { // enemy players in PvP, and turned players always
+      if (!q.alive || q.invuln > 0 || !room.hostileTo(b.team, q)) continue;
+      const d = Math.hypot(q.x - b.x, q.y - b.y);
+      if (d < bd) { bd = d; best = q; }
     }
     if (!best) return;
     // lead the target a little for fast zombies

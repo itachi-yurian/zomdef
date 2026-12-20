@@ -58,7 +58,7 @@ export class Survivors {
   /** Use pressed next to a stranded survivor: they join. */
   recruitNear(p) {
     for (const s of this.list.values()) {
-      if (s.state === 0 && s.team === p.team && Math.hypot(s.x - p.x, s.y - p.y) <= RECRUIT_RANGE + 20) { this._recruit(s, p); return true; }
+      if (s.state === 0 && s.team === p.team && !p.zombie && Math.hypot(s.x - p.x, s.y - p.y) <= RECRUIT_RANGE + 20) { this._recruit(s, p); return true; }
     }
     return false;
   }
@@ -87,7 +87,7 @@ export class Survivors {
       // nearest teammate (to follow / be found by)
       let lead = null, ld = Infinity;
       for (const p of room.players.values()) {
-        if (!p.alive || p.team !== s.team) continue;
+        if (!p.alive || p.zombie || p.team !== s.team) continue;
         const d = Math.hypot(p.x - s.x, p.y - s.y);
         if (d < ld) { ld = d; lead = p; }
       }

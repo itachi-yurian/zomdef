@@ -328,3 +328,58 @@ export function paintHouseRoof(g, house, T) {
   g.fillStyle = '#8a7a68'; g.strokeStyle = INK; g.lineWidth = 2; g.beginPath(); g.rect(18, ry + 10, 16, 18); g.fill(); g.stroke(); // chimney
   g.fillStyle = '#2b2520'; g.fillRect(21, ry + 13, 10, 5);
 }
+
+// ---- car wrecks and arena fences ---------------------------------------------------------------------
+const WRECK_PAINT = [['#c4553a', '#8f3a27'], ['#d9d4c4', '#a29c8a'], ['#3f7fb5', '#2b5a84']]; // car, van, pickup
+
+/** An abandoned vehicle seen from above: rusty, flat tyres, smashed glass. Drawn in (x, y, w, h); tall when h > w. */
+export function paintWreck(g, x, y, w, h, look) {
+  const tall = h > w, L = tall ? h : w, W = tall ? w : h;
+  const rnd = seeded(look * 17 + 5);
+  g.save();
+  g.translate(x + w / 2, y + h / 2);
+  if (tall) g.rotate(Math.PI / 2);
+  g.translate(-L / 2, -W / 2); // now draw horizontally in (0, 0, L, W), nose to the right
+  g.fillStyle = 'rgba(0,0,0,0.25)'; g.beginPath(); g.roundRect(3, 6, L, W, 9); g.fill();
+  // tyres (one is missing)
+  g.fillStyle = '#2b2b30'; g.strokeStyle = INK; g.lineWidth = 1.6;
+  for (const [tx, ty] of [[L * 0.2, -3], [L * 0.72, -3], [L * 0.2, W - 4]]) { g.beginPath(); g.roundRect(tx - 7, ty, 14, 7, 2); g.fill(); g.stroke(); }
+  const [paint, shade] = WRECK_PAINT[look % 3];
+  g.fillStyle = shade; g.strokeStyle = INK; g.lineWidth = 2.4;
+  g.beginPath(); g.roundRect(0, 0, L, W, look === 1 ? 5 : 9); g.fill(); g.stroke();
+  g.fillStyle = paint; g.beginPath(); g.roundRect(2, 2, L - 4, W - 6, look === 1 ? 4 : 8); g.fill();
+  // rust patches
+  for (let i = 0; i < 5; i++) {
+    g.fillStyle = i % 2 ? 'rgba(122,72,38,0.75)' : 'rgba(160,96,50,0.6)';
+    g.beginPath(); g.ellipse(6 + rnd() * (L - 12), 5 + rnd() * (W - 12), 3 + rnd() * 5, 2 + rnd() * 3, rnd() * 3, 0, TAU); g.fill();
+  }
+  if (look === 2) { // pickup: cab + open bed with junk
+    g.fillStyle = shade; g.strokeStyle = INK; g.lineWidth = 1.6; g.beginPath(); g.roundRect(5, 5, L * 0.48, W - 12, 3); g.fill(); g.stroke();
+    g.fillStyle = '#8a6a48'; g.fillRect(10, 9, 10, 8); g.fillStyle = '#6b6f78'; g.beginPath(); g.arc(L * 0.36, W / 2, 5, 0, TAU); g.fill(); g.stroke();
+  }
+  // windscreen and roof
+  const roofX = look === 2 ? L * 0.56 : L * 0.28, roofW = look === 1 ? L * 0.6 : L * 0.36;
+  g.fillStyle = '#7fa6b8'; g.strokeStyle = INK; g.lineWidth = 1.6;
+  g.beginPath(); g.roundRect(roofX + roofW, 5, 8, W - 12, 2); g.fill(); g.stroke(); // windscreen
+  g.fillStyle = lighter(paint, 0.12); g.beginPath(); g.roundRect(roofX, 4, roofW, W - 10, 4); g.fill(); g.stroke(); // roof
+  g.strokeStyle = '#e8f3f8'; g.lineWidth = 1; g.beginPath(); // cracks in the glass
+  const gx = roofX + roofW + 4; g.moveTo(gx, W / 2 - 2); g.lineTo(gx - 3, 8); g.moveTo(gx, W / 2 - 2); g.lineTo(gx + 2, W - 9); g.moveTo(gx, W / 2 - 2); g.lineTo(gx + 3, W / 2 - 7); g.stroke();
+  // headlights, one smashed
+  g.fillStyle = '#ffe9a8'; g.beginPath(); g.arc(L - 4, 7, 2.6, 0, TAU); g.fill();
+  g.fillStyle = '#3a3a40'; g.beginPath(); g.arc(L - 4, W - 10, 2.6, 0, TAU); g.fill();
+  // open bonnet gap
+  g.strokeStyle = darker(paint, 0.3); g.lineWidth = 1.4; g.beginPath(); g.moveTo(L - 14, 4); g.lineTo(L - 14, W - 8); g.stroke();
+  g.restore();
+}
+
+/** Arena wall: sandbags-and-plank fence along a thin rect. */
+export function paintFence(g, x, y, w, h) {
+  const tall = h > w;
+  g.fillStyle = 'rgba(0,0,0,0.22)'; g.fillRect(x + 3, y + 5, w, h);
+  g.fillStyle = '#9b7a52'; g.strokeStyle = INK; g.lineWidth = 2; g.beginPath(); g.rect(x, y, w, h); g.fill(); g.stroke();
+  g.strokeStyle = '#6f5436'; g.lineWidth = 1.4; g.beginPath();
+  const len = tall ? h : w;
+  for (let d = 18; d < len; d += 18) { if (tall) { g.moveTo(x + 1, y + d); g.lineTo(x + w - 1, y + d); } else { g.moveTo(x + d, y + 1); g.lineTo(x + d, y + h - 1); } }
+  g.stroke();
+  g.fillStyle = 'rgba(255,255,255,0.18)'; if (tall) g.fillRect(x + 1.5, y + 1, 2, h - 2); else g.fillRect(x + 1, y + 1.5, w - 2, 2);
+}

@@ -2,8 +2,8 @@
 // for both sides, which is exactly what we want (single source of truth).
 
 export const TILE_SIZE = 32;
-export const MAP_TILES = 112;
-export const WORLD_SIZE = TILE_SIZE * MAP_TILES; // 3584
+export const MAP_TILES = 150;
+export const WORLD_SIZE = TILE_SIZE * MAP_TILES; // 4800
 
 export const TICK_RATE = 20; // server simulation ticks per second
 export const TICK_MS = 1000 / TICK_RATE;
@@ -18,13 +18,21 @@ export const PLAYER = Object.freeze({
 export const GAME_MODES = Object.freeze({
   COOP: 'coop',
   COMPETITIVE: 'competitive',
+  HOMES: 'homes',
+  BRAWL: 'brawl',
+  BOMB: 'bomb',
 });
 
-// Capacity / minimum players to start per mode.
+// Capacity / minimum players to start per mode. `short` is the name on buttons; `desc` the line under it.
 export const MODE_RULES = Object.freeze({
-  coop: { min: 1, max: 6, label: 'Cooperative Survival' },
-  competitive: { min: 2, max: 6, label: 'Competitive Survival' },
+  coop: { min: 1, max: 6, label: 'Cooperative Survival', short: 'Co-op', desc: '1–6 players · defend one shared base', icon: 'shield' },
+  homes: { min: 1, max: 6, label: 'Home Defense', short: 'Homes', desc: '1–6 players · everyone guards their own house and crystal', icon: 'home' },
+  competitive: { min: 2, max: 6, label: 'Competitive Survival', short: 'Versus', desc: '2–6 players · last base standing', icon: 'swords' },
+  brawl: { min: 2, max: 8, label: 'Zombie Brawl', short: 'Brawl', desc: '2–8 players · fight everyone and the zombies, most points wins', icon: 'skull' },
+  bomb: { min: 2, max: 10, label: 'Bomb Defusal', short: 'Bomb', desc: '2–10 players · no zombies, attackers vs defenders', icon: 'bomb' },
 });
+/** Modes with zombies in them (infection, waves, building...). */
+export const ZOMBIE_MODES = new Set(['coop', 'homes', 'competitive', 'brawl']);
 
 export const ROOM_STATUS = Object.freeze({ LOBBY: 'lobby', PLAYING: 'playing', ENDED: 'ended' });
 

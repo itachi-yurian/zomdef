@@ -56,7 +56,7 @@ export class CoopRules extends GameRules {
           p.state = PSTATE.DEAD;
           p.deaths++;
           p.respawnLeft = RULES.respawnSeconds;
-          if (p.riding) p.ride(null);
+          if (p.riding) room.setRide(p, null);
           room.fx('die', p.x, p.y, { p: p.id });
           this.checkAllDown();
           if (room.over) return;
