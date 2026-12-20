@@ -93,6 +93,25 @@ describe('leaderboard, friends and cosmetics', () => {
     expect((await a.call('leaderboard:get', { sort: 'drop table' })).error).toBe('invalid_request');
   });
 
+  it('the waves-cleared board sorts by the highest wave cleared', async () => {
+    const a = await signIn(ann.token);
+    const r = await a.call('leaderboard:get', { sort: 'highest_wave' });
+    expect(r.ok).toBe(true);
+    const waves = r.rows.map((x) => x.highest_wave);
+    expect(waves).toEqual([...waves].sort((x, y) => y - x));
+  });
+
+  it('a database without the ranked columns still shows the rank board (by kills)', async () => {
+    const { SupabaseRepo } = await import('../src/services/SupabaseRepo.js');
+    const calls = [];
+    const fake = { from: () => ({ select: () => ({ order: (col) => ({ limit: async () => { calls.push(col); return col === 'rank_points' ? { data: null, error: { message: 'column leaderboard.rank_points does not exist' } } : { data: [{ username: 'X', kills: 3 }], error: null }; } }) }) }) };
+    const repo = Object.create(SupabaseRepo.prototype);
+    repo.db = fake;
+    expect(await repo.leaderboard('rank_points')).toEqual([{ username: 'X', kills: 3 }]);
+    expect(calls).toEqual(['rank_points', 'kills']);
+    await expect(repo.leaderboard('kills').then(() => repo.leaderboard('wins'))).resolves.toBeTruthy();
+  });
+
   it('friend request -> accept -> online presence -> remove', async () => {
     const a = await signIn(ann.token), b = await signIn(ben.token);
     expect(await a.call('friends:request', { username: 'Ben' })).toMatchObject({ ok: true, status: 'outgoing' });

@@ -466,3 +466,6 @@ body.in-game:not(.touch-portrait) #toasts { top: calc(118px + var(--safe-t)); }
 .stage-chip.on { background: var(--accent); color: var(--text-dark); box-shadow: 0 3px 0 rgba(0, 0, 0, 0.35); }
 .stage-chip:disabled { opacity: 0.6; cursor: default; }
 .menu-grid > *, .menu-card { min-width: 0; } /* long rows (the wave picker) scroll inside instead of widening the page */
+table.lb th.sorted, table.lb td.sorted { color: var(--accent); }
+.lb-tabs { flex-wrap: wrap; }
+.lb-note { font-size: var(--fs-xs); margin: 6px 0 0; }

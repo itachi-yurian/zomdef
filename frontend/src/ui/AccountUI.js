@@ -82,17 +82,35 @@ function rankCard(rp, played) {
       el('small', { class: 'muted', text: `${rp} RP${r.next ? ` · ${r.next - rp} to the next rank` : ' · top rank'} · ${played} ranked matches` })));
 }
 
+const LB_TABS = [['rank_points', 'Rank'], ['highest_wave', 'Waves cleared'], ['kills', 'Kills'], ['wins', 'Wins'], ['level', 'Level']];
+// table columns: [sort key it belongs to, header, cell]
+const LB_COLS = [
+  ['rank_points', 'Rank', (x) => el('td', {}, rankBadge(x.rank_points ?? 0, 'small'))],
+  ['highest_wave', 'Waves', (x) => el('td', { text: String(x.highest_wave ?? 0) })],
+  ['kills', 'Kills', (x) => el('td', { text: String(x.kills ?? 0) })],
+  ['wins', 'Wins', (x) => el('td', { text: String(x.wins ?? 0) })],
+  ['level', 'Lv', (x) => el('td', { text: String(x.level ?? 1) })],
+];
+
 export async function openLeaderboard(app) {
-  let sort = 'rank_points';
+  let sort = LB_TABS.some(([k]) => k === localStorage.getItem('zd.lb')) ? localStorage.getItem('zd.lb') : 'rank_points';
   const body = el('div');
   const m = modal('Leaderboard', body);
   const load = async () => {
+    // the tabs are always there, even when one board can't load
+    const tabs = el('div', { class: 'tabs lb-tabs', role: 'tablist' }, LB_TABS.map(([k, t]) => el('button', {
+      class: `tab${k === sort ? ' on' : ''}`, role: 'tab', 'aria-selected': String(k === sort), 'data-sort': k, text: t,
+      onClick: () => { sort = k; localStorage.setItem('zd.lb', k); load(); },
+    })));
     const r = await app.accountRequest('leaderboard:get', { sort }, { needSignIn: false });
-    const tabs = el('div', { class: 'tabs' }, [['rank_points', 'Rank'], ['kills', 'Kills'], ['wins', 'Wins'], ['highest_wave', 'Best wave'], ['level', 'Level']].map(([k, t]) => el('button', { class: `tab${k === sort ? ' on' : ''}`, text: t, onClick: () => { sort = k; load(); } })));
-    if (!r.ok) { body.replaceChildren(el('p', { text: err(r.error) })); return; }
-    body.replaceChildren(tabs, el('div', { class: 'table-wrap' }, el('table', { class: 'lb' },
-      el('thead', {}, el('tr', {}, ['#', 'Player', 'Rank', 'Kills', 'Wins', 'Best wave', 'Lv'].map((h) => el('th', { text: h })))),
-      el('tbody', {}, r.rows.map((x, i) => el('tr', {}, el('td', { text: String(i + 1) }), el('td', { text: x.username }), el('td', {}, rankBadge(x.rank_points ?? 0, 'small')), el('td', { text: String(x.kills) }), el('td', { text: String(x.wins) }), el('td', { text: String(x.highest_wave) }), el('td', { text: String(x.level) })))))));
+    if (!r.ok) { body.replaceChildren(tabs, el('p', { text: err(r.error) })); return; }
+    const note = sort === 'highest_wave' ? el('p', { class: 'muted lb-note', text: 'Highest wave each player has cleared (Co-op, Homes and Versus).' }) : null;
+    body.replaceChildren(tabs, note ?? '', el('div', { class: 'table-wrap' }, el('table', { class: 'lb' },
+      el('thead', {}, el('tr', {}, el('th', { text: '#' }), el('th', { text: 'Player' }), LB_COLS.map(([k, h]) => el('th', { class: k === sort ? 'sorted' : '', text: h })))),
+      el('tbody', {}, r.rows.map((x, i) => {
+        const cells = LB_COLS.map(([k, , cell]) => { const td = cell(x); if (k === sort) td.classList.add('sorted'); return td; });
+        return el('tr', {}, el('td', { text: String(i + 1) }), el('td', { text: x.username }), cells);
+      })))));
     if (!r.rows.length) body.append(el('p', { class: 'muted', text: 'No players yet — finish a match while signed in!' }));
   };
   load();

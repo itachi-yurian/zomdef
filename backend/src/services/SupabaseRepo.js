@@ -83,8 +83,11 @@ export class SupabaseRepo {
   async leaderboard(sort = 'kills', limit = 20) {
     const col = ['kills', 'wins', 'highest_wave', 'level', 'rank_points'].includes(sort) ? sort : 'kills';
     const { data, error } = await this.db.from('leaderboard').select('*').order(col, { ascending: false }).limit(limit);
-    if (error) throw new Error(error.message);
-    return data;
+    if (!error) return data;
+    // A database without the ranked update has no rank_points column yet: show the board by kills
+    // (every row then reads as unranked) instead of failing the whole leaderboard.
+    if (col === 'rank_points') return this.leaderboard('kills', limit);
+    throw new Error(error.message);
   }
 
   async _idOf(username) {
