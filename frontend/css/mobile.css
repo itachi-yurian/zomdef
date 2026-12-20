@@ -25,7 +25,7 @@
 .touch .hp-row .i { width: 15px; height: 15px; }
 .touch .hud-res { gap: 3px 8px; padding: 6px 10px; border-radius: var(--r); }
 .touch .chip { font-size: 14px; gap: 4px; } .touch .chip .i { width: 17px; height: 17px; }
-.touch .hud-res .cap { display: none; }
+.touch .hud-res .cap { display: block; font-size: 10px; margin-top: 0; }
 .touch .hud-top { top: calc(8px + var(--safe-t)); }
 .touch .hud-wave { min-width: 0; padding: 6px 10px 7px; gap: 4px; border-radius: var(--r); }
 .touch .w-title { font-size: 15px; } .touch .w-row .i { width: 18px; height: 18px; } .touch .w-sub { font-size: 12px; }
