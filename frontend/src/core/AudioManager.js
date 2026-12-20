@@ -1,3 +1,5 @@
+import { Music } from './Music.js';
+
 /**
  * Procedural sound effects (WebAudio synth) — no audio files, so nothing can be missing.
  * The context is created/resumed from a user gesture (browser autoplay policy).
@@ -8,14 +10,20 @@ export class AudioManager {
     this.ctx = null;
     this.master = null;
     this.last = new Map(); // per-sound throttle
+    this.music = null; // background music, once the context exists
+    this._track = null; // the track the game wants ('calm' | 'battle' | 'boss' | null)
     this._unlock = () => this.unlock();
     window.addEventListener('pointerdown', this._unlock, { once: false, passive: true });
     window.addEventListener('keydown', this._unlock, { passive: true });
+    // no sound (and no battery use) while the app is in the background
+    this._vis = () => { if (!this.ctx) return; if (document.hidden) this.ctx.suspend?.(); else this.ctx.resume?.(); };
+    document.addEventListener('visibilitychange', this._vis);
   }
 
   destroy() {
     window.removeEventListener('pointerdown', this._unlock);
     window.removeEventListener('keydown', this._unlock);
+    document.removeEventListener('visibilitychange', this._vis);
     this.ctx?.close?.();
     this.ctx = null;
   }
@@ -34,6 +42,7 @@ export class AudioManager {
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
       this._volume = -1;
       this._prerender();
+      try { this.music = new Music(this.ctx); this.music.want(this._track); this.updateMusic(); } catch { this.music = null; }
     }
     if (this.ctx.state === 'suspended') this.ctx.resume();
   }
@@ -64,6 +73,21 @@ export class AudioManager {
         else off.oncomplete = (e) => done(e.renderedBuffer); // older Safari
       } catch { /* keep live synthesis for this one */ }
     }
+  }
+
+  /** Which music should play: 'calm' between waves, 'battle' during one, 'boss' on a boss wave, null for none. */
+  setTrack(name) {
+    if (name === this._track) return;
+    this._track = name;
+    this.music?.want(name);
+  }
+
+  /** Applies the music settings (cheap: call every frame). */
+  updateMusic() {
+    if (!this.music) return;
+    const s = this.settings, on = s.music !== false && s.sound !== false;
+    const v = on ? 0.55 * Math.max(0, Math.min(1, s.volume ?? 1)) * Math.max(0, Math.min(1, s.musicVolume ?? 0.6)) : 0;
+    this.music.setLevel(v);
   }
 
   get enabled() { return this.settings.sound !== false && this.ctx && this.ctx.state === 'running'; }

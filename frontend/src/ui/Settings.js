@@ -5,7 +5,7 @@ import { accountsConfigured } from '../auth/AccountClient.js';
 
 const KEY = 'zd.settings';
 export const DEFAULTS = {
-  sound: true, volume: 0.8,
+  sound: true, volume: 0.8, music: true, musicVolume: 0.6,
   quality: 'auto', showNames: true, showMinimap: true, showFps: false,
   aimAssist: true, stickMode: 'fixed', vibrate: true,
   particles: true, shadows: true, shake: true, stickSens: 1,
@@ -100,9 +100,10 @@ export function openSettings(settings, { tab = 'audio' } = {}) {
       range.addEventListener('input', () => { settings.volume = range.value / 100; paint(); save(settings); });
       paint();
       return [group('Audio', 'sound',
-        toggle('sound', 'Sound effects', 'Shots, hits, building and wave alerts'),
+        toggle('sound', 'Sound', 'Sound effects and music'),
+        toggle('music', 'Music', 'Calm while you build, intense during waves'),
         el('label', { class: 'setting slider', for: 'set-volume' }, el('span', {}, el('b', { text: 'Volume' }), out), range),
-        el('p', { class: 'muted', style: 'font-size:12px;margin-top:6px', text: 'The game has sound effects only (no music yet).' }))];
+        slider('musicVolume', 'Music volume', { min: 0, max: 1, step: 0.05, fmt: (v) => `${Math.round(v * 100)}%` }))];
     },
     graphics() {
       return [group('Graphics', 'monitor',

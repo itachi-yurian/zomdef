@@ -628,6 +628,9 @@ export class Game {
     this.inventory.update(this.you, this.nearCrafting());
     this._syncBuildUi();
 
+    // music follows the match: calm while building, battle during a wave, boss on a boss wave
+    this.audio.setTrack(this.ended ? null : this.wave?.ph === 1 ? (this.wave.boss ? 'boss' : 'battle') : 'calm');
+    this.audio.updateMusic();
     // mood: night falls while a wave attacks, a red edge when hurt or nearly dead
     this.night += ((this.wave?.ph === 1 ? 1 : 0) - this.night) * (1 - Math.exp(-dt * 0.7));
     if (this.hurtFlash > 0) this.hurtFlash = Math.max(0, this.hurtFlash - dt * 2.4);

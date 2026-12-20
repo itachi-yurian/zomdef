@@ -6,6 +6,7 @@ import '../css/main.css';
 import '../css/game.css';
 import '../css/mobile.css';
 import { SocketClient } from './multiplayer/SocketClient.js';
+import { ServerWake } from './multiplayer/ServerWake.js';
 import { Game } from './core/Game.js';
 import { MainMenu, openBrowser } from './ui/MainMenu.js';
 import { Lobby } from './ui/Lobby.js';
@@ -54,6 +55,15 @@ class App {
 
     const s = this.socket;
     s.on('status', (st) => this.menu.setStatus(st === 'connected' ? 'Connected to server' : st === 'offline' ? '' : `Server: ${st}…`, st));
+    // wake the (free, sleeping) server right away, and say so if it takes a while
+    this.waker = new ServerWake();
+    this.waker.on((st) => {
+      if (this.socket.session || !navigator.onLine) return;
+      if (st === 'waking') this.menu.setStatus('Waking up the server… the first game after a quiet spell takes up to a minute', 'connecting');
+      else if (st === 'ready') this.menu.setStatus('Server ready', 'connected');
+      else if (st === 'failed') this.menu.setStatus('Cannot reach the game server right now', 'offline');
+    });
+    if (navigator.onLine) this.waker.wake();
     const net = () => { if (!navigator.onLine) this.menu.setStatus('You are offline — online multiplayer needs an internet connection', 'offline'); else if (!this.socket.session) this.menu.setStatus(''); };
     window.addEventListener('offline', net);
     window.addEventListener('online', () => { net(); toast('Back online', 'good'); });
@@ -117,13 +127,32 @@ class App {
     const signed = this.account.signedIn && this.account.token;
     if (!signed && !/^[A-Za-z0-9 _-]{2,16}$/.test(name)) { toast(errorText('invalid_auth'), 'bad'); return false; }
     if (!signed) localStorage.setItem('zd.name', name);
-    try {
-      await this.socket.connect(signed ? this.account.username || name : name, signed ? this.account.token : null);
-      return true;
-    } catch (e) {
-      toast(errorText(e.message), 'bad');
-      return false;
+    if (this._waking) return false; // already waiting for the server: ignore repeated taps
+    const connect = () => this.socket.connect(signed ? this.account.username || name : name, signed ? this.account.token : null);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (!(await this.serverAwake())) return false;
+      try {
+        await connect();
+        return true;
+      } catch (e) {
+        if (e.message === 'server_unreachable' && attempt === 0) { this.waker.reset(); continue; } // it went back to sleep: wake it again
+        toast(errorText(e.message), 'bad');
+        return false;
+      }
     }
+    return false;
+  }
+
+  /** Waits (with a visible message) until the game server answers. False, after a toast, if it never does. */
+  async serverAwake() {
+    if (this.socket.socket?.connected || this.waker.state === 'ready') return true;
+    this._waking = true;
+    const t = setTimeout(() => toast('Waking up the server — you will join automatically in a moment (up to a minute).', 'info', 8000), 1500);
+    const ok = await this.waker.wake();
+    clearTimeout(t);
+    this._waking = false;
+    if (!ok) toast(errorText('server_unreachable'), 'bad');
+    return ok;
   }
 
   onAccountChange() {
@@ -139,6 +168,7 @@ class App {
     if (!this.socket.session) {
       const name = this.menu._name();
       if (!needSignIn && !this.account.signedIn && !/^[A-Za-z0-9 _-]{2,16}$/.test(name)) { // viewing the leaderboard needs no name
+        if (!(await this.serverAwake())) return { ok: false, error: 'offline' };
         try { await this.socket.connect(`Guest${1000 + Math.floor(Math.random() * 9000)}`, null); } catch { return { ok: false, error: 'offline' }; }
       } else if (!(await this.connectAs(name))) return { ok: false, error: 'offline' };
     }
