@@ -662,7 +662,7 @@ Renderer.prototype._bubble = function bubble(ctx, p, time, scale) {
   ctx.font = `${Math.round(fs * 4) / 4}px ${NAME_FONT}`;
   ctx.textAlign = 'center';
   const w = ctx.measureText(text).width + 14 / scale, h = fs + 10 / scale;
-  const bx = p.x, by = p.y - 30 - (this.showNames ? 14 / scale : 0) - h / 2;
+  const bx = p.x, by = p.y - 26 - (this.showNames ? 20 / scale : 2 / scale) - 6 / scale - h / 2; // the tail ends just above the name tag
   ctx.globalAlpha = fade;
   ctx.fillStyle = '#ffffff'; ctx.strokeStyle = INK; ctx.lineWidth = 2 / scale;
   ctx.beginPath(); ctx.roundRect(bx - w / 2, by - h / 2, w, h, 7 / scale); ctx.fill(); ctx.stroke();
