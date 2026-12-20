@@ -2,7 +2,9 @@ import {
   RULES, waveSpec, ZOMBIES, WAVE_ORDER as ORDER, WORLD_SIZE, compassName, givesAbility, isBossWave, raidSize, bossHpScale,
 } from '@zd/shared';
 
-const EDGE = 70; // hordes and raiders walk in from just inside the map edge
+const EDGE = 70;
+const STRAGGLERS = 3; // this many zombies left or fewer...
+const STRAGGLER_AFTER = 12; // ...for this many seconds: they are revealed and hunt the players // hordes and raiders walk in from just inside the map edge
 
 /**
  * Wave progression for one team (the whole group in co-op, one per player in competitive).
@@ -23,6 +25,7 @@ export class WaveManager {
     this.spawnCd = 0;
     this.spec = null;
     this.raid = 0;
+    this.stragT = 0; // how long only a few zombies have been left
   }
 
   playerCount() {
@@ -46,7 +49,26 @@ export class WaveManager {
       // groups (hordes / raiders) arrive in a quick stream; the rest trickle in
       this.spawnCd += next.at ? 0.12 : Math.max(0.18, 1.3 - 0.035 * this.wave);
     }
-    if (!this.queue.length && (room.teamCount.get(this.team) ?? 0) === 0) this.end();
+    const alive = room.teamCount.get(this.team) ?? 0;
+    if (!this.queue.length && alive === 0) { this.end(); return; }
+    // The last few zombies: after a short while they hunt the players from anywhere and are shown
+    // on everyone's map, so a wave never hangs on one zombie nobody can find.
+    if (!this.queue.length && alive <= STRAGGLERS) {
+      const was = this.stragT;
+      this.stragT += dt;
+      if (this.stragT >= STRAGGLER_AFTER) {
+        for (const z of room.zombies.values()) if (z.team === this.team) z.hunt = true;
+        if (was < STRAGGLER_AFTER) room.event({ k: 'strag', team: this.team, n: alive });
+      }
+    } else this.stragT = 0;
+  }
+
+  /** Positions of the last zombies once they are revealed (for the HUD), else null. */
+  stragglers() {
+    if (this.phase !== 'active' || this.stragT < STRAGGLER_AFTER) return null;
+    const out = [];
+    for (const z of this.room.zombies.values()) if (z.team === this.team) out.push([Math.round(z.x), Math.round(z.y)]);
+    return out;
   }
 
   /** A point just inside the map edge in direction `angle` from the team's base. */
@@ -65,6 +87,7 @@ export class WaveManager {
     const room = this.room;
     this.wave++;
     this.phase = 'active';
+    this.stragT = 0;
     const players = this.playerCount();
     this.spec = waveSpec(this.wave, players);
     const list = [];
@@ -152,6 +175,7 @@ export class WaveManager {
       c: this.phase === 'prep' ? ORDER.map((t) => next.counts[t]) : ORDER.map((t) => this.spec?.counts[t] ?? 0),
       boss: this.phase === 'prep' ? !!next.boss : !!this.spec?.boss,
       horde: this.phase === 'prep' ? !!next.horde : !!this.spec?.horde,
+      s: this.stragglers(),
     };
   }
 }

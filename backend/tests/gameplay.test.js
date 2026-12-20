@@ -313,7 +313,7 @@ describe('weapons and combat (server decides all damage)', () => {
     expect(room.zombies.has(z.id)).toBe(false);
     expect(room.poolOf(p).res.gold).toBeGreaterThan(0);
     expect(p.kills).toBe(1);
-    expect(p.xp + p.level).toBeGreaterThan(1);
+    expect(p.xpEarned).toBeGreaterThan(0);
   });
   it('reloading takes time and moves ammo from the reserve into the magazine', () => {
     const room = makeRoom('coop', 1);

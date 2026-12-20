@@ -1,3 +1,4 @@
+import { rankBadge } from '../ui/AccountUI.js';
 import {
   generateMap, mapChecksum, TICK_MS, WORLD_SIZE, TILE_SIZE, MAP_TILES, BUILDINGS, buildingSize, RULES, WEAPON_ORDER, WEAPONS, RES, QUICK_CHAT, isEmojiChat, PERKS,
   VEHICLES, VEHICLE_ORDER,
@@ -301,6 +302,9 @@ export class Game {
         }
         case 'hx': toast('A survivor was killed', 'bad', 2200); this.hud.markers = (this.hud.markers ?? []).filter((m) => m.id !== e.id); break;
         case 'say': this.onSay(e); break;
+        case 'strag':
+          if (e.team === this.myTeam) toast(`🎯 ${e.n === 1 ? 'The last zombie is' : `The last ${e.n} zombies are`} hunting you — follow the red arrow or the map.`, 'warn', 4000);
+          break;
         case 'elim': {
           const name = this.entities.get(e.id)?.name ?? 'A player';
           toast(e.id === this.me ? 'You were eliminated!' : `${name} was eliminated`, e.id === this.me ? 'bad' : 'warn');
@@ -502,6 +506,7 @@ export class Game {
       case 'scream': fx.add('ring', e.x, e.y, 0.9, { color: '#f4f0e6', r: e.r }); fx.add('ring', e.x, e.y, 0.6, { color: '#ff9a9a', r: e.r * 0.6 }); if (near) { this.hud.flash('😱 A screamer is speeding the horde up!', 'warn', 1800); a.play('boss'); } break;
       case 'leap': if (near) fx.add('dust', e.x, e.y, 0.5, { r: 26, color: '#9a8a74', seed: e.z }); break;
       case 'ram': if (near) { fx.add('spark', e.x, e.y, 0.3, { seed: e.z, color: '#ffffff', n: 6 }); this._shakeAt(e.x, e.y, 0.25); a.play('hit'); } break;
+      case 'zport': if (near) fx.add('dust', e.x, e.y, 0.5, { r: 30, color: '#9a8a74', seed: e.z }); break;
       case 'vehicle': fx.add('ring', e.x, e.y, 0.4, { color: e.on ? '#7be8ff' : '#ffffff', r: 34 }); break;
       case 'hhurt': { const h = this.humanEnts.get(e.h); if (h) h.hurt = 0.2; break; }
       case 'hdie': fx.add('disc', e.x, e.y, 0.6, { color: '#7be8ff', r: 40 }); break;
@@ -518,6 +523,7 @@ export class Game {
       case 'gold': fx.add('num', e.x, e.y - 14, 1, { text: `+${e.n}`, color: '#ffd34d', size: 14, icon: 'gold' }); break;
       case 'level':
         fx.add('ring', e.x, e.y, 0.9, { color: '#ffd34d', r: 60 });
+        { const pl = this.entities.get(e.p); if (pl) pl.lv = e.l; }
         if (e.p === this.me) { fx.add('num', e.x, e.y - 20, 1.4, { text: `LEVEL ${e.l}!`, color: '#ffd34d', size: 20 }); a.play('level'); }
         break;
       case 'down': fx.add('ring', e.x, e.y, 0.8, { color: '#ff5a5f', r: 50 }); if (e.p === this.me || near) a.play('down'); break;
@@ -560,6 +566,17 @@ export class Game {
     p.className = 'rewards';
     p.textContent = `${bits.join(' · ')}${r.leveled_up ? ' — LEVEL UP! 🎉' : ''}`;
     card.querySelector('.table-wrap').after(p);
+    if (r.rank) {
+      const d = r.rank.delta;
+      const line = document.createElement('p');
+      line.className = 'reward-rank';
+      line.append(rankBadge(r.rank.rp));
+      const n = document.createElement('span');
+      n.className = d >= 0 ? 'up' : 'down';
+      n.textContent = `${d >= 0 ? '+' : ''}${d} RP${r.rank.name !== r.rank.before ? (d >= 0 ? ' — RANK UP!' : ' — rank down') : ''}`;
+      line.append(n);
+      p.after(line);
+    }
   }
 
   // ---- player commands ----------------------------------------------------------------------------

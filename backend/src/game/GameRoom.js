@@ -31,9 +31,10 @@ const fail = (error) => ({ ok: false, error });
  * Mode specific behaviour lives in `rules` (CoopRules / CompetitiveRules).
  */
 export class GameRoom {
-  constructor({ code, mode, seed, members, emit, emitTo = () => {}, tickRate = 20, config = {}, onEnd = null, onLeave = null }) {
+  constructor({ code, mode, seed, members, emit, emitTo = () => {}, tickRate = 20, config = {}, onEnd = null, onLeave = null, ranked = false }) {
     this.code = code;
     this.mode = mode;
+    this.ranked = !!ranked; // ranked matches move rank points; classic ones don't
     this.seed = seed >>> 0;
     this.emit = emit;
     this.emitTo = emitTo;
@@ -110,7 +111,7 @@ export class GameRoom {
   _addPlayer(m, index) {
     const team = this.mode === GAME_MODES.COMPETITIVE ? m.id : 'coop';
     const look = sanitizeLook(m.look, 99); // already checked against the player's level by the lobby
-    const p = new GamePlayer({ id: m.id, name: m.name, color: this._colorFor(m, index), x: 0, y: 0, team, accountId: m.accountId ?? null, look, lv: Math.max(1, m.lv | 0) });
+    const p = new GamePlayer({ id: m.id, name: m.name, color: this._colorFor(m, index), x: 0, y: 0, team, accountId: m.accountId ?? null, look, xp: m.xp ?? 0 });
     this.players.set(p.id, p);
     this.pools.set(p.id, new ResourcePool(this.cfg.startResources, bagSlots(1)));
     return p;
@@ -354,13 +355,14 @@ export class GameRoom {
   removePlayer(playerId) {
     const p = this.players.get(playerId);
     if (!p) return;
-    this.rules.onPlayerRemoved(p);
-    // Leaving early still counts: their stats and xp are saved now, and not again at the end.
+    // Leaving early still counts: their stats and xp are saved now (as a leave, before their
+    // leaving can end the match), and not again at the end.
     if (!this.over && !p.saved) {
       p.saved = true;
       const results = this._resultsFor([p], 'left', null);
       try { this.onLeave?.(results); } catch (e) { console.error('[game] onLeave failed', e); }
     }
+    this.rules.onPlayerRemoved(p);
     this.departed.push(p);
     this.players.delete(playerId);
     this.emit('match:playerLeft', { id: playerId });
@@ -426,6 +428,7 @@ export class GameRoom {
   initPayload(forPlayerId) {
     const me = this.players.get(forPlayerId);
     return {
+      ranked: this.ranked,
       // A refreshed/reconnected page restarts its prediction; it must continue numbering
       // after the last command the server saw, otherwise its inputs look like duplicates.
       resumeSeq: me ? me.lastReceivedSeq + 1 : 0,
@@ -597,7 +600,7 @@ export class GameRoom {
   /** Results for just these players (someone leaving mid-match). */
   _resultsFor(list, reason, winnerId) {
     const players = this._rows(list, winnerId).map((r) => ({ ...r, left: false, place: 0 }));
-    return { mode: this.mode, reason, winnerId, wave: this._waveReached(), durationSec: Math.round(this.time), players, outcome: 'left' };
+    return { mode: this.mode, ranked: this.ranked, size: this.players.size + this.departed.length, reason, winnerId, wave: this._waveReached(), durationSec: Math.round(this.time), players, outcome: 'left' };
   }
 
   finish({ reason, winnerId }) {
@@ -614,7 +617,7 @@ export class GameRoom {
     } else order = [...rows].sort((a, b) => b.kills - a.kills);
     order.forEach((r, i) => { r.place = i + 1; });
     const results = {
-      mode: this.mode, reason, winnerId, wave: this._waveReached(),
+      mode: this.mode, ranked: this.ranked, size: all.length, reason, winnerId, wave: this._waveReached(),
       durationSec: Math.round(this.time), players: order,
       outcome: this.mode === GAME_MODES.COMPETITIVE ? 'versus' : 'defeat',
     };

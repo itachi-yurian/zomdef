@@ -34,7 +34,7 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
     const xp = session.xp ?? 0;
     socket.emit('session', {
       id: session.id, token: session.token, username: session.username, signedIn: !!session.accountId,
-      xp, level: levelForXp(xp), progress: !session.accountId && progress ? progress.sign(xp) : null,
+      xp, level: levelForXp(xp), rp: session.accountId ? session.rp ?? 0 : null, progress: !session.accountId && progress ? progress.sign(xp) : null,
     });
 
     const limiter = new RateLimiter(SOCKET_RATE_RULES);
@@ -58,7 +58,7 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
 
     on('lobby:create', createRoomSchema, (d) => rooms.createRoom(session, d));
     on('lobby:join', joinRoomSchema, (d) => rooms.joinRoom(session, d.code));
-    on('lobby:quick', quickMatchSchema, (d) => rooms.quickMatch(session, d.mode));
+    on('lobby:quick', quickMatchSchema, (d) => rooms.quickMatch(session, d.mode, !!d.ranked));
     on('lobby:list', listRoomsSchema, (d) => ({ ok: true, rooms: rooms.listPublic(d?.mode) }));
     on('lobby:leave', z.any(), () => rooms.leave(session));
     on('lobby:ready', readySchema, (d) => rooms.setReady(session, d.ready));

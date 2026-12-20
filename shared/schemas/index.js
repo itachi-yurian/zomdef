@@ -21,7 +21,7 @@ export const handshakeAuthSchema = z.object({
 
 export const createRoomSchema = z.object({ mode: modeSchema, isPrivate: z.boolean() }).strict();
 export const joinRoomSchema = z.object({ code: roomCodeSchema }).strict();
-export const quickMatchSchema = z.object({ mode: modeSchema }).strict();
+export const quickMatchSchema = z.object({ mode: modeSchema, ranked: z.boolean().optional() }).strict();
 export const listRoomsSchema = z.object({ mode: modeSchema.optional() }).strict().nullish(); // socket.io turns `undefined` into `null`
 export const readySchema = z.object({ ready: z.boolean() }).strict();
 export const setModeSchema = z.object({ mode: modeSchema }).strict();
@@ -60,7 +60,7 @@ const lookId = z.string().regex(/^[a-z_]{2,20}$/);
 export const lookSchema = z.object({ hat: lookId, color: lookId, skin: lookId }).strict();
 
 // ---- accounts (phase 7) --------------------------------------------------------------------------
-export const leaderboardSchema = z.object({ sort: z.enum(['kills', 'wins', 'highest_wave', 'level']).default('kills') }).strict().nullish().transform((v) => v ?? { sort: 'kills' });
+export const leaderboardSchema = z.object({ sort: z.enum(['kills', 'wins', 'highest_wave', 'level', 'rank_points']).default('kills') }).strict().nullish().transform((v) => v ?? { sort: 'kills' });
 export const friendNameSchema = z.object({ username: usernameSchema }).strict();
 export const equipSchema = z.object({ id: z.string().regex(/^[a-z_]{2,40}$/), equipped: z.boolean() }).strict();
 export const anySchema = z.any();

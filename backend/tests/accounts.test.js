@@ -89,7 +89,7 @@ describe('leaderboard, friends and cosmetics', () => {
     const a = await signIn(ann.token);
     const r = await a.call('leaderboard:get', { sort: 'kills' });
     expect(r.rows[0]).toMatchObject({ username: 'Ann', kills: 12 });
-    expect(Object.keys(r.rows[0]).sort()).toEqual(['highest_wave', 'kills', 'level', 'matches_played', 'username', 'wins']);
+    expect(Object.keys(r.rows[0]).sort()).toEqual(['highest_wave', 'kills', 'level', 'matches_played', 'rank_points', 'username', 'wins']);
     expect((await a.call('leaderboard:get', { sort: 'drop table' })).error).toBe('invalid_request');
   });
 
@@ -152,5 +152,86 @@ describe('rules parity: MemoryRepo vs the SQL migration', () => {
     const memCos = (await mem.getProfile(m.id)).cosmetics.map((c) => c.id).sort();
     expect(memCos).toEqual(sqlCos);
     await db.close();
+  });
+});
+
+describe('one global level and ranked play', () => {
+  it('a signed-in player starts the match at their account level, and the menu level updates right after the match', async () => {
+    const u = repo.register('Lev');
+    await repo.applyMatchResult(u.id, 'seed-xp', { mode: 'coop', wave: 1, duration: 10, won: false, place: 1, kills: 0, deaths: 0, built: 0, gathered: 0, revives: 0, bossKills: 0, xp: 1400 }); // level 3
+    const c = await signIn(u.token);
+    expect(c.session).toMatchObject({ level: 3, rp: 0 });
+    const created = await c.call('lobby:create', { mode: 'coop', isPrivate: true });
+    await c.call('lobby:start');
+    const init = await c.waitFor('match:init');
+    expect(init.players[0].lv).toBe(3);
+    const game = server.rooms.rooms.get(created.room.code).game;
+    const p = game.players.get(c.session.id);
+    expect(p.level).toBe(3);
+    game.addXp(p, 1200); // 2600 total: still level 3 (level 4 needs 3150)
+    expect(p.level).toBe(3);
+    game.addXp(p, 600);
+    expect(p.level).toBe(4); // levels up mid-match on the same global curve
+    game.buildings.damage(game.buildings.coreOf('coop'), 1e6, null);
+    const prog = await c.waitFor('progress');
+    expect(prog).toMatchObject({ account: true, xp: 3200, level: 4 });
+    // the look check uses the new level straight away (no sign-out needed)
+    const r = await c.call('look:set', { hat: 'bandana', color: 'teal', skin: 'none' });
+    expect(r.look).toMatchObject({ hat: 'bandana', color: 'teal' });
+  });
+
+  it('ranked needs an account, only matches ranked with ranked, and moves rank points', async () => {
+    const g = await TestClient.connect(server.url, 'GuestR'); clients.push(g);
+    expect(await g.call('lobby:quick', { mode: 'coop', ranked: true })).toMatchObject({ ok: false, error: 'sign_in_for_ranked' });
+    const u = repo.register('Ranker');
+    const c = await signIn(u.token);
+    expect(await c.call('lobby:create', { mode: 'coop', isPrivate: true, ranked: true })).toMatchObject({ ok: false });
+    const q = await c.call('lobby:quick', { mode: 'coop', ranked: true });
+    expect(q.ok).toBe(true);
+    expect(q.room.ranked).toBe(true);
+    // a classic quick match never lands in the ranked lobby
+    const other = await signIn(repo.register('Classic1').token);
+    const cq = await other.call('lobby:quick', { mode: 'coop' });
+    expect(cq.room.code).not.toBe(q.room.code);
+    await c.call('lobby:start');
+    await c.waitFor('match:init');
+    const game = server.rooms.rooms.get(q.room.code).game;
+    expect(game.ranked).toBe(true);
+    game.maxWave = 12;
+    game.buildings.damage(game.buildings.coreOf('coop'), 1e6, null);
+    const reward = await c.waitFor('match:rewards');
+    expect(reward.rank.delta).toBeGreaterThan(0);
+    expect(reward.rank.rp).toBe(reward.rank.delta);
+    expect((await c.call('account:profile')).profile.progression.rank_points).toBe(reward.rank.rp);
+    expect((await c.call('leaderboard:get', { sort: 'rank_points' })).rows[0].username).toBe('Ranker');
+  });
+
+  it('leaving a ranked match early costs rank points; classic matches never change them', async () => {
+    const u = repo.register('Quitter');
+    await repo.applyRank(u.id, 'start', 100);
+    const c = await signIn(u.token);
+    const q = await c.call('lobby:quick', { mode: 'competitive', ranked: true });
+    const d = await signIn(repo.register('Stayer').token);
+    expect((await d.call('lobby:quick', { mode: 'competitive', ranked: true })).room.code).toBe(q.room.code);
+    await d.call('lobby:ready', { ready: true });
+    await c.call('lobby:start');
+    await c.waitFor('match:init');
+    await c.call('lobby:leave');
+    const r = await c.waitFor('match:rewards');
+    expect(r.rank.delta).toBe(-30);
+    expect(r.rank.rp).toBe(70);
+    // classic
+    const before = (await d.call('account:profile')).profile.progression.rank_points;
+    expect(before).toBeGreaterThanOrEqual(0);
+    const k = await signIn(repo.register('Casual').token);
+    const kq = await k.call('lobby:create', { mode: 'coop', isPrivate: true });
+    await k.call('lobby:start');
+    await k.waitFor('match:init');
+    const kg = server.rooms.rooms.get(kq.room.code).game;
+    kg.maxWave = 20;
+    kg.buildings.damage(kg.buildings.coreOf('coop'), 1e6, null);
+    const kr = await k.waitFor('match:rewards');
+    expect(kr.rank).toBeUndefined();
+    expect((await k.call('account:profile')).profile.progression.rank_points).toBe(0);
   });
 });

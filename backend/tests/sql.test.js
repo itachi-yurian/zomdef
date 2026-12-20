@@ -37,6 +37,7 @@ beforeAll(async () => {
     alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
   `);
   await db.exec(readFileSync(new URL('../../supabase/migrations/0001_init.sql', import.meta.url), 'utf8'));
+  for (const f of ['0002_level_curve.sql', '0003_ranked.sql']) await db.exec(readFileSync(new URL(`../../supabase/migrations/${f}`, import.meta.url), 'utf8'));
   await db.exec(`
     insert into auth.users (id, raw_user_meta_data) values
       ('${U1}', '{"username":"Alice"}'), ('${U2}', '{"username":"Bobby"}'), ('${U3}', '{"username":"x"}');
@@ -72,14 +73,14 @@ describe('apply_match_result (service role only)', () => {
   });
 
   it('applies stats, xp, coins, level and unlocks cosmetics; replays are ignored', async () => {
-    const r = await asService(() => rpc(U1, 'm1', { wave: 6, kills: 20, xp: 450, won: true, mode: 'competitive', place: 1 }));
-    expect(r).toMatchObject({ applied: true, xp: 450, level: 3, leveled_up: true });
-    const again = await asService(() => rpc(U1, 'm1', { wave: 6, kills: 20, xp: 450 }));
+    const r = await asService(() => rpc(U1, 'm1', { wave: 6, kills: 20, xp: 1400, won: true, mode: 'competitive', place: 1 }));
+    expect(r).toMatchObject({ applied: true, xp: 1400, level: 3, leveled_up: true });
+    const again = await asService(() => rpc(U1, 'm1', { wave: 6, kills: 20, xp: 1400 }));
     expect(again.applied).toBe(false);
     const s = (await db.query('select * from player_stats where user_id = $1', [U1])).rows[0];
     expect(s).toMatchObject({ matches_played: 1, wins: 1, kills: 20, highest_wave: 6 });
     const g = (await db.query('select * from player_progression where user_id = $1', [U1])).rows[0];
-    expect(g).toMatchObject({ xp: 450, level: 3 });
+    expect(g).toMatchObject({ xp: 1400, level: 3 });
     expect(g.coins).toBeGreaterThan(0);
     const cos = (await db.query('select cosmetic_id from player_cosmetics where user_id = $1 order by 1', [U1])).rows.map((x) => x.cosmetic_id);
     expect(cos).toEqual(['color_mint', 'color_sky']); // level 3 unlocks: levels 1 and 3 only
@@ -135,6 +136,19 @@ describe('row level security', () => {
     await asUser(U1, () => db.query("update player_cosmetics set equipped = true where user_id = $1 and cosmetic_id = 'color_sky'", [U1]));
     const lb = await asUser(U2, async () => (await db.query('select * from leaderboard order by kills desc')).rows);
     expect(lb[0]).toMatchObject({ username: 'Alice', kills: 20 + 10 });
-    expect(Object.keys(lb[0]).sort()).toEqual(['highest_wave', 'kills', 'level', 'matches_played', 'username', 'wins']);
+    expect(Object.keys(lb[0]).sort()).toEqual(['highest_wave', 'kills', 'level', 'matches_played', 'rank_points', 'username', 'wins']);
+  });
+});
+
+describe('ranked (service role only)', () => {
+  const rank = (u, key, d) => db.query('select public.apply_rank($1,$2,$3) as rp', [u, key, d]).then((r) => r.rows[0].rp);
+  it('moves rank points once per match, never below zero, and players cannot call it', async () => {
+    expect(await asUser(U1, () => rejects(rank(U1, 'r1', 50)))).toMatch(/permission denied/i);
+    expect(await asService(() => rank(U1, 'r1', 40))).toBe(40);
+    expect(await asService(() => rank(U1, 'r1', 40))).toBe(40); // same match: not applied twice
+    expect(await asService(() => rank(U1, 'r2', -90))).toBe(0);
+    const g = (await db.query('select rank_points, ranked_played from player_progression where user_id = $1', [U1])).rows[0];
+    expect(g).toEqual({ rank_points: 0, ranked_played: 2 });
+    expect(await asUser(U1, () => rejects(db.query('update player_progression set rank_points = 9999 where user_id = $1', [U1])))).toMatch(/permission denied|row-level/i);
   });
 });

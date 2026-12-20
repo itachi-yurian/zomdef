@@ -1,4 +1,5 @@
 import { el, toast } from './dom.js';
+import { rankBadge } from './AccountUI.js';
 import { MODE_RULES } from '@zd/shared';
 import { icon } from './icons.js';
 
@@ -39,6 +40,7 @@ export class Lobby {
       el('span', { class: 'avatar', style: `background:${m.color || ['#ff5a5f', '#3ea6ff', '#ffc233', '#7bd957', '#c77dff', '#ff8c42'][i % 6]}`, text: m.name.slice(0, 1).toUpperCase() }),
       el('span', { class: 'mname' }, el('span', { text: m.lv ? `Lv ${m.lv} · ${m.name}` : m.name }),
         m.id === st.leaderId ? el('em', { class: 'crown', title: 'Room leader' }, icon('crown'), 'Leader') : null,
+        m.rp !== undefined && m.rp !== null ? rankBadge(m.rp, 'small') : null,
         m.id === myId ? el('em', { class: 'you', text: '(you)' }) : null),
       el('span', { class: `pill ${m.connected ? (m.ready ? 'good' : '') : 'bad'}`, text: !m.connected ? 'Offline' : m.ready ? 'Ready' : 'Not ready' })));
     for (let i = st.members.length; i < st.capacity; i++) members.push(el('li', { class: 'member empty' }, el('span', { class: 'avatar', text: '+' }), el('span', { class: 'mname muted', text: 'Waiting for player…' })));
@@ -53,6 +55,7 @@ export class Lobby {
             el('span', { class: 'label', text: st.isPrivate ? 'Private room' : 'Public room' }),
             el('div', { class: 'row', style: 'gap:6px' },
               el('span', { class: 'pill info' }, icon(st.mode === 'coop' ? 'shield' : 'swords'), MODE_RULES[st.mode].label),
+              st.ranked ? el('span', { class: 'pill ranked', id: 'lobby-ranked' }, icon('trophy'), 'Ranked') : null,
               el('span', { class: 'pill cap', text: `${st.members.length}/${st.capacity} players` }))),
           el('div', { class: 'code-box sunk' },
             el('div', {}, el('span', { class: 'label', text: 'Room code' }),

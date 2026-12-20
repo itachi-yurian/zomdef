@@ -1,13 +1,17 @@
-import { NET, WEAPONS, WEAPON_ORDER, STARTING_WEAPONS, STARTING_RESERVE, levelBonuses, xpToNext, perkMods, DEFAULT_LOOK, VEHICLES, VEHICLE_ORDER } from '@zd/shared';
+import { NET, WEAPONS, WEAPON_ORDER, STARTING_WEAPONS, STARTING_RESERVE, levelBonuses, levelForXp, xpForLevel, perkMods, DEFAULT_LOOK, VEHICLES, VEHICLE_ORDER } from '@zd/shared';
+
+const MATCH_XP_CAP = 5000;
 
 export const PSTATE = { ALIVE: 0, DOWNED: 1, DEAD: 2, ELIMINATED: 3 };
 
 /** Server-side player entity. Clients never write to any of these fields. */
 export class GamePlayer {
-  constructor({ id, name, color, x, y, team, accountId = null, look = DEFAULT_LOOK, lv = 1 }) {
+  constructor({ id, name, color, x, y, team, accountId = null, look = DEFAULT_LOOK, xp = 0 }) {
     this.id = id;
     this.name = name;
-    this.lv = lv; // profile level (what other players see next to the name), not the in-match level
+    // One global level: the match starts at your profile level and xp earned here raises it directly.
+    this.xpBase = Math.max(0, Math.floor(Number(xp) || 0));
+    this.lv = levelForXp(this.xpBase); // shown next to the name; same as this.level
     this.color = color;
     this.hat = look.hat;
     this.skin = look.skin;
@@ -20,9 +24,8 @@ export class GamePlayer {
     this.moving = false;
     this.state = PSTATE.ALIVE;
 
-    this.level = 1;
-    this.xp = 0;
-    this.maxHealth = levelBonuses(1).maxHp;
+    this.level = this.lv;
+    this.maxHealth = levelBonuses(this.level).maxHp;
     this.health = this.maxHealth;
     this.dmgMult = 1;
 
@@ -106,16 +109,15 @@ export class GamePlayer {
     return true;
   }
 
+  get totalXp() { return this.xpBase + this.xpEarned; }
+
   grantXp(n) {
-    this.xp += n;
+    n = Math.max(0, Math.min(n, MATCH_XP_CAP - this.xpEarned)); // same per-match cap as the saved rewards
+    if (!n) return false;
     this.xpEarned += n;
-    let leveled = false;
-    while (this.xp >= xpToNext(this.level) && this.level < 30) {
-      this.xp -= xpToNext(this.level);
-      this.level++;
-      leveled = true;
-    }
-    if (leveled) this.recalc(0.2);
+    const level = levelForXp(this.totalXp);
+    const leveled = level > this.level;
+    if (leveled) { this.level = level; this.lv = level; this.recalc(0.2); }
     this.dirty = true;
     return leveled;
   }
@@ -172,8 +174,8 @@ export class GamePlayer {
       reserve: { ...this.reserve },
       hp: Math.max(0, Math.round(this.health)),
       maxHp: this.maxHealth,
-      xp: this.xp,
-      xpNext: xpToNext(this.level),
+      xp: this.totalXp - xpForLevel(this.level), // progress inside the current (global) level
+      xpNext: xpForLevel(this.level + 1) - xpForLevel(this.level),
       level: this.level,
       st: this.state,
       dl: Math.ceil(this.downedLeft),

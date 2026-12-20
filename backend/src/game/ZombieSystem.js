@@ -1,4 +1,4 @@
-import { ZOMBIES, ZOMBIE_BY_ID, BOSS_VARIANTS, BOSS_ABILITY, PLAYER, TILE_SIZE, MAP_TILES, SOLID_KINDS } from '@zd/shared';
+import { ZOMBIES, ZOMBIE_BY_ID, BOSS_VARIANTS, BOSS_ABILITY, PLAYER, TILE_SIZE, MAP_TILES, SOLID_KINDS, WORLD_SIZE } from '@zd/shared';
 import { FlowField, buildBlockedTiles } from './FlowField.js';
 
 const N = MAP_TILES;
@@ -50,6 +50,7 @@ export class ZombieSystem {
       slowUntil: 0, slowMult: 1, hasteUntil: 0, hasteMult: 1, fuse: 0, windup: 0, charge: 0, chargeDir: 0, chargeSpeed: 0, leapHit: false, dead: false,
       los: false, burst: 0,
       variant, ab: {}, spawnedAt: room.time,
+      wx: pos.x, wy: pos.y, wt: 0, strikes: 0, busyAt: 0, hunt: false, // stuck watchdog + straggler hunting
     };
     if (type === 'boss') for (const a of BOSS_VARIANTS[variant].abilities) z.ab[a] = BOSS_ABILITY[a].cooldown * 0.6;
     if (T.scream) z.ab.scream = T.scream.cooldown * 0.3;
@@ -88,8 +89,55 @@ export class ZombieSystem {
   update(dt) {
     const room = this.room;
     for (const z of room.zombies.values()) {
-      if (!z.dead) this._think(z, dt);
+      if (z.dead) continue;
+      this._think(z, dt);
+      if (!z.dead) this._watchdog(z, dt);
     }
+  }
+
+  /**
+   * A zombie that hasn't really moved for ~15 s while not fighting is stuck (wedged in a corner,
+   * lost far away...). It is put back into play: near its target, out of walls. This keeps a
+   * wave from hanging on one zombie nobody can find.
+   */
+  _watchdog(z, dt) {
+    z.wt += dt;
+    if (z.wt < 5) return;
+    z.wt = 0;
+    const moved = Math.hypot(z.x - z.wx, z.y - z.wy);
+    z.wx = z.x; z.wy = z.y;
+    const busy = this.room.time - z.busyAt < 4;
+    if (moved < 28 && !busy) z.strikes++; else z.strikes = 0;
+    if (z.strikes >= 3) { z.strikes = 0; this.unstick(z); }
+  }
+
+  /** Moves a zombie to a free spot 350-550 units from its target (nearest player, else the base). */
+  unstick(z) {
+    const room = this.room;
+    let goal = null, bd = Infinity;
+    for (const p of room.players.values()) {
+      if (!p.alive || p.team !== z.team) continue;
+      const d = Math.hypot(p.x - z.x, p.y - z.y);
+      if (d < bd) { bd = d; goal = p; }
+    }
+    goal ??= room.buildings.coreOf(z.team);
+    if (!goal) return false;
+    const base = Math.atan2(z.y - goal.y, z.x - goal.x);
+    const pos = { x: 0, y: 0 };
+    for (let i = 0; i < 24; i++) {
+      const a = base + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * (Math.PI / 12);
+      const r = 350 + (i % 3) * 100;
+      const x = goal.x + Math.cos(a) * r, y = goal.y + Math.sin(a) * r;
+      if (x < 60 || y < 60 || x > WORLD_SIZE - 60 || y > WORLD_SIZE - 60) continue;
+      if (room.move.circleBlocked(x, y, z.radius + 6)) continue;
+      room.move.resolveCircle(x, y, z.radius, pos);
+      if (this.blocked[tileOf(pos.x, pos.y)]) continue;
+      z.x = pos.x; z.y = pos.y; z.wx = z.x; z.wy = z.y;
+      z.fieldMode = 0; z.charge = 0; z.retarget = 0; z.blocked = false;
+      room.fx('zport', z.x, z.y, { z: z.id });
+      return true;
+    }
+    return false;
   }
 
   /** Closest player (or survivor) of the zombie's team within its aggro range. */
@@ -98,7 +146,7 @@ export class ZombieSystem {
     let best = null, bs = Infinity;
     const consider = (p) => {
       const d = Math.hypot(p.x - z.x, p.y - z.y);
-      if (d > T.aggro) return;
+      if (d > T.aggro && !z.hunt) return; // the last zombies of a wave hunt you from anywhere
       const score = T.prefersWeak ? d * (0.4 + p.health / p.maxHealth) : d;
       if (score < bs) { bs = score; best = p; }
     };
@@ -156,13 +204,14 @@ export class ZombieSystem {
           room.fx('zshot', z.x, z.y, { z: z.id, a: Math.round(a * 100) / 100, k: R.kind === 'spit' ? 1 : 0 });
           if (R.burst && ++z.burst < R.burst) z.cd = 0.16; else { z.burst = 0; z.cd = R.interval; }
         }
-        if (dToP <= R.keep) { z.state = 1; return; } // close enough: stand and shoot
+        if (dToP <= R.keep) { z.state = 1; z.busyAt = room.time; return; } // close enough: stand and shoot
       }
     }
 
     // --- attack ---------------------------------------------------------------
     let attacking = false;
     if (tp && dToP <= T.reach + T.radius + PLAYER.radius) {
+      z.busyAt = room.time;
       if (z.type === 'exploder') this._lightFuse(z, T);
       else if (z.cd <= 0) { this._hurt(tp, T.dmg * dm); z.cd = T.interval; room.fx('zatk', z.x, z.y, { z: z.id }); }
       attacking = true;
@@ -174,6 +223,7 @@ export class ZombieSystem {
       room.move.query(z.x - z.radius - T.reach - 6, z.y - z.radius - T.reach - 6, z.x + z.radius + T.reach + 6, z.y + z.radius + T.reach + 6, this.onContact);
       const b = this._contactB;
       if (b && (z.blocked || !tp)) {
+        z.busyAt = room.time;
         if (z.type === 'exploder') this._lightFuse(z, T);
         else if (z.cd <= 0) { room.buildings.damage(b, T.bDmg * dm, null); z.cd = T.interval; room.fx('zatk', z.x, z.y, { z: z.id }); }
         attacking = true;

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { levelForXp, unlocksAt, rankDelta, rankFor } from '@zd/shared';
 import { SupabaseRepo } from './SupabaseRepo.js';
 
 /**
@@ -26,8 +27,24 @@ export class AccountService {
           kills: p.kills, deaths: p.deaths, built: p.built, gathered: p.gathered, revives: p.revives, bossKills: p.bossKills, xp: p.xp,
         });
         const s = this.sessions.get(p.id);
+        if (results.ranked && reward) {
+          try {
+            const before = s?.rp ?? (await this.repo.getProfile(p.accountId))?.progression?.rank_points ?? 0;
+            const delta = rankDelta({ mode: results.mode, wave: results.wave, place: p.place, players: results.size, left: results.outcome === 'left', won: p.won }, before);
+            const rp = await this.repo.applyRank(p.accountId, key, delta);
+            reward.rank = { delta, rp, name: rankFor(rp).name, before: rankFor(before).name };
+            if (s) s.rp = rp;
+          } catch (e) { console.error('[accounts] could not apply rank for', p.accountId, e.message); }
+        }
         if (s && this.net) this.net.toSession(s, 'match:rewards', reward);
-        if (s) await this.refreshLook(s);
+        if (s) {
+          const before = levelForXp(s.xp ?? 0);
+          await this.refreshLook(s);
+          // keep the menu, Customize and look checks on the new global level right away
+          const level = levelForXp(s.xp ?? 0), unlocked = [];
+          for (let l = before + 1; l <= level; l++) unlocked.push(...unlocksAt(l));
+          this.net?.toSession(s, 'progress', { account: true, xp: s.xp, level, gained: p.xp, unlocked, rp: s.rp ?? 0 });
+        }
       } catch (e) {
         console.error('[accounts] could not apply match result for', p.accountId, e.message);
       }
@@ -49,6 +66,7 @@ export class AccountService {
     const p = await this.repo.getProfile(session.accountId);
     session.color = p?.cosmetics.find((c) => c.kind === 'color' && c.equipped)?.value ?? null;
     session.xp = Math.max(0, Number(p?.progression?.xp) || 0); // unlocks looks the same way as guest progress
+    session.rp = Math.max(0, Number(p?.progression?.rank_points) || 0);
   }
   async leaderboard({ sort }) { return { ok: true, sort, rows: await this.repo.leaderboard(sort, 20) }; }
 

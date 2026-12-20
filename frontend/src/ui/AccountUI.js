@@ -1,7 +1,7 @@
 import { el, modal, toast } from './dom.js';
 import { accountsConfigured } from '../auth/AccountClient.js';
 import { icon } from './icons.js';
-import { isNameAllowed } from '@zd/shared';
+import { isNameAllowed, xpForLevel, rankFor } from '@zd/shared';
 
 const pct = (a, b) => `${Math.max(0, Math.min(100, Math.round((a / b) * 100)))}%`;
 const err = (e) => ({ not_signed_in: 'Sign in to use this.', accounts_unavailable: 'Accounts are not enabled on this server.', user_not_found: 'No player with that name.', already_requested: 'Already requested.', cannot_friend_self: "That's you!", no_request: 'No pending request from that player.', not_unlocked: 'Not unlocked yet.' }[e] ?? `Something went wrong (${e}).`);
@@ -61,24 +61,38 @@ export async function openProfile(app) {
     onClick: async () => { const x = await app.accountRequest('account:equip', { id: c.id, equipped: !c.equipped }); if (!x.ok) return toast(err(x.error), 'bad'); m.close(); openProfile(app); },
   }, c.kind === 'color' ? el('span', { class: 'avatar', style: `background:${c.value ?? c.color ?? 'var(--accent)'}` }) : icon('star'), el('b', { text: c.name }), el('small', { text: c.equipped ? 'Equipped' : 'Tap to equip' }))));
   const m = modal(`${p.username} — Level ${g.level}`, el('div', { class: 'profile' },
-    el('div', { class: 'bar xp big' }, el('i', { style: `width:${pct(g.xp - (g.level - 1) ** 2 * 100, g.nextLevelXp - (g.level - 1) ** 2 * 100)}` })),
-    el('p', { class: 'muted', text: `${g.xp} XP · ${g.coins} coins` }),
+    el('div', { class: 'bar xp big' }, el('i', { style: `width:${pct(g.xp - xpForLevel(g.level), xpForLevel(g.level + 1) - xpForLevel(g.level))}` })),
+    el('p', { class: 'muted', text: `${g.xp} XP · ${xpForLevel(g.level + 1) - g.xp} XP to level ${g.level + 1} · ${g.coins} coins` }),
+    rankCard(g.rank_points ?? 0, g.ranked_played ?? 0),
     el('div', { class: 'stats-grid' }, stat('Matches', s.matches_played), stat('Wins', s.wins), stat('Kills', s.kills), stat('Deaths', s.deaths), stat('Best wave', s.highest_wave), stat('Built', s.buildings_built), stat('Revives', s.revives), stat('Boss kills', s.boss_kills)),
     el('h3', { text: 'Cosmetics (unlocked by level)' }), cos,
     el('p', { class: 'hint', text: 'Cosmetics are purely visual — they never change gameplay.' })));
 }
 
+/** Rank badge + progress to the next division. */
+export function rankBadge(rp, cls = '') {
+  const r = rankFor(rp);
+  return el('span', { class: `rank-badge rank-${r.tier} ${cls}`, style: `--rank:${r.color}`, title: `${r.name} · ${r.rp} RP` }, icon('trophy'), el('b', { text: r.name }));
+}
+function rankCard(rp, played) {
+  const r = rankFor(rp);
+  return el('div', { class: 'rank-card' }, rankBadge(rp, 'big'),
+    el('div', { class: 'grow' },
+      el('div', { class: 'bar xp' }, el('i', { style: `width:${r.next ? pct(rp - r.floor, r.next - r.floor) : '100%'}; background:${r.color}` })),
+      el('small', { class: 'muted', text: `${rp} RP${r.next ? ` · ${r.next - rp} to the next rank` : ' · top rank'} · ${played} ranked matches` })));
+}
+
 export async function openLeaderboard(app) {
-  let sort = 'kills';
+  let sort = 'rank_points';
   const body = el('div');
   const m = modal('Leaderboard', body);
   const load = async () => {
     const r = await app.accountRequest('leaderboard:get', { sort }, { needSignIn: false });
-    const tabs = el('div', { class: 'tabs' }, [['kills', 'Kills'], ['wins', 'Wins'], ['highest_wave', 'Best wave'], ['level', 'Level']].map(([k, t]) => el('button', { class: `tab${k === sort ? ' on' : ''}`, text: t, onClick: () => { sort = k; load(); } })));
+    const tabs = el('div', { class: 'tabs' }, [['rank_points', 'Rank'], ['kills', 'Kills'], ['wins', 'Wins'], ['highest_wave', 'Best wave'], ['level', 'Level']].map(([k, t]) => el('button', { class: `tab${k === sort ? ' on' : ''}`, text: t, onClick: () => { sort = k; load(); } })));
     if (!r.ok) { body.replaceChildren(el('p', { text: err(r.error) })); return; }
     body.replaceChildren(tabs, el('div', { class: 'table-wrap' }, el('table', { class: 'lb' },
-      el('thead', {}, el('tr', {}, ['#', 'Player', 'Kills', 'Wins', 'Best wave', 'Lv'].map((h) => el('th', { text: h })))),
-      el('tbody', {}, r.rows.map((x, i) => el('tr', {}, el('td', { text: String(i + 1) }), el('td', { text: x.username }), el('td', { text: String(x.kills) }), el('td', { text: String(x.wins) }), el('td', { text: String(x.highest_wave) }), el('td', { text: String(x.level) })))))));
+      el('thead', {}, el('tr', {}, ['#', 'Player', 'Rank', 'Kills', 'Wins', 'Best wave', 'Lv'].map((h) => el('th', { text: h })))),
+      el('tbody', {}, r.rows.map((x, i) => el('tr', {}, el('td', { text: String(i + 1) }), el('td', { text: x.username }), el('td', {}, rankBadge(x.rank_points ?? 0, 'small')), el('td', { text: String(x.kills) }), el('td', { text: String(x.wins) }), el('td', { text: String(x.highest_wave) }), el('td', { text: String(x.level) })))))));
     if (!r.rows.length) body.append(el('p', { class: 'muted', text: 'No players yet — finish a match while signed in!' }));
   };
   load();

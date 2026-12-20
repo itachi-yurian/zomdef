@@ -61,7 +61,7 @@ export class HUD {
     this.waveBar = el('i');
     this.waveComp = el('div', { class: 'w-comp' });
     this.codeEl = el('b', { class: 'code', text: init.code });
-    this.modeEl = el('span', { class: 'mode-label', text: init.mode === 'coop' ? 'Co-op' : 'Versus' });
+    this.modeEl = el('span', { class: 'mode-label', text: `${init.ranked ? 'Ranked ' : ''}${init.mode === 'coop' ? 'Co-op' : 'Versus'}` });
     this.wavePanel = el('div', { class: 'hud-wave panel glass', id: 'hud-wave', role: 'status' },
       el('div', { class: 'w-row' }, icon('zombie'), this.waveTitle, this.waveSub),
       el('div', { class: 'bar thin' }, this.waveBar),
@@ -140,6 +140,7 @@ export class HUD {
       el('button', { class: 'btn primary', id: 'btn-place', onClick: () => actions.placeAtPreview() }, icon('check'), 'Place'));
     this.placeInfo = el('div', { class: 'place-info', hidden: true });
     this.useHint = el('div', { class: 'use-hint', id: 'use-hint', hidden: true });
+    this.zArrow = el('div', { class: 'z-arrow', id: 'z-arrow', hidden: true, 'aria-hidden': 'true' }, el('i'), el('b'));
 
     // ---- full-screen state overlays ------------------------------------------------------------
     this.vignette = el('div', { class: 'vignette', hidden: true });
@@ -154,7 +155,7 @@ export class HUD {
     this._perkKey = '';
     this._perkLater = false;
 
-    this.layer.append(this.vignette, this.left, this.top, tr, this.chatPanel, this.chatLogEl, this.banner, this.alert, this.countdown, this.placeInfo, this.useHint, this.perkBox, this.perkPill, this.bottom, this.btns, this.placeBar, this.stateOverlay);
+    this.layer.append(this.vignette, this.left, this.top, tr, this.chatPanel, this.chatLogEl, this.banner, this.alert, this.countdown, this.placeInfo, this.useHint, this.zArrow, this.perkBox, this.perkPill, this.bottom, this.btns, this.placeBar, this.stateOverlay);
 
     this.pause = el('div', { class: 'overlay', hidden: true, onClick: (e) => e.target === this.pause && this.togglePause(false) },
       el('div', { class: 'dialog panel pause', role: 'dialog', 'aria-label': 'Paused' },
@@ -377,8 +378,26 @@ export class HUD {
     if (this._logT > 1) { this._logT = 0; this._fadeLog(game.time); }
     if (this._alertT > 0) { this._alertT -= dt; if (this._alertT <= 0) this.alert.hidden = true; }
 
+    this._straggler(game);
     this._mt += dt;
     if (this._mt > 0.1 && this.settings.showMinimap) { this._mt = 0; this._minimap(game); }
+  }
+
+  /** Arrow at the screen edge pointing to the nearest of the last (revealed) zombies. */
+  _straggler(game) {
+    const list = game.wave?.s, me = game.entities.get(game.me);
+    let best = null, bd = Infinity;
+    if (list?.length && me) for (const [x, y] of list) { const d = Math.hypot(x - me.x, y - me.y); if (d < bd) { bd = d; best = [x, y]; } }
+    const cam = game.camera;
+    const sx = best ? cam.worldToScreenX(best[0]) : 0, sy = best ? cam.worldToScreenY(best[1]) : 0;
+    const onScreen = best && sx > 30 && sy > 30 && sx < cam.viewW - 30 && sy < cam.viewH - 30;
+    this._set('zah', this.zArrow, 'hidden', !best || onScreen);
+    if (!best || onScreen) return;
+    const cx = cam.viewW / 2, cy = cam.viewH / 2, a = Math.atan2(sy - cy, sx - cx);
+    const k = Math.min((cam.viewW / 2 - 46) / Math.abs(Math.cos(a) || 1e-6), (cam.viewH / 2 - 46) / Math.abs(Math.sin(a) || 1e-6));
+    this.zArrow.style.transform = `translate(${cx + Math.cos(a) * k}px, ${cy + Math.sin(a) * k}px)`;
+    this.zArrow.firstChild.style.transform = `rotate(${a}rad)`;
+    this._set('zad', this.zArrow.lastChild, 'text', `${Math.round(bd / 32)}m`);
   }
 
   _you(you) {
@@ -459,7 +478,7 @@ export class HUD {
     if (!w) { this.wavePanel.hidden = true; this.countdown.hidden = true; return; }
     this.wavePanel.hidden = false;
     this._countdown(w);
-    const key = `${w.n}|${w.ph}|${w.t}|${w.left}|${w.total}|${w.boss}`;
+    const key = `${w.n}|${w.ph}|${w.t}|${w.left}|${w.total}|${w.boss}|${!!w.s}`;
     if (key === this._lastWaveKey) return;
     this._lastWaveKey = key;
     this.waveTitle.textContent = `Wave ${w.n}`;
@@ -471,7 +490,7 @@ export class HUD {
       this.waveBar.style.width = `${Math.max(0, Math.min(100, (w.t / Math.max(w.t, this._prepLen(w))) * 100))}%`;
       this.waveBar.className = 'prep';
     } else {
-      this.waveSub.textContent = `${w.left} left`;
+      this.waveSub.textContent = w.s ? `${w.left} left · on map` : `${w.left} left`;
       this.waveBar.style.width = `${w.total ? Math.max(0, Math.min(100, (w.left / w.total) * 100)) : 0}%`;
       this.waveBar.className = '';
     }
@@ -514,6 +533,15 @@ export class HUD {
     g.fillStyle = '#ff3b3b';
     for (const z of game.zombies.values()) g.fillRect(z.x * k - 1.2, z.y * k - 1.2, 2.6, 2.6);
     const pulse = 0.5 + 0.5 * Math.sin(game.time * 6);
+    for (const [x, y] of game.wave?.s ?? []) { // the last zombies of the wave, revealed
+      g.beginPath();
+      g.arc(x * k, y * k, 3 + pulse * 4, 0, 7);
+      g.fillStyle = 'rgba(255,59,59,0.35)';
+      g.fill();
+      g.strokeStyle = '#ff3b3b';
+      g.lineWidth = 2;
+      g.stroke();
+    }
     for (const m of this.markers ?? []) {
       if (m.until < game.time) continue;
       g.beginPath();

@@ -39,6 +39,13 @@ export class SupabaseRepo {
     return data;
   }
 
+  /** Ranked result (idempotent per match key): returns the player's new rank points. */
+  async applyRank(userId, matchKey, delta) {
+    const { data, error } = await this.db.rpc('apply_rank', { p_user: userId, p_match_key: matchKey, p_delta: delta });
+    if (error) throw new Error(error.message);
+    return Number(data) || 0;
+  }
+
   async getProfile(userId) {
     const [p, s, g, c, h, cat] = await Promise.all([
       this.db.from('profiles').select('username').eq('id', userId).maybeSingle(),
@@ -71,7 +78,7 @@ export class SupabaseRepo {
   }
 
   async leaderboard(sort = 'kills', limit = 20) {
-    const col = ['kills', 'wins', 'highest_wave', 'level'].includes(sort) ? sort : 'kills';
+    const col = ['kills', 'wins', 'highest_wave', 'level', 'rank_points'].includes(sort) ? sort : 'kills';
     const { data, error } = await this.db.from('leaderboard').select('*').order(col, { ascending: false }).limit(limit);
     if (error) throw new Error(error.message);
     return data;

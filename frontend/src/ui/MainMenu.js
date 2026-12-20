@@ -3,6 +3,7 @@ import { MODE_RULES } from '@zd/shared';
 import { openSettings } from './Settings.js';
 import { icon } from './icons.js';
 import { MenuScene } from './MenuScene.js';
+import { rankBadge } from './AccountUI.js';
 
 export const LOGO = `
 <svg viewBox="0 0 120 120" class="logo-mark" aria-hidden="true">
@@ -29,6 +30,11 @@ export class MainMenu {
     this.api = { onQuick, onCreate, onJoin, onBrowse, onAccount, onFriends, onLeaderboard, onStats, onSettings, onCustomize };
     this.settings = settings;
     this.mode = localStorage.getItem('zd.mode') === 'competitive' ? 'competitive' : 'coop';
+    this.ranked = localStorage.getItem('zd.queue') === 'ranked';
+    this.queueBtns = [['classic', 'Classic', 'Just for fun'], ['ranked', 'Ranked', 'Climb the ranks']].map(([q, t, sub]) => el('button', {
+      class: `seg queue-${q}`, id: `btn-${q}`, 'data-queue': q, onClick: () => this.setQueue(q === 'ranked'),
+    }, el('b', { text: t }), el('small', { text: sub })));
+    this.rankEl = el('div', { class: 'menu-rank', id: 'menu-rank', hidden: true });
 
     this.nameInput = el('input', { id: 'player-name', class: 'field', maxlength: 16, placeholder: 'Enter your name', autocomplete: 'nickname', enterkeyhint: 'go', value: name || '' });
     this.nameInput.addEventListener('keydown', (e) => e.key === 'Enter' && this._play());
@@ -58,6 +64,7 @@ export class MainMenu {
               el('div', {}, el('h1', {}, el('span', { text: 'ZOMBIE' }), el('span', { class: 'accent', text: 'DEFENSE' })),
                 el('p', { class: 'slogan', text: 'BUILD. SURVIVE. DEFEND. CONQUER.' }))),
             el('label', { class: 'label', for: 'player-name', text: 'Player name' }), this.nameInput,
+            el('div', { class: 'queue-row' }, el('div', { class: 'segmented queue', role: 'group', 'aria-label': 'Classic or ranked' }, this.queueBtns), this.rankEl),
             el('span', { class: 'label', text: 'Game mode' }),
             el('div', { class: 'mode-cards', role: 'group', 'aria-label': 'Game mode' }, this.modeBtns),
             this.playBtn,
@@ -79,6 +86,7 @@ export class MainMenu {
           nav('btn-settings', 'gear', 'Settings', () => (this.api.onSettings ? this.api.onSettings() : openSettings(this.settings))),
           this.accountBtn)));
     this.setMode(this.mode);
+    this.setQueue(this.ranked);
     this.scene = null;
     try { this.scene = new MenuScene(this.bg, settings); } catch (e) { console.warn('[menu] backdrop unavailable', e); }
   }
@@ -91,11 +99,25 @@ export class MainMenu {
     this.playBtn.title = `Quick match: ${MODE_RULES[m].label}`;
   }
 
+  setQueue(ranked) {
+    this.ranked = ranked;
+    localStorage.setItem('zd.queue', ranked ? 'ranked' : 'classic');
+    for (const b of this.queueBtns) { const on = (b.dataset.queue === 'ranked') === ranked; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
+    this.playBtn.lastChild.textContent = ranked ? 'PLAY RANKED' : 'PLAY';
+    this.playBtn.classList.toggle('ranked', ranked);
+  }
+
+  /** Rank badge next to the queue switch (signed in), or nothing for guests. */
+  setRank(rp) {
+    this.rankEl.hidden = rp === null || rp === undefined;
+    this.rankEl.replaceChildren(...(this.rankEl.hidden ? [] : [rankBadge(rp)]));
+  }
+
   /** The menu backdrop only animates while the menu is on screen. */
   setVisible(v) { if (v) this.scene?.start(); else this.scene?.stop(); }
 
   _name() { return this.nameInput.value.trim(); }
-  _play() { this.api.onQuick(this.mode, this._name()); }
+  _play() { this.api.onQuick(this.mode, this._name(), this.ranked); }
 
   /** Reflect the signed-in account: the name comes from the account and can't be edited. */
   setAccount(acc) {
@@ -135,7 +157,7 @@ export function openBrowser({ fetchRooms, join }) {
     if (!res.rooms.length) return list.replaceChildren(el('div', { class: 'empty-state' }, icon('globe'), el('p', { text: 'No public rooms right now.' }), el('p', { text: 'Press PLAY on the main menu to start one!' })));
     list.replaceChildren(...res.rooms.map((r) => el('div', { class: 'room-item' },
       icon(r.mode === 'coop' ? 'shield' : 'swords', 'lg'),
-      el('div', {}, el('b', { text: MODE_RULES[r.mode].label }), el('small', { text: `Host: ${r.leader}` })),
+      el('div', {}, el('b', { text: `${r.ranked ? 'Ranked · ' : ''}${MODE_RULES[r.mode].label}` }), el('small', { text: `Host: ${r.leader}` })),
       el('span', { class: 'pill', text: `${r.players}/${r.capacity}` }),
       el('button', { class: 'btn small primary', disabled: r.players >= r.capacity, onClick: () => { m.close(); join(r.code); }, text: 'Join' }))));
   }

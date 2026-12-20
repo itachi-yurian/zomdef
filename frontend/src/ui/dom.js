@@ -58,6 +58,8 @@ const ERRORS = {
   not_offered: 'That perk is no longer on offer.',
   room_not_found: 'Room not found. Check the code and try again.',
   room_full: 'That room is full.',
+  sign_in_for_ranked: 'Sign in to play Ranked — rank points are saved on your account.',
+  ranked_is_public: 'Ranked matches use matchmaking, not private rooms.',
   match_in_progress: 'That match has already started.',
   already_in_room: 'You are already in a room.',
   not_leader: 'Only the room leader can do that.',

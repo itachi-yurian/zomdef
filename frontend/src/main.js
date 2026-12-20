@@ -38,7 +38,10 @@ class App {
     this.menu = new MainMenu(this.screens.menu, {
       settings: this.settings,
       name: localStorage.getItem('zd.name') || '',
-      onQuick: (mode, name) => this.act(name, () => this.socket.request('lobby:quick', { mode })),
+      onQuick: (mode, name, ranked) => {
+        if (ranked && !this.account.signedIn) { toast('Sign in to play Ranked — your rank is saved on your account.', 'info', 3500); openAccount(this); return; }
+        this.act(name, () => this.socket.request('lobby:quick', { mode, ranked: !!ranked }));
+      },
       onCreate: (mode, isPrivate, name) => this.act(name, () => this.socket.request('lobby:create', { mode, isPrivate })),
       onJoin: (code, name) => this.act(name, () => this.socket.request('lobby:join', { code })),
       onBrowse: (name) => this.browse(name),
@@ -80,12 +83,15 @@ class App {
         this.toMenu();
       }
       this.myId = sess.id;
-      if (sess.signedIn) progress.setAccountXp(sess.xp ?? 0);
-      else { progress.setAccountXp(undefined); progress.save(sess.progress, sess.xp ?? 0); }
+      if (sess.signedIn) { progress.setAccountXp(sess.xp ?? 0); this.menu.setRank(sess.rp ?? 0); }
+      else { progress.setAccountXp(undefined); progress.save(sess.progress, sess.xp ?? 0); this.menu.setRank(null); }
       this.menu.setLevel(progress.shownLevel());
       this.sendLook(loadLook());
     });
     s.on('progress', (p) => this.onProgress(p));
+    s.on('match:rewards', (r) => { // left a ranked match early: say what it cost
+      if (!this.game && r?.rank) toast(`Ranked: ${r.rank.delta >= 0 ? '+' : ''}${r.rank.delta} RP · ${r.rank.name}`, r.rank.delta >= 0 ? 'good' : 'bad', 4500);
+    });
     s.on('room:state', (st) => this.onRoomState(st));
     s.on('room:left', () => this.toMenu());
     s.on('match:init', (init) => this.onMatchInit(init));
@@ -118,8 +124,9 @@ class App {
 
   /** Guest xp after a match (computed by the server): keep the new signed token and announce unlocks. */
   onProgress(p) {
-    const before = progress.level;
-    if (!progress.save(p.token, p.xp)) return;
+    const before = progress.shownLevel();
+    if (p.account) { progress.setAccountXp(p.xp); this.menu.setRank(p.rp ?? 0); } // signed in: the account's xp (saved in the database)
+    else if (!progress.save(p.token, p.xp)) return;
     this.menu.setLevel(progress.shownLevel());
     if (p.level > before) {
       const names = p.unlocked?.map((u) => u.name) ?? [];

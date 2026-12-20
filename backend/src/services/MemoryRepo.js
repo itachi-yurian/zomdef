@@ -21,7 +21,8 @@ export class MemoryRepo {
     const u = {
       id, username,
       stats: { matches_played: 0, wins: 0, kills: 0, deaths: 0, highest_wave: 0, buildings_built: 0, resources_gathered: 0, revives: 0, boss_kills: 0, play_seconds: 0 },
-      prog: { xp: 0, level: 1, coins: 0 },
+      prog: { xp: 0, level: 1, coins: 0, rank_points: 0, ranked_played: 0 },
+      rankKeys: new Set(),
       cosmetics: new Map(),
       history: [],
     };
@@ -59,6 +60,17 @@ export class MemoryRepo {
     return { applied: true, xp, coins, level: u.prog.level, leveled_up: u.prog.level > old };
   }
 
+  async applyRank(userId, matchKey, delta) {
+    const u = this.users.get(userId);
+    if (!u) throw new Error('no_user');
+    if (!u.rankKeys.has(matchKey)) {
+      u.rankKeys.add(matchKey);
+      u.prog.rank_points = Math.max(0, u.prog.rank_points + Math.max(-100, Math.min(100, delta)));
+      u.prog.ranked_played++;
+    }
+    return u.prog.rank_points;
+  }
+
   async getProfile(userId) {
     const u = this.users.get(userId);
     if (!u) return null;
@@ -79,7 +91,7 @@ export class MemoryRepo {
   }
 
   async leaderboard(sort = 'kills', limit = 20) {
-    const rows = [...this.users.values()].map((u) => ({ username: u.username, kills: u.stats.kills, wins: u.stats.wins, highest_wave: u.stats.highest_wave, matches_played: u.stats.matches_played, level: u.prog.level }));
+    const rows = [...this.users.values()].map((u) => ({ username: u.username, kills: u.stats.kills, wins: u.stats.wins, highest_wave: u.stats.highest_wave, matches_played: u.stats.matches_played, level: u.prog.level, rank_points: u.prog.rank_points }));
     return rows.sort((a, b) => b[sort] - a[sort]).slice(0, limit);
   }
 

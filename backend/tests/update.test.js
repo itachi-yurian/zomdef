@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { VEHICLES, PLAYER, RULES, isBossWave, isHordeWave, givesAbility, waveSpec, xpToNext, levelForXp, filterChat, BUILDINGS } from '@zd/shared';
+import { rankFor, rankDelta, RANK_LEAVE_PENALTY, VEHICLES, PLAYER, RULES, isBossWave, isHordeWave, givesAbility, waveSpec, xpToNext, levelForXp, filterChat, BUILDINGS } from '@zd/shared';
 import { GameRoom } from '../src/game/GameRoom.js';
 import { PSTATE } from '../src/game/Player.js';
 import { makeRoom, P, run, idle, place, give, core, act, zombieOf, BASE_TILE } from './gameplay.helpers.js';
@@ -167,5 +167,71 @@ describe('typed chat', () => {
     room.tick();
     expect(room.events.some((e) => e.k === 'say' && e.p === 'p0' && e.text === 'hello team')).toBe(true);
     expect(room.say('p1', '   ').ok).toBe(false);
+  });
+});
+
+describe('the last zombie can always be found', () => {
+  it('a zombie stuck in place for ~15 s is moved back into play near the players', () => {
+    const room = makeRoom('coop', 1);
+    const c = core(room);
+    place(room, 0, c.x + 100, c.y);
+    const z = zombieOf(room, 'walker', c.x + 1400, c.y);
+    // pin it: it can't move at all
+    const T = room.zsys;
+    const think = T._think.bind(T);
+    T._think = (q, dt) => { if (q !== z) think(q, dt); };
+    idle(room, 20 * 16);
+    const d = Math.hypot(z.x - P(room).x, z.y - P(room).y);
+    expect(d).toBeLessThan(600);
+    expect(room.move.circleBlocked(z.x, z.y, z.radius)).toBe(false);
+    expect(room.events.some((e) => e.k === 'fx' && e.f === 'zport' && e.z === z.id)).toBe(true);
+  });
+  it('zombies busy hitting a wall are not moved', () => {
+    const room = makeRoom('coop', 1);
+    const c = core(room);
+    const z = zombieOf(room, 'walker', c.x + 900, c.y);
+    const think = room.zsys._think.bind(room.zsys);
+    room.zsys._think = (q, dt) => { if (q !== z) think(q, dt); else q.busyAt = room.time; };
+    const x0 = z.x;
+    idle(room, 20 * 16);
+    expect(z.x).toBe(x0);
+  });
+  it('when only a few are left they hunt the players and are shown to everyone', () => {
+    const room = makeRoom('coop', 1, { raidChance: 0, survivorChance: 0 });
+    const w = startWave(room, 3);
+    w.queue = [];
+    const zs = [...room.zombies.values()];
+    for (const z of zs.slice(2)) room.removeZombie(z, false);
+    expect(w.info().s).toBe(null);
+    idle(room, 20 * 13);
+    const info = w.info();
+    expect(info.s).toHaveLength(room.teamCount.get('coop'));
+    for (const z of room.zombies.values()) expect(z.hunt).toBe(true);
+    expect(room.events.some((e) => e.k === 'strag')).toBe(true);
+    // a hunting zombie targets a player from any distance
+    const z = [...room.zombies.values()][0];
+    z.x = 100; z.y = 100; z.retarget = 0;
+    room.zsys._pickTarget(z, { aggro: 50 });
+    expect(z.tp?.id).toBe('p0');
+  });
+});
+
+describe('ranks', () => {
+  it('tiers and divisions', () => {
+    expect(rankFor(0).name).toBe('Bronze III');
+    expect(rankFor(299).tier).toBe('bronze');
+    expect(rankFor(300).name).toBe('Silver III');
+    expect(rankFor(5000)).toMatchObject({ name: 'Master', next: null });
+  });
+  it('co-op: surviving longer than expected gains, early death loses, high ranks need more', () => {
+    expect(rankDelta({ mode: 'coop', wave: 10 }, 0)).toBeGreaterThan(0);
+    expect(rankDelta({ mode: 'coop', wave: 2 }, 0)).toBeLessThan(0);
+    expect(rankDelta({ mode: 'coop', wave: 10 }, 2000)).toBeLessThan(rankDelta({ mode: 'coop', wave: 10 }, 0));
+    expect(rankDelta({ mode: 'coop', wave: 200 }, 0)).toBe(50); // capped
+  });
+  it('versus: placing first gains, last loses; leaving always costs', () => {
+    expect(rankDelta({ mode: 'competitive', place: 1, players: 4, won: true }, 0)).toBeGreaterThan(30);
+    expect(rankDelta({ mode: 'competitive', place: 4, players: 4 }, 0)).toBeLessThan(0);
+    expect(rankDelta({ mode: 'coop', wave: 50, left: true }, 0)).toBe(-RANK_LEAVE_PENALTY);
   });
 });

@@ -39,13 +39,14 @@ export class RoomManager {
       code: room.code,
       mode: room.mode,
       isPrivate: room.isPrivate,
+      ranked: !!room.ranked,
       status: room.status,
       capacity: rules.max,
       minPlayers: rules.min,
       leaderId: room.leaderId,
       members: [...room.members.entries()].map(([id, m]) => {
         const s = this.sessions.get(id);
-        return { id, name: s?.username ?? '?', ready: id === room.leaderId ? true : m.ready, connected: !!s?.connected, lv: levelForXp(s?.xp ?? 0) };
+        return { id, name: s?.username ?? '?', ready: id === room.leaderId ? true : m.ready, connected: !!s?.connected, lv: levelForXp(s?.xp ?? 0), rp: room.ranked ? s?.rp ?? 0 : undefined };
       }),
     };
   }
@@ -53,11 +54,12 @@ export class RoomManager {
   _broadcast(room) { this.net.toRoom(room.code, 'room:state', this.lobbyState(room)); }
 
   // ---- lobby actions -----------------------------------------------------
-  createRoom(session, { mode, isPrivate }) {
+  createRoom(session, { mode, isPrivate, ranked = false }) {
     if (this._room(session)) return fail('already_in_room');
+    if (ranked && (isPrivate || !session.accountId)) return fail(isPrivate ? 'ranked_is_public' : 'sign_in_for_ranked');
     if (this.rooms.size >= this.config.maxRooms) return fail('server_busy');
     const room = {
-      code: this._newCode(), mode, isPrivate, status: ROOM_STATUS.LOBBY,
+      code: this._newCode(), mode, isPrivate, ranked: !!ranked, status: ROOM_STATUS.LOBBY,
       leaderId: session.id, members: new Map(), game: null, createdAt: Date.now(),
     };
     this.rooms.set(room.code, room);
@@ -79,20 +81,22 @@ export class RoomManager {
     if (!room) return fail('room_not_found');
     if (room.status !== ROOM_STATUS.LOBBY) return fail('match_in_progress');
     if (room.members.size >= MODE_RULES[room.mode].max) return fail('room_full');
+    if (room.ranked && !session.accountId) return fail('sign_in_for_ranked'); // rank points live on accounts
     this._addMember(room, session);
     return { ok: true, room: this.lobbyState(room) };
   }
 
   /** Join the fullest compatible public lobby, or open a new public one. */
-  quickMatch(session, mode) {
+  quickMatch(session, mode, ranked = false) {
     if (this._room(session)) return fail('already_in_room');
+    if (ranked && !session.accountId) return fail('sign_in_for_ranked');
     let best = null;
     for (const r of this.rooms.values()) {
-      if (r.isPrivate || r.mode !== mode || r.status !== ROOM_STATUS.LOBBY) continue;
+      if (r.isPrivate || r.mode !== mode || r.status !== ROOM_STATUS.LOBBY || !!r.ranked !== ranked) continue;
       if (r.members.size >= MODE_RULES[r.mode].max) continue;
       if (!best || r.members.size > best.members.size) best = r;
     }
-    return best ? this.joinRoom(session, best.code) : this.createRoom(session, { mode, isPrivate: false });
+    return best ? this.joinRoom(session, best.code) : this.createRoom(session, { mode, isPrivate: false, ranked });
   }
 
   /** Public listing. Deliberately minimal: no player ids, tokens or private rooms. */
@@ -104,6 +108,7 @@ export class RoomManager {
       out.push({
         code: r.code,
         mode: r.mode,
+        ranked: !!r.ranked,
         players: r.members.size,
         capacity: MODE_RULES[r.mode].max,
         leader: this.sessions.get(r.leaderId)?.username ?? '?',
@@ -145,10 +150,10 @@ export class RoomManager {
     const seed = randomInt(1, 2 ** 31);
     const members = [...room.members.keys()].map((id) => {
       const s = this.sessions.get(id);
-      return { id, name: s.username, accountId: s.accountId, color: colorValue(s.look?.color) ?? s.color ?? null, look: s.look ?? null, lv: levelForXp(s.xp ?? 0) };
+      return { id, name: s.username, accountId: s.accountId, color: colorValue(s.look?.color) ?? s.color ?? null, look: s.look ?? null, xp: s.xp ?? 0 };
     });
     const game = new GameRoom({
-      code: room.code, mode: room.mode, seed, members,
+      code: room.code, mode: room.mode, ranked: !!room.ranked, seed, members,
       emit: (event, payload) => this.net.toRoom(room.code, event, payload),
       emitTo: (pid, event, payload) => { const s = this.sessions.get(pid); if (s) this.net.toSession(s, event, payload); },
       tickRate: this.config.tickRate,
