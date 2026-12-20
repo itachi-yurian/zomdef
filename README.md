@@ -187,7 +187,7 @@ The game is an installable Progressive Web App (`frontend/public/manifest.webman
 
 ## Known limitations
 * Art is drawn in code when the game loads (`frontend/src/core/art/`), in one cartoon style; there are no hand-made image files yet (see `frontend/public/assets/README.md`). Sound effects and music are synthesized with WebAudio (music: calm between waves, battle and boss tracks during them).
-* The free Render server sleeps when idle; the menu wakes it on page load and waits for it, and `.github/workflows/keep-server-awake.yml` pings it every 10 minutes (about 744 of Render's 750 free hours a month).
+* The free Render server sleeps when idle; the menu wakes it on page load and waits for it.
 * Rooms and sessions live in server memory (single instance); a restart drops all matches.
 * Players don't collide with each other; no profanity filter; no chat; no in-game shop for real money (by design).
 * Anti-cheat is the server-authoritative model plus rate limiting/validation; there is no client integrity check.
