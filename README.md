@@ -91,7 +91,8 @@ backend/src/
   networking/         RoomManager (lobbies/matchmaking/reconnect), socket handlers, rate limiter
   game/               GameRoom (authoritative simulation), GameLoop (fixed 20 Hz), Player
 frontend/src/
-  core/               Game (loop), Renderer, Camera, InputManager, AssetManager (placeholder art)
+  core/               Game (loop), Renderer, Camera, InputManager, AssetManager (sprite cache), Effects
+  core/art/           code-drawn art: characters, buildings, nature, terrain
   multiplayer/        SocketClient, Interpolation, Prediction
   ui/                 MainMenu, Lobby, HUD, Settings, dom helpers
   entities/           client view-models
@@ -185,7 +186,7 @@ The game is an installable Progressive Web App (`frontend/public/manifest.webman
   Without them the Account/Friends/Leaderboard/Stats buttons explain that accounts are not enabled.
 
 ## Known limitations
-* Art is generated placeholder art (see `frontend/public/assets/README.md`); sound is synthesized with WebAudio.
+* Art is drawn in code when the game loads (`frontend/src/core/art/`), in one cartoon style; there are no hand-made image files yet (see `frontend/public/assets/README.md`). Sound is synthesized with WebAudio.
 * Rooms and sessions live in server memory (single instance); a restart drops all matches.
 * Players don't collide with each other; no profanity filter; no chat; no in-game shop for real money (by design).
 * Anti-cheat is the server-authoritative model plus rate limiting/validation; there is no client integrity check.

@@ -1,4 +1,5 @@
 const TAU = Math.PI * 2;
+const NUM_FONT = '"Lilita One", "Trebuchet MS", system-ui, sans-serif';
 
 /** Short-lived visual effects (hit sparks, numbers, rings). Pooled: no per-frame allocation once warm. */
 export class Effects {
@@ -6,10 +7,11 @@ export class Effects {
     this.list = [];
     this.pool = [];
     this.low = false; // Low graphics: skip purely decorative particles (numbers and warning rings stay)
+    this.icons = null; // name -> sprite, for resource icons next to floating numbers
   }
 
   add(kind, x, y, ttl, data = null) {
-    if (this.low && (kind === 'spark' || kind === 'flash' || (kind === 'disc' && ttl < 0.5))) return null;
+    if (this.low && (kind === 'spark' || kind === 'flash' || kind === 'debris' || kind === 'dust' || (kind === 'disc' && ttl < 0.5))) return null;
     const e = this.pool.pop() ?? {};
     e.kind = kind; e.x = x; e.y = y; e.age = 0; e.ttl = ttl; e.data = data;
     this.list.push(e);
@@ -33,17 +35,28 @@ export class Effects {
       if (!cam.sees(e.x, e.y, 160)) continue;
       const t = e.age / e.ttl;
       switch (e.kind) {
-        case 'num': { // floating damage / gain numbers
+        case 'num': { // floating damage / gain numbers, with a drawn icon for resources
           const fs = (e.data.size ?? 14) / cam.scale;
-          const f = `900 ${Math.round(fs * 2) / 2}px "Trebuchet MS", system-ui, sans-serif`;
+          const f = `${Math.round(fs * 2) / 2}px ${NUM_FONT}`;
           if (f !== font) { ctx.font = f; font = f; }
-          ctx.textAlign = 'center';
+          const icon = e.data.icon ? this.icons?.[e.data.icon] : null;
           ctx.globalAlpha = 1 - t * t;
-          ctx.lineWidth = 3 / cam.scale; ctx.strokeStyle = '#1d2b3a'; ctx.lineJoin = 'round';
+          ctx.lineWidth = 3.2 / cam.scale; ctx.strokeStyle = '#1d2b3a'; ctx.lineJoin = 'round';
+          const pop = t < 0.12 ? 0.6 + (t / 0.12) * 0.55 : t < 0.22 ? 1.15 - ((t - 0.12) / 0.1) * 0.15 : 1; // pops in, then floats up
           const y = e.y - 10 - t * 26;
-          ctx.strokeText(e.data.text, e.x, y);
+          if (pop !== 1) { ctx.translate(e.x, y); ctx.scale(pop, pop); ctx.translate(-e.x, -y); } // no save(): it is slow
+          let x = e.x;
+          if (icon) {
+            e.data.w1 ??= ctx.measureText(e.data.text).width / fs; // width per unit of font size: measured once
+            const iw = fs * 1.05, tw = e.data.w1 * fs;
+            x = e.x - (iw + fs * 0.12) / 2;
+            ctx.drawImage(icon.canvas, x + tw / 2 + fs * 0.12, y - iw * 0.8, iw, iw);
+          }
+          ctx.textAlign = 'center';
+          ctx.strokeText(e.data.text, x, y);
           ctx.fillStyle = e.data.color;
-          ctx.fillText(e.data.text, e.x, y);
+          ctx.fillText(e.data.text, x, y);
+          if (pop !== 1) { ctx.translate(e.x, y); ctx.scale(1 / pop, 1 / pop); ctx.translate(-e.x, -y); }
           ctx.globalAlpha = 1;
           break;
         }
@@ -60,12 +73,16 @@ export class Effects {
           ctx.globalAlpha = 1;
           break;
         case 'spark': {
+          const n = e.data.n ?? 5, sz = e.data.size ?? 1, ease = 1 - (1 - t) * (1 - t);
           ctx.globalAlpha = 1 - t;
           ctx.fillStyle = e.data.color ?? '#fff3a8';
-          for (let i = 0; i < 5; i++) {
-            const a = (i / 5) * TAU + e.data.seed, d = 4 + t * 14;
-            ctx.beginPath(); ctx.arc(e.x + Math.cos(a) * d, e.y + Math.sin(a) * d, 2.2 * (1 - t) + 0.6, 0, TAU); ctx.fill();
+          ctx.beginPath();
+          for (let i = 0; i < n; i++) {
+            const a = (i / n) * TAU + e.data.seed + (i % 2) * 0.3, d = (4 + ease * (i % 3 === 0 ? 20 : 14)) * sz, rr = (2.2 * (1 - t) + 0.6) * sz;
+            const px = e.x + Math.cos(a) * d, py = e.y + Math.sin(a) * d;
+            ctx.moveTo(px + rr, py); ctx.arc(px, py, rr, 0, TAU);
           }
+          ctx.fill();
           ctx.globalAlpha = 1;
           break;
         }
@@ -75,14 +92,93 @@ export class Effects {
           ctx.beginPath(); ctx.arc(e.x, e.y, 30 + t * 8, e.data.a - 0.8 + t * 0.4, e.data.a + 0.8 + t * 0.4); ctx.stroke();
           ctx.globalAlpha = 1;
           break;
-        case 'flash':
-          ctx.globalAlpha = (1 - t) * 0.9;
-          ctx.fillStyle = '#ffe8a0';
-          ctx.beginPath(); ctx.arc(e.x + Math.cos(e.data.a) * 20, e.y + Math.sin(e.data.a) * 20, 6 * (1 - t) + 2, 0, TAU); ctx.fill();
+        case 'flash': { // muzzle flash: a hot core and a few spikes at the gun's tip
+          const d = e.data.d ?? 20, a = e.data.a, big = e.data.big ? 1.45 : 1, k = (1 - t) * big;
+          const cx = e.x + Math.cos(a) * d, cy = e.y + Math.sin(a) * d;
+          ctx.globalAlpha = 1 - t * 0.6;
+          ctx.fillStyle = '#ffb547';
+          ctx.beginPath();
+          for (let i = 0; i < 10; i++) {
+            const aa = a + (i / 10) * TAU, l = (i % 2 ? 3 : i === 0 ? 13 : 7) * k + 1.5;
+            ctx.lineTo(cx + Math.cos(aa) * l, cy + Math.sin(aa) * l);
+          }
+          ctx.closePath(); ctx.fill();
+          ctx.fillStyle = '#fff6c9';
+          ctx.beginPath(); ctx.arc(cx, cy, 3.4 * k + 1, 0, TAU); ctx.fill();
           ctx.globalAlpha = 1;
           break;
+        }
+        case 'boom': this._boom(ctx, e, t); break;
+        case 'dust': { // soft puffs rolling outwards (slams, collapsing buildings)
+          const n = 7, R = e.data.r, ease = 1 - (1 - t) * (1 - t);
+          ctx.globalAlpha = (1 - t) * 0.5;
+          ctx.fillStyle = e.data.color ?? '#c9b48f';
+          ctx.beginPath();
+          for (let i = 0; i < n; i++) {
+            const a = (i / n) * TAU + (e.data.seed ?? 0), d = R * (0.25 + 0.6 * ease), rr = R * (0.16 + 0.14 * t);
+            const px = e.x + Math.cos(a) * d, py = e.y + Math.sin(a) * d * 0.8;
+            ctx.moveTo(px + rr, py); ctx.arc(px, py, rr, 0, TAU);
+          }
+          ctx.fill();
+          ctx.globalAlpha = 1;
+          break;
+        }
+        case 'debris': { // chunks thrown out and tumbling (wood chips, stone bits, planks)
+          const n = e.data.n ?? 6, sz = e.data.size ?? 3, ease = 1 - (1 - t) * (1 - t) * (1 - t);
+          ctx.globalAlpha = t < 0.7 ? 1 : (1 - t) / 0.3;
+          ctx.fillStyle = e.data.color;
+          ctx.strokeStyle = '#1d2b3a'; ctx.lineWidth = 1;
+          for (let i = 0; i < n; i++) {
+            const a = (i / n) * TAU + (e.data.seed ?? 0) * 1.7 + i * 0.5, d = (e.data.r ?? 26) * (0.35 + 0.65 * ((i * 37) % 10) / 10) * ease;
+            const px = e.x + Math.cos(a) * d, py = e.y + Math.sin(a) * d - Math.sin(t * Math.PI) * 8, s2 = sz * (0.7 + ((i * 13) % 5) / 8);
+            const c = Math.cos(t * 9 + i), sn = Math.sin(t * 9 + i);
+            ctx.beginPath();
+            ctx.moveTo(px + c * s2 - sn * s2 * 0.6, py + sn * s2 + c * s2 * 0.6);
+            ctx.lineTo(px - c * s2 - sn * s2 * 0.6, py - sn * s2 + c * s2 * 0.6);
+            ctx.lineTo(px - c * s2 + sn * s2 * 0.6, py - sn * s2 - c * s2 * 0.6);
+            ctx.lineTo(px + c * s2 + sn * s2 * 0.6, py + sn * s2 - c * s2 * 0.6);
+            ctx.closePath(); ctx.fill(); ctx.stroke();
+          }
+          ctx.globalAlpha = 1;
+          break;
+        }
         default: break;
       }
     }
   }
+
+  /** Explosion: a puffy outlined fireball over a white pop, then a shock ring and rising smoke. */
+  _boom(ctx, e, t) {
+    const R = e.data.r, ease = 1 - (1 - t) * (1 - t), x = e.x, y = e.y;
+    ctx.globalAlpha = Math.max(0, 0.6 * (1 - t)); // smoke outlives the fire
+    ctx.fillStyle = '#4e4a55';
+    puffs(ctx, x, y - t * 16, 6, R * (0.22 + 0.5 * ease), R * (0.16 + 0.2 * t), 0.4);
+    ctx.fill();
+    if (t < 0.55) { // fireball: an orange cloud with a yellow heart, outlined like everything else
+      // it shrinks away rather than fading: a see-through cloud would show the outlines inside it
+      const k = t / 0.55, d = R * (0.12 + 0.2 * Math.sqrt(k)), rr = R * (0.24 + 0.14 * Math.sqrt(k)) * (k < 0.5 ? 1 : 1 - (k - 0.5) * 1.8);
+      ctx.globalAlpha = 1;
+      ctx.lineJoin = 'round'; ctx.lineWidth = 3; ctx.strokeStyle = '#1d2b3a';
+      puffs(ctx, x, y, 7, d, rr, 0); ctx.stroke();
+      ctx.fillStyle = '#ff7a2a'; ctx.fill();
+      ctx.fillStyle = '#ffc93d'; puffs(ctx, x - R * 0.04, y - R * 0.05, 5, d * 0.55, rr * 0.62, 0.6); ctx.fill();
+      ctx.fillStyle = '#fff4c2'; ctx.beginPath(); ctx.arc(x - R * 0.06, y - R * 0.08, rr * 0.45 * (1 - k), 0, TAU); ctx.fill();
+    }
+    if (t < 0.14) { ctx.globalAlpha = 1 - t / 0.14; ctx.fillStyle = '#fffbe6'; ctx.beginPath(); ctx.arc(x, y, R * (0.5 + t * 2), 0, TAU); ctx.fill(); }
+    ctx.globalAlpha = (1 - t) * 0.9; // shock ring
+    ctx.strokeStyle = '#fff1c4'; ctx.lineWidth = Math.max(1, 5 * (1 - t));
+    ctx.beginPath(); ctx.arc(x, y, R * (0.35 + 0.85 * ease), 0, TAU); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+}
+
+/** A ring of `n` circles as one path (fill = their union; stroke then fill = an outlined cloud). */
+function puffs(ctx, x, y, n, d, r, rot) {
+  ctx.beginPath();
+  for (let i = 0; i < n; i++) {
+    const a = rot + (i / n) * TAU, rr = r * (0.8 + 0.25 * ((i * 7) % 3) / 2);
+    const px = x + Math.cos(a) * d, py = y + Math.sin(a) * d * 0.85;
+    ctx.moveTo(px + rr, py); ctx.arc(px, py, rr, 0, TAU);
+  }
+  ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, TAU);
 }

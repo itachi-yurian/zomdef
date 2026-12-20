@@ -17,13 +17,38 @@ export class ClientWorld {
     this.deadLoot = new Set();
     this.buildings = new Map();
     this.occ = new Set();
+    this.tile = new Array(MAP_TILES * MAP_TILES).fill(null); // tile index -> building (for joined walls)
+    this.ver = 0; // bumps whenever a building appears or goes, so cached join masks refresh
+  }
+
+  /**
+   * Which sides of a wall or gate touch another wall/gate (1 N, 2 E, 4 S, 8 W), so the renderer can
+   * draw a row of walls as one wall. Gates only join along their long side. Cached until the world changes.
+   */
+  joinMask(b) {
+    if (b._mv === this.ver) return b._mask;
+    const N = MAP_TILES, joinable = (o) => o.type.endsWith('_wall') || o.type.endsWith('_gate');
+    const at = (tx, ty, horizontal) => {
+      if (tx < 0 || ty < 0 || tx >= N || ty >= N) return false;
+      const o = this.tile[ty * N + tx];
+      if (!o || o === b || !joinable(o)) return false;
+      return !o.type.endsWith('_gate') || (o.w > o.h) === horizontal; // a gate only joins at its ends
+    };
+    let m = 0;
+    const horiz = b.w > b.h, vert = b.h > b.w, single = b.w === b.h;
+    if ((single || vert) && at(b.tx, b.ty - 1, false)) m |= 1;
+    if ((single || horiz) && at(b.tx + b.w, b.ty, true)) m |= 2;
+    if ((single || vert) && at(b.tx, b.ty + b.h, false)) m |= 4;
+    if ((single || horiz) && at(b.tx - 1, b.ty, true)) m |= 8;
+    b._mv = this.ver; b._mask = m;
+    return m;
   }
 
   applyInit(init) {
     for (const b of this.buildings.values()) this._dropBuilding(b);
     this.buildings.clear();
     this.occ.clear();
-    for (const b of init.buildings ?? []) this.addBuilding(b);
+    for (const b of init.buildings ?? []) this.addBuilding(b).born = -2; // already standing: no pop-in
     for (const [id, hp] of init.nodes ?? []) this.setNode(id, hp);
     this.deadLoot = new Set(init.loot ?? []);
   }
@@ -41,9 +66,10 @@ export class ClientWorld {
 
   addBuilding(nb) {
     const [w, h] = buildingSize(nb.type, nb.rot);
-    const b = { ...nb, w, h, x: (nb.tx + w / 2) * TILE_SIZE, y: (nb.ty + h / 2) * TILE_SIZE, collider: null, hpPrev: nb.hp, hit: 0 };
+    const b = { ...nb, w, h, x: (nb.tx + w / 2) * TILE_SIZE, y: (nb.ty + h / 2) * TILE_SIZE, collider: null, hpPrev: nb.hp, hit: 0, born: -1 };
     this.buildings.set(b.id, b);
-    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) this.occ.add((nb.ty + j) * MAP_TILES + nb.tx + i);
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const t = (nb.ty + j) * MAP_TILES + nb.tx + i; this.occ.add(t); this.tile[t] = b; }
+    this.ver++;
     this._syncCollider(b);
     return b;
   }
@@ -56,7 +82,12 @@ export class ClientWorld {
 
   _dropBuilding(b) {
     if (b.collider) { this.move.remove(b.collider.id); b.collider = null; }
-    for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) this.occ.delete((b.ty + j) * MAP_TILES + b.tx + i);
+    for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) {
+      const t = (b.ty + j) * MAP_TILES + b.tx + i;
+      this.occ.delete(t);
+      if (this.tile[t] === b) this.tile[t] = null;
+    }
+    this.ver++;
   }
 
   updateBuilding(u) {

@@ -1,0 +1,477 @@
+import { ZOMBIES, BOSS_VARIANTS } from '@zd/shared';
+
+/**
+ * Character art. Zombies are painted once per (type, look, walk frame) into small sprites by the
+ * AssetManager, so the renderer draws each zombie with one drawImage instead of a dozen paths.
+ * Every sprite faces +x (the renderer rotates it to the zombie's aim) and is centred on (0, 0).
+ * Light comes from the front-left of the character, so shading reads as roundness at any angle.
+ */
+export const INK = '#1d2b3a';
+const TAU = Math.PI * 2;
+
+/** Walk cycle: which foot is forward in each of the 4 frames. */
+export const STRIDE = [1, 0, -1, 0];
+
+/** looks = how many outfits a type has (picked per zombie id); fps = walk-cycle speed. */
+export const LOOKS = {
+  walker: { looks: 4, fps: 6 },
+  runner: { looks: 3, fps: 12 },
+  brute: { looks: 2, fps: 5 },
+  exploder: { looks: 2, fps: 8 },
+  boss: { looks: BOSS_VARIANTS.length, fps: 4 },
+};
+
+/** Half the side of a zombie sprite in world units: arms reach well past the body radius. */
+export const zombieHalf = (r) => Math.ceil(r * 1.95 + 5);
+
+/** Goo colour left behind when a zombie of this type (and boss variant) dies. */
+export function gooColor(type, look) {
+  if (type === 'boss') return darker(BOSS_VARIANTS[look]?.tint ?? '#b02a3c', 0.25);
+  return { walker: '#5c9a36', runner: '#8f9a34', brute: '#6a3f8f', exploder: '#e0702a' }[type] ?? '#5c9a36';
+}
+
+// ---- colour helpers ------------------------------------------------------------------------
+function rgb(hex) { const n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+function mix(hex, to, t) {
+  const c = rgb(hex);
+  return `rgb(${Math.round(c[0] + (to[0] - c[0]) * t)},${Math.round(c[1] + (to[1] - c[1]) * t)},${Math.round(c[2] + (to[2] - c[2]) * t)})`;
+}
+export const darker = (hex, t = 0.3) => mix(hex, [22, 28, 44], t);
+export const lighter = (hex, t = 0.35) => mix(hex, [255, 252, 235], t);
+
+// ---- shape helpers (also used for players, which are drawn live) ---------------------------
+/** Outlined, shaded ellipse: a dark crescent on the far side and a soft highlight up front. */
+export function ball(g, cx, cy, rx, ry, fill, shade, hi, lw = 2) {
+  g.beginPath(); g.ellipse(cx, cy, rx, ry, 0, 0, TAU);
+  g.fillStyle = shade; g.fill();
+  g.save(); g.clip();
+  g.beginPath(); g.ellipse(cx + rx * 0.14, cy - ry * 0.12, rx * 0.9, ry * 0.88, 0, 0, TAU);
+  g.fillStyle = fill; g.fill();
+  if (hi) { g.beginPath(); g.ellipse(cx + rx * 0.3, cy - ry * 0.38, rx * 0.36, ry * 0.24, -0.5, 0, TAU); g.fillStyle = hi; g.fill(); }
+  g.restore();
+  g.beginPath(); g.ellipse(cx, cy, rx, ry, 0, 0, TAU);
+  g.lineWidth = lw; g.strokeStyle = INK; g.stroke();
+}
+
+/**
+ * The same shaded ball without clip() or save()/restore(), which are slow on phones: for players,
+ * drawn every frame. The inner ellipse is sized to stay inside the outline, so no clip is needed.
+ */
+function ballLive(g, cx, cy, rx, ry, fill, shade, hi, lw = 2) {
+  g.beginPath(); g.ellipse(cx, cy, rx, ry, 0, 0, TAU);
+  g.fillStyle = shade; g.fill();
+  g.beginPath(); g.ellipse(cx + rx * 0.1, cy - ry * 0.1, rx * 0.86, ry * 0.86, 0, 0, TAU);
+  g.fillStyle = fill; g.fill();
+  if (hi) { g.beginPath(); g.ellipse(cx + rx * 0.3, cy - ry * 0.38, rx * 0.34, ry * 0.22, -0.5, 0, TAU); g.fillStyle = hi; g.fill(); }
+  g.beginPath(); g.ellipse(cx, cy, rx, ry, 0, 0, TAU);
+  g.lineWidth = lw; g.strokeStyle = INK; g.stroke();
+}
+
+/** Outlined capsule (an arm or a sleeve). */
+export function limb(g, x0, y0, x1, y1, w, color, lw = 2) {
+  g.lineCap = 'round';
+  g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1);
+  g.strokeStyle = INK; g.lineWidth = w + lw * 2; g.stroke();
+  g.strokeStyle = color; g.lineWidth = w; g.stroke();
+}
+
+function foot(g, x, y, r, col = '#4a4458') {
+  ball(g, x, y, r * 0.27, r * 0.21, col, darker(col, 0.4), null, 1.6);
+}
+
+function eyes(g, x, dy, er, col = '#ff3b2f') {
+  g.fillStyle = 'rgba(255,70,40,0.32)';
+  g.beginPath(); g.arc(x, -dy, er * 2.1, 0, TAU); g.arc(x, dy, er * 2.1, 0, TAU); g.fill();
+  g.fillStyle = col;
+  g.beginPath(); g.arc(x, -dy, er, 0, TAU); g.arc(x, dy, er, 0, TAU); g.fill();
+  g.fillStyle = '#fff0d8';
+  g.beginPath(); g.arc(x + er * 0.25, -dy - er * 0.25, er * 0.38, 0, TAU); g.arc(x + er * 0.25, dy - er * 0.25, er * 0.38, 0, TAU); g.fill();
+}
+
+/** Messy hair on the back half of a round head. */
+function hair(g, hx, hr, color) {
+  g.save();
+  g.beginPath(); g.arc(hx, 0, hr, 0, TAU); g.clip();
+  g.fillStyle = color;
+  g.beginPath();
+  g.moveTo(hx + hr * 0.1, -hr);
+  for (let i = 0; i <= 6; i++) { const y = -hr + (i * hr * 2) / 6; g.lineTo(hx - hr * (i % 2 ? 0.05 : 0.28), y); }
+  g.lineTo(hx - hr * 1.2, hr); g.lineTo(hx - hr * 1.2, -hr); g.closePath(); g.fill();
+  g.restore();
+  g.beginPath(); g.arc(hx, 0, hr, 0, TAU); g.lineWidth = 2; g.strokeStyle = INK; g.stroke();
+}
+
+function glowDot(g, x, y, r, core = '#ffd34d', glow = 'rgba(255,220,80,0.45)') {
+  g.fillStyle = glow; g.beginPath(); g.arc(x, y, r * 1.7, 0, TAU); g.fill();
+  g.fillStyle = core; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
+  g.strokeStyle = INK; g.lineWidth = 1.2; g.stroke();
+  g.fillStyle = '#fff8d6'; g.beginPath(); g.arc(x + r * 0.25, y - r * 0.25, r * 0.38, 0, TAU); g.fill();
+}
+
+function spike(g, bx, by, tx, ty, w, fill = '#efe8d2') {
+  const dx = tx - bx, dy = ty - by, l = Math.hypot(dx, dy) || 1, nx = (-dy / l) * w, ny = (dx / l) * w;
+  g.beginPath(); g.moveTo(bx + nx, by + ny); g.lineTo(tx, ty); g.lineTo(bx - nx, by - ny); g.closePath();
+  g.fillStyle = fill; g.fill(); g.lineWidth = 1.6; g.strokeStyle = INK; g.stroke();
+}
+
+// ---- zombies -----------------------------------------------------------------------------------
+export function paintZombie(g, type, look, frame) {
+  const r = ZOMBIES[type].radius;
+  g.lineJoin = 'round'; g.lineCap = 'round';
+  switch (type) {
+    case 'runner': return runner(g, r, look, frame);
+    case 'brute': return brute(g, r, look, frame);
+    case 'exploder': return exploder(g, r, look, frame);
+    case 'boss': return boss(g, r, look, frame);
+    default: return walker(g, r, look, frame);
+  }
+}
+
+const WALKER_SHIRTS = ['#4f74b8', '#a5504a', '#7e62b0', '#8a6a44'];
+function walker(g, r, look, f) {
+  const skin = '#8fbf6a', skinD = darker(skin, 0.34), skinL = lighter(skin, 0.32);
+  const shirt = WALKER_SHIRTS[look % 4], shirtD = darker(shirt, 0.36), shirtL = lighter(shirt, 0.2);
+  const s = STRIDE[f];
+  foot(g, s * r * 0.55, -r * 0.4, r); foot(g, -s * r * 0.55, r * 0.4, r);
+  for (const side of [-1, 1]) { // the classic arms-out shamble
+    const sway = side * s * r * 0.14, sy = side * r * 0.7, hx = r * 1.32 + sway, hy = side * r * 0.5;
+    limb(g, 0, sy, hx, hy, r * 0.4, skin);
+    limb(g, 0, sy, hx * 0.42, sy + (hy - sy) * 0.42, r * 0.52, shirt);
+    ball(g, hx, hy, r * 0.25, r * 0.25, skin, skinD, null, 1.6);
+  }
+  ball(g, -r * 0.08, 0, r * 0.62, r * 0.96, shirt, shirtD, shirtL);
+  if (look !== 2) { // a rip in the shirt
+    g.fillStyle = skinD;
+    g.beginPath(); g.moveTo(-r * 0.46, r * 0.12); g.lineTo(-r * 0.2, r * 0.3); g.lineTo(-r * 0.36, r * 0.58); g.lineTo(-r * 0.56, r * 0.4); g.closePath(); g.fill();
+  }
+  const hx = r * 0.14, hr = r * 0.56;
+  ball(g, hx, 0, hr, hr, skin, skinD, skinL);
+  if (look === 1 || look === 3) hair(g, hx, hr, look === 1 ? '#3b2f2a' : '#6a5038');
+  if (look === 2) { // bald with an exposed brain
+    g.fillStyle = '#f29bb0'; g.strokeStyle = INK; g.lineWidth = 1.4;
+    g.beginPath(); g.ellipse(hx - hr * 0.25, -hr * 0.2, hr * 0.42, hr * 0.34, 0.4, 0, TAU); g.fill(); g.stroke();
+    g.strokeStyle = '#c96a82'; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(hx - hr * 0.5, -hr * 0.25); g.quadraticCurveTo(hx - hr * 0.3, -hr * 0.05, hx - hr * 0.1, -hr * 0.3); g.stroke();
+  }
+  if (look === 0) { // a stitched scar
+    g.strokeStyle = INK; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(hx - hr * 0.5, hr * 0.15); g.lineTo(hx + hr * 0.05, hr * 0.5);
+    for (let i = 0; i < 3; i++) { const t = (i + 0.5) / 3, x = hx - hr * 0.5 + t * hr * 0.55, y = hr * 0.15 + t * hr * 0.35; g.moveTo(x - 1.2, y + 1.2); g.lineTo(x + 1.2, y - 1.2); }
+    g.stroke();
+  }
+  eyes(g, hx + hr * 0.6, r * 0.2, r * 0.1);
+}
+
+const RUNNER_HOODS = ['#d8a24a', '#e07b39', '#c2924a'];
+function runner(g, r, look, f) {
+  const hood = RUNNER_HOODS[look % 3], hoodD = darker(hood, 0.36), hoodL = lighter(hood, 0.25);
+  const skin = '#b5cf86', skinD = darker(skin, 0.3);
+  const s = STRIDE[f];
+  foot(g, s * r * 0.72, -r * 0.36, r); foot(g, -s * r * 0.72, r * 0.36, r);
+  for (const side of [-1, 1]) { // sprinting: arms pump front to back
+    const k = side * s, sy = side * r * 0.6, hx = r * (0.25 + 0.85 * k), hy = side * r * 0.9;
+    limb(g, 0, sy, hx, hy, r * 0.36, hood);
+    ball(g, hx, hy, r * 0.23, r * 0.23, skin, skinD, null, 1.5);
+  }
+  ball(g, -r * 0.14, 0, r * 0.5, r * 0.84, hood, hoodD, hoodL);
+  const hx = r * 0.06, hr = r * 0.6;
+  ball(g, hx, 0, hr, hr, darker(hood, 0.12), darker(hood, 0.44), lighter(hood, 0.15)); // hood
+  ball(g, hx + hr * 0.4, 0, hr * 0.56, hr * 0.64, skin, skinD, null, 1.5); // face in the opening
+  g.strokeStyle = '#f4ead2'; g.lineWidth = 1.1; // hood strings
+  g.beginPath(); g.moveTo(hx + hr * 0.2, -hr * 0.7); g.lineTo(hx + hr * 0.55, -hr * 0.95); g.moveTo(hx + hr * 0.2, hr * 0.7); g.lineTo(hx + hr * 0.55, hr * 0.95); g.stroke();
+  eyes(g, hx + hr * 0.68, r * 0.17, r * 0.095);
+}
+
+function brute(g, r, look, f) {
+  const skin = look ? '#7d58a8' : '#8a5fb0', skinD = darker(skin, 0.36), skinL = lighter(skin, 0.26);
+  const s = STRIDE[f];
+  foot(g, s * r * 0.42, -r * 0.46, r * 1.1); foot(g, -s * r * 0.42, r * 0.46, r * 1.1);
+  for (const side of [-1, 1]) {
+    const sway = side * s * r * 0.1, sy = side * r * 0.76, hx = r * 1.18 + sway, hy = side * r * 0.74;
+    limb(g, -r * 0.05, sy, hx, hy, r * 0.5, skin, 2.2);
+    ball(g, hx, hy, r * 0.34, r * 0.32, skin, skinD, skinL, 2); // fist
+    g.strokeStyle = INK; g.lineWidth = 1.1; // knuckles
+    g.beginPath(); g.moveTo(hx + r * 0.12, hy - r * 0.16); g.lineTo(hx + r * 0.2, hy - r * 0.06); g.moveTo(hx + r * 0.14, hy + r * 0.04); g.lineTo(hx + r * 0.22, hy + r * 0.14); g.stroke();
+  }
+  ball(g, -r * 0.06, 0, r * 0.72, r * 1.02, skin, skinD, skinL, 2.4);
+  g.save(); // ragged vest over the back
+  g.beginPath(); g.ellipse(-r * 0.06, 0, r * 0.72, r * 1.02, 0, 0, TAU); g.clip();
+  g.fillStyle = look ? '#4a3626' : '#3e3150';
+  g.beginPath(); g.moveTo(-r, -r * 1.1);
+  for (let i = 0; i <= 8; i++) g.lineTo(-r * (i % 2 ? 0.2 : 0.38), -r * 1.1 + (i * r * 2.2) / 8);
+  g.lineTo(-r, r * 1.1); g.closePath(); g.fill();
+  g.restore();
+  g.beginPath(); g.ellipse(-r * 0.06, 0, r * 0.72, r * 1.02, 0, 0, TAU); g.lineWidth = 2.4; g.strokeStyle = INK; g.stroke();
+  for (const side of [-1, 1]) {
+    if (look === 0) { // riveted metal shoulder pads
+      ball(g, -r * 0.1, side * r * 0.78, r * 0.36, r * 0.3, '#9aa3ad', '#646d78', '#d6dce2', 2);
+      g.fillStyle = INK; g.beginPath(); g.arc(-r * 0.1, side * r * 0.78, 1.3, 0, TAU); g.fill();
+    } else { // bone spikes
+      spike(g, -r * 0.2, side * r * 0.8, -r * 0.42, side * r * 1.22, 3.2);
+      spike(g, r * 0.05, side * r * 0.86, r * 0.02, side * r * 1.3, 3.2);
+    }
+  }
+  const hx = r * 0.32, hr = r * 0.42;
+  ball(g, hx, 0, hr, hr, skin, skinD, skinL, 2.2);
+  g.strokeStyle = INK; g.lineWidth = 1.8; // angry brow
+  g.beginPath(); g.moveTo(hx + hr * 0.25, -hr * 0.62); g.lineTo(hx + hr * 0.5, -hr * 0.1); g.moveTo(hx + hr * 0.25, hr * 0.62); g.lineTo(hx + hr * 0.5, hr * 0.1); g.stroke();
+  eyes(g, hx + hr * 0.62, r * 0.16, r * 0.085);
+}
+
+const PUSTULES = [[[-0.35, -0.45, 0.16], [0.1, 0.55, 0.13], [-0.55, 0.2, 0.11], [0.3, -0.62, 0.1]], [[-0.2, 0.5, 0.15], [-0.5, -0.3, 0.14], [0.25, -0.55, 0.11], [0.05, 0.2, 0.09]]];
+function exploder(g, r, look, f) {
+  const skin = '#e5603a', skinD = darker(skin, 0.36), skinL = lighter(skin, 0.3);
+  const s = STRIDE[f];
+  foot(g, s * r * 0.5, -r * 0.45, r); foot(g, -s * r * 0.5, r * 0.45, r);
+  for (const side of [-1, 1]) { // stubby arms
+    const hx = r * 0.98 + side * s * r * 0.1, hy = side * r * 0.8;
+    limb(g, r * 0.2, side * r * 0.72, hx, hy, r * 0.3, skin);
+    ball(g, hx, hy, r * 0.2, r * 0.2, skin, skinD, null, 1.4);
+  }
+  // fuse and its spark (it flickers through the walk frames)
+  g.strokeStyle = INK; g.lineWidth = 1.6;
+  g.beginPath(); g.moveTo(-r * 1.1, 0); g.quadraticCurveTo(-r * 1.35, (f % 2 ? 1 : -1) * r * 0.25, -r * 1.5, (f % 2 ? 1 : -1) * r * 0.12); g.stroke();
+  const sx = -r * 1.5, sy = (f % 2 ? 1 : -1) * r * 0.12, sp = [1, 0.65, 1.15, 0.75][f] * r * 0.28;
+  g.fillStyle = '#ffb03a';
+  g.beginPath();
+  for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU + f * 0.4, d = i % 2 ? sp * 0.45 : sp; g.lineTo(sx + Math.cos(a) * d, sy + Math.sin(a) * d); }
+  g.closePath(); g.fill();
+  g.fillStyle = '#fff3a8'; g.beginPath(); g.arc(sx, sy, sp * 0.35, 0, TAU); g.fill();
+  ball(g, -r * 0.05, 0, r * 0.95, r * 0.95, skin, skinD, skinL, 2.2); // bloated body
+  for (const [x, y, pr] of PUSTULES[look % 2]) glowDot(g, x * r, y * r, pr * r);
+  for (let i = -1; i <= 1; i++) { // dynamite strapped to the back
+    g.fillStyle = '#d23b2e'; g.strokeStyle = INK; g.lineWidth = 1.5;
+    g.beginPath(); g.roundRect(-r * 1.15, i * r * 0.32 - r * 0.14, r * 0.7, r * 0.28, r * 0.1); g.fill(); g.stroke();
+  }
+  g.fillStyle = '#e8c48a'; g.beginPath(); g.rect(-r * 0.88, -r * 0.5, r * 0.14, r); g.fill(); g.stroke();
+  const hx = r * 0.48, hr = r * 0.4;
+  ball(g, hx, 0, hr, hr, '#f0a070', darker('#f0a070', 0.3), lighter('#f0a070', 0.3), 2);
+  g.fillStyle = INK; g.beginPath(); g.ellipse(hx + hr * 0.78, 0, hr * 0.16, hr * 0.26, 0, 0, TAU); g.fill(); // gaping mouth
+  eyes(g, hx + hr * 0.5, r * 0.16, r * 0.085);
+}
+
+function boss(g, r, look, f) {
+  const tint = BOSS_VARIANTS[look]?.tint ?? '#b02a3c', skinD = darker(tint, 0.4), skinL = lighter(tint, 0.26);
+  const s = STRIDE[f];
+  foot(g, s * r * 0.4, -r * 0.48, r * 1.05, '#3a3146'); foot(g, -s * r * 0.4, r * 0.48, r * 1.05, '#3a3146');
+  // bone spikes along the back
+  for (let k = -2; k <= 2; k++) {
+    const a = Math.PI + k * 0.36, bx = -r * 0.08 + Math.cos(a) * r * 0.66, by = Math.sin(a) * r * 0.92;
+    spike(g, bx, by, -r * 0.08 + Math.cos(a) * r * 1.08, Math.sin(a) * r * 1.3, r * 0.1);
+  }
+  for (const side of [-1, 1]) {
+    const sway = side * s * r * 0.09, sy = side * r * 0.72, hx = r * 1.22 + sway, hy = side * r * 0.7;
+    limb(g, -r * 0.05, sy, hx, hy, r * 0.42, tint, 2.6);
+    for (const c of [-1, 0, 1]) spike(g, hx + r * 0.18, hy + c * r * 0.13, hx + r * 0.46, hy + c * r * 0.2, r * 0.06); // claws
+    ball(g, hx, hy, r * 0.3, r * 0.28, tint, skinD, skinL, 2.4);
+  }
+  ball(g, -r * 0.08, 0, r * 0.74, r, tint, skinD, skinL, 3);
+  if (look === 0) { // Plaguelord: glowing boils
+    for (const [x, y, pr] of [[-0.4, -0.5, 0.12], [-0.15, 0.55, 0.1], [-0.55, 0.15, 0.09], [0.05, -0.2, 0.07]]) glowDot(g, x * r, y * r, pr * r, '#9cff5a', 'rgba(140,255,90,0.4)');
+  } else if (look === 1) { // Juggernaut: armour plates
+    for (const side of [-1, 1]) {
+      ball(g, -r * 0.12, side * r * 0.72, r * 0.36, r * 0.3, '#5a6270', '#363c47', '#8d96a4', 2.4);
+      for (const k of [-1, 1]) { g.fillStyle = '#d6dce2'; g.beginPath(); g.arc(-r * 0.12 + k * r * 0.16, side * r * 0.72, 1.6, 0, TAU); g.fill(); }
+    }
+    g.fillStyle = '#5a6270'; g.strokeStyle = INK; g.lineWidth = 2;
+    g.beginPath(); g.roundRect(-r * 0.62, -r * 0.36, r * 0.3, r * 0.72, 4); g.fill(); g.stroke();
+  } else { // Spitter Queen: acid sacs
+    for (const [x, y, pr] of [[-0.5, -0.35, 0.17], [-0.58, 0.3, 0.15], [-0.25, 0.02, 0.13]]) glowDot(g, x * r, y * r, pr * r, '#b6ff4a', 'rgba(180,255,80,0.42)');
+  }
+  const hx = r * 0.3, hr = r * 0.4;
+  for (const side of [-1, 1]) { // curved horns
+    g.beginPath();
+    g.moveTo(hx - hr * 0.15, side * hr * 0.72);
+    g.quadraticCurveTo(hx - hr * 0.8, side * hr * 1.7, hx - hr * 1.6, side * hr * 1.35);
+    g.quadraticCurveTo(hx - hr * 0.9, side * hr * 1.15, hx - hr * 0.55, side * hr * 0.4);
+    g.closePath(); g.fillStyle = '#efe8d2'; g.fill(); g.lineWidth = 2; g.strokeStyle = INK; g.stroke();
+  }
+  ball(g, hx, 0, hr, hr, tint, skinD, skinL, 2.6);
+  if (look === 1) { // helmet plate
+    g.save(); g.beginPath(); g.arc(hx, 0, hr, 0, TAU); g.clip();
+    g.fillStyle = '#5a6270'; g.fillRect(hx - hr, -hr, hr * 0.95, hr * 2);
+    g.restore();
+    g.beginPath(); g.arc(hx, 0, hr, 0, TAU); g.lineWidth = 2.6; g.strokeStyle = INK; g.stroke();
+  }
+  g.fillStyle = '#efe8d2'; g.strokeStyle = INK; g.lineWidth = 1.2; // fangs
+  for (const side of [-1, 1]) { g.beginPath(); g.moveTo(hx + hr * 0.8, side * hr * 0.32); g.lineTo(hx + hr * 1.16, side * hr * 0.2); g.lineTo(hx + hr * 0.86, side * hr * 0.08); g.closePath(); g.fill(); g.stroke(); }
+  eyes(g, hx + hr * 0.55, hr * 0.38, r * 0.07);
+}
+
+// ---- remains --------------------------------------------------------------------------------
+/** A goo splat decal (no outline, so it sits flat on the ground). */
+export function paintSplat(g, color, shape, size) {
+  const c = size / 2, rnd = seeded(shape * 977 + 13);
+  g.fillStyle = color;
+  g.beginPath(); // lumpy central puddle
+  const n = 9;
+  for (let i = 0; i <= n; i++) {
+    const a = (i / n) * TAU, rr = c * (0.38 + rnd() * 0.16);
+    if (i === 0) g.moveTo(c + Math.cos(a) * rr, c + Math.sin(a) * rr); else g.lineTo(c + Math.cos(a) * rr, c + Math.sin(a) * rr);
+  }
+  g.closePath(); g.fill();
+  for (let i = 0; i < 7; i++) { // droplets thrown outwards
+    const a = rnd() * TAU, d = c * (0.5 + rnd() * 0.42), dr = c * (0.05 + rnd() * 0.08);
+    g.beginPath(); g.arc(c + Math.cos(a) * d, c + Math.sin(a) * d, dr, 0, TAU); g.fill();
+  }
+  g.fillStyle = 'rgba(255,255,255,0.22)'; // wet shine
+  g.beginPath(); g.ellipse(c - c * 0.12, c - c * 0.14, c * 0.16, c * 0.09, -0.6, 0, TAU); g.fill();
+}
+
+function seeded(seed) {
+  let s = seed >>> 0;
+  return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+// ---- players (drawn live: there are at most a handful, and they animate a lot) -------------------
+const HEAD = 7.4; // player head radius
+const WEAPON_GEOM = { // gun length and where it starts, in player space (+x = forward)
+  pistol: { len: 11, x0: 10.5 },
+  shotgun: { len: 25, x0: 1 },
+  assault_rifle: { len: 27, x0: 0 },
+  sniper_rifle: { len: 35, x0: 0 },
+};
+/** Distance from a player's centre to the muzzle of a gun (for muzzle flashes). */
+export const muzzleDistance = (id) => { const w = WEAPON_GEOM[id]; return w ? w.x0 + w.len + 1 : 20; };
+
+function palette(p) {
+  if (p._pal?.color === p.color) return p._pal;
+  p._pal = {
+    color: p.color, bodyD: darker(p.color, 0.28), bodyL: lighter(p.color, 0.3),
+    skinD: darker(p.skin, 0.28), hairL: lighter(p.hair, 0.18), hat: darker(p.color, 0.2), hatBand: darker(p.color, 0.42),
+  };
+  return p._pal;
+}
+
+/**
+ * One player in its own space (already translated to its position and rotated to its aim).
+ * `flash` paints it white for the hit blink; `downed` drops the weapon and spreads the arms.
+ */
+export function drawPlayer(g, p, weaponId, flash, downed, time) {
+  const pal = palette(p);
+  const body = flash ? '#ffffff' : p.color, bodyD = flash ? '#f0f0f0' : pal.bodyD, bodyL = flash ? '#ffffff' : pal.bodyL;
+  const skin = flash ? '#ffffff' : p.skin, skinD = flash ? '#f0f0f0' : pal.skinD;
+  g.lineJoin = 'round';
+  const step = p.moving && !downed ? Math.sin(p.phase) : 0;
+  // boots
+  for (const side of [-1, 1]) ballLive(g, -1 + step * 5.5 * side, side * 5.6, 4, 3.1, '#3b3f58', '#262838', null, 1.6);
+  ballLive(g, -1, 0, 9.6, 12.6, body, bodyD, bodyL);
+  // backpack
+  g.fillStyle = flash ? '#ffffff' : '#8a6a44'; g.strokeStyle = INK; g.lineWidth = 1.8;
+  g.beginPath(); g.roundRect(-14, -5.6, 7.6, 11.2, 3); g.fill(); g.stroke();
+  g.fillStyle = flash ? '#ffffff' : '#a5845a'; g.beginPath(); g.roundRect(-13.1, -4.4, 2.8, 8.8, 1.4); g.fill();
+
+  const kick = (p.kick ?? 0) * 3.5;
+  if (downed) { // arms flung out
+    for (const side of [-1, 1]) { limb(g, 0, side * 8.5, 3, side * 15, 4.6, body, 1.6); ballLive(g, 3.5, side * 15.5, 3.3, 3.3, skin, skinD, null, 1.5); }
+  } else if (WEAPON_GEOM[weaponId]) gunPose(g, weaponId, kick, body, skin, skinD, flash);
+  else meleePose(g, weaponId, p.swing ?? 0, body, skin, skinD, flash);
+
+  // head
+  const hx = 1;
+  if (p.style === 2 && !flash) ballLive(g, hx - 9.6, 0, 3.3, 2.9, p.hair, darker(p.hair, 0.3), null, 1.6); // ponytail
+  ballLive(g, hx, 0, HEAD, HEAD, skin, skinD, flash ? null : lighter(p.skin, 0.25));
+  if (!flash) hairdo(g, p, hx, pal);
+  if (downed) { // dizzy X eyes
+    g.strokeStyle = INK; g.lineWidth = 1.4;
+    g.beginPath();
+    for (const side of [-1, 1]) { const ex = hx + 4.4, ey = side * 2.8; g.moveTo(ex - 1.3, ey - 1.3); g.lineTo(ex + 1.3, ey + 1.3); g.moveTo(ex + 1.3, ey - 1.3); g.lineTo(ex - 1.3, ey + 1.3); }
+    g.stroke();
+  } else {
+    g.fillStyle = INK;
+    g.beginPath(); g.arc(hx + 4.6, -2.8, 1.4, 0, TAU); g.arc(hx + 4.6, 2.8, 1.4, 0, TAU); g.fill();
+    g.fillStyle = '#ffffff';
+    g.beginPath(); g.arc(hx + 5, -3.2, 0.5, 0, TAU); g.arc(hx + 5, 2.4, 0.5, 0, TAU); g.fill();
+  }
+}
+
+function gunPose(g, id, kick, body, skin, skinD, flash) {
+  const w = WEAPON_GEOM[id], x0 = w.x0 - kick, len = w.len;
+  let rh, lh; // right (y > 0) and left hand
+  if (id === 'pistol') { rh = [x0 + 2.5, 2.4]; lh = [x0 + 1.5, -2.2]; }
+  else { rh = [x0 + len * 0.3, 4]; lh = [x0 + len * 0.62, 0.6]; }
+  limb(g, 1, 8.5, rh[0], rh[1], 4.6, body, 1.6);
+  limb(g, 1, -8.5, lh[0], lh[1], 4.6, body, 1.6);
+  const metal = flash ? '#ffffff' : '#2b3340', wood = flash ? '#ffffff' : '#9a6a3a';
+  g.strokeStyle = INK; g.lineWidth = 1.5;
+  if (id === 'pistol') {
+    g.fillStyle = metal; g.beginPath(); g.roundRect(x0, -2.2, len, 4.4, 1.6); g.fill(); g.stroke();
+  } else {
+    const y = 1.6;
+    g.fillStyle = id === 'assault_rifle' ? metal : wood; // stock
+    g.beginPath(); g.roundRect(x0, y - 2.8, len * 0.36, 5.6, 2); g.fill(); g.stroke();
+    g.fillStyle = metal; // body + barrel
+    g.beginPath(); g.roundRect(x0 + len * 0.3, y - 2.5, len * 0.4, 5, 1.6); g.fill(); g.stroke();
+    g.beginPath(); g.roundRect(x0 + len * 0.66, y - (id === 'shotgun' ? 2 : 1.4), len * 0.34, id === 'shotgun' ? 4 : 2.8, 1.2); g.fill(); g.stroke();
+    if (id === 'sniper_rifle') { g.fillStyle = flash ? '#ffffff' : '#46505e'; g.beginPath(); g.roundRect(x0 + len * 0.36, y - 4.6, len * 0.26, 3, 1.4); g.fill(); g.stroke(); } // scope
+    if (id === 'assault_rifle') { g.fillStyle = metal; g.beginPath(); g.roundRect(x0 + len * 0.42, y + 1.5, 3.4, 5, 1); g.fill(); g.stroke(); } // magazine
+  }
+  ballLive(g, rh[0], rh[1], 3.3, 3.3, skin, skinD, null, 1.5);
+  ballLive(g, lh[0], lh[1], 3.3, 3.3, skin, skinD, null, 1.5);
+}
+
+function meleePose(g, id, swing, body, skin, skinD, flash) {
+  // rest: held across the front; a swing sweeps it from the left to the right
+  const a = swing > 0 ? -1.35 + (1 - swing) * 2.5 : -0.4;
+  const hx = 9, hy = 6, ca = Math.cos(a), sa = Math.sin(a);
+  const lhx = hx - ca * 4.5, lhy = hy - sa * 4.5;
+  limb(g, 1, 8.5, hx, hy, 4.6, body, 1.6);
+  limb(g, 1, -8.5, lhx, lhy, 4.6, body, 1.6);
+  g.translate(hx, hy); g.rotate(a); // undone below (no save(): it is slow)
+  g.strokeStyle = INK; g.lineWidth = 1.5;
+  const handle = flash ? '#ffffff' : id === 'crowbar' ? '#8a929c' : '#b07a3e';
+  if (id === 'bat') {
+    g.fillStyle = flash ? '#ffffff' : '#c89a5a';
+    g.beginPath(); g.moveTo(-6, -1.6); g.lineTo(20, -3.2); g.quadraticCurveTo(23, 0, 20, 3.2); g.lineTo(-6, 1.6); g.closePath(); g.fill(); g.stroke();
+  } else if (id === 'crowbar') {
+    g.fillStyle = handle; g.beginPath(); g.roundRect(-6, -1.5, 25, 3, 1.4); g.fill(); g.stroke();
+    g.beginPath(); g.moveTo(19, -1.5); g.quadraticCurveTo(24, -2, 23, -6); g.lineTo(21, -6); g.quadraticCurveTo(21.5, -3, 19, 1.5); g.closePath(); g.fill(); g.stroke();
+    g.fillStyle = flash ? '#ffffff' : '#d9603a'; g.fillRect(-6, -1.5, 6, 3);
+  } else { // axe / pickaxe
+    g.fillStyle = handle; g.beginPath(); g.roundRect(-6, -1.6, 26, 3.2, 1.4); g.fill(); g.stroke();
+    g.fillStyle = flash ? '#ffffff' : '#c9d2dc';
+    g.beginPath();
+    if (id === 'axe') { g.moveTo(14, -1.5); g.quadraticCurveTo(22, -9, 25, -2.5); g.lineTo(25, 2.5); g.quadraticCurveTo(22, 9, 14, 1.5); }
+    else { g.moveTo(19, -1); g.quadraticCurveTo(14, -11, 6, -12); g.quadraticCurveTo(17, -10, 23, 0); g.quadraticCurveTo(17, 10, 6, 12); g.quadraticCurveTo(14, 11, 19, 1); }
+    g.closePath(); g.fill(); g.stroke();
+  }
+  g.rotate(-a); g.translate(-hx, -hy);
+  ballLive(g, hx, hy, 3.3, 3.3, skin, skinD, null, 1.5);
+  ballLive(g, lhx, lhy, 3.3, 3.3, skin, skinD, null, 1.5);
+}
+
+// Where the hair ellipse (or the beanie circle) crosses the head outline, so hair can be drawn as one
+// closed path inside the head: no clip() needed. Angles are found once by bisection.
+const HAIR = { cx: -3.2, rx: 6.6, ry: 8.4 }, BEANIE = { cx: -2.8, r: 8.7 };
+function crossing(inside) { // head angle in (0, π) where `inside(x, y)` turns true, walking from 0 towards π
+  let lo = 0, hi = Math.PI;
+  for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (inside(HEAD * Math.cos(m), HEAD * Math.sin(m))) hi = m; else lo = m; }
+  return hi;
+}
+const HAIR_T = crossing((x, y) => ((x - HAIR.cx) / HAIR.rx) ** 2 + (y / HAIR.ry) ** 2 <= 1);
+const HAIR_P = Math.atan2(HEAD * Math.sin(HAIR_T) / HAIR.ry, (HEAD * Math.cos(HAIR_T) - HAIR.cx) / HAIR.rx);
+const BEANIE_T = crossing((x, y) => (x - BEANIE.cx) ** 2 + y * y <= BEANIE.r * BEANIE.r);
+const BEANIE_P = Math.atan2(HEAD * Math.sin(BEANIE_T), HEAD * Math.cos(BEANIE_T) - BEANIE.cx);
+
+function hairdo(g, p, hx, pal) {
+  const style = p.style ?? 0;
+  if (style === 3) { // beanie with a pompom
+    g.fillStyle = pal.hat;
+    g.beginPath(); g.arc(hx, 0, HEAD, BEANIE_T, TAU - BEANIE_T); g.arc(hx + BEANIE.cx, 0, BEANIE.r, -BEANIE_P, BEANIE_P); g.closePath(); g.fill();
+    const e = BEANIE_P - 0.02; // the band, kept just inside the head
+    g.fillStyle = pal.hatBand; g.beginPath(); g.arc(hx + BEANIE.cx, 0, BEANIE.r, -e, e); g.arc(hx + BEANIE.cx, 0, 6.8, e, -e, true); g.closePath(); g.fill();
+    g.beginPath(); g.arc(hx, 0, HEAD, 0, TAU); g.lineWidth = 2; g.strokeStyle = INK; g.stroke();
+    ballLive(g, hx - 3.8, 0, 2.5, 2.5, '#ffffff', '#d8dde4', null, 1.4);
+    return;
+  }
+  g.fillStyle = p.hair;
+  g.beginPath(); g.arc(hx, 0, HEAD, HAIR_T, TAU - HAIR_T); g.ellipse(hx + HAIR.cx, 0, HAIR.rx, HAIR.ry, 0, -HAIR_P, HAIR_P); g.closePath(); g.fill();
+  g.fillStyle = pal.hairL; g.beginPath(); g.ellipse(hx - 2, -2.8, 2.4, 1.5, -0.4, 0, TAU); g.fill();
+  if (style === 1) { // spikes poking out at the back
+    g.fillStyle = p.hair; g.strokeStyle = INK; g.lineWidth = 1.5;
+    g.beginPath();
+    for (let i = 0; i <= 6; i++) { const a = Math.PI * 0.62 + (i / 6) * Math.PI * 0.76, d = i % 2 ? 6.8 : 9.2; g.lineTo(hx + Math.cos(a) * d, Math.sin(a) * d); }
+    g.closePath(); g.fill(); g.stroke();
+  }
+  g.beginPath(); g.arc(hx, 0, HEAD, 0, TAU); g.lineWidth = 2; g.strokeStyle = INK; g.stroke();
+}

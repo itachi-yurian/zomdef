@@ -25,10 +25,13 @@ export class Camera {
     this._updateScale();
   }
 
-  // The UI scales independently of the world: base scale keeps ~720 world units of the
-  // short screen side visible on any device, then the player's zoom multiplies it.
+  // The UI scales independently of the world: the base scale shows ~720 world units across the
+  // short side of a big screen and ~600 on a phone (so characters stay big enough to read), then
+  // the player's zoom multiplies it.
   _updateScale() {
-    const base = Math.max(0.45, Math.min(this.viewW, this.viewH) / 720);
+    const short = Math.min(this.viewW, this.viewH);
+    const ref = Math.max(600, Math.min(720, 600 + (short - 400) * 0.6));
+    const base = Math.max(0.45, short / ref);
     this.scale = base * this.zoom;
   }
 

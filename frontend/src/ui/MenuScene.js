@@ -44,7 +44,7 @@ export class MenuScene {
     const add = (type, tx, ty, lv = 1) => {
       const b = { id: `m${id++}`, type, tx, ty, rot: 0, lv, hp: 100, mx: 100, team: 0, owner: null, open: false };
       if (this.world.canPlaceQuick?.(b) === false) return;
-      this.world.addBuilding(b);
+      this.world.addBuilding(b).born = -2; // no pop-in on the menu
     };
     add('core', c - 1, c - 1);
     for (let i = -3; i <= 2; i++) { add('stone_wall', c + i, c - 4, 2); add('stone_wall', c + i, c + 3, 2); }
@@ -60,7 +60,7 @@ export class MenuScene {
     const a = Math.random() * Math.PI * 2, r = 420 + Math.random() * 120;
     const type = i % 5 === 4 ? 'brute' : i % 3 === 2 ? 'runner' : 'walker';
     const t = ZOMBIE_BY_ID.indexOf(type);
-    return { id: i, x: this.center.x + Math.cos(a) * r, y: this.center.y + Math.sin(a) * r, speed: type === 'runner' ? 34 : type === 'brute' ? 14 : 20, row: [i, t, 0, 0, 100, 0, 0, 0] };
+    return { id: i, aim: a + Math.PI, x: this.center.x + Math.cos(a) * r, y: this.center.y + Math.sin(a) * r, speed: type === 'runner' ? 34 : type === 'brute' ? 14 : 20, row: [i, t, 0, 0, 100, 0, 0, 0] };
   }
 
   get animated() {
@@ -105,6 +105,7 @@ export class MenuScene {
       const dx = this.center.x - z.x, dy = this.center.y - z.y, d = Math.hypot(dx, dy);
       if (d < 150) { Object.assign(z, this._spawnZombie(z.id)); continue; }
       z.x += (dx / d) * z.speed * dt; z.y += (dy / d) * z.speed * dt;
+      z.aim = Math.atan2(dy, dx);
     }
     // slow drift around the base
     this.camera.x = this.center.x + Math.cos(this.t * 0.05) * 60;

@@ -14,12 +14,14 @@ import { BuildMenu, InspectPanel } from '../ui/BuildingMenu.js';
 import { InventoryUI } from '../ui/InventoryUI.js';
 import { showResults } from '../ui/ResultsScreen.js';
 import { toast } from '../ui/dom.js';
-import { graphicsLevel } from '../ui/Settings.js';
-import { RES_ICON } from '../ui/format.js';
+import { graphicsLevel, lowerAutoQuality } from '../ui/Settings.js';
+import { muzzleDistance } from './art/characters.js';
 
 let sharedAssets = null;
 const WEAPON_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8'];
 const RES_COLOR = { wood: '#e8b36a', stone: '#dfe6ee', iron: '#ffb067', gold: '#ffd34d' };
+const CHIP_COLOR = { wood: '#c9965a', stone: '#a9adb5', iron: '#9aa4b4', gold: '#ffd34d' }; // chips flying off when gathering
+const TURRET_MUZZLE = { basic_turret: 31, machine_gun_turret: 32, sniper_turret: 42, flame_turret: 26 };
 
 /**
  * One match on the client: render loop, input sampling at the server tick rate, client-side
@@ -52,6 +54,7 @@ export class Game {
     this.renderer = new Renderer(this.canvas, sharedAssets, this.map);
     this.camera = new Camera();
     this.effects = new Effects();
+    this.effects.icons = sharedAssets.icons;
     this.audio = new AudioManager(settings);
 
     this.actions = {
@@ -113,6 +116,10 @@ export class Game {
     this._lastErr = 0;
     this._coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
     if (this._coarse) this.input.setTouchMode(true); else this.input.refreshStick();
+    this.night = 0; // 0 day … 1 night: night falls while a wave attacks (cosmetic only)
+    this.hurtFlash = 0; // red screen edge when the local player is hit
+    this.shake = 0; // screen shake strength, 0..1
+    this._calm = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     this.scene = { world: this.cw, players: this.drawPlayers, zombies: this.zombies, projectiles: this.projectiles, effects: this.effects, preview: null, selected: null, localId: this.me, time: 0, showGrid: false };
 
     this.offs = [
@@ -268,37 +275,127 @@ export class Game {
     return Math.abs(x - this.camera.x) < r && Math.abs(y - this.camera.y) < r;
   }
 
+  /**
+   * Turrets send no fx of their own: a new projectile that starts just in front of a turret's
+   * barrel was fired by it, so the turret gets its recoil, aim and muzzle flash.
+   */
+  _turretShot(pr) {
+    const c = Math.cos(pr.aim), s = Math.sin(pr.aim);
+    let best = null, bestAlong = 1e9;
+    for (const b of this.cw.buildings.values()) {
+      if (!BUILDINGS[b.type].turret) continue;
+      const dx = pr.x - b.x, dy = pr.y - b.y, along = dx * c + dy * s;
+      if (along < 8 || along > 120 || along >= bestAlong || Math.abs(dy * c - dx * s) > 9) continue;
+      best = b; bestAlong = along;
+    }
+    if (!best) return;
+    for (const p of this.drawPlayers) { // a player's bullet that merely lines up with a turret
+      const dx = pr.x - p.x, dy = pr.y - p.y, along = dx * c + dy * s;
+      if (along > 0 && along < bestAlong && Math.abs(dy * c - dx * s) < 10) return;
+    }
+    best.fired = this.time; best.aim = best.aimT = pr.aim;
+    if (pr.row[1] === 0 && this._near(best.x, best.y)) {
+      this.effects.add('flash', best.x, best.y - 1, 0.08, { a: pr.aim, d: TURRET_MUZZLE[best.type] ?? 30, big: best.type === 'sniper_turret' });
+    }
+  }
+
+  /** Shake the screen, more when (x, y) is close to the camera. Off with reduced motion or in Settings. */
+  _shakeAt(x, y, amount) {
+    if (this._calm || this.settings.shake === false) return;
+    const k = amount * Math.max(0, 1 - Math.hypot(x - this.camera.x, y - this.camera.y) / 650);
+    if (k > this.shake) this.shake = Math.min(1, k);
+  }
+
+  /** The player an fx event at (x, y) came from (fx events carry a position, not always an id). */
+  _playerAt(x, y) {
+    let best = null, bd = 30 * 30;
+    for (const p of this.drawPlayers) { const dx = p.x - x, dy = p.y - y, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = p; } }
+    return best;
+  }
+
   onFx(e) {
     const fx = this.effects, a = this.audio, near = this._near(e.x, e.y);
     switch (e.f) {
-      case 'shot': if (near) { fx.add('flash', e.x, e.y, 0.1, { a: e.a }); a.play('shot'); } break;
-      case 'swing': if (near) { fx.add('swing', e.x, e.y, 0.22, { a: e.a, hit: e.hit }); a.play('swing'); } break;
-      case 'hit': if (near) { fx.add('num', e.x, e.y - 8, 0.6, { text: String(e.d), color: '#fff', size: 12 }); a.play('hit'); } break;
-      case 'hurt':
-        fx.add('num', e.x, e.y - 12, 0.8, { text: `-${e.d}`, color: '#ff6b6b', size: e.p === this.me ? 17 : 13 });
-        if (e.p === this.me) { a.play('hurt'); if (this.settings.vibrate !== false) navigator.vibrate?.(35); }
-        break;
-      case 'zdie':
+      case 'shot':
         if (near) {
-          fx.add('disc', e.x, e.y, 0.4, { color: '#7a2f3a', r: 22 });
-          if (e.g) fx.add('num', e.x, e.y - 6, 0.9, { text: `+${e.g}🪙`, color: '#ffd34d', size: 13 });
+          const md = muzzleDistance(e.w);
+          fx.add('flash', e.x, e.y, 0.09, { a: e.a, d: md, big: e.w === 'shotgun' || e.w === 'sniper_rifle' });
+          this._playerAt(e.x, e.y)?.attacked(false);
+          a.play('shot');
+        }
+        break;
+      case 'swing':
+        if (near) { fx.add('swing', e.x, e.y, 0.22, { a: e.a, hit: e.hit }); this._playerAt(e.x, e.y)?.attacked(true); a.play('swing'); }
+        break;
+      case 'hit':
+        if (near) {
+          fx.add('num', e.x, e.y - 8, 0.6, { text: String(e.d), color: '#fff', size: 12 });
+          const z = this.zombies.get(e.z);
+          if (z) fx.add('spark', e.x, e.y, 0.25, { seed: e.d, color: this.renderer.goo(z.row[1], z.row), n: 4, size: 0.9 });
+          a.play('hit');
+        }
+        break;
+      case 'hurt': {
+        fx.add('num', e.x, e.y - 12, 0.8, { text: `-${e.d}`, color: '#ff6b6b', size: e.p === this.me ? 17 : 13 });
+        const victim = this.entities.get(e.p);
+        if (victim) victim.hurt = 0.2;
+        if (e.p === this.me) {
+          this.hurtFlash = Math.min(0.8, this.hurtFlash + 0.45);
+          this._shakeAt(e.x, e.y, 0.3);
+          a.play('hurt');
+          if (this.settings.vibrate !== false) navigator.vibrate?.(35);
+        }
+        break;
+      }
+      case 'zdie': {
+        const z = this.zombies.get(e.z);
+        if (z) z.dead = true; // it is drawn 100 ms in the past: hide it now, the corpse takes over
+        if (near) {
+          this.renderer.addRemains(e.x, e.y, e.t, z);
+          fx.add('spark', z?.x ?? e.x, z?.y ?? e.y, 0.45, { seed: e.z, color: this.renderer.goo(e.t, z?.row), size: e.t === 4 ? 2.2 : 1.4, n: 7 });
+          if (e.g) fx.add('num', e.x, e.y - 6, 0.9, { text: `+${e.g}`, color: '#ffd34d', size: 13, icon: 'gold' });
+          if (e.t === 4) { fx.add('dust', e.x, e.y, 1, { r: 70, color: '#9a8a74', seed: e.z }); this._shakeAt(e.x, e.y, 0.9); }
           a.play('zdie');
         }
         break;
-      case 'boom': fx.add('disc', e.x, e.y, 0.5, { color: '#ff8a3d', r: e.r }); fx.add('ring', e.x, e.y, 0.5, { color: '#ffd34d', r: e.r }); if (near) a.play('boom'); break;
-      case 'slam': fx.add('ring', e.x, e.y, 0.5, { color: '#ff5a5f', r: e.r }); fx.add('disc', e.x, e.y, 0.4, { color: '#8d6a4a', r: e.r * 0.8 }); if (near) a.play('slam'); break;
+      }
+      case 'boom': // an exploder blew up
+        fx.add('boom', e.x, e.y, 0.7, { r: e.r });
+        if (near) {
+          fx.add('debris', e.x, e.y, 0.7, { color: '#5a4a3e', n: 7, size: 3, r: e.r * 0.9, seed: e.x });
+          this.renderer.addScorch(e.x, e.y, e.r * 0.75);
+          this.renderer.addFlashLight(e.x, e.y, e.r * 2.6, '#ff9a3d', 0.5);
+          this._shakeAt(e.x, e.y, 0.7);
+          a.play('boom');
+        }
+        break;
+      case 'slam': // boss ground slam
+        fx.add('ring', e.x, e.y, 0.5, { color: '#ff5a5f', r: e.r });
+        fx.add('dust', e.x, e.y, 0.8, { r: e.r, color: '#b89c74', seed: e.y });
+        fx.add('debris', e.x, e.y, 0.7, { color: '#7a5f45', n: 8, size: 3.2, r: e.r * 0.85, seed: e.x });
+        if (near) { this.renderer.addScorch(e.x, e.y, e.r * 0.5); this._shakeAt(e.x, e.y, 0.8); a.play('slam'); }
+        break;
       case 'windup': fx.add('ring', e.x, e.y, 0.9, { color: '#ff3b3b', r: e.r }); break;
       case 'fuse': fx.add('ring', e.x, e.y, 0.9, { color: '#ffb067', r: 40 }); break;
       case 'summon': fx.add('ring', e.x, e.y, 0.7, { color: '#b27bff', r: 90 }); break;
       case 'spark': fx.add('spark', e.x, e.y, 0.3, { seed: e.x, color: '#fff3a8' }); break;
       case 'spike': case 'zap': fx.add('spark', e.x, e.y, 0.3, { seed: e.y, color: e.f === 'zap' ? '#7be8ff' : '#ffd0a0' }); break;
-      case 'gather': fx.add('num', e.x, e.y - 12, 0.9, { text: `+${e.n}${RES_ICON[e.res] ?? ''}`, color: RES_COLOR[e.res] ?? '#fff', size: 14 }); if (near) a.play('gather'); break;
+      case 'gather':
+        fx.add('num', e.x, e.y - 12, 0.9, { text: `+${e.n}`, color: RES_COLOR[e.res] ?? '#fff', size: 14, icon: e.res });
+        if (near) { fx.add('debris', e.x, e.y, 0.45, { color: CHIP_COLOR[e.res] ?? '#c9965a', n: 4, size: 2.2, r: 20, seed: this.time * 7 }); a.play('gather'); }
+        break;
       case 'loot': fx.add('ring', e.x, e.y, 0.6, { color: e.rare ? '#b27bff' : '#ffd34d', r: 36 }); fx.add('spark', e.x, e.y, 0.5, { seed: 1, color: '#ffd34d' }); if (near) a.play('pickup'); break;
       case 'build': fx.add('ring', e.x, e.y, 0.4, { color: '#ffffff', r: 34 }); if (near) a.play('build'); break;
       case 'upgrade': fx.add('ring', e.x, e.y, 0.6, { color: '#7bd957', r: 44 }); fx.add('num', e.x, e.y - 14, 0.9, { text: '▲ UPGRADED', color: '#7bd957', size: 13 }); if (near) a.play('upgrade'); break;
       case 'repair': fx.add('spark', e.x, e.y, 0.5, { seed: 2, color: '#7bd957' }); break;
-      case 'bdie': fx.add('disc', e.x, e.y, 0.5, { color: '#8a8f98', r: 28 + (e.w ?? 1) * 8 }); if (near) a.play('boom'); break;
-      case 'gold': fx.add('num', e.x, e.y - 14, 1, { text: `+${e.n}🪙`, color: '#ffd34d', size: 14 }); break;
+      case 'bdie': { // a building was destroyed: it collapses in dust and splinters
+        const r = 26 + (e.w ?? 1) * 10;
+        fx.add('dust', e.x, e.y, 0.9, { r: r * 1.15, color: '#aaa299', seed: e.x });
+        fx.add('debris', e.x, e.y, 0.8, { color: '#9a7350', n: 9, size: 3.6, r, seed: e.y });
+        if (near) { this.renderer.addScorch(e.x, e.y, r * 0.7); this._shakeAt(e.x, e.y, 0.45); a.play('boom'); }
+        break;
+      }
+      case 'gold': fx.add('num', e.x, e.y - 14, 1, { text: `+${e.n}`, color: '#ffd34d', size: 14, icon: 'gold' }); break;
       case 'level':
         fx.add('ring', e.x, e.y, 0.9, { color: '#ffd34d', r: 60 });
         if (e.p === this.me) { fx.add('num', e.x, e.y - 20, 1.4, { text: `LEVEL ${e.l}!`, color: '#ffd34d', size: 20 }); a.play('level'); }
@@ -512,6 +609,7 @@ export class Game {
     this.interp.sample(now, this.sampled);
     this.interp.sampleChannel(now, 'z', this.zombies, 2, 3, 6);
     this.interp.sampleChannel(now, 'pr', this.projectiles, 2, 3, 4);
+    for (const pr of this.projectiles.values()) if (!pr.seen) { pr.seen = true; if (pr.row[1] !== 2) this._turretShot(pr); }
     this._updateEntities(dt);
     this.effects.update(dt);
     for (const b of this.cw.buildings.values()) if (b.hit > 0) b.hit -= dt;
@@ -530,18 +628,48 @@ export class Game {
     this.inventory.update(this.you, this.nearCrafting());
     this._syncBuildUi();
 
+    // mood: night falls while a wave attacks, a red edge when hurt or nearly dead
+    this.night += ((this.wave?.ph === 1 ? 1 : 0) - this.night) * (1 - Math.exp(-dt * 0.7));
+    if (this.hurtFlash > 0) this.hurtFlash = Math.max(0, this.hurtFlash - dt * 2.4);
     const sc = this.scene;
     sc.time = this.time;
     sc.preview = this.build;
     sc.selected = this.selected;
     sc.showGrid = !!this.build;
+    sc.night = this.night;
+    sc.hurt = this.hurtFlash;
+    sc.lowHp = !!this.you && this.you.st === 0 && this.you.hp / (this.you.maxHp || 100) < 0.3;
     this.renderer.showNames = this.settings.showNames;
+    // screen shake: nudge the camera for this frame only
+    let shx = 0, shy = 0;
+    if (this.shake > 0) {
+      this.shake = Math.max(0, this.shake - dt * 2);
+      const m = this.shake * this.shake * 10;
+      shx = Math.sin(this.time * 53.1) * m; shy = Math.cos(this.time * 41.7) * m;
+    }
+    this.camera.x += shx; this.camera.y += shy;
     this.renderer.render(this.camera, sc);
+    this.camera.x -= shx; this.camera.y -= shy;
 
     this._frames++;
     this._fpsT += dt;
-    if (this._fpsT >= 0.5) { this.fps = Math.round(this._frames / this._fpsT); this._frames = 0; this._fpsT = 0; }
+    if (this._fpsT >= 0.5) { this.fps = Math.round(this._frames / this._fpsT); this._frames = 0; this._fpsT = 0; this._watchFps(); }
     this.hud.update(this, dt);
+  }
+
+  /**
+   * Auto graphics: if the game keeps running slowly (3 s under 42 fps), step down one quality level.
+   * A steady ~30 fps is left alone: that is iOS Low Power Mode capping the frame rate, not the load.
+   */
+  _watchFps() {
+    if (this.settings.quality !== 'auto' || this.renderer.quality === 'low' || this.time < 8 || document.hidden) { this._slow = 0; return; }
+    const capped = this.fps >= 27 && this.fps <= 33;
+    this._slow = this.fps < 42 && !capped ? (this._slow ?? 0) + 1 : 0;
+    if (this._slow >= 6 && lowerAutoQuality(this.settings)) {
+      this._slow = 0;
+      this.applyGraphics();
+      toast(`Graphics lowered to ${this.renderer.quality} for smoother play`, 'info', 3500);
+    }
   }
 
   _syncBuildUi() {

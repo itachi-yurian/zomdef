@@ -8,7 +8,7 @@ export const DEFAULTS = {
   sound: true, volume: 0.8,
   quality: 'auto', showNames: true, showMinimap: true, showFps: false,
   aimAssist: true, stickMode: 'fixed', vibrate: true,
-  particles: true, shadows: true, stickSens: 1,
+  particles: true, shadows: true, shake: true, stickSens: 1,
 };
 export const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'dev'; // eslint-disable-line no-undef
 
@@ -18,14 +18,34 @@ export function loadSettings() {
   return s;
 }
 
-/** Effective graphics level. "auto" picks Low on small/low-memory touch devices, else High. */
+const LEVELS = ['low', 'medium', 'high'];
+const CAP_KEY = 'zd.autoCap';
+
+/**
+ * Effective graphics level. "Auto" picks High on desktops and Medium on phones and tablets, or Low
+ * on a weak Android phone. Safari reports 4 cores on every iPhone and iPad (to resist fingerprinting),
+ * so the core count says nothing there. If the game then runs slowly, `lowerAutoQuality` steps Auto
+ * down for the rest of the session.
+ */
 export function graphicsLevel(settings) {
   if (settings.quality && settings.quality !== 'auto') return settings.quality;
-  const coarse = window.matchMedia?.('(pointer: coarse)').matches;
-  const mem = navigator.deviceMemory ?? 4, cores = navigator.hardwareConcurrency ?? 4;
-  if (coarse && (mem <= 2 || cores <= 4)) return 'low';
-  if (coarse) return 'medium';
-  return 'high';
+  let q = 'high';
+  if (window.matchMedia?.('(pointer: coarse)').matches) {
+    const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const mem = navigator.deviceMemory ?? 4, cores = navigator.hardwareConcurrency ?? 4;
+    q = !ios && (mem <= 2 || cores <= 4) ? 'low' : 'medium';
+  }
+  let cap = null;
+  try { cap = sessionStorage.getItem(CAP_KEY); } catch { /* storage blocked */ }
+  return cap && LEVELS.indexOf(cap) < LEVELS.indexOf(q) ? cap : q;
+}
+
+/** Auto quality ran slowly: use one level lower until the app is closed. Returns false if already Low. */
+export function lowerAutoQuality(settings) {
+  const q = graphicsLevel(settings), i = LEVELS.indexOf(q);
+  if (i <= 0) return false;
+  try { sessionStorage.setItem(CAP_KEY, LEVELS[i - 1]); } catch { return false; }
+  return true;
 }
 
 function save(settings) {
@@ -90,6 +110,7 @@ export function openSettings(settings, { tab = 'audio' } = {}) {
         el('p', { class: 'muted', style: 'font-size:12px', text: 'Low: lower resolution, no particles or shadows — gameplay is identical.' }),
         toggle('particles', 'Effects', 'Sparks, muzzle flashes and hit bursts'),
         toggle('shadows', 'Shadows', 'Ground shadows under players and zombies'),
+        toggle('shake', 'Screen shake', 'Explosions and boss slams shake the view'),
         toggle('showNames', 'Player names', 'Names above characters'),
         toggle('showMinimap', 'Minimap', 'Show the minimap in matches'),
         toggle('showFps', 'FPS counter', 'Frames per second next to the ping'))];

@@ -92,4 +92,32 @@ describe('Interpolation channels (zombies / projectiles)', () => {
     const pr = ip.sampleChannel(localNow + 200, 'pr', new Map(), 2, 3, 4);
     expect(pr.get(7).x).toBeCloseTo(10, 0);
   });
+
+  it('walls join their neighbours; a gate joins only at its two ends', () => {
+    const cw = new ClientWorld(map);
+    let id = 100;
+    const add = (type, tx, ty, rot = 0) => cw.addBuilding({ id: id++, type, team: 'coop', owner: 'x', tx, ty, rot, lv: 1, hp: 100, mx: 100, open: false });
+    const N = 1, E = 2, S = 4, W = 8;
+    // a row: wall, horizontal gate (2 wide), wall — and a wall north of the first one
+    const a = add('stone_wall', 10, 10), gate = add('wood_gate', 11, 10), b = add('stone_wall', 13, 10), top = add('wood_wall', 10, 9);
+    expect(cw.joinMask(a)).toBe(N | E); // different wall materials still join
+    expect(cw.joinMask(gate)).toBe(E | W);
+    expect(cw.joinMask(b)).toBe(W);
+    expect(cw.joinMask(top)).toBe(S);
+    // a wall against the long side of the gate does not join it
+    const side = add('stone_wall', 11, 11);
+    expect(cw.joinMask(side)).toBe(0);
+    expect(cw.joinMask(gate)).toBe(E | W);
+    // removing a neighbour updates the cached masks
+    cw.removeBuilding(gate.id);
+    expect(cw.joinMask(a)).toBe(N);
+    expect(cw.joinMask(b)).toBe(0);
+    // a vertical gate joins walls above and below it only
+    const vg = add('wood_gate', 20, 20, 1), up = add('wood_wall', 20, 19), down = add('wood_wall', 20, 22), beside = add('wood_wall', 21, 20);
+    expect([vg.w, vg.h]).toEqual([1, 2]);
+    expect(cw.joinMask(vg)).toBe(N | S);
+    expect(cw.joinMask(up)).toBe(S);
+    expect(cw.joinMask(down)).toBe(N);
+    expect(cw.joinMask(beside)).toBe(0);
+  });
 });

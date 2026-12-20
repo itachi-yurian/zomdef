@@ -1,4 +1,5 @@
-const HAIR = ['#3b2a20', '#e0b04a', '#2a2a2a', '#a8472a', '#5a3d8a', '#1d4a6e'];
+const HAIR = ['#7a5232', '#e0b04a', '#3a3a46', '#c0582f', '#7a5ab0', '#2f7fb8'];
+const SKIN = ['#ffd7a8', '#e8b68a', '#c98f5f', '#ffe2c2', '#a8714a', '#f3c79c'];
 
 /** Client-side view model of a player (what the renderer draws). Reused every frame. */
 export class ClientPlayer {
@@ -7,6 +8,11 @@ export class ClientPlayer {
     this.name = info.name;
     this.color = info.color;
     this.hair = HAIR[index % HAIR.length];
+    this.skin = SKIN[(index * 5 + 2) % SKIN.length];
+    this.style = (index * 3 + 1) % 4; // hairdo: short, spiky, ponytail, beanie
+    this.hurt = 0; // seconds of hit blink left
+    this.kick = 0; // gun recoil 1 -> 0
+    this.swing = 0; // melee swing 1 -> 0
     this.x = 0;
     this.y = 0;
     this.aim = 0;
@@ -31,5 +37,11 @@ export class ClientPlayer {
     this.moving = this.placed && moved > 0.15;
     this.placed = true;
     if (this.moving) this.phase += dt * 14;
+    if (this.hurt > 0) this.hurt = Math.max(0, this.hurt - dt);
+    if (this.kick > 0) this.kick = Math.max(0, this.kick - dt * 9);
+    if (this.swing > 0) this.swing = Math.max(0, this.swing - dt / 0.22);
   }
+
+  /** Recoil or swing animation for an attack the server announced. */
+  attacked(melee) { if (melee) this.swing = 1; else this.kick = 1; }
 }
