@@ -338,10 +338,13 @@ describe('phone: rotation, settings, invites, reconnecting', () => {
       await page.keyboard.press('Escape');
       await page.waitForSelector('.dialog', { state: 'detached' });
     }
-    // Profile needs an account: guests get a clear notice instead of an empty profile
+    // Guests get their own profile (level, coins, best wave) and a way to sign in
     await page.click('#btn-stats');
-    await page.waitForSelector('.toast.bad');
-    expect(await page.evaluate(() => { const r = document.querySelector('.toast.bad').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; })).toBe(true);
+    await page.waitForSelector('#guest-profile');
+    await page.waitForTimeout(450);
+    expect(await fits(), 'guest profile').toBe(true);
+    await page.screenshot({ path: `${SHOTS}/phone-guest-profile.png` });
+    await page.keyboard.press('Escape');
     await ctx.close();
   });
 

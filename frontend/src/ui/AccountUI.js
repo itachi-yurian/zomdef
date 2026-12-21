@@ -1,7 +1,8 @@
 import { el, modal, toast, errorText } from './dom.js';
 import { accountsConfigured } from '../auth/AccountClient.js';
 import { icon } from './icons.js';
-import { isNameAllowed, xpForLevel, rankFor } from '@zd/shared';
+import { isNameAllowed, xpForLevel, levelForXp, rankFor } from '@zd/shared';
+import { progress } from './Customize.js';
 
 const pct = (a, b) => `${Math.max(0, Math.min(100, Math.round((a / b) * 100)))}%`;
 const err = (e) => ({ not_signed_in: 'Sign in to use this.', accounts_unavailable: 'Accounts are not enabled on this server.', user_not_found: 'No player with that name.', already_requested: 'Already requested.', cannot_friend_self: "That's you!", no_request: 'No pending request from that player.', not_unlocked: 'Not unlocked yet.' }[e] ?? `Something went wrong (${e}).`);
@@ -50,7 +51,21 @@ export function openAccount(app) {
   return m;
 }
 
+/** Guests: what this device has earned (level, coins, best wave), and a way to keep it on an account. */
+function guestProfile(app) {
+  const xp = progress.xp, level = levelForXp(xp), next = xpForLevel(level + 1), cur = xpForLevel(level);
+  const stat = (k, v) => el('div', { class: 'stat' }, el('b', { text: String(v) }), el('small', { text: k }));
+  const m = modal(`Guest — Level ${level}`, el('div', { class: 'profile', id: 'guest-profile' },
+    el('div', { class: 'bar xp big' }, el('i', { style: `width:${pct(xp - cur, next - cur)}` })),
+    el('p', { class: 'muted', text: `${xp} XP · ${next - xp} XP to level ${level + 1}` }),
+    el('div', { class: 'stats-grid' }, stat('Level', level), stat('XP', xp), stat('Coins', progress.coins), stat('Best wave', progress.best)),
+    el('p', { class: 'muted', text: 'Guest progress is saved on this device only. Sign in to keep it on an account, get full stats, ranked play, friends and clans.' }),
+    accountsConfigured ? el('button', { class: 'btn primary block', id: 'profile-signin', onClick: () => { m.close(); openAccount(app); } }, icon('user'), 'Sign in') : null));
+  return m;
+}
+
 export async function openProfile(app) {
+  if (!app.account?.signedIn) return guestProfile(app);
   const r = await app.accountRequest('account:profile');
   if (!r.ok) return toast(err(r.error), 'bad');
   const { profile: p } = r;
