@@ -13,6 +13,8 @@ export class MemoryRepo {
     this.keys = new Set();
     this.friends = []; // {a, b, status}  a requested b
     this.tokens = new Map(); // access token -> user id (test double for Supabase auth)
+    this.clans = new Map(); // id -> {id, name, tag, owner, members: [{id, role, at}]}
+    this._at = 0;
   }
 
   /** Test helper: registers a user and returns an access token. */
@@ -134,6 +136,53 @@ export class MemoryRepo {
     if (i < 0) return { ok: false, error: 'not_friends' };
     this.friends.splice(i, 1);
     return { ok: true };
+  }
+
+  // ---- clans (mirrors 0004_clans.sql) ----
+  _clanOf(userId) { return [...this.clans.values()].find((c) => c.members.some((m) => m.id === userId)) ?? null; }
+
+  async getClan(userId) {
+    const c = this._clanOf(userId);
+    if (!c) return { ok: true, clan: null };
+    return { ok: true, clan: { name: c.name, tag: c.tag, owner: c.owner === userId, members: c.members.map((m) => ({ id: m.id, username: this.users.get(m.id)?.username ?? '?', role: m.role })) } };
+  }
+
+  async createClan(userId, name, tag) {
+    tag = tag.toUpperCase();
+    if (this._clanOf(userId)) return { ok: false, error: 'already_in_clan' };
+    if ([...this.clans.values()].some((c) => c.tag === tag)) return { ok: false, error: 'tag_taken' };
+    if ([...this.clans.values()].some((c) => c.name.toLowerCase() === name.toLowerCase())) return { ok: false, error: 'name_taken' };
+    const id = randomUUID();
+    this.clans.set(id, { id, name, tag, owner: userId, members: [{ id: userId, role: 'owner', at: this._at++ }] });
+    return { ok: true };
+  }
+
+  async joinClan(userId, tag) {
+    if (this._clanOf(userId)) return { ok: false, error: 'already_in_clan' };
+    const c = [...this.clans.values()].find((x) => x.tag === tag.toUpperCase());
+    if (!c) return { ok: false, error: 'clan_not_found' };
+    if (c.members.length >= 20) return { ok: false, error: 'clan_full' };
+    c.members.push({ id: userId, role: 'member', at: this._at++ });
+    return { ok: true };
+  }
+
+  async leaveClan(userId) {
+    const c = this._clanOf(userId);
+    if (!c) return { ok: false, error: 'not_in_clan' };
+    const me = c.members.find((m) => m.id === userId);
+    c.members = c.members.filter((m) => m.id !== userId);
+    if (!c.members.length) this.clans.delete(c.id);
+    else if (me.role === 'owner') { c.members[0].role = 'owner'; c.owner = c.members[0].id; }
+    return { ok: true };
+  }
+
+  async clanLeaderboard(sort = 'highest_wave', limit = 20) {
+    const rows = [...this.clans.values()].map((c) => {
+      const st = c.members.map((m) => this.users.get(m.id)?.stats).filter(Boolean);
+      return { name: c.name, tag: c.tag, members: c.members.length, highest_wave: Math.max(0, ...st.map((x) => x.highest_wave)), kills: st.reduce((a, x) => a + x.kills, 0), wins: st.reduce((a, x) => a + x.wins, 0) };
+    });
+    const col = ['highest_wave', 'kills', 'wins', 'members'].includes(sort) ? sort : 'highest_wave';
+    return { ok: true, rows: rows.sort((a, b) => b[col] - a[col]).slice(0, limit) };
   }
 }
 export { XP_CAP };

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { levelForXp, unlocksAt, rankDelta, rankFor, STAGE_MODES } from '@zd/shared';
+import { levelForXp, unlocksAt, waveUnlocks, rankDelta, rankFor, STAGE_MODES, isNameAllowed } from '@zd/shared';
 import { SupabaseRepo } from './SupabaseRepo.js';
 
 /**
@@ -37,6 +37,7 @@ export class AccountService {
             if (s) s.rp = rp;
           } catch (e) { console.error('[accounts] could not apply rank for', p.accountId, e.message); }
         }
+        const stageBefore = s?.stage ?? 0;
         if (s && STAGE_MODES.has(results.mode)) s.stage = Math.max(s.stage ?? 0, results.cleared ?? 0);
         if (s && this.net) this.net.toSession(s, 'match:rewards', reward);
         if (s) {
@@ -45,6 +46,7 @@ export class AccountService {
           // keep the menu, Customize and look checks on the new global level right away
           const level = levelForXp(s.xp ?? 0), unlocked = [];
           for (let l = before + 1; l <= level; l++) unlocked.push(...unlocksAt(l));
+          unlocked.push(...waveUnlocks(stageBefore, s.stage ?? 0)); // milestone rewards
           this.net?.toSession(s, 'progress', { account: true, xp: s.xp, level, gained: p.xp, unlocked, rp: s.rp ?? 0, stage: s.stage ?? 0 });
         }
       } catch (e) {
@@ -70,7 +72,31 @@ export class AccountService {
     session.xp = Math.max(0, Number(p?.progression?.xp) || 0); // unlocks looks the same way as guest progress
     session.rp = Math.max(0, Number(p?.progression?.rank_points) || 0);
     session.stage = Math.max(session.stage ?? 0, Number(p?.stats?.highest_wave) || 0); // best wave cleared
+    await this.refreshClan(session);
   }
+
+  /** The clan tag shown next to the player's name in matches (none if clans aren't set up yet). */
+  async refreshClan(session) {
+    if (!session.accountId || !this.repo.getClan) return;
+    try { const r = await this.repo.getClan(session.accountId); session.clanTag = r?.ok && r.clan ? r.clan.tag : null; } catch { session.clanTag = null; }
+  }
+
+  // ---- clans ----
+  clan(session) {
+    return this._need(session, async (id) => {
+      const r = await this.repo.getClan(id);
+      if (!r.ok) return r;
+      const online = new Set([...this.sessions.byId.values()].filter((s) => s.connected && s.accountId).map((s) => s.accountId));
+      return { ok: true, clan: r.clan && { ...r.clan, members: r.clan.members.map(({ id: mid, ...m }) => ({ ...m, online: online.has(mid), me: mid === id })) } };
+    });
+  }
+  createClan(session, { name, tag }) {
+    if (!isNameAllowed(name) || !isNameAllowed(tag)) return { ok: false, error: 'name_not_allowed' };
+    return this._need(session, async (id) => { const r = await this.repo.createClan(id, name, tag); if (r.ok) await this.refreshClan(session); return r; });
+  }
+  joinClan(session, { tag }) { return this._need(session, async (id) => { const r = await this.repo.joinClan(id, tag); if (r.ok) await this.refreshClan(session); return r; }); }
+  leaveClan(session) { return this._need(session, async (id) => { const r = await this.repo.leaveClan(id); if (r.ok) session.clanTag = null; return r; }); }
+  async clanBoard({ sort }) { try { return { ...(await this.repo.clanLeaderboard(sort, 20)), sort }; } catch (e) { console.error('[accounts]', e.message); return { ok: false, error: 'server_error' }; } }
   async leaderboard({ sort }) { return { ok: true, sort, rows: await this.repo.leaderboard(sort, 20) }; }
 
   friends(session) {

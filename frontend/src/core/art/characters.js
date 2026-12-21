@@ -447,8 +447,36 @@ function boss(g, r, look, f) {
     }
     g.fillStyle = '#5a6270'; g.strokeStyle = INK; g.lineWidth = 2;
     g.beginPath(); g.roundRect(-r * 0.62, -r * 0.36, r * 0.3, r * 0.72, 4); g.fill(); g.stroke();
-  } else { // Spitter Queen: acid sacs
+  } else if (look === 2) { // Spitter Queen: acid sacs
     for (const [x, y, pr] of [[-0.5, -0.35, 0.17], [-0.58, 0.3, 0.15], [-0.25, 0.02, 0.13]]) glowDot(g, x * r, y * r, pr * r, '#b6ff4a', 'rgba(180,255,80,0.42)');
+  } else if (look === 3) { // Gravedigger: caked in dirt, a shovel strapped to its back
+    g.strokeStyle = INK; g.lineWidth = 2;
+    g.fillStyle = '#9b7a52'; g.beginPath(); g.roundRect(-r * 0.95, -r * 0.08, r * 0.95, r * 0.16, 3); g.fill(); g.stroke(); // handle
+    g.fillStyle = '#a9b2bc'; g.beginPath(); g.moveTo(-r * 0.95, -r * 0.3); g.lineTo(-r * 1.3, -r * 0.24); g.lineTo(-r * 1.42, 0); g.lineTo(-r * 1.3, r * 0.24); g.lineTo(-r * 0.95, r * 0.3); g.closePath(); g.fill(); g.stroke();
+    g.fillStyle = '#5a3f26';
+    for (const [x, y, pr] of [[-0.35, -0.55, 0.16], [-0.1, 0.6, 0.13], [-0.6, 0.42, 0.12], [0.05, -0.3, 0.09]]) { g.beginPath(); g.arc(x * r, y * r, pr * r, 0, TAU); g.fill(); }
+  } else if (look === 4) { // Inferno Titan: glowing lava cracks
+    g.lineCap = 'round';
+    for (const [w, c] of [[r * 0.2, 'rgba(255,120,30,0.45)'], [r * 0.08, '#ffd36a']]) {
+      g.strokeStyle = c; g.lineWidth = w;
+      g.beginPath(); g.moveTo(-r * 0.7, -r * 0.6); g.lineTo(-r * 0.35, -r * 0.2); g.lineTo(-r * 0.55, r * 0.15); g.lineTo(-r * 0.2, r * 0.6); g.stroke();
+      g.beginPath(); g.moveTo(-r * 0.1, -r * 0.75); g.lineTo(-r * 0.05, -r * 0.35); g.lineTo(r * 0.15, -r * 0.1); g.stroke();
+    }
+    glowDot(g, -r * 0.35, -r * 0.2, r * 0.12, '#ffe08a', 'rgba(255,150,40,0.5)');
+  } else if (look === 5) { // Bone Colossus: a cage of ribs over its back
+    g.strokeStyle = '#f4efe2'; g.lineCap = 'round';
+    for (let k = -2; k <= 2; k++) {
+      g.lineWidth = r * 0.13;
+      g.beginPath(); g.arc(-r * 0.15 + k * r * 0.16, 0, r * 0.72, Math.PI * 0.62, Math.PI * 1.38); g.stroke();
+    }
+    g.lineWidth = r * 0.16; g.beginPath(); g.moveTo(-r * 0.8, 0); g.lineTo(r * 0.1, 0); g.stroke(); // spine
+  } else if (look === 6) { // Storm Howler: crackling with lightning
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    for (const [w, c] of [[r * 0.18, 'rgba(120,200,255,0.45)'], [r * 0.07, '#e8f8ff']]) {
+      g.strokeStyle = c; g.lineWidth = w;
+      g.beginPath(); g.moveTo(-r * 0.75, -r * 0.5); g.lineTo(-r * 0.4, -r * 0.15); g.lineTo(-r * 0.6, 0); g.lineTo(-r * 0.2, r * 0.45); g.stroke();
+    }
+    for (const [x, y, pr] of [[-0.3, -0.6, 0.1], [-0.55, 0.45, 0.09], [0.0, 0.55, 0.08]]) glowDot(g, x * r, y * r, pr * r, '#bff3ff', 'rgba(120,200,255,0.5)');
   }
   const hx = r * 0.3, hr = r * 0.4;
   for (const side of [-1, 1]) { // curved horns
@@ -513,6 +541,8 @@ const WSKINS = {
   camo: { metal: '#4f6b3a', wood: '#6b5a3a', blade: '#8fa06a', dot: '#2f3f24' },
   neon: { metal: '#1fd8ff', wood: '#ff3fd2', blade: '#b6ff3a', dot: '#ffffff' },
   gold: { metal: '#f2c14e', wood: '#c9962c', blade: '#ffe08a', dot: '#fff4c2' },
+  bone: { metal: '#e8e0cc', wood: '#8a7a5e', blade: '#f6f1e4', dot: '#5a4a3a' },
+  inferno: { metal: '#3a2420', wood: '#c2410c', blade: '#ff8a2a', dot: '#ffd36a' },
 };
 /** Distance from a player's centre to the muzzle of a gun (for muzzle flashes). */
 export const muzzleDistance = (id) => { const w = WEAPON_GEOM[id]; return w ? w.x0 + w.len + 1 : 20; };
@@ -565,7 +595,7 @@ export function drawPlayer(g, p, weaponId, flash, downed, time) {
   ballLive(g, hx, 0, HEAD, HEAD, skin, skinD, flash ? null : lighter(p.skin, 0.25));
   if (!flash && !FULL_HATS.has(p.hat)) hairdo(g, p, hx, pal);
   if (!flash && p.hat && p.hat !== 'none') drawHat(g, p.hat, hx, pal);
-  if (!flash && p.hat && p.hat !== 'none') return; // headgear covers the face from above: no eyes
+  if (!flash && p.hat && p.hat !== 'none' && p.hat !== 'halo') return; // headgear covers the face from above: no eyes (a halo floats over it)
   if (downed) { // dizzy X eyes
     g.strokeStyle = INK; g.lineWidth = 1.4;
     g.beginPath();
@@ -678,7 +708,7 @@ function meleePose(g, id, swing, body, skin, skinD, flash, ws) {
 }
 
 // ---- hats (unlockable looks), drawn over the head in player space (+x = facing) ------------------
-const FULL_HATS = new Set(['cap', 'helmet', 'cowboy', 'viking']); // these cover the hair completely
+const FULL_HATS = new Set(['cap', 'helmet', 'cowboy', 'viking', 'miner']); // these cover the hair completely
 function drawHat(g, hat, hx, pal) {
   g.strokeStyle = INK; g.lineJoin = 'round';
   switch (hat) {
@@ -730,6 +760,28 @@ function drawHat(g, hat, hx, pal) {
       g.closePath(); g.fill(); g.stroke();
       g.beginPath(); g.arc(hx - 1, 0, 3.6, 0, TAU); g.fillStyle = '#e6a91f'; g.fill(); g.stroke();
       g.fillStyle = '#ff5a8a'; g.beginPath(); g.arc(hx - 1, 0, 1.6, 0, TAU); g.fill(); // jewel
+      return;
+    }
+    case 'miner': { // yellow hard hat with a lamp facing forward
+      ballLive(g, hx - 0.6, 0, 8.8, 8.8, '#f2c14e', '#b8891f', '#ffe08a', 2);
+      g.strokeStyle = '#b8891f'; g.lineWidth = 1.4; g.beginPath(); g.moveTo(hx - 8, 0); g.lineTo(hx + 6, 0); g.stroke(); // ridge
+      g.fillStyle = 'rgba(255,240,170,0.35)'; g.beginPath(); g.moveTo(hx + 8, -2.4); g.lineTo(hx + 22, -6); g.lineTo(hx + 22, 6); g.lineTo(hx + 8, 2.4); g.closePath(); g.fill(); // beam
+      g.strokeStyle = INK; g.lineWidth = 1.4; g.fillStyle = '#fff6c9';
+      g.beginPath(); g.arc(hx + 7, 0, 2.6, 0, TAU); g.fill(); g.stroke();
+      return;
+    }
+    case 'horns': { // the boss's curved horns
+      for (const side of [-1, 1]) {
+        g.beginPath(); g.moveTo(hx - 1, side * 4.4); g.quadraticCurveTo(hx - 6, side * 12.5, hx - 13, side * 10.5); g.quadraticCurveTo(hx - 6, side * 9, hx - 3.6, side * 2.4); g.closePath();
+        g.fillStyle = '#efe8d2'; g.fill(); g.lineWidth = 1.6; g.stroke();
+        g.strokeStyle = '#b8ad92'; g.lineWidth = 1; g.beginPath(); g.moveTo(hx - 6, side * 8.4); g.lineTo(hx - 5, side * 6.2); g.stroke(); g.strokeStyle = INK;
+      }
+      return;
+    }
+    case 'halo': { // a glowing golden ring hovering over the head
+      g.strokeStyle = 'rgba(255,220,90,0.45)'; g.lineWidth = 5; g.beginPath(); g.ellipse(hx - 1, 0, 9.4, 9.4, 0, 0, TAU); g.stroke();
+      g.strokeStyle = '#ffd34d'; g.lineWidth = 2.2; g.stroke();
+      g.strokeStyle = '#fff4c2'; g.lineWidth = 0.9; g.stroke();
       return;
     }
     default:

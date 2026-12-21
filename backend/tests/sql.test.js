@@ -37,7 +37,7 @@ beforeAll(async () => {
     alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
   `);
   await db.exec(readFileSync(new URL('../../supabase/migrations/0001_init.sql', import.meta.url), 'utf8'));
-  for (const f of ['0002_level_curve.sql', '0003_ranked.sql']) await db.exec(readFileSync(new URL(`../../supabase/migrations/${f}`, import.meta.url), 'utf8'));
+  for (const f of ['0002_level_curve.sql', '0003_ranked.sql', '0004_clans.sql']) await db.exec(readFileSync(new URL(`../../supabase/migrations/${f}`, import.meta.url), 'utf8'));
   await db.exec(`
     insert into auth.users (id, raw_user_meta_data) values
       ('${U1}', '{"username":"Alice"}'), ('${U2}', '{"username":"Bobby"}'), ('${U3}', '{"username":"x"}');
@@ -150,5 +150,24 @@ describe('ranked (service role only)', () => {
     const g = (await db.query('select rank_points, ranked_played from player_progression where user_id = $1', [U1])).rows[0];
     expect(g).toEqual({ rank_points: 0, ranked_played: 2 });
     expect(await asUser(U1, () => rejects(db.query('update player_progression set rank_points = 9999 where user_id = $1', [U1])))).toMatch(/permission denied|row-level/i);
+  });
+});
+
+describe('clans (service role only)', () => {
+  const call = (fn, ...a) => db.query(`select public.${fn}(${a.map((_, i) => `$${i + 1}`).join(',')}) as r`, a).then((r) => r.rows[0].r);
+  it('create, join, one clan each, owner hand-over and the last one out closes it', async () => {
+    expect(await asUser(U1, () => rejects(call('create_clan', U1, 'Night Crew', 'nc')))).toMatch(/permission denied/i);
+    await asService(() => call('create_clan', U1, 'Night Crew', 'nc'));
+    expect(await asService(() => rejects(call('create_clan', U1, 'Other', 'OT')))).toMatch(/already_in_clan/);
+    expect(await asService(() => rejects(call('create_clan', U2, 'night crew', 'XX')))).toMatch(/name_taken/);
+    expect(await asService(() => rejects(call('join_clan', U2, 'ZZZ')))).toMatch(/clan_not_found/);
+    await asService(() => call('join_clan', U2, 'NC'));
+    const board = await asUser(U2, () => db.query('select * from clan_leaderboard'));
+    expect(board.rows[0]).toMatchObject({ tag: 'NC', members: 2 });
+    expect(await asUser(U2, () => rejects(db.query("update clans set tag = 'HAX'")))).toMatch(/permission denied/i);
+    await asService(() => call('leave_clan', U1));
+    expect((await db.query('select owner_id from clans')).rows[0].owner_id).toBe(U2);
+    await asService(() => call('leave_clan', U2));
+    expect((await db.query('select count(*)::int as n from clans')).rows[0].n).toBe(0);
   });
 });

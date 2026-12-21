@@ -6,9 +6,11 @@ export const PSTATE = { ALIVE: 0, DOWNED: 1, DEAD: 2, ELIMINATED: 3 };
 
 /** Server-side player entity. Clients never write to any of these fields. */
 export class GamePlayer {
-  constructor({ id, name, color, x, y, team, accountId = null, look = DEFAULT_LOOK, xp = 0 }) {
+  constructor({ id, name, color, x, y, team, accountId = null, look = DEFAULT_LOOK, xp = 0, tag = null }) {
     this.id = id;
     this.name = name;
+    this.tag = tag; // clan tag, shown before the name
+    this.spec = null; // while dead: id of the player they watch
     // One global level: the match starts at your profile level and xp earned here raises it directly.
     this.xpBase = Math.max(0, Math.floor(Number(xp) || 0));
     this.lv = levelForXp(this.xpBase); // shown next to the name; same as this.level

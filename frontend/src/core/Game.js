@@ -1,6 +1,6 @@
 import { rankBadge } from '../ui/AccountUI.js';
 import {
-  generateMap, mapChecksum, TICK_MS, WORLD_SIZE, TILE_SIZE, MAP_TILES, BUILDINGS, buildingSize, RULES, WEAPON_ORDER, WEAPONS, RES, QUICK_CHAT, isEmojiChat, PERKS,
+  BOSS_VARIANTS, generateMap, mapChecksum, TICK_MS, WORLD_SIZE, TILE_SIZE, MAP_TILES, BUILDINGS, buildingSize, RULES, WEAPON_ORDER, WEAPONS, RES, QUICK_CHAT, isEmojiChat, PERKS,
   VEHICLES, VEHICLE_ORDER, MODE_RULES, BOMB, SEARCH_KINDS, ZOMBIE_MODES,
 } from '@zd/shared';
 import { AssetManager } from './AssetManager.js';
@@ -68,6 +68,7 @@ export class Game {
 
     this.actions = {
       setWeapon: (id) => this.setWeapon(id),
+      spectate: (dir) => this.spectate(dir),
       reload: () => this.reload(),
       toggleBuild: () => this.toggleBuildMenu(),
       openInventory: () => this.toggleInventory(),
@@ -552,6 +553,22 @@ export class Game {
         if (near) { this.renderer.addScorch(e.x, e.y, e.r * 0.5); this._shakeAt(e.x, e.y, 0.8); a.play('slam'); }
         break;
       case 'windup': fx.add('ring', e.x, e.y, 0.9, { color: '#ff3b3b', r: e.r }); break;
+      case 'mark': fx.add('mark', e.x, e.y, e.t ?? 1, { r: e.r, b: e.b }); if (e.b && near) a.play('swing'); break;
+      case 'novawarn': fx.add('mark', e.x, e.y, e.t ?? 1.4, { r: e.r, i: e.i, color: '#4fc3ff' }); if (near) { this.hud.flash('⚡ Shock nova! Get close to it or far away', 'warn', 1600); a.play('boss'); } break;
+      case 'nova':
+        fx.add('ring', e.x, e.y, 0.5, { color: '#7be8ff', r: e.r });
+        fx.add('ring', e.x, e.y, 0.4, { color: '#ffffff', r: e.i ?? 90 });
+        fx.add('spark', e.x, e.y, 0.5, { seed: e.x, color: '#bff3ff', n: 14, size: 2.4 });
+        if (near) { this.renderer.addFlashLight(e.x, e.y, e.r * 1.6, '#7be8ff', 0.6); this._shakeAt(e.x, e.y, 0.8); a.play('slam'); }
+        break;
+      case 'dig': fx.add('dust', e.x, e.y, 0.9, { r: 60, color: '#8a6a44', seed: e.z }); fx.add('debris', e.x, e.y, 0.7, { color: '#6a4a2e', n: 8, size: 3, r: 50, seed: e.y }); if (near) a.play('gather'); break;
+      case 'erupt':
+        fx.add('dust', e.x, e.y, 0.9, { r: e.r, color: '#8a6a44', seed: e.y });
+        fx.add('debris', e.x, e.y, 0.9, { color: '#6a4a2e', n: 12, size: 4, r: e.r, seed: e.x });
+        fx.add('ring', e.x, e.y, 0.5, { color: '#ff5a5f', r: e.r });
+        if (near) { this.renderer.addScorch(e.x, e.y, e.r * 0.6); this._shakeAt(e.x, e.y, 1); a.play('slam'); }
+        break;
+      case 'firering': fx.add('ring', e.x, e.y, 0.6, { color: '#ff8a2a', r: 120 }); if (near) { this.renderer.addFlashLight(e.x, e.y, 220, '#ff8a2a', 0.5); a.play('boom'); } break;
       case 'fuse': fx.add('ring', e.x, e.y, 0.9, { color: '#ffb067', r: 40 }); break;
       case 'summon': fx.add('ring', e.x, e.y, 0.7, { color: '#b27bff', r: 90 }); break;
       case 'spark': fx.add('spark', e.x, e.y, 0.3, { seed: e.x, color: '#fff3a8' }); break;
@@ -602,7 +619,12 @@ export class Game {
       case 'die': fx.add('disc', e.x, e.y, 0.6, { color: '#ff5a5f', r: 40 }); break;
       case 'respawn': fx.add('ring', e.x, e.y, 0.8, { color: '#7bd957', r: 50 }); break;
       case 'revive': fx.add('ring', e.x, e.y, 0.9, { color: '#7bd957', r: 56 }); fx.add('num', e.x, e.y - 18, 1, { text: 'REVIVED', color: '#7bd957', size: 15 }); a.play('revive'); break;
-      case 'boss': this.hud.flash('⚠ A BOSS APPROACHES ⚠', 'bad', 4000); a.play('boss'); break;
+      case 'boss': {
+        const v = BOSS_VARIANTS[e.v ?? 0];
+        this.hud.flash(v?.big ? `⚠ ${v.name}: ${v.attack.toLowerCase()}` : `⚠ ${v?.name ?? 'A boss'} approaches ⚠`, 'bad', v?.big ? 5500 : 4000);
+        a.play('boss');
+        break;
+      }
       default: break;
     }
   }
@@ -649,6 +671,22 @@ export class Game {
       line.append(n);
       p.after(line);
     }
+  }
+
+  // ---- spectating while dead ------------------------------------------------------------------------
+  /** Same choice as the server: living teammates first, otherwise anyone still alive. */
+  _watchable() {
+    const alive = this.drawPlayers.filter((p) => p.id !== this.me && (p.state === 0 || p.state === 1));
+    const mates = alive.filter((p) => p.team === this.myTeam);
+    return mates.length ? mates : alive;
+  }
+  _watch(id) { this.specId = id; this.act({ t: 'spectate', p: id }, { silent: true }); }
+  spectate(dir) {
+    const list = this._watchable();
+    if (!list.length) return;
+    const i = list.findIndex((p) => p.id === this.specId);
+    this._watch(list[(i + dir + list.length) % list.length].id);
+    this.audio.play('click');
   }
 
   // ---- player commands ----------------------------------------------------------------------------
@@ -830,10 +868,16 @@ export class Game {
     this.effects.update(dt);
     for (const b of this.cw.buildings.values()) if (b.hit > 0) b.hit -= dt;
 
-    // camera: the local player, or (when eliminated) whoever is still alive
+    // camera: the local player, or (while dead / eliminated) the teammate being watched
     const local = this.entities.get(this.me);
     let focus = local;
-    if (this.you?.st === 3) focus = this.drawPlayers.find((p) => p.id !== this.me && p.state === 0) ?? local;
+    if (this.you && (this.you.st === 2 || this.you.st === 3)) {
+      const list = this._watchable();
+      let t = list.find((p) => p.id === this.specId);
+      if (!t && list.length) { t = list[0]; this._watch(t.id); }
+      focus = t ?? local;
+      this.hud.setSpectating(t ? (t.tag ? `[${t.tag}] ${t.name}` : t.name) : null, list.length > 1);
+    } else if (this.specId) { this.specId = null; this.hud.setSpectating(null); }
     if (focus && this.prediction) this.camera.follow(focus.x, focus.y, dt);
 
     // build preview / panels

@@ -73,5 +73,13 @@ const ERRORS = {
   invalid_request: 'That request was not valid.',
   invalid_auth: 'Invalid name. Use 2–16 letters, numbers, spaces, _ or -.',
   username_required: 'Please enter a name first.',
+  already_in_clan: 'You are already in a clan. Leave it first.',
+  tag_taken: 'That clan tag is taken.',
+  name_taken: 'That clan name is taken.',
+  clan_not_found: 'No clan with that tag.',
+  clan_full: 'That clan is full (20 players).',
+  not_in_clan: 'You are not in a clan.',
+  clans_unavailable: 'Clans are being set up on the server — try again soon.',
+  not_signed_in: 'Sign in to use this.',
 };
 export const errorText = (code) => ERRORS[code] ?? `Something went wrong (${code}).`;

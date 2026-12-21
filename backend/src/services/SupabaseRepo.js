@@ -133,4 +133,56 @@ export class SupabaseRepo {
     const { data } = await this.db.from('friends').delete().or(`and(user_id.eq.${userId},friend_id.eq.${t.id}),and(user_id.eq.${t.id},friend_id.eq.${userId})`).select();
     return data?.length ? { ok: true } : { ok: false, error: 'not_friends' };
   }
+
+  // ---- clans (0004_clans.sql) ----------------------------------------------------------------
+  /** Errors a database without the clans update gives: the client is told clans aren't ready yet. */
+  _clanErr(error) {
+    const m = error?.message ?? '';
+    const known = ['already_in_clan', 'tag_taken', 'name_taken', 'clan_not_found', 'clan_full'].find((k) => m.includes(k));
+    if (known) return { ok: false, error: known };
+    if (['42P01', '42883', 'PGRST202', 'PGRST205'].includes(error?.code) || /does not exist|could not find/i.test(m)) return { ok: false, error: 'clans_unavailable' };
+    if (error?.code === '23505') return { ok: false, error: 'tag_taken' };
+    throw new Error(m || 'clan error');
+  }
+
+  async getClan(userId) {
+    const { data: me, error } = await this.db.from('clan_members').select('clan_id').eq('user_id', userId).maybeSingle();
+    if (error) return this._clanErr(error);
+    if (!me) return { ok: true, clan: null };
+    const [c, m] = await Promise.all([
+      this.db.from('clans').select('id, name, tag, owner_id').eq('id', me.clan_id).maybeSingle(),
+      this.db.from('clan_members').select('user_id, role, joined_at').eq('clan_id', me.clan_id).order('joined_at'),
+    ]);
+    if (!c.data) return { ok: true, clan: null };
+    const ids = (m.data ?? []).map((x) => x.user_id);
+    const { data: profs } = ids.length ? await this.db.from('profiles').select('id, username').in('id', ids) : { data: [] };
+    const name = new Map((profs ?? []).map((p) => [p.id, p.username]));
+    return {
+      ok: true,
+      clan: { name: c.data.name, tag: c.data.tag, owner: c.data.owner_id === userId, members: (m.data ?? []).map((x) => ({ id: x.user_id, username: name.get(x.user_id) ?? '?', role: x.role })) },
+    };
+  }
+
+  async createClan(userId, name, tag) {
+    const { error } = await this.db.rpc('create_clan', { p_user: userId, p_name: name, p_tag: tag });
+    return error ? this._clanErr(error) : { ok: true };
+  }
+
+  async joinClan(userId, tag) {
+    const { error } = await this.db.rpc('join_clan', { p_user: userId, p_tag: tag });
+    return error ? this._clanErr(error) : { ok: true };
+  }
+
+  async leaveClan(userId) {
+    const { data, error } = await this.db.rpc('leave_clan', { p_user: userId });
+    if (error) return this._clanErr(error);
+    return data ? { ok: true } : { ok: false, error: 'not_in_clan' };
+  }
+
+  async clanLeaderboard(sort = 'highest_wave', limit = 20) {
+    const col = ['highest_wave', 'kills', 'wins', 'members'].includes(sort) ? sort : 'highest_wave';
+    const { data, error } = await this.db.from('clan_leaderboard').select('*').order(col, { ascending: false }).limit(limit);
+    if (error) { const r = this._clanErr(error); return r.ok === false ? r : { ok: true, rows: [] }; }
+    return { ok: true, rows: data ?? [] };
+  }
 }

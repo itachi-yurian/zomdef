@@ -179,7 +179,7 @@ export class RoomManager {
     const seed = randomInt(1, 2 ** 31);
     const members = [...room.members.keys()].map((id) => {
       const s = this.sessions.get(id);
-      return { id, name: s.username, accountId: s.accountId, color: colorValue(s.look?.color) ?? s.color ?? null, look: s.look ?? null, xp: s.xp ?? 0 };
+      return { id, name: s.username, accountId: s.accountId, color: colorValue(s.look?.color) ?? s.color ?? null, look: s.look ?? null, xp: s.xp ?? 0, tag: s.accountId ? s.clanTag ?? null : null };
     });
     const game = new GameRoom({
       code: room.code, mode: room.mode, ranked: !!room.ranked, seed, members,

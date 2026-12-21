@@ -120,7 +120,7 @@ export class WaveManager {
     this.queue = list;
     this.spawnCd = 0;
     room.event(ev);
-    if (this.spec.boss) room.fx('boss', 0, 0, { team: this.team });
+    if (this.spec.boss) room.fx('boss', 0, 0, { team: this.team, v: this.spec.boss.variant });
     if (this.team === 'coop' || room.waves.size <= 1 || this.team === [...room.waves.keys()][0]) {
       if (room.rng() < room.cfg.survivorChance) room.survivors.spawnStranded(this.team, this.wave, this.spec);
     }
@@ -140,7 +140,7 @@ export class WaveManager {
     }
     const boss = type === 'boss';
     room.zsys.spawn(type, this.team, x, y, {
-      hpMult: this.spec.hpMult * (boss ? bossHpScale(this.playerCount()) : 1), dmgMult: this.spec.dmgMult, variant: this.spec.boss?.variant ?? 0,
+      hpMult: this.spec.hpMult * (boss ? bossHpScale(this.playerCount()) * (this.spec.boss?.hp ?? 1) : 1), dmgMult: this.spec.dmgMult, variant: this.spec.boss?.variant ?? 0,
     });
   }
 

@@ -266,7 +266,7 @@ input[type="range"]:focus-visible { outline: 3px solid var(--accent); outline-of
 .divider { display: flex; align-items: center; gap: var(--s2); color: var(--muted); font: 900 var(--fs-xs) var(--font); letter-spacing: 0.12em; }
 .divider::before, .divider::after { content: ""; height: 1px; background: var(--line-2); flex: 1; }
 
-.menu-nav { width: min(940px, 100%); display: grid; grid-template-columns: repeat(6, 1fr); gap: var(--s2); padding: var(--s2); }
+.menu-nav { width: min(940px, 100%); display: grid; grid-template-columns: repeat(7, 1fr); gap: var(--s2); padding: var(--s2); }
 .navbtn {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 58px; padding: 6px 4px;
   border: 0; border-radius: var(--r); background: transparent; color: var(--text-2); cursor: pointer; font: 900 var(--fs-xs)/1.1 var(--font); letter-spacing: 0.04em;
@@ -427,6 +427,7 @@ body.in-game:not(.touch-portrait) #toasts { top: calc(118px + var(--safe-t)); }
 .look-tile.locked { opacity: 0.55; cursor: not-allowed; }
 .look-tile small { display: flex; align-items: center; gap: 3px; color: var(--text-2); font-size: 11px; }
 .look-tile small .i { width: 13px; height: 13px; }
+.look-tile small.wave-reward { color: var(--accent); font-weight: 700; }
 .swatch-dot { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--ink); }
 @media (max-width: 560px) {
   .look-wrap { grid-template-columns: 1fr; }
@@ -469,3 +470,33 @@ body.in-game:not(.touch-portrait) #toasts { top: calc(118px + var(--safe-t)); }
 table.lb th.sorted, table.lb td.sorted { color: var(--accent); }
 .lb-tabs { flex-wrap: wrap; }
 .lb-note { font-size: var(--fs-xs); margin: 6px 0 0; }
+
+/* ---- challenges ---- */
+.ch-btn { justify-content: flex-start; gap: 10px; text-align: left; margin-top: var(--s2); position: relative; }
+.ch-btn .col { display: flex; flex-direction: column; min-width: 0; }
+.ch-btn .ch-sub { font-weight: 700; font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ch-btn.has-open::after { content: ''; position: absolute; top: 8px; right: 10px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--ink); }
+.challenges .ch-head { display: flex; align-items: baseline; justify-content: space-between; margin: 6px 0 8px; }
+.challenges .ch-head h3 { display: flex; align-items: center; gap: 6px; margin: 0; }
+.challenges .ch-head h3 .i { width: 20px; height: 20px; }
+.ch-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+.ch-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--r); background: rgba(255,255,255,0.05); }
+.ch-row .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.ch-row .bar { margin: 0; }
+.ch-row.done { background: rgba(123,217,87,0.12); }
+.ch-row.done .bar i { background: var(--good, #7bd957); }
+.ch-check { flex: none; width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--text-2); display: grid; place-items: center; }
+.ch-row.done .ch-check { border-color: #7bd957; background: #7bd957; color: #1d2b3a; }
+.ch-check .i { width: 16px; height: 16px; }
+.ch-xp { flex: none; font-weight: 900; color: var(--accent); font-size: 13px; }
+
+/* ---- clans ---- */
+.clan .tag-field { width: 90px; flex: none; text-transform: uppercase; text-align: center; letter-spacing: 0.1em; }
+.clan .row .field:not(.tag-field) { flex: 1; min-width: 0; }
+.clan h3 { margin: 4px 0 0; }
+.clan-head { display: flex; align-items: center; gap: 12px; }
+.clan-head h3 { margin: 0; }
+.clan-tag { display: grid; place-items: center; min-width: 64px; height: 48px; padding: 0 8px; border-radius: var(--r); background: var(--accent); color: var(--ink); border: var(--bw) solid var(--ink); font: 900 20px/1 var(--font-display, var(--font)); letter-spacing: 0.06em; }
+.clan-owner { display: flex; align-items: center; gap: 3px; color: var(--accent); font-weight: 800; }
+.clan-owner .i { width: 14px; height: 14px; }
+.lb-tag { color: var(--accent); }

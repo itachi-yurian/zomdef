@@ -108,6 +108,33 @@ export class Effects {
           ctx.globalAlpha = 1;
           break;
         }
+        case 'mark': { // a danger zone that fills up until it hits (boulders, a burrowing boss)
+          const d = e.data, inner = d.i ?? 0, blink = t > 0.75 && Math.sin(e.age * 40) > 0;
+          ctx.globalAlpha = 0.18 + 0.12 * t;
+          ctx.fillStyle = d.color ?? '#ff3b3b';
+          ctx.beginPath(); ctx.arc(e.x, e.y, d.r, 0, TAU);
+          if (inner) ctx.arc(e.x, e.y, inner, 0, TAU, true);
+          ctx.fill('evenodd');
+          ctx.globalAlpha = blink ? 1 : 0.85;
+          ctx.strokeStyle = d.color ?? '#ff3b3b'; ctx.lineWidth = 3 / cam.scale;
+          ctx.beginPath(); ctx.arc(e.x, e.y, d.r, 0, TAU); ctx.stroke();
+          if (inner) { ctx.beginPath(); ctx.arc(e.x, e.y, inner, 0, TAU); ctx.stroke(); }
+          ctx.globalAlpha = 0.35; // fills in towards the moment it lands
+          ctx.beginPath(); ctx.arc(e.x, e.y, inner + (d.r - inner) * t, 0, TAU);
+          if (inner) ctx.arc(e.x, e.y, inner, 0, TAU, true);
+          ctx.fill('evenodd');
+          if (d.b) { // a boulder falling in: its shadow grows, the rock drops at the end
+            const k = t * t, rr = 10 + 12 * k;
+            ctx.globalAlpha = 0.35 + 0.4 * k; ctx.fillStyle = '#1d2b3a';
+            ctx.beginPath(); ctx.ellipse(e.x, e.y, rr, rr * 0.6, 0, 0, TAU); ctx.fill();
+            ctx.globalAlpha = 1; ctx.fillStyle = '#8d8478'; ctx.strokeStyle = '#1d2b3a'; ctx.lineWidth = 2 / cam.scale;
+            const hy = e.y - (1 - k) * 260;
+            ctx.beginPath(); ctx.arc(e.x, hy, 16, 0, TAU); ctx.fill(); ctx.stroke();
+            ctx.fillStyle = '#b3aa9c'; ctx.beginPath(); ctx.arc(e.x - 5, hy - 5, 5, 0, TAU); ctx.fill();
+          }
+          ctx.globalAlpha = 1;
+          break;
+        }
         case 'boom': this._boom(ctx, e, t); break;
         case 'dust': { // soft puffs rolling outwards (slams, collapsing buildings)
           const n = 7, R = e.data.r, ease = 1 - (1 - t) * (1 - t);

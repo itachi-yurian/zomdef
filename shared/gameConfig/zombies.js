@@ -26,15 +26,30 @@ export const ZOMBIES = {
 };
 export const ZOMBIE_BY_ID = Object.keys(ZOMBIES);
 
-/** Boss variants cycle every boss wave (every 5th wave). */
+/**
+ * Boss variants. Waves 5, 15, 25... cycle the first three; every 10th wave brings one of the
+ * big bosses (index 3+), each with a signature attack of its own and more health.
+ */
 export const BOSS_VARIANTS = [
   { name: 'Plaguelord', abilities: ['slam', 'summon'], tint: '#7a2a8a' },
   { name: 'Juggernaut', abilities: ['charge', 'slam'], tint: '#b02a3c' },
   { name: 'Spitter Queen', abilities: ['spit', 'summon'], tint: '#2a8a5a' },
+  // big bosses (every 10th wave)
+  { name: 'Gravedigger', abilities: ['burrow', 'summon'], tint: '#8a6a44', big: true, hp: 1.35, attack: 'Digs underground and bursts out under you' },
+  { name: 'Inferno Titan', abilities: ['firering', 'slam'], tint: '#c2410c', big: true, hp: 1.4, attack: 'Throws rings of fire all around it' },
+  { name: 'Bone Colossus', abilities: ['boulders', 'charge'], tint: '#bfb6a0', big: true, hp: 1.5, attack: 'Hurls boulders: get out of the red circles' },
+  { name: 'Storm Howler', abilities: ['nova', 'howl'], tint: '#3b6fd8', big: true, hp: 1.45, attack: 'Shock nova: stand close to it or far away' },
 ];
+export const BIG_BOSSES = BOSS_VARIANTS.map((v, i) => (v.big ? i : -1)).filter((i) => i >= 0);
 export const BOSS_ABILITY = {
   slam: { cooldown: 6, windup: 1.0, radius: 120, dmg: 40, bDmg: 160 },
   summon: { cooldown: 14, count: 4 },
   charge: { cooldown: 7, duration: 0.8, speedMult: 4.2, dmg: 35, bDmg: 150 },
   spit: { cooldown: 2.6, speed: 340, dmg: 22, bDmg: 40, range: 520 },
+  // signature attacks of the big bosses
+  burrow: { cooldown: 9, dig: 0.9, under: 1.4, radius: 110, dmg: 45, bDmg: 140, min: 160 },
+  firering: { cooldown: 5.5, count: 16, speed: 230, range: 420, dmg: 18, bDmg: 30 },
+  boulders: { cooldown: 5, count: 3, delay: 1.3, radius: 72, dmg: 38, bDmg: 120, spread: 90, range: 560 },
+  nova: { cooldown: 7, windup: 1.4, inner: 95, outer: 270, dmg: 42, bDmg: 60 },
+  howl: { cooldown: 12, count: 5, type: 'runner' },
 };

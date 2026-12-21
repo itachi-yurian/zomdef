@@ -17,6 +17,7 @@ export const handshakeAuthSchema = z.object({
   reconnectToken: z.string().length(48).regex(/^[0-9a-f]+$/).optional(),
   accessToken: z.string().max(4096).optional(), // Supabase JWT (phase 7)
   progress: z.string().max(400).optional(), // server-signed guest progress token (opaque to the client)
+  challenges: z.string().max(400).optional(), // server-signed challenge progress (opaque to the client)
 });
 
 const stageSchema = z.number().int().min(1).max(200);
@@ -55,6 +56,7 @@ export const actionSchema = z.discriminatedUnion('t', [
   z.object({ t: z.literal('perk'), id: buildType }).strict(),
   z.object({ t: z.literal('bag') }).strict(),
   z.object({ t: z.literal('vehicle'), what: z.enum(['buy', 'ride']), item: buildType.optional() }).strict(),
+  z.object({ t: z.literal('spectate'), p: z.string().min(1).max(64) }).strict(), // while dead: whose view to watch
 ]);
 /** Typed chat: short free text, filtered by the server before anyone sees it. */
 export const saySchema = z.object({ text: z.string().trim().min(1).max(80) }).strict();
@@ -63,6 +65,10 @@ const lookId = z.string().regex(/^[a-z_]{2,20}$/);
 export const lookSchema = z.object({ hat: lookId, color: lookId, skin: lookId }).strict();
 
 // ---- accounts (phase 7) --------------------------------------------------------------------------
+export const clanTagSchema = z.string().trim().toUpperCase().regex(/^[A-Z0-9]{2,4}$/, 'Tag must be 2-4 letters or numbers');
+export const clanCreateSchema = z.object({ name: z.string().trim().regex(/^[A-Za-z0-9 _-]{3,20}$/, 'Clan name must be 3-20 letters, numbers, space, _ or -'), tag: clanTagSchema }).strict();
+export const clanJoinSchema = z.object({ tag: clanTagSchema }).strict();
+export const clanBoardSchema = z.object({ sort: z.enum(['highest_wave', 'kills', 'wins', 'members']).default('highest_wave') }).strict().nullish().transform((v) => v ?? { sort: 'highest_wave' });
 export const leaderboardSchema = z.object({ sort: z.enum(['kills', 'wins', 'highest_wave', 'level', 'rank_points']).default('kills') }).strict().nullish().transform((v) => v ?? { sort: 'kills' });
 export const friendNameSchema = z.object({ username: usernameSchema }).strict();
 export const equipSchema = z.object({ id: z.string().regex(/^[a-z_]{2,40}$/), equipped: z.boolean() }).strict();

@@ -8,7 +8,7 @@ import { SessionStore } from './auth/SessionStore.js';
 import { createAuthMiddleware } from './auth/authMiddleware.js';
 import { ProgressTokens } from './auth/ProgressTokens.js';
 import { rewardFor } from './services/rewards.js';
-import { levelForXp, unlocksAt, STAGE_MODES } from '@zd/shared';
+import { levelForXp, unlocksAt, waveUnlocks, STAGE_MODES, applyChallenges, challengeView } from '@zd/shared';
 import { AccountService, createAccountRepo } from './services/AccountService.js';
 import { registerSocketHandlers } from './networking/socketHandlers.js';
 
@@ -44,18 +44,37 @@ export function createGameServer(overrides = {}) {
       if (p.accountId || p.left) continue; // `left`: already saved when they left the match
       const s = sessions.get(p.id);
       if (!s) continue;
-      const before = levelForXp(s.xp ?? 0);
+      const before = levelForXp(s.xp ?? 0), stageBefore = s.stage ?? 0;
       s.xp = (s.xp ?? 0) + rewardFor(p).xp;
       if (STAGE_MODES.has(results.mode)) s.stage = Math.max(s.stage ?? 0, results.cleared ?? 0);
       const level = levelForXp(s.xp);
       const unlocked = [];
       for (let l = before + 1; l <= level; l++) unlocked.push(...unlocksAt(l));
+      unlocked.push(...waveUnlocks(stageBefore, s.stage ?? 0)); // milestone rewards
       net?.toSession(s, 'progress', { token: progress.sign(s.xp, s.stage ?? 0), xp: s.xp, level, gained: rewardFor(p).xp, unlocked, stage: s.stage ?? 0 });
+    }
+  };
+  /**
+   * Daily / weekly challenges: moved forward by the server's own match results. Finished ones add
+   * their xp to the match xp (so guests and accounts both get it through the usual reward path).
+   */
+  const challengeProgress = (results) => {
+    const stage = results.stage ?? 1, cleared = results.cleared ?? 0;
+    for (const p of results.players) {
+      if (p.left || p.human === false) continue;
+      const s = sessions.get(p.id);
+      if (!s) continue;
+      const r = { ...p, waves: STAGE_MODES.has(results.mode) && cleared >= stage ? cleared - stage + 1 : 0, cleared: STAGE_MODES.has(results.mode) ? cleared : 0 };
+      const { state, done, xp } = applyChallenges(s.ch, results.mode, r);
+      s.ch = state;
+      if (xp) p.xp = (p.xp ?? 0) + xp;
+      net?.toSession(s, 'challenges', { ...challengeView(state), token: progress.signChallenges(state), done });
     }
   };
   const hooks = {
     ...overrides.hooks,
     onMatchEnd: (results, room) => {
+      try { challengeProgress(results); } catch (e) { console.error('[challenges] could not update challenges', e); }
       try { guestProgress(results); } catch (e) { console.error('[progress] could not update guest progress', e); }
       accounts?.onMatchEnd(results, room);
       overrides.hooks?.onMatchEnd?.(results, room);

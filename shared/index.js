@@ -14,3 +14,4 @@ export * from './gameConfig/chat.js';
 export * from './gameConfig/cosmetics.js';
 export * from './gameConfig/names.js';
 export * from './gameConfig/ranks.js';
+export * from './gameConfig/challenges.js';

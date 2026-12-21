@@ -506,9 +506,16 @@ export class Renderer {
     const hitT = time - (e._hit ?? -9);
     const frame = (e._frame = Math.floor(time * LOOKS[type].fps + row[0] * 0.37) & 3);
     const sp = this.assets.zombie(ti, this._look(type, row), frame);
+    if (st === 6) { // a boss travelling underground: only a churning hole is left where it dug in
+      ctx.fillStyle = 'rgba(60,42,26,0.85)'; ctx.beginPath(); ctx.ellipse(e.x, e.y, r * 0.9, r * 0.6, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#7a5a38';
+      for (let i = 0; i < 6; i++) { const a = i + time * 2; ctx.beginPath(); ctx.arc(e.x + Math.cos(a) * r, e.y + Math.sin(a) * r * 0.7, 5, 0, TAU); ctx.fill(); }
+      return;
+    }
     if (this.shadows) this._shadow(ctx, e.x + r * 0.12, e.y + r * 0.45, r * 2.4, r * 1.3);
     let fwd = st === 1 ? (Math.sin(time * 22 + row[0]) * 0.5 + 0.5) * r * 0.35 : 0; // lunge at the target
     if (st === 4) fwd += Math.sin(time * 40) * 1.5; // boss charge rumble
+    if (st === 5) fwd += Math.sin(time * 55) * 3; // digging in
     const sc = hitT < 0.12 ? 1.1 - hitT * 0.8 : 1; // squash on hit
     const c = Math.cos(e.aim), sn = Math.sin(e.aim);
     this._place(ctx, e.x + c * fwd, e.y + sn * fwd, e.aim, sc);
@@ -517,6 +524,8 @@ export class Renderer {
     if (hitT < 0.1) { tint = '#ffffff'; ta = 0.9 * (1 - hitT / 0.1); }
     else if (st === 2 && Math.sin(time * 30) > 0) { tint = '#fff2a8'; ta = 0.8; } // exploder fuse blink
     else if (st === 3) { tint = '#ff3b3b'; ta = 0.35 + 0.25 * Math.sin(time * 18); } // boss slam wind-up
+    else if (st === 7) { tint = '#7be8ff'; ta = 0.4 + 0.3 * Math.sin(time * 24); } // storm nova charging
+    else if (st === 5) { tint = '#7a5a38'; ta = 0.45; } // digging
     if (tint) { ctx.globalAlpha = ta; ctx.drawImage(this.assets.tint(sp, tint), -sp.ax, -sp.ay, sp.w, sp.h); ctx.globalAlpha = 1; }
     this._unplace(ctx);
     if (st === 3) { // slam windup warning ring
@@ -528,6 +537,18 @@ export class Renderer {
 
   _projectile(ctx, pr, time) {
     const kind = pr.row[1];
+    if (kind === 6) { // boss fireball: a steady ball of fire with a glow
+      const r = 9 + Math.sin(time * 30 + pr.row[0]) * 1.5;
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.8;
+      ctx.drawImage(this.assets.tint(this.assets.get('glow'), '#ff6a1a'), pr.x - r * 2, pr.y - r * 2, r * 4, r * 4);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.fillStyle = '#ff8a2a'; ctx.beginPath(); ctx.arc(pr.x, pr.y, r * 0.75, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#fff0a0'; ctx.beginPath(); ctx.arc(pr.x, pr.y, r * 0.4, 0, TAU); ctx.fill();
+      this._light(pr.x, pr.y, 60, '#ff8a3a', 0.55);
+      return;
+    }
     if (kind === 1) { // flame: a fireball that swells and fades
       pr.t0 ??= time;
       const age = Math.min(0.45, time - pr.t0), r = 7 + age * 30;
@@ -716,7 +737,8 @@ export class Renderer {
       if (f !== this._nameFont || ctx.font !== this._nameFontSet) { ctx.font = f; this._nameFont = f; this._nameFontSet = ctx.font; }
       ctx.textAlign = 'center';
       ctx.lineWidth = 3.5 / scale; ctx.strokeStyle = 'rgba(29,43,58,0.9)'; ctx.lineJoin = 'round';
-      const base = p.human ? p.name : p.lv ? `Lv ${p.lv} · ${p.name}` : p.name;
+      const who = p.tag ? `[${p.tag}] ${p.name}` : p.name;
+      const base = p.human ? p.name : p.lv ? `Lv ${p.lv} · ${who}` : who;
       const label = p.connected ? base : `${base} (offline)`, ny = p.y - 24 - 2 / scale;
       ctx.strokeText(label, p.x, ny);
       ctx.fillStyle = p.human ? (p.state === 0 && p.stranded ? '#ffd34d' : '#9be8ff') : p.connected ? '#fff' : '#ff9a9a';

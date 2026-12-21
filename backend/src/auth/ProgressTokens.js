@@ -22,6 +22,27 @@ export class ProgressTokens {
     return `${body}.${this._sig(body)}`;
   }
 
+  /** Daily / weekly challenge progress, signed the same way (a different `v`, so it can't pass as xp). */
+  signChallenges(st) {
+    const body = Buffer.from(JSON.stringify({ v: 'c1', d: st.d, w: st.w, dp: st.dp, wp: st.wp })).toString('base64url');
+    return `${body}.${this._sig(body)}`;
+  }
+
+  /** @returns {{d,w,dp,wp}|null} (still to be checked with normalizeChallenges) */
+  readChallenges(token) {
+    const d = this._open(token);
+    return d?.v === 'c1' ? { d: d.d, w: d.w, dp: d.dp, wp: d.wp } : null;
+  }
+
+  _open(token) {
+    if (typeof token !== 'string') return null;
+    const [body, sig, extra] = token.split('.');
+    if (!body || !sig || extra !== undefined) return null;
+    const want = Buffer.from(this._sig(body)), got = Buffer.from(sig);
+    if (want.length !== got.length || !timingSafeEqual(want, got)) return null;
+    try { return JSON.parse(Buffer.from(body, 'base64url').toString('utf8')); } catch { return null; }
+  }
+
   /** @returns {number|null} the xp stored in a valid token, otherwise null */
   verify(token) { return this.read(token)?.xp ?? null; }
 

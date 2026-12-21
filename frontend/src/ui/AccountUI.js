@@ -1,4 +1,4 @@
-import { el, modal, toast } from './dom.js';
+import { el, modal, toast, errorText } from './dom.js';
 import { accountsConfigured } from '../auth/AccountClient.js';
 import { icon } from './icons.js';
 import { isNameAllowed, xpForLevel, rankFor } from '@zd/shared';
@@ -82,7 +82,7 @@ function rankCard(rp, played) {
       el('small', { class: 'muted', text: `${rp} RP${r.next ? ` · ${r.next - rp} to the next rank` : ' · top rank'} · ${played} ranked matches` })));
 }
 
-const LB_TABS = [['rank_points', 'Rank'], ['highest_wave', 'Waves cleared'], ['kills', 'Kills'], ['wins', 'Wins'], ['level', 'Level']];
+const LB_TABS = [['rank_points', 'Rank'], ['highest_wave', 'Waves cleared'], ['kills', 'Kills'], ['wins', 'Wins'], ['level', 'Level'], ['clans', 'Clans']];
 // table columns: [sort key it belongs to, header, cell]
 const LB_COLS = [
   ['rank_points', 'Rank', (x) => el('td', {}, rankBadge(x.rank_points ?? 0, 'small'))],
@@ -102,6 +102,18 @@ export async function openLeaderboard(app) {
       class: `tab${k === sort ? ' on' : ''}`, role: 'tab', 'aria-selected': String(k === sort), 'data-sort': k, text: t,
       onClick: () => { sort = k; localStorage.setItem('zd.lb', k); load(); },
     })));
+    if (sort === 'clans') { // clan board: best wave any member has cleared, then their kills
+      const c = await app.accountRequest('clan:board', { sort: 'highest_wave' }, { needSignIn: false });
+      if (!c.ok) { body.replaceChildren(tabs, el('p', { text: errorText(c.error) })); return; }
+      body.replaceChildren(tabs, el('p', { class: 'muted lb-note', text: 'Clans ranked by the highest wave any member has cleared.' }),
+        el('div', { class: 'table-wrap' }, el('table', { class: 'lb' },
+          el('thead', {}, el('tr', {}, ['#', 'Clan', 'Members'].map((h) => el('th', { text: h })), el('th', { class: 'sorted', text: 'Waves' }), el('th', { text: 'Kills' }))),
+          el('tbody', {}, c.rows.map((x, i) => el('tr', {}, el('td', { text: String(i + 1) }),
+            el('td', {}, el('b', { class: 'lb-tag', text: `[${x.tag}]` }), ` ${x.name}`), el('td', { text: String(x.members) }),
+            el('td', { class: 'sorted', text: String(x.highest_wave) }), el('td', { text: String(x.kills) })))))));
+      if (!c.rows.length) body.append(el('p', { class: 'muted', text: 'No clans yet — make the first one from the Clan button!' }));
+      return;
+    }
     const r = await app.accountRequest('leaderboard:get', { sort }, { needSignIn: false });
     if (!r.ok) { body.replaceChildren(tabs, el('p', { text: err(r.error) })); return; }
     const note = sort === 'highest_wave' ? el('p', { class: 'muted lb-note', text: 'Highest wave each player has cleared (Co-op, Homes and Versus).' }) : null;

@@ -59,7 +59,7 @@ export class SocketClient {
       this._setStatus('connecting');
       const socket = io(backendUrl(), {
         // Evaluated again on every reconnect attempt, so the latest token is always used.
-        auth: (cb) => cb(this.accessToken ? { accessToken: this.accessToken, reconnectToken: this._token } : { username: this.username, reconnectToken: this._token, progress: this.progressToken?.() }),
+        auth: (cb) => cb({ ...(this.accessToken ? { accessToken: this.accessToken, reconnectToken: this._token } : { username: this.username, reconnectToken: this._token, progress: this.progressToken?.() }), challenges: this.challengeToken?.() }),
         transports: ['websocket', 'polling'],
         reconnectionDelay: 500,
         reconnectionDelayMax: 3000,

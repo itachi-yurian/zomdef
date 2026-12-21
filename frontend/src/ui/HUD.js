@@ -23,6 +23,7 @@ const fmtTime = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}
 export class HUD {
   constructor(root, { map, settings, onLeave, init, actions, audio }) {
     this.root = root;
+    this.actions = actions;
     this.settings = settings;
     this.map = map;
     this.onLeave = onLeave;
@@ -155,7 +156,13 @@ export class HUD {
     this.stateOverlay = el('div', { class: 'state-overlay', hidden: true });
     this.stateTitle = el('h2');
     this.stateSub = el('p');
-    this.stateOverlay.append(this.stateTitle, this.stateSub);
+    // while dead: whose view you're watching, with buttons to switch
+    this.specName = el('b', { id: 'spec-name' });
+    this.specBar = el('div', { class: 'spec-bar panel glass', id: 'spec-bar', hidden: true },
+      el('button', { class: 'btn small icon', id: 'spec-prev', 'aria-label': 'Watch the previous player', onClick: () => this.actions?.spectate?.(-1) }, el('span', { text: '◀' })),
+      el('span', { class: 'spec-label' }, el('small', { text: 'WATCHING' }), this.specName),
+      el('button', { class: 'btn small icon', id: 'spec-next', 'aria-label': 'Watch the next player', onClick: () => this.actions?.spectate?.(1) }, el('span', { text: '▶' })));
+    this.stateOverlay.append(this.stateTitle, this.stateSub, this.specBar);
 
     // ---- perk choice after a cleared wave ---------------------------------------------------------
     this.perkBox = el('div', { class: 'perk-box panel glass', id: 'perk-box', hidden: true, role: 'dialog', 'aria-label': 'Choose a wave ability' });
@@ -295,6 +302,13 @@ export class HUD {
   }
 
   /** Three perk cards while the server has an offer for us; "Later" folds them into a small button. */
+  /** Name of the player being watched (null hides the bar); `many` shows the switch buttons. */
+  setSpectating(name, many = false) {
+    this._set('specn', this.specName, 'text', name ?? '');
+    this._set('spech', this.specBar, 'hidden', !name);
+    if (this._specMany !== many) { this._specMany = many; this.specBar.classList.toggle('one', !many); }
+  }
+
   _perks(perks) {
     const offer = perks?.offer;
     if (!offer?.length) { this.perkBox.hidden = true; this.perkPill.hidden = true; this._perkKey = ''; this._perkLater = false; return; }
@@ -511,6 +525,7 @@ export class HUD {
     else if (st === 2 && this.mode === 'bomb') { title = 'You died'; sub = 'You are back next round.'; }
     else if (st === 2) { title = 'You died'; sub = this.mode === 'brawl' ? `Back in the fight in ${you.rl}s` : `Respawning in ${you.rl}s (small gold penalty)`; }
     else if (st === 3) { title = 'Eliminated'; sub = 'Spectating until the match ends.'; }
+    if (title && st === 1) this.setSpectating(null);
     this.stateOverlay.hidden = !title;
     this.stateOverlay.dataset.state = String(st);
     if (title) { this._set('stt', this.stateTitle, 'text', title); this._set('sts', this.stateSub, 'text', sub); }

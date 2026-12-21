@@ -254,3 +254,28 @@ describe('one global level and ranked play', () => {
     expect((await k.call('account:profile')).profile.progression.rank_points).toBe(0);
   });
 });
+
+describe('clans through the account service', async () => {
+  const { MemoryRepo } = await import('../src/services/MemoryRepo.js');
+  const { AccountService } = await import('../src/services/AccountService.js');
+  it('create, join by tag, see members, clan board, leave; the tag goes on the session', async () => {
+    const repo = new MemoryRepo();
+    const a = repo.register('Alice'), b = repo.register('Bobby');
+    const sessions = { byId: new Map(), get: () => null };
+    const svc = new AccountService({ repo, sessions });
+    const sa = { accountId: a.id, connected: true }, sb = { accountId: b.id, connected: true };
+    sessions.byId.set('a', sa); sessions.byId.set('b', sb);
+    expect((await svc.createClan({ accountId: null }, { name: 'Crew', tag: 'CRW' })).error).toBe('not_signed_in');
+    expect((await svc.createClan(sa, { name: 'Night Crew', tag: 'NC' })).ok).toBe(true);
+    expect(sa.clanTag).toBe('NC');
+    expect((await svc.joinClan(sb, { tag: 'XX' })).error).toBe('clan_not_found');
+    expect((await svc.joinClan(sb, { tag: 'NC' })).ok).toBe(true);
+    const c = await svc.clan(sb);
+    expect(c.clan.members.map((m) => [m.username, m.role, m.me])).toEqual([['Alice', 'owner', false], ['Bobby', 'member', true]]);
+    expect(c.clan.members.every((m) => m.id === undefined)).toBe(true); // ids stay on the server
+    expect((await svc.clanBoard({ sort: 'highest_wave' })).rows[0]).toMatchObject({ tag: 'NC', members: 2 });
+    expect((await svc.leaveClan(sa)).ok).toBe(true);
+    expect(sa.clanTag).toBe(null);
+    expect((await svc.clan(sb)).clan.owner).toBe(true);
+  });
+});

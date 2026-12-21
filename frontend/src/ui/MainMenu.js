@@ -24,9 +24,9 @@ const MODES = Object.fromEntries(['coop', 'homes', 'competitive', 'brawl', 'bomb
  * Every control here is wired to a real server request — nothing is decorative.
  */
 export class MainMenu {
-  constructor(root, { onQuick, onCreate, onJoin, onBrowse, onAccount, onFriends, onLeaderboard, onStats, onSettings, onCustomize, settings, name }) {
+  constructor(root, { onQuick, onCreate, onJoin, onBrowse, onAccount, onFriends, onLeaderboard, onStats, onSettings, onCustomize, onChallenges, onClan, settings, name }) {
     this.root = root;
-    this.api = { onQuick, onCreate, onJoin, onBrowse, onAccount, onFriends, onLeaderboard, onStats, onSettings, onCustomize };
+    this.api = { onQuick, onCreate, onJoin, onBrowse, onAccount, onFriends, onLeaderboard, onStats, onSettings, onCustomize, onChallenges, onClan };
     this.settings = settings;
     this.mode = MODES[localStorage.getItem('zd.mode')] ? localStorage.getItem('zd.mode') : 'coop';
     this.ranked = localStorage.getItem('zd.queue') === 'ranked';
@@ -49,6 +49,9 @@ export class MainMenu {
     this.bestStage = Math.max(0, Number(localStorage.getItem('zd.best')) || 0);
     this.stage = Math.max(1, Number(localStorage.getItem('zd.stage')) || 1);
     this.stageBox = el('div', { class: 'stage-box', id: 'stage-box' });
+    this.chSub = el('small', { class: 'ch-sub', text: 'Daily and weekly goals for bonus XP' });
+    this.chBtn = el('button', { class: 'btn block ch-btn', id: 'btn-challenges', onClick: () => this.api.onChallenges?.() },
+      icon('star'), el('span', { class: 'col' }, el('b', { text: 'Challenges' }), this.chSub));
     this.playSub = el('small');
     this.playBtn = el('button', { class: 'btn primary big block play-btn', id: 'btn-play', onClick: () => this._play() }, icon('play'), 'PLAY');
     this.createSub = el('small');
@@ -72,6 +75,7 @@ export class MainMenu {
             el('div', { class: 'mode-cards', role: 'group', 'aria-label': 'Game mode' }, this.modeBtns),
             this.stageBox,
             this.playBtn,
+            this.chBtn,
             this.status),
           el('section', { class: 'menu-card panel', 'aria-label': 'Play with friends' },
             el('div', { class: 'side-head' }, el('h2', { class: 'section-title' }, icon('users'), 'Play with friends')),
@@ -85,6 +89,7 @@ export class MainMenu {
         el('nav', { class: 'menu-nav panel glass', 'aria-label': 'More' },
           this.customizeBtn = nav('btn-customize', 'shirt', 'Customize', () => this.api.onCustomize?.()),
           nav('btn-friends', 'users', 'Friends', () => this.api.onFriends?.()),
+          nav('btn-clan', 'shield', 'Clan', () => this.api.onClan?.()),
           nav('btn-leaderboard', 'trophy', 'Ranks', () => this.api.onLeaderboard?.()),
           nav('btn-stats', 'chart', 'Profile', () => this.api.onStats?.()),
           nav('btn-settings', 'gear', 'Settings', () => (this.api.onSettings ? this.api.onSettings() : openSettings(this.settings))),
@@ -93,6 +98,14 @@ export class MainMenu {
     this.setQueue(this.ranked);
     this.scene = null;
     try { this.scene = new MenuScene(this.bg, settings); } catch (e) { console.warn('[menu] backdrop unavailable', e); }
+  }
+
+  /** Challenge summary on the menu button; a dot while some are still open. */
+  setChallenges(view) {
+    this.challenges = view;
+    const open = view ? [...view.daily, ...view.weekly].some((c) => !c.done) : false;
+    this.chSub.textContent = view ? `${view.daily.filter((c) => c.done).length}/3 daily · ${view.weekly.filter((c) => c.done).length}/3 weekly done` : 'Daily and weekly goals for bonus XP';
+    this.chBtn.classList.toggle('has-open', open);
   }
 
   setMode(m) {
@@ -122,7 +135,8 @@ export class MainMenu {
     this.stageBox.replaceChildren(
       el('div', { class: 'stage-head' }, el('span', { class: 'label', text: 'Start at wave' }),
         el('small', { class: 'muted', text: this.bestStage ? `Best cleared: wave ${this.bestStage}` : 'Clear waves to unlock later starts' })),
-      max > 1 ? stagePicker({ stage, max, onPick: (n) => { this.stage = n; localStorage.setItem('zd.stage', String(n)); this._renderStage(); } }) : null);
+      // (replaceChildren would print a null as text: only pass the picker when there is one)
+      ...(max > 1 ? [stagePicker({ stage, max, onPick: (n) => { this.stage = n; localStorage.setItem('zd.stage', String(n)); this._renderStage(); } })] : []));
   }
 
   setQueue(ranked) {

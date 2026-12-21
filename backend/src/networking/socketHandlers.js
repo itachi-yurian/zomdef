@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { levelForXp, sanitizeLook } from '@zd/shared';
+import { levelForXp, sanitizeLook, normalizeChallenges, challengeView } from '@zd/shared';
 import {
-  chatSchema, saySchema, lookSchema, leaderboardSchema, friendNameSchema, equipSchema, createRoomSchema, joinRoomSchema, actionSchema, quickMatchSchema, listRoomsSchema, readySchema, setModeSchema, setStageSchema, inputSchema,
+  chatSchema, saySchema, lookSchema, leaderboardSchema, friendNameSchema, clanCreateSchema, clanJoinSchema, clanBoardSchema, equipSchema, createRoomSchema, joinRoomSchema, actionSchema, quickMatchSchema, listRoomsSchema, readySchema, setModeSchema, setStageSchema, inputSchema,
 } from '@zd/shared/schemas';
 import { RateLimiter, SOCKET_RATE_RULES } from './RateLimiter.js';
 import { RoomManager } from './RoomManager.js';
@@ -31,6 +31,12 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
       previous.disconnect(true);
     }
     rooms.onConnect(session, socket);
+    // challenge progress: kept on the session; a new session picks it up from the device's signed token
+    if (!session.ch) session.ch = normalizeChallenges(progress?.readChallenges(socket.handshake.auth?.challenges) ?? null);
+    const challenges = () => {
+      session.ch = normalizeChallenges(session.ch); // a new day / week starts fresh
+      return { ok: true, ...challengeView(session.ch), token: progress ? progress.signChallenges(session.ch) : null };
+    };
     const xp = session.xp ?? 0;
     socket.emit('session', {
       id: session.id, token: session.token, username: session.username, signedIn: !!session.accountId,
@@ -68,10 +74,11 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
     on('game:action', actionSchema, (d) => rooms.handleAction(session, d));
     on('game:chat', chatSchema, (d) => rooms.chat(session, d.i));
     on('game:say', saySchema, (d) => rooms.say(session, d.text));
+    on('challenges:get', z.any(), () => challenges());
     // Looks are checked against the level the SERVER knows; locked items fall back to the default.
     on('look:set', lookSchema, (d) => {
       const level = levelForXp(session.xp ?? 0);
-      session.look = sanitizeLook(d, level);
+      session.look = sanitizeLook(d, level, session.stage ?? 0); // milestone looks need the wave cleared too
       return { ok: true, look: session.look, level };
     });
 
@@ -81,6 +88,11 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
     on('account:equip', equipSchema, acct((d) => accounts.equip(session, d)));
     on('leaderboard:get', leaderboardSchema, acct((d) => accounts.leaderboard(d)));
     on('friends:list', z.any(), acct(() => accounts.friends(session)));
+    on('clan:get', z.any(), acct(() => accounts.clan(session)));
+    on('clan:create', clanCreateSchema, acct((d) => accounts.createClan(session, d)));
+    on('clan:join', clanJoinSchema, acct((d) => accounts.joinClan(session, d)));
+    on('clan:leave', z.any(), acct(() => accounts.leaveClan(session)));
+    on('clan:board', clanBoardSchema, acct((d) => accounts.clanBoard(d)));
     on('friends:request', friendNameSchema, acct((d) => accounts.request(session, d)));
     on('friends:accept', friendNameSchema, acct((d) => accounts.accept(session, d)));
     on('friends:remove', friendNameSchema, acct((d) => accounts.remove(session, d)));

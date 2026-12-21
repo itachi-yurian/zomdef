@@ -36,6 +36,7 @@ export class ZombieSystem {
       if (d < this._contactD) { this._contactD = d; this._contactB = b; }
     };
     this.stats = { fieldComputes: 0 };
+    this.blasts = []; // {z, x, y, r, t, dmg, bDmg}: delayed hits (boulders)
   }
 
   spawn(type, team, x, y, { hpMult = 1, dmgMult = 1, variant = 0 } = {}) {
@@ -48,7 +49,7 @@ export class ZombieSystem {
       maxHp: T.hp * hpMult, hp: T.hp * hpMult, dmgMult, aim: 0, state: 0,
       cd: 0.5, retarget: 0, tp: null, blocked: false, stuck: 0, fieldMode: 0,
       slowUntil: 0, slowMult: 1, hasteUntil: 0, hasteMult: 1, fuse: 0, windup: 0, charge: 0, chargeDir: 0, chargeSpeed: 0, leapHit: false, dead: false,
-      los: false, burst: 0,
+      los: false, burst: 0, dig: 0, under: 0, ux: 0, uy: 0, windKind: null,
       variant, ab: {}, spawnedAt: room.time,
       wx: pos.x, wy: pos.y, wt: 0, strikes: 0, busyAt: 0, hunt: false, // stuck watchdog + straggler hunting
     };
@@ -88,6 +89,12 @@ export class ZombieSystem {
   // ---- per tick ----------------------------------------------------------------
   update(dt) {
     const room = this.room;
+    for (let i = this.blasts.length - 1; i >= 0; i--) { // boulders in the air
+      const b = this.blasts[i];
+      if ((b.t -= dt) > 0) continue;
+      this.blasts.splice(i, 1);
+      this._areaDamage(b.z, b.x, b.y, b.r, b.dmg, b.bDmg);
+    }
     for (const z of room.zombies.values()) {
       if (z.dead) continue;
       this._think(z, dt);
@@ -176,11 +183,12 @@ export class ZombieSystem {
       return;
     }
     if (z.windup > 0) {
-      z.state = 3;
+      z.state = z.windKind === 'nova' ? 7 : 3;
       z.windup -= dt;
-      if (z.windup <= 0) this._slam(z);
+      if (z.windup <= 0) { if (z.windKind === 'nova') this._nova(z); else this._slam(z); z.windKind = null; }
       return;
     }
+    if (z.dig > 0 || z.under > 0) { this._burrowing(z, dt); return; }
     if (--z.retarget <= 0) { z.retarget = 8 + (z.id % 5); this._pickTarget(z, T); }
     if (z.tp && !z.tp.alive) z.tp = null;
     const dm = z.dmgMult;
@@ -342,17 +350,50 @@ export class ZombieSystem {
     room.removeZombie(z, false);
   }
 
-  _slamDamage(z, radius, dmg, bDmg) {
+  _slamDamage(z, radius, dmg, bDmg) { this._areaDamage(z, z.x, z.y, radius, dmg, bDmg); }
+
+  /** Hurts players, survivors and buildings in a circle (or a ring, with `inner`) at x, y. */
+  _areaDamage(z, x, y, radius, dmg, bDmg, inner = 0, f = 'slam') {
     const room = this.room, dm = z.dmgMult;
-    room.fx('slam', z.x, z.y, { r: radius });
+    room.fx(f, x, y, { r: radius, ...(inner ? { i: inner } : {}) });
+    const inRing = (d, pad) => d < radius + pad && d > inner - pad;
     for (const p of room.players.values()) {
-      if (this.preys(z, p) && Math.hypot(p.x - z.x, p.y - z.y) < radius + PLAYER.radius) room.combat.damagePlayer(p, dmg * dm, null);
+      if (this.preys(z, p) && inRing(Math.hypot(p.x - x, p.y - y), PLAYER.radius)) room.combat.damagePlayer(p, dmg * dm, null);
     }
-    if (z.team !== '*') room.survivors.forEachAlive(z.team, (s) => { if (Math.hypot(s.x - z.x, s.y - z.y) < radius + 12) room.survivors.damage(s, dmg * dm); });
+    if (z.team !== '*') room.survivors.forEachAlive(z.team, (s) => { if (inRing(Math.hypot(s.x - x, s.y - y), 12)) room.survivors.damage(s, dmg * dm); });
     for (const b of [...room.buildings.list.values()]) {
-      if (Math.hypot(b.x - z.x, b.y - z.y) < radius + (Math.max(b.w, b.h) * TILE_SIZE) / 2) room.buildings.damage(b, bDmg * dm, null);
+      const pad = (Math.max(b.w, b.h) * TILE_SIZE) / 2;
+      if (inRing(Math.hypot(b.x - x, b.y - y), pad)) room.buildings.damage(b, bDmg * dm, null);
     }
   }
+
+  /** Gravedigger: digs in, travels underground (it can't be hit), then bursts out where you stood. */
+  _burrowing(z, dt) {
+    const room = this.room, A = BOSS_ABILITY.burrow;
+    z.busyAt = room.time;
+    if (z.dig > 0) {
+      z.state = 5;
+      if ((z.dig -= dt) > 0) return;
+      const tp = z.tp && z.tp.alive ? z.tp : null;
+      z.ux = tp ? tp.x : z.x; z.uy = tp ? tp.y : z.y;
+      z.under = A.under;
+      room.fx('mark', z.ux, z.uy, { r: A.radius, t: A.under });
+      room.fx('dig', z.x, z.y, { z: z.id });
+      return;
+    }
+    z.state = 6;
+    if ((z.under -= dt) > 0) return;
+    z.under = 0;
+    room.move.resolveCircle(z.ux, z.uy, z.radius, this.tmp2);
+    z.x = this.tmp2.x; z.y = this.tmp2.y;
+    z.wx = z.x; z.wy = z.y;
+    this._areaDamage(z, z.x, z.y, A.radius, A.dmg, A.bDmg, 0, 'erupt');
+  }
+
+  _nova(z) { const A = BOSS_ABILITY.nova; this._areaDamage(z, z.x, z.y, A.outer, A.dmg, A.bDmg, A.inner, 'nova'); }
+
+  /** Underground bosses can't be shot, hit or targeted (the room leaves them out of the hash). */
+  hidden(z) { return z.under > 0; }
   _slam(z) { const a = BOSS_ABILITY.slam; this._slamDamage(z, a.radius, a.dmg, a.bDmg); }
 
   _bossAbilities(z, dt, tp, dToP) {
@@ -370,6 +411,41 @@ export class ZombieSystem {
       room.fx('summon', z.x, z.y, {});
     }
     if (z.ab.charge <= 0 && tp && dToP > 130 && dToP < 420) { z.ab.charge = A.charge.cooldown; z.charge = A.charge.duration; z.chargeDir = Math.atan2(tp.y - z.y, tp.x - z.x); }
+    if (z.ab.burrow <= 0 && tp && dToP > A.burrow.min && dToP < 700) { z.ab.burrow = A.burrow.cooldown; z.dig = A.burrow.dig; room.fx('dig', z.x, z.y, { z: z.id }); return; }
+    if (z.ab.firering <= 0 && tp && dToP < A.firering.range) {
+      z.ab.firering = A.firering.cooldown;
+      const F = A.firering, off = room.rng() * Math.PI;
+      for (let i = 0; i < F.count; i++) {
+        const a = off + (i / F.count) * Math.PI * 2;
+        room.combat.spawn({ kind: 'fireball', x: z.x + Math.cos(a) * z.radius, y: z.y + Math.sin(a) * z.radius, angle: a, speed: F.speed, range: F.range, damage: F.dmg * z.dmgMult, bDamage: F.bDmg * z.dmgMult, team: z.team, hostile: true });
+      }
+      room.fx('firering', z.x, z.y, { z: z.id });
+    }
+    if (z.ab.boulders <= 0 && tp && dToP < A.boulders.range) {
+      const B = A.boulders;
+      z.ab.boulders = B.cooldown;
+      for (let i = 0; i < B.count; i++) {
+        const a = room.rng() * Math.PI * 2, r = i === 0 ? 0 : B.spread * (0.6 + room.rng() * 0.6);
+        const x = Math.max(0, Math.min(WORLD_SIZE, tp.x + Math.cos(a) * r)), y = Math.max(0, Math.min(WORLD_SIZE, tp.y + Math.sin(a) * r));
+        const t = B.delay + i * 0.25;
+        this.blasts.push({ z, x, y, r: B.radius, t, dmg: B.dmg, bDmg: B.bDmg });
+        room.fx('mark', x, y, { r: B.radius, t: Math.round(t * 100) / 100, b: 1, sx: Math.round(z.x), sy: Math.round(z.y) });
+      }
+    }
+    if (z.ab.nova <= 0 && tp && dToP < A.nova.outer + 40) {
+      z.ab.nova = A.nova.cooldown; z.windup = A.nova.windup; z.windKind = 'nova';
+      room.fx('novawarn', z.x, z.y, { r: A.nova.outer, i: A.nova.inner, t: A.nova.windup, z: z.id });
+      return;
+    }
+    if (z.ab.howl <= 0 && tp) {
+      z.ab.howl = A.howl.cooldown;
+      for (let i = 0; i < A.howl.count; i++) {
+        if (room.zombies.size >= room.cfg.maxZombies + 20) break;
+        const a = (i / A.howl.count) * Math.PI * 2;
+        this.spawn(A.howl.type, z.team, z.x + Math.cos(a) * 60, z.y + Math.sin(a) * 60, { hpMult: 1 + (z.dmgMult - 1), dmgMult: z.dmgMult });
+      }
+      room.fx('scream', z.x, z.y, { z: z.id, r: 200 });
+    }
     if (z.ab.spit <= 0 && tp && dToP < A.spit.range) {
       z.ab.spit = A.spit.cooldown;
       const ang = Math.atan2(tp.y - z.y, tp.x - z.x);

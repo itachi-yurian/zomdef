@@ -25,7 +25,7 @@ const BUDGET_CAP = 3; // ticks of movement a player may "bank" to ride out netwo
 const MAX_PER_TICK = 3;
 const VIEW_RADIUS = 950; // interest management: entities further than this are not sent
 const MAX_FX = 80;
-const PROJ_KIND = { bullet: 0, flame: 1, spit: 2, bolt: 3, grenade: 4, rocket: 5 };
+const PROJ_KIND = { bullet: 0, flame: 1, spit: 2, bolt: 3, grenade: 4, rocket: 5, fireball: 6 };
 const SAY_COOLDOWN = 2.5; // seconds between typed messages
 const fail = (error) => ({ ok: false, error });
 
@@ -122,8 +122,8 @@ export class GameRoom {
 
   _addPlayer(m, index) {
     const team = this.rules.teamFor(m, index);
-    const look = sanitizeLook(m.look, 99); // already checked against the player's level by the lobby
-    const p = new GamePlayer({ id: m.id, name: m.name, color: this._colorFor(m, index), x: 0, y: 0, team, accountId: m.accountId ?? null, look, xp: m.xp ?? 0 });
+    const look = sanitizeLook(m.look, 999, 999); // already checked against the player's level and waves by the lobby
+    const p = new GamePlayer({ id: m.id, name: m.name, color: this._colorFor(m, index), x: 0, y: 0, team, accountId: m.accountId ?? null, look, xp: m.xp ?? 0, tag: typeof m.tag === 'string' ? m.tag : null });
     this.players.set(p.id, p);
     if (this.stage > 1) { // a late start comes with a bigger bag and materials to build with
       const kit = stageKit(this.stage);
@@ -558,9 +558,31 @@ export class GameRoom {
     return false;
   }
 
+  /** Players a dead or knocked-out player can watch: living teammates first, then anyone alive. */
+  watchable(p) {
+    const alive = [...this.players.values()].filter((q) => q !== p && (q.state === PSTATE.ALIVE || q.state === PSTATE.DOWNED));
+    const mates = alive.filter((q) => q.team === p.team);
+    return mates.length ? mates : alive;
+  }
+
+  /** Whose view a player sees: their own while alive, otherwise the one they chose to watch. */
+  focusOf(p) {
+    if (p.state !== PSTATE.DEAD && p.state !== PSTATE.ELIMINATED) return p;
+    const list = this.watchable(p);
+    return list.find((q) => q.id === p.spec) ?? list[0] ?? p;
+  }
+
+  spectate(p, id) {
+    if (p.state !== PSTATE.DEAD && p.state !== PSTATE.ELIMINATED) return fail('not_dead');
+    if (!this.watchable(p).some((q) => q.id === id)) return fail('cannot_watch');
+    p.spec = id;
+    return { ok: true };
+  }
+
   /** One-shot requests (build / upgrade / weapons ...). Always returns {ok, error?}. */
   handleAction(playerId, a) {
     const p = this.players.get(playerId);
+    if (p && !this.over && a.t === 'spectate') return this.spectate(p, a.p);
     if (!p || this.over || p.state === PSTATE.ELIMINATED) return fail('not_in_match');
     if (p.zombie && a.t !== 'perk') return fail('you_are_a_zombie');
     switch (a.t) {
@@ -636,7 +658,7 @@ export class GameRoom {
       tickRate: this.tickRate,
       worldSize: WORLD_SIZE,
       you: forPlayerId,
-      players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, color: p.color, team: p.team, hat: p.hat, skin: p.skin, lv: p.lv })),
+      players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, color: p.color, team: p.team, hat: p.hat, skin: p.skin, lv: p.lv, tag: p.tag })),
       tick: this.tick_n,
       buildings: this.buildings.netList(),
       ...this.resources.snapshotState(),
@@ -654,7 +676,7 @@ export class GameRoom {
     this.rv.clear();
 
     this.zhash.clear();
-    for (const z of this.zombies.values()) this.zhash.insert(z);
+    for (const z of this.zombies.values()) if (!z.under) this.zhash.insert(z); // a burrowed boss can't be hit
 
     for (const p of this.players.values()) this._updatePlayer(p);
     this._separatePlayers();
@@ -757,10 +779,8 @@ export class GameRoom {
     const acks = {};
     for (const p of this.players.values()) acks[p.id] = p.lastProcessedSeq;
 
-    let any = null;
-    for (const p of this.players.values()) if (p.state !== PSTATE.ELIMINATED) { any = p; break; }
     for (const p of this.players.values()) {
-      const focus = p.state === PSTATE.ELIMINATED ? any ?? p : p; // spectators see what the first survivor sees
+      const focus = this.focusOf(p); // dead / knocked-out players see what the teammate they watch sees
       const fx = focus.x, fy = focus.y, R2 = VIEW_RADIUS * VIEW_RADIUS;
       const z = [];
       for (const zb of this.zombies.values()) {

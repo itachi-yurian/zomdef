@@ -17,7 +17,9 @@ import { toast, modal, el, errorText } from './ui/dom.js';
 import { AccountClient } from './auth/AccountClient.js';
 import { openAccount, openProfile, openLeaderboard, openFriends } from './ui/AccountUI.js';
 import { openCustomize, loadLook, progress } from './ui/Customize.js';
-import { isNameAllowed, sanitizeLook } from '@zd/shared';
+import { openChallenges, challengeStore } from './ui/Challenges.js';
+import { openClan } from './ui/Clan.js';
+import { isNameAllowed, sanitizeLook, WAVE_REWARDS } from '@zd/shared';
 
 /**
  * App controller: owns the socket, switches between menu / lobby / game screens and
@@ -51,6 +53,8 @@ class App {
       onStats: () => openProfile(this),
       onSettings: () => openSettings(this.settings),
       onCustomize: () => openCustomize({ onChange: (look) => this.sendLook(look) }),
+      onChallenges: () => this.openChallenges(),
+      onClan: () => openClan(this),
     });
     this.menu.setLevel(progress.shownLevel());
     this.lobby = new Lobby(this.screens.lobby, {
@@ -63,6 +67,7 @@ class App {
 
     const s = this.socket;
     s.progressToken = () => progress.token; // guests: server-signed progress (level + unlocked looks)
+    s.challengeToken = () => challengeStore.token; // everyone: server-signed daily / weekly challenge progress
     s.on('status', (st) => this.menu.setStatus(st === 'connected' ? 'Connected to server' : st === 'offline' ? '' : `Server: ${st}…`, st));
     // wake the (free, sleeping) server right away, and say so if it takes a while
     this.waker = new ServerWake();
@@ -89,6 +94,12 @@ class App {
       this.menu.setLevel(progress.shownLevel());
       this.menu.setBestStage(sess.stage ?? 0);
       this.sendLook(loadLook());
+      this.socket.request('challenges:get').then((r) => { if (r?.ok) { challengeStore.save(r.token); this.menu.setChallenges(r); } }).catch(() => {});
+    });
+    s.on('challenges', (c) => { // after a match: new progress, maybe some finished
+      challengeStore.save(c.token);
+      this.menu.setChallenges(c);
+      (c.done ?? []).forEach((d, i) => setTimeout(() => toast(`✅ Challenge done: ${d.text} · +${d.xp} XP`, 'good', 5000), 3800 + i * 1400));
     });
     s.on('progress', (p) => this.onProgress(p));
     s.on('match:rewards', (r) => { // left a ranked match early: say what it cost
@@ -121,7 +132,7 @@ class App {
   /** Tell the server which look we want; it checks the level and falls back to defaults for anything locked. */
   sendLook(look) {
     if (!this.socket.socket?.connected) return;
-    this.socket.request('look:set', sanitizeLook(look, 99));
+    this.socket.request('look:set', sanitizeLook(look, 999, 999));
   }
 
   /** Guest xp after a match (computed by the server): keep the new signed token and announce unlocks. */
@@ -135,10 +146,12 @@ class App {
       this.menu.setBestStage(p.stage);
       if (p.stage > was) setTimeout(() => toast(`🏁 Wave ${p.stage} unlocked — you can start there next time`, 'good', 5000), 1200);
     }
+    const fromWave = WAVE_REWARDS.filter((r) => p.unlocked?.some((u) => u.id === r.id && u.kind === r.kind));
     if (p.level > before) {
-      const names = p.unlocked?.map((u) => u.name) ?? [];
+      const names = p.unlocked?.filter((u) => !fromWave.some((r) => r.id === u.id && r.kind === u.kind)).map((u) => u.name) ?? [];
       toast(`Level ${p.level}!${names.length ? ` Unlocked: ${names.join(', ')} — open Customize.` : ''}`, 'good', 6000);
     }
+    if (fromWave.length) setTimeout(() => toast(`🏆 Wave reward: ${fromWave.map((r) => r.name).join(', ')} — open Customize.`, 'good', 6500), 2600);
   }
 
   show(name) {
@@ -202,6 +215,16 @@ class App {
     const ident = this.account.signedIn ? this.account.username : '';
     if (this._ident !== undefined && this._ident !== ident) this.socket.disconnect(true); // identity changed (guest <-> account): drop the old session
     this._ident = ident;
+  }
+
+  async openChallenges() {
+    const had = this.menu.challenges;
+    const d = openChallenges(had);
+    const r = await this.accountRequest('challenges:get', undefined, { needSignIn: false });
+    if (!r?.ok) { if (!had) { d.close(); toast(errorText(r?.error ?? 'offline'), 'bad'); } return; }
+    challengeStore.save(r.token);
+    this.menu.setChallenges(r);
+    if (!had && d.overlay.isConnected) { d.close(); openChallenges(r); } // it opened before the server answered
   }
 
   /** Request for account features (profile, friends, leaderboard). Connects first if needed. */

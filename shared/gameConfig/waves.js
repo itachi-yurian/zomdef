@@ -1,4 +1,4 @@
-import { ZOMBIES, BOSS_VARIANTS } from './zombies.js';
+import { ZOMBIES, BOSS_VARIANTS, BIG_BOSSES } from './zombies.js';
 import { RULES } from './rules.js';
 
 /**
@@ -18,7 +18,13 @@ export const WAVE_ORDER = ['walker', 'crawler', 'runner', 'leaper', 'shielder', 
 
 export const BOSS_EVERY = 5;
 export const isBossWave = (w) => w >= BOSS_EVERY && w % BOSS_EVERY === 0;
-export const bossVariantFor = (w) => ((w / BOSS_EVERY - 1) % BOSS_VARIANTS.length + BOSS_VARIANTS.length) % BOSS_VARIANTS.length;
+const SMALL_BOSSES = BOSS_VARIANTS.length - BIG_BOSSES.length;
+/** Every 10th wave is a big boss wave (its own boss with a signature attack). */
+export const isBigBossWave = (w) => w >= 10 && w % 10 === 0;
+export const bossVariantFor = (w) => {
+  const k = Math.max(0, Math.floor(w / 10) - 1);
+  return isBigBossWave(w) ? BIG_BOSSES[k % BIG_BOSSES.length] : Math.floor(Math.max(0, w - 5) / 10) % SMALL_BOSSES;
+};
 export const isHordeWave = (w) => w >= RULES.hordeFirstWave && (w - RULES.hordeFirstWave) % RULES.hordeEvery === 0;
 /** Wave abilities (perks) are handed out after every boss wave. */
 export const givesAbility = (w) => isBossWave(w);
@@ -51,7 +57,8 @@ export function waveSpec(w, players = 1) {
   counts.walker = Math.max(3, Math.floor(left / ZOMBIES.walker.cost));
   let boss = null;
   if (isBossWave(w)) {
-    boss = { count: 1 + Math.floor(w / 25), variant: bossVariantFor(w) };
+    const variant = bossVariantFor(w);
+    boss = { count: 1 + Math.floor(w / 25), variant, hp: BOSS_VARIANTS[variant].hp ?? 1 };
     counts.boss = boss.count;
   }
   let horde = null;
