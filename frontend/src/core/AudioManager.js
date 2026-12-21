@@ -117,8 +117,11 @@ export class AudioManager {
     s.start(t); s.stop(t + dur + 0.02);
   }
 
-  /** Play a named effect. `minGap` throttles spammy sounds (seconds). */
-  play(name) {
+  /**
+   * Play a named effect. Spammy sounds are throttled per name (GAPS, seconds).
+   * `vol` 0..1 (quieter for things further away or done by others), `rate` playback speed (pitch variety).
+   */
+  play(name, opts) {
     if (!this.enabled) return;
     const vol = Math.max(0, Math.min(1, this.settings.volume ?? 1));
     if (vol === 0) return;
@@ -131,7 +134,12 @@ export class AudioManager {
     if (buf) {
       const s = this.ctx.createBufferSource();
       s.buffer = buf;
-      s.connect(this.master);
+      if (opts?.rate) s.playbackRate.value = opts.rate;
+      if (opts?.vol !== undefined && opts.vol < 0.999) {
+        const g = this.ctx.createGain();
+        g.gain.value = Math.max(0, opts.vol);
+        s.connect(g).connect(this.master);
+      } else s.connect(this.master);
       s.start();
       return;
     }
@@ -140,9 +148,96 @@ export class AudioManager {
   }
 }
 
-const GAPS = { shot: 0.04, hit: 0.05, zdie: 0.06, swing: 0.1, gather: 0.08, hurt: 0.2, spark: 0.06, boom: 0.08, frost: 0.4 };
+const GAPS = {
+  shot: 0.04, hit: 0.05, zdie: 0.06, swing: 0.1, gather: 0.08, hurt: 0.2, spark: 0.06, boom: 0.08, frost: 0.4,
+  shot_pistol: 0.03, shot_shotgun: 0.05, shot_rifle: 0.03, shot_smg: 0.035, shot_sniper: 0.05, shot_bow: 0.05, shot_flame: 0.1, shot_rocket: 0.1, throw: 0.1,
+  hitme: 0.035, crit: 0.05, kill: 0.04, empty: 0.2, reload: 0.3, reloaded: 0.3, dash: 0.2, combo: 0.12, combo2: 0.3, thwack: 0.05,
+};
+/** Gunshot sound for each weapon (the rest use 'shot' / 'swing'). */
+export const SHOT_SOUND = {
+  pistol: 'shot_pistol', shotgun: 'shot_shotgun', assault_rifle: 'shot_rifle', smg: 'shot_smg', sniper_rifle: 'shot_sniper',
+  crossbow: 'shot_bow', flamethrower: 'shot_flame', rocket_launcher: 'shot_rocket', grenade: 'throw',
+};
 const SOUNDS = {
   shot: (a) => { a._noise(0.09, { vol: 0.22, freq: 3200 }); a._tone(210, 0.08, { type: 'sawtooth', vol: 0.12, slide: -120 }); },
+  // ---- one voice per gun: a crack (noise) over a body (tone), sized to the weapon ----
+  shot_pistol: (a) => {
+    a._noise(0.07, { vol: 0.26, freq: 3600 });
+    a._tone(260, 0.07, { type: 'sawtooth', vol: 0.11, slide: -160 });
+    a._tone(118, 0.07, { type: 'sine', vol: 0.16, slide: -50 });
+  },
+  shot_shotgun: (a) => { // a fat boom, then the pump racks
+    a._noise(0.05, { vol: 0.3, freq: 4200, type: 'highpass' });
+    a._noise(0.26, { vol: 0.5, freq: 2200, to: 380 });
+    a._tone(88, 0.24, { type: 'sine', vol: 0.4, slide: -40 });
+    a._noise(0.03, { vol: 0.1, freq: 2600, type: 'bandpass', q: 3, delay: 0.3 });
+    a._noise(0.03, { vol: 0.1, freq: 1900, type: 'bandpass', q: 3, delay: 0.4 });
+  },
+  shot_rifle: (a) => {
+    a._noise(0.06, { vol: 0.26, freq: 4200, type: 'bandpass', q: 0.7 });
+    a._tone(180, 0.06, { type: 'sawtooth', vol: 0.1, slide: -100 });
+    a._tone(92, 0.07, { type: 'sine', vol: 0.14, slide: -30 });
+  },
+  shot_smg: (a) => {
+    a._noise(0.045, { vol: 0.2, freq: 4800 });
+    a._tone(300, 0.04, { type: 'square', vol: 0.05, slide: -180 });
+    a._tone(130, 0.045, { type: 'sine', vol: 0.1, slide: -40 });
+  },
+  shot_sniper: (a) => { // a sharp crack, a heavy boom and a long echo
+    a._noise(0.04, { vol: 0.38, freq: 5000, type: 'highpass' });
+    a._noise(0.5, { vol: 0.36, freq: 1800, to: 200 });
+    a._tone(70, 0.42, { type: 'sine', vol: 0.42, slide: -30 });
+    a._noise(0.6, { vol: 0.07, freq: 600, type: 'bandpass', q: 0.5, delay: 0.09 });
+  },
+  shot_bow: (a) => { // string twang
+    a._tone(180, 0.18, { type: 'triangle', vol: 0.2, slide: 70 });
+    a._tone(362, 0.12, { type: 'sine', vol: 0.07 });
+    a._noise(0.08, { vol: 0.08, freq: 1500, type: 'bandpass', q: 1 });
+  },
+  shot_flame: (a) => {
+    a._noise(0.16, { vol: 0.16, freq: 700, to: 1500, type: 'bandpass', q: 0.6 });
+    a._tone(70, 0.12, { type: 'sine', vol: 0.06 });
+  },
+  shot_rocket: (a) => { // ignition and a rising whoosh
+    a._noise(0.06, { vol: 0.25, freq: 3000, type: 'highpass' });
+    a._noise(0.5, { vol: 0.3, freq: 900, to: 3000, type: 'bandpass', q: 0.8 });
+    a._tone(120, 0.35, { type: 'sawtooth', vol: 0.07, slide: 120 });
+    a._tone(60, 0.3, { type: 'sine', vol: 0.3, slide: -20 });
+  },
+  throw: (a) => { a._tone(520, 0.12, { type: 'sine', vol: 0.08, slide: -260 }); a._noise(0.12, { vol: 0.09, freq: 1200, type: 'bandpass', q: 1 }); },
+  // ---- your hits and kills ----
+  hitme: (a) => { // crisp tick on top of a small thud
+    a._tone(1900, 0.03, { type: 'square', vol: 0.06 });
+    a._noise(0.03, { vol: 0.16, freq: 3000, type: 'bandpass', q: 1.5 });
+    a._tone(160, 0.07, { type: 'sine', vol: 0.2, slide: -80 });
+  },
+  crit: (a) => {
+    a._noise(0.04, { vol: 0.18, freq: 4000, type: 'highpass' });
+    a._tone(2093, 0.12, { type: 'triangle', vol: 0.13 });
+    a._tone(3136, 0.1, { type: 'sine', vol: 0.07, delay: 0.02 });
+    a._tone(150, 0.1, { type: 'sine', vol: 0.22, slide: -80 });
+  },
+  kill: (a) => { // a wet crunch and a little ding
+    a._noise(0.13, { vol: 0.24, freq: 1100, to: 300, type: 'bandpass', q: 1.6 });
+    a._tone(110, 0.16, { type: 'sine', vol: 0.26, slide: -60 });
+    a._tone(1568, 0.1, { type: 'triangle', vol: 0.07, delay: 0.03 });
+    a._tone(2349, 0.13, { type: 'triangle', vol: 0.05, delay: 0.07 });
+  },
+  thwack: (a) => { a._noise(0.06, { vol: 0.26, freq: 1400, type: 'bandpass', q: 1 }); a._tone(140, 0.1, { type: 'sine', vol: 0.26, slide: -70 }); },
+  empty: (a) => { a._tone(2400, 0.02, { type: 'square', vol: 0.12 }); a._tone(900, 0.03, { type: 'square', vol: 0.1, delay: 0.03 }); },
+  reload: (a) => {
+    a._noise(0.05, { vol: 0.3, freq: 2500, type: 'bandpass', q: 2 });
+    a._tone(600, 0.03, { type: 'square', vol: 0.09, delay: 0.06 });
+    a._noise(0.06, { vol: 0.26, freq: 1800, type: 'bandpass', q: 2, delay: 0.12 });
+  },
+  reloaded: (a) => {
+    a._tone(1400, 0.025, { type: 'square', vol: 0.1 });
+    a._noise(0.04, { vol: 0.28, freq: 3000, type: 'bandpass', q: 2, delay: 0.05 });
+    a._tone(900, 0.035, { type: 'square', vol: 0.1, delay: 0.07 });
+  },
+  dash: (a) => { a._noise(0.2, { vol: 0.22, freq: 500, to: 2400, type: 'bandpass', q: 0.9 }); a._tone(220, 0.12, { type: 'sine', vol: 0.05, slide: 300 }); },
+  combo: (a) => { [784, 988].forEach((f, i) => a._tone(f, 0.08, { type: 'triangle', vol: 0.1, delay: i * 0.05 })); },
+  combo2: (a) => { [659, 784, 988, 1319].forEach((f, i) => a._tone(f, 0.12, { type: 'square', vol: 0.09, delay: i * 0.06 })); a._noise(0.3, { vol: 0.05, freq: 6000, type: 'highpass', delay: 0.18 }); },
   swing: (a) => a._noise(0.12, { vol: 0.12, freq: 900 }),
   hit: (a) => { // a sharp crack on top of a meaty thud
     a._noise(0.035, { vol: 0.16, freq: 2600, type: 'bandpass', q: 1.2 });

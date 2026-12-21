@@ -74,9 +74,8 @@ export function waveSpec(w, players = 1, bossEvery = BOSS_EVERY) {
   return { wave: w, counts, total, hpMult: hpMult(w), dmgMult: dmgMult(w), boss, horde };
 }
 
-/** Compass name for an angle (screen coordinates: y grows downwards). */
-export function compassName(angle) {
-  const names = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'];
-  const i = Math.round(((angle % (Math.PI * 2)) + Math.PI * 2) / (Math.PI / 4)) % 8;
-  return names[i];
-}
+/** Compass names, in the order compassIndex counts them (screen coordinates: y grows downwards). */
+export const COMPASS = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'];
+export const compassIndex = (angle) => Math.round(((angle % (Math.PI * 2)) + Math.PI * 2) / (Math.PI / 4)) % 8;
+/** Compass name for an angle. */
+export function compassName(angle) { return COMPASS[compassIndex(angle)]; }

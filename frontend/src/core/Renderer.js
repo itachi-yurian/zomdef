@@ -7,6 +7,15 @@ const INK = '#1d2b3a';
 const CHUNK = 8; // terrain chunk size in tiles (MAP_TILES is a multiple of it)
 const MAX_CHUNKS = 30; // at 2×: 1 MB each; at 1× the whole map (100 chunks) is only ~25 MB
 const DECAL_LIFE = 22; // seconds a goo splat stays on the ground (it fades out over the last 6)
+const SPLAT_LIFE = 7; // small splashes from hits
+const BULLET = { // tracer look per gun: streak length, core width, glow and core colours
+  def: { len: 17, w: 1.9, glow: 'rgba(255,168,60,0.55)', core: '#fff7d6' },
+  pistol: { len: 19, w: 2, glow: 'rgba(255,176,70,0.6)', core: '#fff7d6' },
+  smg: { len: 15, w: 1.6, glow: 'rgba(255,190,90,0.5)', core: '#fff3c4' },
+  assault_rifle: { len: 24, w: 1.9, glow: 'rgba(255,160,60,0.55)', core: '#fff7d6' },
+  shotgun: { len: 10, w: 2.5, glow: 'rgba(255,130,50,0.6)', core: '#ffe9b0' },
+  sniper_rifle: { len: 96, w: 2.6, glow: 'rgba(255,236,180,0.5)', core: '#ffffff' },
+};
 const CORPSE_TIME = 0.5;
 const NAME_FONT = '"Lilita One", "Trebuchet MS", system-ui, sans-serif';
 
@@ -32,6 +41,7 @@ export class Renderer {
     this.flashes = []; // short-lived lights (explosions)
     this._lightN = 0;
     this.decals = []; // goo splats and scorch marks on the ground
+    this.splats = []; // small, short-lived splashes where hits landed
     this.corpses = []; // zombies falling over (half a second)
     this.now = 0;
     this._k = 1; this._ox = 0; this._oy = 0; // world -> device transform, for fast setTransform
@@ -83,6 +93,7 @@ export class Renderer {
 
     this._terrain(ctx, camera);
     if (this.decals.length) this._decals(ctx, camera);
+    if (this.splats.length) this._splats(ctx, camera);
     if (scene.showGrid) this._grid(ctx, camera);
     if (this.corpses.length) this._corpses(ctx, camera);
 
@@ -133,7 +144,11 @@ export class Renderer {
     }
 
     this._roofs(ctx, camera, me, time);
-    for (const pr of projectiles.values()) this._projectile(ctx, pr, time);
+    for (const pr of projectiles.values()) {
+      if (pr.row[5] === 1 && pr.row[1] !== 4 && pr.row[1] !== 5) continue; // our own shots: we draw our own copies (tracers)
+      this._projectile(ctx, pr, time);
+    }
+    if (scene.tracers) for (const t of scene.tracers) if (camera.sees(t.x, t.y, 120)) this._projectile(ctx, t, time);
     this._sky(ctx, camera, scene, me); // clouds, night and lights: under the numbers and the build preview
     if (preview) this._preview(ctx, preview);
     effects.draw(ctx, camera);
@@ -301,17 +316,43 @@ export class Renderer {
   _unplace(ctx) { ctx.setTransform(this._k, 0, 0, this._k, this._ox, this._oy); }
 
   /** A zombie died: it falls over and leaves a goo splat. `z` is its last drawn state, if we had one. */
-  addRemains(x, y, typeIdx, z) {
+  addRemains(x, y, typeIdx, z, fling = null) {
     const type = ZOMBIE_BY_ID[typeIdx] ?? 'walker';
     const look = z ? this._look(type, z.row) : 0;
     if (z) {
-      this.corpses.push({ x: z.x, y: z.y, aim: z.aim, sp: this.assets.zombie(typeIdx, look, z._frame ?? 0), t0: this.now, r: ZOMBIES[type].radius });
-      x = z.x; y = z.y;
+      const r = ZOMBIES[type].radius, heavy = type === 'boss' || type === 'brute';
+      // thrown back along the killing blow (or falling backwards); big ones barely move
+      const fa = fling ? fling.a : z.aim + Math.PI, fd = fling ? (heavy ? 6 : fling.d ?? 22) : r * 0.5;
+      this.corpses.push({ x: z.x, y: z.y, aim: z.aim, fa, fd, spin: fling ? (z.row[0] % 2 ? 1 : -1) * (heavy ? 0.2 : 0.9) : 0.5, sp: this.assets.zombie(typeIdx, look, z._frame ?? 0), t0: this.now, r });
+      x = z.x + Math.cos(fa) * fd * 0.8; y = z.y + Math.sin(fa) * fd * 0.8;
     }
     const cap = this.quality === 'low' ? 10 : this.quality === 'medium' ? 30 : 48;
     if (this.decals.length >= cap) this.decals.shift();
     const big = type === 'boss' ? 2.6 : type === 'brute' ? 1.45 : 1;
     this.decals.push({ x, y, rot: Math.random() * Math.PI * 2, size: 40 * big, sp: this.assets.splat(gooColor(type, look), (Math.random() * 4) | 0), t0: this.now });
+  }
+
+  /** A small splash on the ground where a hit landed, thrown the way the shot went. */
+  addSplat(x, y, color, size, a) {
+    const cap = this.quality === 'low' ? 0 : this.quality === 'medium' ? 20 : 40;
+    if (!cap) return;
+    if (this.splats.length >= cap) this.splats.shift();
+    this.splats.push({ x: x + Math.cos(a) * size * 0.5, y: y + Math.sin(a) * size * 0.5, rot: a, size, sp: this.assets.splat(color, (Math.random() * 4) | 0), t0: this.now });
+  }
+
+  _splats(ctx, cam) {
+    const d = this.splats, now = this.now;
+    while (d.length && now - d[0].t0 > SPLAT_LIFE) d.shift();
+    for (let i = 0; i < d.length; i++) {
+      const e = d[i];
+      if (!cam.sees(e.x, e.y, e.size)) continue;
+      const age = now - e.t0, grow = age < 0.1 ? 0.5 + 5 * age : 1;
+      ctx.globalAlpha = Math.min(0.7, ((SPLAT_LIFE - age) / 2) * 0.7);
+      this._place(ctx, e.x, e.y, e.rot, (e.size / 48) * grow * 1.3, (e.size / 48) * grow * 0.75); // stretched along the shot
+      ctx.drawImage(e.sp.canvas, -24, -24, 48, 48);
+    }
+    ctx.globalAlpha = 1;
+    this._unplace(ctx);
   }
 
   /** Goo colour for a zombie row (for death particles). */
@@ -340,9 +381,9 @@ export class Renderer {
       const c = list[i], t = (now - c.t0) / CORPSE_TIME;
       if (t >= 1 || t < 0) { list[i] = list[list.length - 1]; list.pop(); continue; }
       if (!cam.sees(c.x, c.y, 60)) continue;
-      const sp = c.sp, back = t * c.r * 0.5;
+      const sp = c.sp, ease = 1 - (1 - t) * (1 - t), back = ease * c.fd;
       ctx.globalAlpha = 1 - t * t;
-      this._place(ctx, c.x - Math.cos(c.aim) * back, c.y - Math.sin(c.aim) * back, c.aim + t * 0.5, 1 - t * 0.28, 1 + t * 0.14);
+      this._place(ctx, c.x + Math.cos(c.fa) * back, c.y + Math.sin(c.fa) * back, c.aim + ease * c.spin, 1 - t * 0.28, 1 + t * 0.14);
       ctx.drawImage(sp.canvas, -sp.ax, -sp.ay, sp.w, sp.h);
       if (t < 0.2) { ctx.globalAlpha = 0.9 * (1 - t / 0.2); ctx.drawImage(this.assets.tint(sp, '#ffffff'), -sp.ax, -sp.ay, sp.w, sp.h); }
     }
@@ -518,7 +559,7 @@ export class Renderer {
   _zombie(ctx, e, time, scale) {
     const row = e.row, ti = row[1], type = ZOMBIE_BY_ID[ti] ?? 'walker', T = ZOMBIES[type], r = T.radius, st = row[5];
     const boss = type === 'boss', hp = row[4];
-    if (e._hp !== undefined && hp < e._hp) e._hit = time; // hit blink when the server's hp% drops
+    if (e._hp !== undefined && hp < e._hp && time - (e._hitFx ?? -9) > 0.4) e._hit = time; // hit blink when the hp% drops (if no hit event did it already)
     e._hp = hp;
     const hitT = time - (e._hit ?? -9);
     const frame = (e._frame = Math.floor(time * LOOKS[type].fps + row[0] * 0.37) & 3);
@@ -535,7 +576,13 @@ export class Renderer {
     if (st === 5) fwd += Math.sin(time * 55) * 3; // digging in
     const sc = hitT < 0.12 ? 1.1 - hitT * 0.8 : 1; // squash on hit
     const c = Math.cos(e.aim), sn = Math.sin(e.aim);
-    this._place(ctx, e.x + c * fwd, e.y + sn * fwd, e.aim, sc);
+    let kx = 0, ky = 0, tilt = 0;
+    if (e._ka !== undefined && hitT < 0.16) { // flinch: jolted the way the hit pushed, with a little twist
+      const k = (1 - hitT / 0.16) ** 2 * (e._kick ?? 4);
+      kx = Math.cos(e._ka) * k; ky = Math.sin(e._ka) * k;
+      tilt = (e.row[0] % 2 ? 0.05 : -0.05) * k;
+    }
+    this._place(ctx, e.x + c * fwd + kx, e.y + sn * fwd + ky, e.aim + tilt, sc);
     ctx.drawImage(sp.canvas, -sp.ax, -sp.ay, sp.w, sp.h);
     let tint = null, ta = 0;
     if (hitT < 0.1) { tint = '#ffffff'; ta = 0.9 * (1 - hitT / 0.1); }
@@ -620,11 +667,19 @@ export class Renderer {
       this._light(pr.x, pr.y, 40, '#7bff5a', 0.5);
       return;
     }
-    // bullet: a hot tracer streak
-    ctx.strokeStyle = 'rgba(255,168,60,0.55)'; ctx.lineWidth = 4.2;
-    ctx.beginPath(); ctx.moveTo(pr.x - c * 17, pr.y - s * 17); ctx.lineTo(pr.x + c * 2, pr.y + s * 2); ctx.stroke();
-    ctx.strokeStyle = '#fff7d6'; ctx.lineWidth = 1.9;
-    ctx.beginPath(); ctx.moveTo(pr.x - c * 10, pr.y - s * 10); ctx.lineTo(pr.x + c * 2.5, pr.y + s * 2.5); ctx.stroke();
+    // bullet: a hot tracer streak (our own: styled per gun, starting at the muzzle)
+    const st = BULLET[pr.w] ?? BULLET.def;
+    let len = st.len;
+    if (pr.x0 !== undefined) {
+      len = Math.min(len, Math.hypot(pr.x - pr.x0, pr.y - pr.y0));
+      if (pr.dead) len *= Math.max(0, 1 - pr.fade / 0.06);
+      if (len < 0.5) return;
+    }
+    ctx.strokeStyle = st.glow; ctx.lineWidth = st.w * 2.2;
+    ctx.beginPath(); ctx.moveTo(pr.x - c * len, pr.y - s * len); ctx.lineTo(pr.x + c * 2, pr.y + s * 2); ctx.stroke();
+    ctx.strokeStyle = st.core; ctx.lineWidth = st.w;
+    ctx.beginPath(); ctx.moveTo(pr.x - c * len * 0.6, pr.y - s * len * 0.6); ctx.lineTo(pr.x + c * 2.5, pr.y + s * 2.5); ctx.stroke();
+    if (pr.w === 'sniper_rifle') this._light(pr.x, pr.y, 50, '#fff1c9', 0.5);
   }
 
   _preview(ctx, pv) {
@@ -718,24 +773,37 @@ export class Renderer {
   _player(ctx, p, isLocal, time, scale) {
     if (p.state === 3 || p.state === 2) return; // eliminated, or dead and waiting to respawn
     const downed = p.state === 1;
-    if (isLocal) { // a ring on the ground so you can always find yourself
+    if (isLocal) { // a ring on the ground so you can always find yourself (a blue arc while the dash recharges)
       ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.ellipse(p.x, p.y + 3, 18 + Math.sin(time * 4) * 0.8, 14, 0, 0, TAU); ctx.stroke();
+      if (p.dashCharge < 1 && !downed) {
+        ctx.strokeStyle = 'rgba(123,232,255,0.6)'; ctx.lineWidth = 2.5; // dash recharging
+        ctx.beginPath(); ctx.ellipse(p.x, p.y + 3, 18, 14, 0, -Math.PI / 2, -Math.PI / 2 + TAU * p.dashCharge); ctx.stroke();
+      }
     }
     if (this.shadows && !p.seated) this._shadow(ctx, p.x + 1.5, p.y + 6, p.vehicle === 2 ? 58 : p.vehicle ? 46 : 30, p.vehicle ? 26 : 17);
     if (p.zombie) { ctx.fillStyle = 'rgba(110,190,60,0.22)'; ctx.beginPath(); ctx.arc(p.x, p.y, 26, 0, TAU); ctx.fill(); }
     const flash = p.hurt > 0 && ((p.hurt * 28) | 0) % 2 === 0;
     if (p.kick > 0.3) this._light(p.x + Math.cos(p.aim) * 22, p.y + Math.sin(p.aim) * 22, 70, '#ffc46b', p.kick * 0.7);
     else if (!isLocal) this._light(p.x, p.y, 70, '#fff1c9', 0.22);
+    if (p.dashing && !p.vehicle && !downed) { // dash: fading cyan-tinted afterimages trail behind
+      const ca = Math.cos(p.dashA), sa = Math.sin(p.dashA);
+      for (let i = 3; i >= 1; i--) {
+        const gx = p.x - ca * i * 15, gy = p.y - sa * i * 15;
+        ctx.globalAlpha = 0.3 / i;
+        ctx.fillStyle = '#7be8ff';
+        ctx.beginPath(); ctx.arc(gx, gy, 15, 0, TAU); ctx.fill();
+        ctx.globalAlpha = 0.42 / i;
+        this._place(ctx, gx, gy, p.aim, 1);
+        this._body(ctx, p, false, false, time);
+        this._unplace(ctx);
+      }
+      ctx.globalAlpha = 1;
+    }
     this._place(ctx, p.x, p.y, p.aim, 1);
     if (downed) ctx.globalAlpha = 0.85;
     if (p.vehicle && !downed) drawVehicle(ctx, p.vehicle, flash, p.moving, time);
-    if (p.zombie) { // turned: green skin, torn look, bare claws
-      const { skin, hat, hair, color } = p;
-      p.skin = '#8fbf6a'; p.hat = 'none'; p.hair = '#4f6b35'; p.color = '#7d8a6c'; // grey-green rags, rotten skin
-      drawPlayer(ctx, p, 'claws', flash, downed, time);
-      p.skin = skin; p.hat = hat; p.hair = hair; p.color = color;
-    } else drawPlayer(ctx, p, WEAPON_ORDER[p.wi] ?? 'pistol', flash, downed, time);
+    this._body(ctx, p, flash, downed, time);
     ctx.globalAlpha = 1;
     this._unplace(ctx);
     if (p.infected && !p.zombie) { // green bubbles rising over an infected player
@@ -777,6 +845,16 @@ export class Renderer {
     }
   }
 }
+
+/** A player's body and weapon at the current transform. A turned player is drawn as a zombie with claws. */
+Renderer.prototype._body = function body(ctx, p, flash, downed, time) {
+  if (p.zombie) { // turned: green skin, torn look, bare claws
+    const { skin, hat, hair, color } = p;
+    p.skin = '#8fbf6a'; p.hat = 'none'; p.hair = '#4f6b35'; p.color = '#7d8a6c'; // grey-green rags, rotten skin
+    drawPlayer(ctx, p, 'claws', flash, downed, time);
+    p.skin = skin; p.hat = hat; p.hair = hair; p.color = color;
+  } else drawPlayer(ctx, p, WEAPON_ORDER[p.wi] ?? 'pistol', flash, downed, time);
+};
 
 /** Quick-chat speech bubble above a player (screen-sized text; emojis are drawn bigger). */
 Renderer.prototype._bubble = function bubble(ctx, p, time, scale) {

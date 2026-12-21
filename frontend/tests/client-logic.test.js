@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { CollisionWorld, TICK_MS, TICK_DT, PLAYER, WORLD_SIZE, stepPlayer } from '@zd/shared';
+import { CollisionWorld, TICK_MS, TICK_DT, PLAYER, WORLD_SIZE, stepPlayer, tickDash, DASH } from '@zd/shared';
 import { Camera } from '../src/core/Camera.js';
 import { Interpolation } from '../src/multiplayer/Interpolation.js';
 import { Prediction } from '../src/multiplayer/Prediction.js';
@@ -113,6 +113,36 @@ describe('Prediction', () => {
     const q = new Prediction(world, 600, 500);
     for (let i = 0; i < 30; i++) q.apply(1, 0, 0);
     expect(q.pos.x).toBeLessThanOrEqual(640 - 30 - PLAYER.radius + 1e-6); // blocked by the rock
+  });
+  it('dash: predicted exactly like the server, asks the server only for dashes it shows', () => {
+    const p = new Prediction(world, 120, 200);
+    const server = { x: 120, y: 200, dashT: 0, dashCd: 0, dashX: 1, dashY: 0 };
+    const cmds = [];
+    for (let i = 0; i < 70; i++) {
+      const cmd = p.apply(1, 0.3, 0.5, i === 2 || i === 10 || i === 60);
+      if (i === 2) expect(p.dashed).toBe(true);
+      cmds.push(cmd);
+      tickDash(server);
+      stepPlayer(world, server, cmd, TICK_DT);
+      expect(p.pos.x).toBeCloseTo(server.x, 9);
+      expect(p.pos.y).toBeCloseTo(server.y, 9);
+    }
+    expect(cmds[2].dash).toBe(true);
+    expect(cmds[10].dash).toBeUndefined(); // still recharging: not sent
+    expect(cmds[60].dash).toBe(true); // recharged (60 - 2 > DASH.cooldownTicks commands later)
+  });
+  it('dash: a snapshot mid-dash replays the rest of the dash from the saved timers', () => {
+    const p = new Prediction(world, 120, 200);
+    const s = { x: 120, y: 200, dashT: 0, dashCd: 0, dashX: 1, dashY: 0 };
+    const cmds = [];
+    for (let i = 0; i < 8; i++) cmds.push(p.apply(0, 1, 0, i === 1));
+    for (let i = 0; i <= 2; i++) { tickDash(s); stepPlayer(world, s, cmds[i], TICK_DT); } // the server is mid-dash
+    const before = { x: p.pos.x, y: p.pos.y, cd: p.pos.dashCd };
+    expect(p.reconcile(s.x, s.y, 2)).toBe(0);
+    expect(p.pos.x).toBeCloseTo(before.x, 9);
+    expect(p.pos.y).toBeCloseTo(before.y, 9);
+    expect(p.pos.dashCd).toBe(before.cd);
+    expect(p.pos.y - 200).toBeCloseTo(DASH.speed * TICK_DT * DASH.ticks + PLAYER.speed * TICK_DT * (8 - DASH.ticks), 6);
   });
   it('continues numbering after a resume', () => {
     const p = new Prediction(world, 0, 0);

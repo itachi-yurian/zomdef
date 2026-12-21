@@ -1,0 +1,163 @@
+import { WEAPONS, ZOMBIES, ZOMBIE_BY_ID, PLAYER, TICK_DT, perkMods } from '@zd/shared';
+
+// Projectiles the client draws itself for its own shots (the server's copies are hidden).
+// Grenades and rockets are not: where they blow up is the server's call, so they are drawn from snapshots.
+const KIND_ID = { bullet: 0, flame: 1, bolt: 3 };
+const SHOT_MEMORY = 0.7; // seconds a predicted shot waits for the server's matching one
+
+/**
+ * Your own attacks, shown the moment you press fire instead of a round trip later.
+ * Mirrors the server's fire timing (cooldown, magazine, reload) closely enough that what you see
+ * almost always matches what the server does; the server still decides every hit and every bit
+ * of damage. When the two disagree the server's version is shown (`serverAttack`).
+ */
+export class LocalCombat {
+  constructor(game) {
+    this.game = game;
+    this.cd = 0; // attack cooldown, counted down per input step like the server's
+    this.mag = new Map(); // weapon -> rounds we think are loaded
+    this.srvMag = new Map(); // weapon -> what the server last said
+    this.shots = []; // times of predicted shots not yet matched by the server's 'shot'
+    this.swings = []; // same for melee swings
+    this.tracers = []; // our bullets in flight
+    this.block = 0; // no predicting until this time (weapon switch / reload asked, answer on its way)
+    this.wantWeapon = null;
+    this.reloading = false;
+    this._n = 0;
+    this._emptyAt = -9;
+    this._lastShot = -9;
+  }
+
+  /** Called with every private state update from the server (match:you). */
+  sync(you) {
+    const g = this.game;
+    for (const [id, n] of Object.entries(you.mags ?? {})) {
+      const before = this.srvMag.get(id), mine = this.mag.get(id);
+      this.srvMag.set(id, n);
+      // the server's count lags ours while we fire: only follow it when it went up (reloaded) or is below ours
+      if (mine === undefined || before === undefined || n > before || n < mine) this.mag.set(id, n);
+      if (before !== undefined && n > before && id === you.cur) g.audio.play('reloaded');
+    }
+    const rl = you.rd > 0;
+    if (rl && !this.reloading) g.audio.play('reload');
+    this.reloading = rl;
+    if (this.wantWeapon && you.cur === this.wantWeapon) { this.wantWeapon = null; this.block = 0; this.cd = Math.max(this.cd, 0.2); }
+  }
+
+  switching(id) { this.wantWeapon = id; this.block = this.game.time + 0.6; }
+  reloadAsked() { this.block = Math.max(this.block, this.game.time + 0.5); }
+
+  get mods() {
+    const have = this.game.you?.perks?.have;
+    if (have !== this._modsKey) { this._modsKey = have; this._mods = perkMods(have ?? {}); }
+    return this._mods;
+  }
+
+  /**
+   * One input step (20 per second, like the server's ticks). `fire`: the fire button is held this step.
+   * `x, y`: where the local player is drawn; `aim`: the angle sent with this step's command.
+   */
+  step(fire, x, y, aim) {
+    const g = this.game, you = g.you;
+    this.cd = Math.max(0, this.cd - TICK_DT);
+    if (this.wantWeapon && g.time >= this.block) this.wantWeapon = null; // the switch was refused
+    if (!fire || !you || you.st !== 0 || this.cd > 0) return;
+    if (you.veh?.ride || g.time < this.block || this.wantWeapon || this.reloading) return; // drivers can't attack
+    const id = you.cur, w = WEAPONS[id];
+    if (!w) return;
+    // between bursts (a pause longer than the gun's rhythm, and long enough for the server to have
+    // reported our last shot) its count is the truth: a shot it never fired, a pickup, a refill
+    const quiet = Math.max(w.interval * this.mods.interval + 0.25, ((g.socket?.rtt ?? 0) / 1000) * 1.5 + 0.1);
+    if (g.time - this._lastShot > quiet && this.srvMag.has(id)) this.mag.set(id, this.srvMag.get(id));
+    if (w.type === 'melee') {
+      this.cd = w.interval * this.mods.interval;
+      this.swings.push(g.time);
+      g.localSwing(aim);
+      return;
+    }
+    const mag = this.mag.get(id) ?? 0;
+    if (mag <= 0) {
+      if ((you.reserve?.[w.ammo] ?? 0) <= 0 && g.time - this._emptyAt > 0.4) { this._emptyAt = g.time; g.audio.play('empty'); }
+      return;
+    }
+    this.mag.set(id, mag - 1);
+    this.cd = w.interval * this.mods.interval;
+    this.shots.push(g.time);
+    this._lastShot = g.time;
+    this.launch(id, x, y, aim, true);
+  }
+
+  /** Fire `id` from (x, y): the local copies of its bullets plus the flash, sound and kick. */
+  launch(id, x, y, aim, spread) {
+    const w = WEAPONS[id], kind = w.proj ?? 'bullet', kid = KIND_ID[kind];
+    if (kid !== undefined) {
+      for (let i = 0; i < w.pellets; i++) {
+        const a = aim + (spread ? (Math.random() - 0.5) * 2 * w.spread : 0);
+        this._tracer(kid, id, x + Math.cos(aim) * 16, y + Math.sin(aim) * 16, a, w);
+      }
+    }
+    this.game.localShot(id, aim);
+  }
+
+  _tracer(kid, wid, x, y, a, w) {
+    if (this.tracers.length > 90) this.tracers.shift();
+    const pierce = w.pierce === true ? Infinity : (w.pierce | 0);
+    this.tracers.push({
+      id: `L${this._n++}`, x, y, x0: x, y0: y, aim: a, vx: Math.cos(a), vy: Math.sin(a), speed: w.speed, left: w.range,
+      w: wid, row: [this._n, kid], t0: this.game.time, pierce, hits: null, dead: false, fade: 0,
+    });
+  }
+
+  /**
+   * The server announced one of our own attacks. Returns true if we already showed it
+   * (a predicted shot is waiting for it), false if the caller should show it now.
+   */
+  serverAttack(melee) {
+    const list = melee ? this.swings : this.shots, now = this.game.time;
+    while (list.length && now - list[0] > SHOT_MEMORY) list.shift();
+    if (!list.length) return false;
+    list.shift();
+    return true;
+  }
+
+  /** Move our bullets; they stop on the first zombie / wall / enemy the player can see them hit. */
+  update(dt) {
+    const g = this.game, list = this.tracers;
+    if (!list.length) return;
+    const zs = g.zombies, cw = g.cw;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const t = list[i];
+      if (t.dead) { // linger a moment (flames fade out, bullet streaks shrink into the hit)
+        t.fade += dt;
+        if (t.fade > 0.06) list.splice(i, 1);
+        continue;
+      }
+      const step = Math.min(t.left, t.speed * dt), n = Math.max(1, Math.ceil(step / 8)), sx = t.vx * (step / n), sy = t.vy * (step / n);
+      for (let s = 0; s < n && !t.dead; s++) {
+        t.x += sx; t.y += sy;
+        if (cw.shotBlocked(t.x, t.y)) { t.dead = true; g.tracerHit(t, null); break; }
+        if (t.row[1] === 1 && t.hits && t.hits.size > 6) continue; // flames: enough sparks
+        for (const z of zs.values()) {
+          if (z.dead || (t.hits && t.hits.has(z.id))) continue;
+          const r = (ZOMBIES[ZOMBIE_BY_ID[z.row[1]]]?.radius ?? 12) + 3;
+          const dx = z.x - t.x, dy = z.y - t.y;
+          if (dx * dx + dy * dy >= r * r) continue;
+          (t.hits ??= new Set()).add(z.id);
+          g.tracerHit(t, z);
+          if (t.pierce > 0) t.pierce--; else { t.dead = true; break; }
+        }
+        if (t.dead) break;
+        for (const p of g.drawPlayers) { // enemies in PvP
+          if (!g._hostile(p) || (t.hits && t.hits.has(p.id))) continue;
+          const dx = p.x - t.x, dy = p.y - t.y, r = PLAYER.radius + 3;
+          if (dx * dx + dy * dy >= r * r) continue;
+          (t.hits ??= new Set()).add(p.id);
+          g.tracerHit(t, p);
+          if (t.pierce > 0) t.pierce--; else { t.dead = true; break; }
+        }
+      }
+      t.left -= step;
+      if (t.left <= 0.01) t.dead = true;
+    }
+  }
+}

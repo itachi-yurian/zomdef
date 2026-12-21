@@ -21,6 +21,7 @@ export function showResults(root, results, { me, onContinue, onLeave }) {
   } else if (mode === 'brawl') sub = `${winner} wins the brawl with the most points. ${fmt(results.durationSec)}.`;
   else sub = `${winner} is the last survivor. Wave ${results.wave}, ${fmt(results.durationSec)}.`;
   const scored = mode === 'brawl' || mode === 'bomb';
+  const bestCombo = results.players.find((p) => p.id === me)?.combo ?? 0;
   const teamName = (p) => (results.teams && p.team ? results.teams[p.team] : null);
   const head = scored ? ['#', 'Player', mode === 'bomb' ? 'Team' : 'Points', 'Kills', 'Deaths', 'Level'] : ['#', 'Player', 'Kills', 'Deaths', 'Built', 'Gathered', 'Revives', 'Level'];
   const rows = results.players.map((p) => el('tr', { class: p.id === me ? 'me' : '' },
@@ -31,7 +32,8 @@ export function showResults(root, results, { me, onContinue, onLeave }) {
   const node = el('div', { class: 'overlay results', id: 'results' },
     el('div', { class: 'dialog panel results-card', role: 'dialog', 'aria-label': title },
       el('div', { class: 'dialog-body' },
-        el('div', { class: 'results-hero' }, icon(won ? 'trophy' : coop ? 'shield' : mode === 'bomb' ? 'bomb' : 'zombie', 'xl'), el('h2', { class: won ? 'win' : 'lose', text: title }), el('p', { text: sub })),
+        el('div', { class: 'results-hero' }, icon(won ? 'trophy' : coop ? 'shield' : mode === 'bomb' ? 'bomb' : 'zombie', 'xl'), el('h2', { class: won ? 'win' : 'lose', text: title }), el('p', { text: sub }),
+          bestCombo >= 3 ? el('p', { class: 'results-combo', text: `Your best kill combo: ×${bestCombo}` }) : null),
         el('div', { class: 'table-wrap' }, el('table', {}, el('thead', {}, el('tr', {}, head.map((h) => el('th', { text: h })))), el('tbody', {}, rows))),
         el('div', { class: 'row' },
           el('button', { class: 'btn', onClick: () => { node.remove(); onLeave(); } }, icon('logout'), 'Leave Room'),

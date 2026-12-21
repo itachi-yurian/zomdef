@@ -1,14 +1,15 @@
 import { rankBadge } from '../ui/AccountUI.js';
 import {
   BOSS_VARIANTS, EVENTS, isBigBossWave, generateMap, mapChecksum, TICK_MS, WORLD_SIZE, TILE_SIZE, MAP_TILES, BUILDINGS, buildingSize, RULES, WEAPON_ORDER, WEAPONS, RES, QUICK_CHAT, isEmojiChat, PERKS,
-  VEHICLES, VEHICLE_ORDER, MODE_RULES, BOMB, SEARCH_KINDS, ZOMBIE_MODES,
+  VEHICLES, VEHICLE_ORDER, MODE_RULES, BOMB, SEARCH_KINDS, ZOMBIE_MODES, DASH, ZOMBIES, ZOMBIE_BY_ID, COMPASS,
 } from '@zd/shared';
 import { AssetManager } from './AssetManager.js';
 import { Camera } from './Camera.js';
 import { Renderer } from './Renderer.js';
 import { InputManager } from './InputManager.js';
 import { Effects } from './Effects.js';
-import { AudioManager } from './AudioManager.js';
+import { AudioManager, SHOT_SOUND } from './AudioManager.js';
+import { LocalCombat } from '../systems/LocalCombat.js';
 import { Interpolation } from '../multiplayer/Interpolation.js';
 import { Prediction } from '../multiplayer/Prediction.js';
 import { ClientPlayer } from '../entities/Player.js';
@@ -28,6 +29,11 @@ const CHAT_LOG_SECONDS = 300; // chat lines stay on the side of the screen for 5
 const RES_COLOR = { wood: '#e8b36a', stone: '#dfe6ee', iron: '#ffb067', gold: '#ffd34d' };
 const CHIP_COLOR = { wood: '#c9965a', stone: '#a9adb5', iron: '#9aa4b4', gold: '#ffd34d' }; // chips flying off when gathering
 const TURRET_MUZZLE = { basic_turret: 31, machine_gun_turret: 32, sniper_turret: 42, flame_turret: 26 };
+// camera kick per shot (world units, away from where you aim) and the shell each gun throws out
+const KICK = { pistol: 3, smg: 1.6, assault_rifle: 2.2, shotgun: 7, sniper_rifle: 9, crossbow: 3, flamethrower: 0.5, rocket_launcher: 10, grenade: 1.5 };
+const CASING = { pistol: {}, smg: {}, assault_rifle: { len: 3.2 }, sniper_rifle: { len: 4.2, wid: 1.6 }, shotgun: { color: '#d23b2e', len: 3.6, wid: 1.9 } };
+const COMBO_TIER = ['#ffffff', '#ffd34d', '#ff9a3c', '#ff5a5f', '#c77dff'];
+const CALLOUT = { 5: 'RAMPAGE!', 10: 'UNSTOPPABLE!', 15: 'MASSACRE!', 20: 'GODLIKE!', 30: 'LEGENDARY!', 50: 'ZOMBIE BANE!' };
 
 /**
  * One match on the client: render loop, input sampling at the server tick rate, client-side
@@ -82,6 +88,7 @@ export class Game {
       pickPerk: (id) => this.pickPerk(id),
       ride: () => this.ride(),
       cure: () => this.cure(),
+      dash: () => this.dash(),
     };
     this.btn = { fire: false, use: false };
     this.hud = new HUD(root, { map: this.map, settings, onLeave, init, actions: this.actions, audio: this.audio });
@@ -145,13 +152,19 @@ export class Game {
     this.night = 0; // 0 day … 1 night: night falls while a wave attacks (cosmetic only)
     this.hurtFlash = 0; // red screen edge when the local player is hit
     this.shake = 0; // screen shake strength, 0..1
+    this.kickX = 0; this.kickY = 0; // recoil: the view jolts away from where you shoot
+    this.lc = new LocalCombat(this); // your own shots and swings, shown without waiting for the server
+    if (this.you) this.lc.sync(this.you);
+    this._dashReq = 0; // input steps left that carry the dash flag
+    this._nums = new Map(); // zombie id -> its latest damage number (hits landing together add up)
+    this._batchKills = 0;
     this._calm = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    this.scene = { humans: this.humans, world: this.cw, players: this.drawPlayers, zombies: this.zombies, projectiles: this.projectiles, effects: this.effects, preview: null, selected: null, localId: this.me, time: 0, showGrid: false };
+    this.scene = { humans: this.humans, world: this.cw, players: this.drawPlayers, zombies: this.zombies, projectiles: this.projectiles, tracers: this.lc.tracers, effects: this.effects, preview: null, selected: null, localId: this.me, time: 0, showGrid: false };
 
     this.offs = [
       socket.on('match:snapshot', (s) => this.onSnapshot(s)),
       socket.on('match:events', (evs) => this.onEvents(evs)),
-      socket.on('match:you', (y) => { this.you = y; }),
+      socket.on('match:you', (y) => { this.you = y; this.lc.sync(y); }),
       socket.on('match:searched', ({ id, t }) => this.cw.markSearched(id, t)),
       socket.on('match:notice', (n) => this.onNotice(n)),
       socket.on('match:end', (r) => this.onEnd(r)),
@@ -193,7 +206,8 @@ export class Game {
     this.prediction = null; // rebuilt from the next authoritative snapshot
     this.cw.applyInit(init);
     this.you = init.youState ?? this.you;
-    this.zombies.clear(); this.projectiles.clear();
+    if (this.you) this.lc.sync(this.you);
+    this.zombies.clear(); this.projectiles.clear(); this.lc.tracers.length = 0;
     for (const p of init.players) if (!this.entities.has(p.id)) this.entities.set(p.id, new ClientPlayer(p, this.entities.size));
   }
 
@@ -256,7 +270,7 @@ export class Game {
   onSnapshot(s) {
     const now = performance.now();
     this.interp.push(s, now);
-    if (s.w) this.wave = s.w;
+    if (s.w) { this.wave = s.w; this._waveIntel(s.w); }
     this.modeInfo = s.m ?? null;
     this.rv.clear();
     if (s.rv) for (const [id, v] of s.rv) this.rv.set(id, v / 100);
@@ -357,6 +371,8 @@ export class Game {
         default: break; // 'zx' (zombie removed): snapshots already drop them
       }
     }
+    if (this._batchKills >= 2) this._multiKill(this._batchKills);
+    this._batchKills = 0;
   }
 
   /** Quick chat: a speech bubble over the sender, plus a toast if they are off screen. */
@@ -471,6 +487,169 @@ export class Game {
     if (k > this.shake) this.shake = Math.min(1, k);
   }
 
+  /** Volume for a sound at (x, y): full next to the camera, fading with distance (never silent while near). */
+  _volAt(x, y) { return Math.max(0.25, 1 - Math.hypot(x - this.camera.x, y - this.camera.y) / 750); }
+
+  /** Recoil: jolt the view away from where you aim. Off with reduced motion or screen shake off. */
+  _kick(aim, k) {
+    if (this._calm || this.settings.shake === false || !k) return;
+    this.kickX -= Math.cos(aim) * k; this.kickY -= Math.sin(aim) * k;
+    const m = Math.hypot(this.kickX, this.kickY);
+    if (m > 14) { this.kickX *= 14 / m; this.kickY *= 14 / m; }
+  }
+
+  // ---- your own attacks (shown instantly; the server confirms or corrects) ------------------------------
+  /** A shot of ours: muzzle flash on our gun, the gun's sound, a spent shell and recoil. */
+  localShot(id, aim) {
+    const me = this.entities.get(this.me);
+    if (!me) return;
+    me.attacked(false);
+    const fx = this.effects;
+    if (!NO_FLASH.has(id)) fx.add('flash', me.x, me.y, 0.09, { a: aim, d: muzzleDistance(id), big: id === 'shotgun' || id === 'sniper_rifle', ent: me });
+    else if (id === 'rocket_launcher') fx.add('dust', me.x - Math.cos(aim) * 16, me.y - Math.sin(aim) * 16, 0.5, { r: 20, color: '#d8d2c8', seed: this.time });
+    this.audio.play(SHOT_SOUND[id] ?? 'shot', { rate: 0.95 + Math.random() * 0.1 });
+    const shell = CASING[id];
+    if (shell) {
+      const side = aim + Math.PI / 2 + (Math.random() - 0.5) * 0.7;
+      fx.add('casing', me.x + Math.cos(aim) * 9, me.y + Math.sin(aim) * 9, 0.75, { a: side, v: 55 + Math.random() * 45, r0: Math.random() * 6, spin: 16 + Math.random() * 12, color: shell.color ?? '#e8b84a', len: shell.len, wid: shell.wid });
+    }
+    this._kick(aim, KICK[id] ?? 2);
+  }
+
+  /** A melee swing of ours: the swing arc, its whoosh, and a thwack right away if it visibly connects. */
+  localSwing(aim) {
+    const me = this.entities.get(this.me);
+    if (!me) return;
+    me.attacked(true);
+    const w = WEAPONS[this.you?.cur] ?? WEAPONS.bat;
+    this.effects.add('swing', me.x, me.y, 0.24, { a: aim, hit: false, ent: me, r: 26 + (w.range ?? 50) * 0.18 });
+    this.audio.play('swing', { rate: 0.9 + Math.random() * 0.2 });
+    // does the blade visibly reach a zombie (or an enemy)? same cone as the server's
+    let hit = null;
+    const inCone = (x, y, r) => {
+      const dx = x - me.x, dy = y - me.y;
+      if (Math.hypot(dx, dy) - r > (w.range ?? 50)) return false;
+      const da = Math.atan2(Math.sin(Math.atan2(dy, dx) - aim), Math.cos(Math.atan2(dy, dx) - aim));
+      return Math.abs(da) <= (w.arc ?? 1.4) / 2 + 0.2;
+    };
+    if (!this.you?.zombie) for (const z of this.zombies.values()) if (!z.dead && inCone(z.x, z.y, ZOMBIES[ZOMBIE_BY_ID[z.row[1]]]?.radius ?? 12)) { hit = z; break; }
+    if (!hit) for (const p of this.drawPlayers) if (this._hostile(p) && inCone(p.x, p.y, 12)) { hit = p; break; }
+    if (hit) {
+      this.audio.play('thwack', { rate: 0.92 + Math.random() * 0.16 });
+      this.effects.add('spark', hit.x, hit.y, 0.22, { seed: this.time * 13, color: hit.row ? this.renderer.goo(hit.row[1], hit.row) : '#ff6b6b', n: 5, size: 1 });
+      this._kick(aim + Math.PI, 1.6); // a small lunge into the blow
+    }
+  }
+
+  /** One of our bullets reached something (as we see it): an instant impact puff. The damage comes from the server. */
+  tracerHit(t, target) {
+    const fx = this.effects;
+    if (t.row[1] === 1) return; // flames: the burning shows with the server's hits
+    if (!target) { // a wall, rock or tree
+      fx.add('spark', t.x, t.y, 0.2, { seed: t.x, color: '#fff3a8', n: 4, size: 0.7 });
+      fx.add('dust', t.x, t.y, 0.35, { r: 9, color: '#cbbfa8', seed: t.y });
+      return;
+    }
+    fx.add('spark', t.x, t.y, 0.2, { seed: t.x + t.y, color: target.row ? this.renderer.goo(target.row[1], target.row) : '#ff6b6b', n: 4, size: 0.8 });
+  }
+
+  /** A hit on a zombie: a flinch the way it was pushed, a damage number, and (yours) a hit marker and tick. */
+  _onHit(e, near) {
+    const fx = this.effects, a = this.audio, z = this.zombies.get(e.z), mine = e.s === this.me;
+    const x = z ? z.x : e.x, y = z ? z.y : e.y; // on the zombie as you see it
+    if (z) {
+      z._hit = z._hitFx = this.time;
+      if (e.a !== undefined) { z._ka = e.a; z._kick = Math.min(9, 2.5 + e.d / 14 + (e.c ? 3 : 0)); }
+    }
+    if (!near && !mine) return;
+    this._damageNumber(e, x, y, mine);
+    if (z && !e.b) {
+      const goo = this.renderer.goo(z.row[1], z.row);
+      fx.add('spark', x, y, 0.25, { seed: e.d + e.z, color: goo, n: mine ? 5 : 3, size: e.c ? 1.3 : 0.9 });
+      if (mine && e.a !== undefined) this.renderer.addSplat(x, y, goo, 10 + Math.min(14, e.d / 6), e.a);
+    }
+    if (mine) {
+      fx.add('hitmark', x, y, 0.2, { color: e.c ? '#ffd34d' : '#ffffff', big: !!e.c });
+      a.play(e.c ? 'crit' : 'hitme', { rate: 0.94 + Math.random() * 0.12 });
+      if (e.c) this._shakeAt(x, y, 0.12);
+    } else a.play('hit', { vol: this._volAt(x, y) * 0.45, rate: 0.9 + Math.random() * 0.2 });
+  }
+
+  /** Damage numbers: bigger for bigger hits, gold for crits; hits on one zombie in the same instant add up (shotgun pellets). */
+  _damageNumber(e, x, y, mine) {
+    const prev = this._nums.get(e.z);
+    if (prev && prev.kind === 'num' && prev.data?.zid === e.z && prev.data.src === e.s && prev.age < 0.1 && !!prev.data.crit === !!e.c) {
+      const d = prev.data;
+      d.dmg += e.d;
+      d.text = d.crit ? `${d.dmg}!` : String(d.dmg);
+      d.size = this._numSize(d.dmg, mine, d.crit);
+      d.w1 = undefined;
+      prev.age = 0; prev.x = x; prev.y = y - 10;
+      return;
+    }
+    if (this._nums.size > 300) this._nums.clear();
+    const n = this.effects.add('num', x, y - 10, e.c ? 0.85 : 0.6, {
+      text: e.c ? `${e.d}!` : String(e.d), color: e.c ? '#ffd34d' : mine ? '#ffffff' : '#cfd8e2', size: this._numSize(e.d, mine, e.c),
+      pop: e.c ? 0.5 : 0.18, dx: (Math.random() - 0.5) * 18, zid: e.z, src: e.s, dmg: e.d, crit: !!e.c,
+    });
+    if (n) this._nums.set(e.z, n);
+  }
+
+  _numSize(d, mine, crit) { return (mine ? 13 : 10.5) + Math.min(9, d / 15) + (crit ? 5 : 0); }
+
+  /** A kill with your own weapon: red marker, crunch, a nudge of the screen, and the combo counter. */
+  _ownKill(e, z) {
+    const x = z?.x ?? e.x, y = z?.y ?? e.y;
+    this.effects.add('hitmark', x, y, 0.32, { color: '#ff5a5f', big: true });
+    this.audio.play('kill', { rate: 0.95 + Math.random() * 0.1 });
+    this._shakeAt(x, y, 0.14);
+    this._batchKills++;
+    if (e.n >= 2) this._combo(e.n);
+  }
+
+  _combo(n) {
+    const me = this.entities.get(this.me);
+    if (!me) return;
+    const tier = n >= 20 ? 4 : n >= 15 ? 3 : n >= 10 ? 2 : n >= 5 ? 1 : 0, color = COMBO_TIER[tier];
+    if (this._comboFx?.data?.combo) this._comboFx.age = this._comboFx.ttl; // the new count replaces the old one
+    this._comboFx = this.effects.add('num', me.x, me.y - 50, 0.9, { text: `COMBO ×${n}`, color, size: 14 + tier * 2.5, pop: 0.55, rise: 10, combo: true }); // above the name tag
+    const call = CALLOUT[n];
+    if (call) {
+      this.effects.add('num', me.x, me.y - 74, 1.6, { text: call, color, size: 22 + tier * 2, pop: 0.6, rise: 16 });
+      this.audio.play('combo2');
+    } else this.audio.play('combo', { rate: 1 + Math.min(0.6, n * 0.04), vol: 0.8 });
+  }
+
+  _multiKill(n) {
+    const me = this.entities.get(this.me);
+    if (!me) return;
+    const text = n === 2 ? 'DOUBLE KILL!' : n === 3 ? 'TRIPLE KILL!' : `MULTI KILL ×${n}!`;
+    this.effects.add('num', me.x, me.y - 98, 1.4, { text, color: '#7be8ff', size: 19 + Math.min(6, n), pop: 0.6, rise: 14 });
+    this.audio.play('combo2');
+  }
+
+  /** Dust where a dash starts and speed lines that follow the dasher. */
+  _dashFx(x, y, a, who) {
+    this.effects.add('dust', x, y, 0.45, { r: 16, color: '#cbbfa8', seed: x + y });
+    this.effects.add('streak', x, y, 0.28, { a, len: 24, ent: who ?? null });
+  }
+
+  /** Dash (Shift / the Dash button): the next few input steps carry the request; the server dashes once. */
+  dash() {
+    if (!this.alive || this.ended || this.build) return;
+    this._dashReq = 3;
+  }
+
+  /** A heads-up when the build phase starts and the next wave brings a horde or raiders. */
+  _waveIntel(w) {
+    if (w.ph !== 0 || (!w.hd && !w.rd) || this._intelFor === w.n) return;
+    this._intelFor = w.n;
+    const parts = [];
+    if (w.hd) parts.push(`a horde from the ${COMPASS[w.hd[2]]}`);
+    if (w.rd) parts.push(`${w.rd[3]} raiders from the ${COMPASS[w.rd[2]]}`);
+    setTimeout(() => this.running && toast(`🛡 Wave ${w.n} brings ${parts.join(' and ')} — build up that side!`, 'warn', 6000), 2600);
+  }
+
   /** The player an fx event at (x, y) came from (fx events carry a position, not always an id). */
   _playerAt(x, y) {
     let best = null, bd = 30 * 30;
@@ -481,25 +660,37 @@ export class Game {
   onFx(e) {
     const fx = this.effects, a = this.audio, near = this._near(e.x, e.y);
     switch (e.f) {
-      case 'shot':
-        if (near) {
-          const md = muzzleDistance(e.w);
-          if (!NO_FLASH.has(e.w)) fx.add('flash', e.x, e.y, 0.09, { a: e.a, d: md, big: e.w === 'shotgun' || e.w === 'sniper_rifle' });
-          this._playerAt(e.x, e.y)?.attacked(false);
-          a.play(NO_FLASH.has(e.w) ? 'swing' : 'shot');
+      case 'shot': {
+        if (e.p === this.me) { // ours: normally already on screen since the moment we fired
+          if (!this.lc.serverAttack(false)) { const me = this.entities.get(this.me); if (me) this.lc.launch(e.w, me.x, me.y, e.a, true); }
+          break;
         }
+        if (!near) break;
+        const who = e.h !== undefined ? this.humanEnts.get(e.h) ?? null // a survivor
+          : (e.p !== undefined ? this.entities.get(e.p) : null) ?? this._playerAt(e.x, e.y);
+        if (!NO_FLASH.has(e.w)) fx.add('flash', e.x, e.y, 0.09, { a: e.a, d: muzzleDistance(e.w), big: e.w === 'shotgun' || e.w === 'sniper_rifle', ent: who });
+        who?.attacked(false);
+        a.play(SHOT_SOUND[e.w] ?? 'shot', { vol: this._volAt(e.x, e.y) * 0.7, rate: 0.95 + Math.random() * 0.1 });
         break;
-      case 'swing':
-        if (near) { fx.add('swing', e.x, e.y, 0.22, { a: e.a, hit: e.hit }); this._playerAt(e.x, e.y)?.attacked(true); a.play('swing'); }
+      }
+      case 'swing': {
+        if (e.p === this.me) { if (!this.lc.serverAttack(true)) this.localSwing(e.a); break; }
+        if (!near) break;
+        const who = (e.p !== undefined ? this.entities.get(e.p) : null) ?? this._playerAt(e.x, e.y);
+        fx.add('swing', e.x, e.y, 0.24, { a: e.a, hit: e.hit, ent: who });
+        who?.attacked(true);
+        a.play('swing', { vol: this._volAt(e.x, e.y) * 0.8 });
         break;
-      case 'hit':
-        if (near) {
-          fx.add('num', e.x, e.y - 8, 0.6, { text: String(e.d), color: '#fff', size: 12 });
-          const z = this.zombies.get(e.z);
-          if (z) fx.add('spark', e.x, e.y, 0.25, { seed: e.d, color: this.renderer.goo(z.row[1], z.row), n: 4, size: 0.9 });
-          a.play('hit');
-        }
+      }
+      case 'hit': this._onHit(e, near); break;
+      case 'dash': {
+        const who = this.entities.get(e.p);
+        if (who) { who.dashA = e.a; who.dashUntil = this.time + 0.3; }
+        if (e.p === this.me || !near) break; // ours was shown when we pressed it
+        this._dashFx(e.x, e.y, e.a, who);
+        a.play('dash', { vol: this._volAt(e.x, e.y) * 0.6 });
         break;
+      }
       case 'hurt': {
         fx.add('num', e.x, e.y - 12, 0.8, { text: `-${e.d}`, color: '#ff6b6b', size: e.p === this.me ? 17 : 13 });
         const victim = this.entities.get(e.p);
@@ -513,13 +704,16 @@ export class Game {
         break;
       }
       case 'zdie': {
-        const z = this.zombies.get(e.z);
+        const z = this.zombies.get(e.z), mine = e.s === this.me;
         if (z) z.dead = true; // it is drawn 100 ms in the past: hide it now, the corpse takes over
+        this._nums.delete(e.z);
+        if (mine) this._ownKill(e, z);
         if (near) {
-          this.renderer.addRemains(e.x, e.y, e.t, z);
-          fx.add('spark', z?.x ?? e.x, z?.y ?? e.y, 0.45, { seed: e.z, color: this.renderer.goo(e.t, z?.row), size: e.t === 4 ? 2.2 : 1.4, n: 7 });
+          this.renderer.addRemains(e.x, e.y, e.t, z, e.a !== undefined ? { a: e.a, d: mine ? 26 : 18 } : null);
+          const sz = e.t === 4 ? 2.2 : 1.4;
+          fx.add('spark', z?.x ?? e.x, z?.y ?? e.y, 0.45, { seed: e.z, color: this.renderer.goo(e.t, z?.row), size: mine ? sz * 1.25 : sz, n: mine ? 10 : 7 });
           if (e.t === 4) { fx.add('dust', e.x, e.y, 1, { r: 70, color: '#9a8a74', seed: e.z }); this._shakeAt(e.x, e.y, 0.9); }
-          a.play('zdie');
+          if (!mine) a.play('zdie', { vol: this._volAt(e.x, e.y) });
         }
         break;
       }
@@ -709,11 +903,12 @@ export class Game {
 
   setWeapon(id) {
     if (!this.alive || !this.you?.owned.includes(id) || this.you.cur === id) return;
+    this.lc.switching(id);
     this.act({ t: 'weapon', w: id }, { silent: true });
     this.audio.play('click');
   }
 
-  reload() { if (this.alive) this.act({ t: 'reload' }, { silent: true }); }
+  reload() { if (this.alive) { this.lc.reloadAsked(); this.act({ t: 'reload' }, { silent: true }); } }
 
   buy(what, item) { return this.act({ t: 'buy', what, item }).then((r) => { if (r.ok) this.audio.play('pickup'); }); }
 
@@ -795,6 +990,7 @@ export class Game {
       case 'KeyT': this.hud.toggleChat(); return true;
       case 'Enter': this.hud.focusChatInput?.(); return true;
       case 'KeyV': this.ride(); return true;
+      case 'ShiftLeft': case 'ShiftRight': this.dash(); return true;
       default: return false;
     }
   }
@@ -869,9 +1065,10 @@ export class Game {
     this.interp.sampleChannel(now, 'pr', this.projectiles, 2, 3, 4);
     this.interp.sampleChannel(now, 'h', this.humanRows, 1, 2, 3);
     this._updateHumans(dt);
-    for (const pr of this.projectiles.values()) if (!pr.seen) { pr.seen = true; if (pr.row[1] <= 1) this._turretShot(pr); } // bullets and flames only
+    for (const pr of this.projectiles.values()) if (!pr.seen) { pr.seen = true; if (pr.row[1] <= 1 && pr.row[5] !== 1) this._turretShot(pr); } // bullets and flames only (not our own)
     this._updateEntities(dt);
     this.effects.update(dt);
+    this.lc.update(dt);
     for (const b of this.cw.buildings.values()) if (b.hit > 0) b.hit -= dt;
 
     // camera: the local player, or (while dead / eliminated) the teammate being watched
@@ -917,6 +1114,12 @@ export class Game {
       this.shake = Math.max(0, this.shake - dt * 2);
       const m = this.shake * this.shake * 10;
       shx = Math.sin(this.time * 53.1) * m; shy = Math.cos(this.time * 41.7) * m;
+    }
+    if (this.kickX || this.kickY) { // recoil springs back quickly
+      const k = Math.exp(-dt * 16);
+      this.kickX *= k; this.kickY *= k;
+      if (Math.abs(this.kickX) + Math.abs(this.kickY) < 0.05) this.kickX = this.kickY = 0;
+      shx += this.kickX; shy += this.kickY;
     }
     this.camera.x += shx; this.camera.y += shy;
     this.renderer.render(this.camera, sc);
@@ -982,10 +1185,25 @@ export class Game {
       const best = this._assistTarget(local);
       if (best) this.localAim = Math.atan2(best.y - local.y, best.x - local.x);
     }
-    const cmd = pred.apply(this.mv.mx, this.mv.my, Math.round(this.localAim * 100) / 100);
+    const riding = !!this.you?.veh?.ride;
+    const dash = this._dashReq > 0 && alive && !this.ended && !seated && !riding && !this._frozen();
+    if (this._dashReq > 0) this._dashReq--;
+    pred.pos.riding = riding;
+    if (!alive) pred.pos.dashT = 0; // the server ends a dash when you go down
+    const aim = Math.round(this.localAim * 100) / 100;
+    const cmd = pred.apply(this.mv.mx, this.mv.my, aim, dash);
+    if (pred.dashed) { // shown now; the server dashes on the same input
+      this._dashReq = 0;
+      const a = Math.atan2(pred.pos.dashY, pred.pos.dashX);
+      local.dashA = a; local.dashUntil = this.time + 0.3;
+      this._dashFx(local.x, local.y, a, local);
+      this.audio.play('dash');
+      this._kick(a + Math.PI, 2.5);
+    }
     if (wantFire) cmd.fire = true;
     if (wantUse) cmd.use = true;
     this.socket.sendInput(cmd);
+    this.lc.step(wantFire, local.x, local.y, aim); // from where you are drawn (a passenger rides with the driver)
   }
 
   /** Bomb mode: everyone stands still in the freeze before a round. Planting/defusing also roots you. */
@@ -1089,6 +1307,9 @@ export class Game {
           ent.zombie = !!this.you.zombie; ent.infected = this.you.inf > 0; ent.seated = !!this.you.veh?.seat; ent.bomb = !!this.you.bomb; ent.armor = !!this.you.armor;
         }
         if (ent.seated) { const s = this.sampled.get(id); if (s) { ent.x = s.x; ent.y = s.y; } } // a passenger goes where the driver goes
+        ent.dashing = pr.pos.dashT > 0;
+        if (ent.dashing) ent.dashA = Math.atan2(pr.pos.dashY, pr.pos.dashX);
+        ent.dashCharge = 1 - Math.max(0, pr.pos.dashCd ?? 0) / DASH.cooldownTicks;
       } else {
         const s = this.sampled.get(id);
         if (!s) continue;
@@ -1097,6 +1318,8 @@ export class Game {
         ent.state = (s.flags >> 2) & 3;
         ent.vehicle = (s.flags >> 4) & 3;
         this._flags(ent, s.flags);
+        ent.dashing = (s.flags & 2048) !== 0 || this.time < (ent.dashUntil ?? 0) - 0.15;
+        if (ent.dashing && ent.dashA === undefined) ent.dashA = ent.aim;
         const row = latest?.get(id);
         if (row) ent.wi = row[6] ?? 0;
       }

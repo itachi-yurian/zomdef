@@ -37,6 +37,7 @@ export const inputSchema = z
     aim: z.number().min(-Math.PI * 2).max(Math.PI * 2),
     fire: z.boolean().optional(), // primary action held (shoot / swing / chop)
     use: z.boolean().optional(), // interact held (revive, loot, gate)
+    dash: z.boolean().optional(), // dash pressed (sent for a few commands in a row; the server dashes once)
   })
   .strict();
 

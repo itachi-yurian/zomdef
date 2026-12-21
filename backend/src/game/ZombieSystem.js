@@ -52,6 +52,7 @@ export class ZombieSystem {
       los: false, burst: 0, dig: 0, under: 0, ux: 0, uy: 0, windKind: null,
       variant, ab: {}, spawnedAt: room.time,
       wx: pos.x, wy: pos.y, wt: 0, strikes: 0, busyAt: 0, hunt: false, // stuck watchdog + straggler hunting
+      kx: 0, ky: 0, stagger: 0, lastHitA: 0, lastHand: null, // knockback velocity, stagger time, last hit (direction, by whose hand)
     };
     if (type === 'boss') for (const a of BOSS_VARIANTS[variant].abilities) z.ab[a] = BOSS_ABILITY[a].cooldown * 0.6;
     if (T.scream) z.ab.scream = T.scream.cooldown * 0.3;
@@ -97,9 +98,21 @@ export class ZombieSystem {
     }
     for (const z of room.zombies.values()) {
       if (z.dead) continue;
+      if (z.kx || z.ky) this._knockback(z, dt);
+      if (z.stagger > 0) z.stagger -= dt;
       this._think(z, dt);
       if (!z.dead) this._watchdog(z, dt);
     }
+  }
+
+  /** A shoved zombie slides back (walls stop it); the shove fades out over a few ticks. */
+  _knockback(z, dt) {
+    if (z.under > 0) { z.kx = z.ky = 0; return; }
+    const decay = Math.exp(-14 * dt), f = (1 - decay) / 14; // distance covered this tick by a velocity fading like exp(-14t)
+    this.room.move.resolveCircle(z.x + z.kx * f, z.y + z.ky * f, z.radius, this.tmp2);
+    z.x = this.tmp2.x; z.y = this.tmp2.y;
+    z.kx *= decay; z.ky *= decay;
+    if (z.kx * z.kx + z.ky * z.ky < 64) z.kx = z.ky = 0;
   }
 
   /**
@@ -275,6 +288,7 @@ export class ZombieSystem {
     dx /= len; dy /= len;
     z.aim = Math.atan2(dy, dx);
     let speed = T.speed * (z.slowUntil > room.time ? z.slowMult : 1) * (z.hasteUntil > room.time ? z.hasteMult : 1);
+    if (z.stagger > 0) speed *= 0.2; // reeling from a big hit
     if (z.charge > 0) { // boss dash / leaper jump
       z.charge -= dt;
       z.state = 4;

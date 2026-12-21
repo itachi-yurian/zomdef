@@ -1,5 +1,5 @@
 import {
-  RULES, waveSpec, ZOMBIES, WAVE_ORDER as ORDER, WORLD_SIZE, compassName, givesAbility, isBossWave, raidSize, bossHpScale,
+  RULES, waveSpec, ZOMBIES, WAVE_ORDER as ORDER, WORLD_SIZE, compassName, compassIndex, givesAbility, isBossWave, raidSize, bossHpScale,
 } from '@zd/shared';
 
 const EDGE = 70;
@@ -13,6 +13,8 @@ const STRAGGLER_AFTER = 12; // ...for this many seconds: they are revealed and h
  *   - hordes (every second wave from wave 7) all come from one compass direction,
  *   - raids (a random chance from wave 6) add a band of armed humans from another direction,
  *   - now and then a stranded survivor appears somewhere on the map.
+ * Where the next horde and raiders will come from is decided when the build phase starts and shown
+ * to the team (`info().hd / .rd`), so building is about reading the threat, not guessing.
  */
 export class WaveManager {
   constructor(room, team) {
@@ -26,6 +28,27 @@ export class WaveManager {
     this.spec = null;
     this.raid = 0;
     this.stragT = 0; // how long only a few zombies have been left
+    this.plan = null; // the next wave's horde / raid directions, once decided
+  }
+
+  /** Decide (once per build phase) where the next wave's horde and raiders come from. */
+  _planNext() {
+    const n = this.wave + 1;
+    if (this.plan?.wave === n) return this.plan;
+    const room = this.room, spec = waveSpec(n, this.playerCount(), room.special?.bossEvery);
+    const plan = { wave: n, horde: null, raid: null, hd: null, rd: null };
+    if (spec.horde) {
+      plan.horde = room.rng() * Math.PI * 2;
+      const at = this.edgePoint(plan.horde);
+      plan.hd = [Math.round(at.x), Math.round(at.y), compassIndex(plan.horde)];
+    }
+    if (n >= room.cfg.raidFirstWave && !spec.boss && room.rng() < room.cfg.raidChance) {
+      plan.raid = room.rng() * Math.PI * 2;
+      const at = this.edgePoint(plan.raid);
+      plan.rd = [Math.round(at.x), Math.round(at.y), compassIndex(plan.raid), raidSize(n)];
+    }
+    this.plan = plan;
+    return plan;
   }
 
   playerCount() {
@@ -85,6 +108,8 @@ export class WaveManager {
 
   start() {
     const room = this.room;
+    const plan = this._planNext(); // decided when the build phase began (or now, if nobody looked)
+    this.plan = null;
     this.wave++;
     this.phase = 'active';
     this.stragT = 0;
@@ -99,7 +124,7 @@ export class WaveManager {
 
     // Horde: arrives in the middle of the wave, all from one direction.
     if (this.spec.horde) {
-      const a = room.rng() * Math.PI * 2;
+      const a = plan.horde ?? room.rng() * Math.PI * 2;
       const at = this.edgePoint(a);
       const group = [];
       for (const [t, n] of Object.entries(horde)) for (let i = 0; i < n; i++) group.push({ t, at });
@@ -108,8 +133,8 @@ export class WaveManager {
     }
     // Raid: armed humans from another direction, first thing in the wave.
     this.raid = 0;
-    if (this.wave >= room.cfg.raidFirstWave && !this.spec.boss && room.rng() < room.cfg.raidChance) {
-      const a = room.rng() * Math.PI * 2;
+    if (plan.raid !== null && !this.spec.boss) {
+      const a = plan.raid;
       const at = this.edgePoint(a);
       this.raid = raidSize(this.wave);
       for (let i = 0; i < this.raid; i++) list.push({ t: 'raider', at });
@@ -167,7 +192,7 @@ export class WaveManager {
   info() {
     const next = waveSpec(this.wave + 1, this.playerCount(), this.room.special?.bossEvery);
     const left = this.queue.length + (this.room.teamCount.get(this.team) ?? 0);
-    return {
+    const out = {
       n: this.phase === 'prep' ? this.wave + 1 : this.wave,
       ph: this.phase === 'prep' ? 0 : 1,
       t: Math.max(0, Math.ceil(this.timer)),
@@ -178,6 +203,12 @@ export class WaveManager {
       horde: this.phase === 'prep' ? !!next.horde : !!this.spec?.horde,
       s: this.stragglers(),
     };
+    if (this.phase === 'prep') { // intel for the build phase: where the next horde / raiders will come from
+      const plan = this._planNext();
+      if (plan.hd) out.hd = plan.hd;
+      if (plan.rd) out.rd = plan.rd;
+    }
+    return out;
   }
 }
 export { ZOMBIES, RULES };

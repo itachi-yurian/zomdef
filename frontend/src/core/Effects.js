@@ -11,7 +11,7 @@ export class Effects {
   }
 
   add(kind, x, y, ttl, data = null) {
-    if (this.low && (kind === 'spark' || kind === 'flash' || kind === 'debris' || kind === 'dust' || (kind === 'disc' && ttl < 0.5))) return null;
+    if (this.low && (kind === 'spark' || kind === 'flash' || kind === 'debris' || kind === 'dust' || kind === 'casing' || kind === 'streak' || (kind === 'disc' && ttl < 0.5))) return null;
     const e = this.pool.pop() ?? {};
     e.kind = kind; e.x = x; e.y = y; e.age = 0; e.ttl = ttl; e.data = data;
     this.list.push(e);
@@ -42,21 +42,23 @@ export class Effects {
           const icon = e.data.icon ? this.icons?.[e.data.icon] : null;
           ctx.globalAlpha = 1 - t * t;
           ctx.lineWidth = 3.2 / cam.scale; ctx.strokeStyle = '#1d2b3a'; ctx.lineJoin = 'round';
-          const pop = t < 0.12 ? 0.6 + (t / 0.12) * 0.55 : t < 0.22 ? 1.15 - ((t - 0.12) / 0.1) * 0.15 : 1; // pops in, then floats up
-          const y = e.y - 10 - t * 26;
-          if (pop !== 1) { ctx.translate(e.x, y); ctx.scale(pop, pop); ctx.translate(-e.x, -y); } // no save(): it is slow
-          let x = e.x;
+          const big = e.data.pop ?? 0.15; // how far past full size it pops
+          const pop = t < 0.12 ? 0.6 + (t / 0.12) * (0.4 + big) : t < 0.22 ? 1 + big - ((t - 0.12) / 0.1) * big : 1; // pops in, then floats up
+          const y = e.y - 10 - t * (e.data.rise ?? 26);
+          const nx = e.x + (e.data.dx ?? 0) * Math.sqrt(t); // a little sideways drift, so numbers on one zombie don't stack
+          if (pop !== 1) { ctx.translate(nx, y); ctx.scale(pop, pop); ctx.translate(-nx, -y); } // no save(): it is slow
+          let x = nx;
           if (icon) {
             e.data.w1 ??= ctx.measureText(e.data.text).width / fs; // width per unit of font size: measured once
             const iw = fs * 1.05, tw = e.data.w1 * fs;
-            x = e.x - (iw + fs * 0.12) / 2;
+            x = nx - (iw + fs * 0.12) / 2;
             ctx.drawImage(icon.canvas, x + tw / 2 + fs * 0.12, y - iw * 0.8, iw, iw);
           }
           ctx.textAlign = 'center';
           ctx.strokeText(e.data.text, x, y);
           ctx.fillStyle = e.data.color;
           ctx.fillText(e.data.text, x, y);
-          if (pop !== 1) { ctx.translate(e.x, y); ctx.scale(1 / pop, 1 / pop); ctx.translate(-e.x, -y); }
+          if (pop !== 1) { ctx.translate(nx, y); ctx.scale(1 / pop, 1 / pop); ctx.translate(-nx, -y); }
           ctx.globalAlpha = 1;
           break;
         }
@@ -86,15 +88,65 @@ export class Effects {
           ctx.globalAlpha = 1;
           break;
         }
-        case 'swing':
-          ctx.globalAlpha = (1 - t) * 0.7;
-          ctx.strokeStyle = e.data.hit ? '#fff3a8' : '#ffffff'; ctx.lineWidth = 4 / cam.scale;
-          ctx.beginPath(); ctx.arc(e.x, e.y, 30 + t * 8, e.data.a - 0.8 + t * 0.4, e.data.a + 0.8 + t * 0.4); ctx.stroke();
+        case 'swing': { // a crescent smear that sweeps like the weapon does (left to right), following the swinger
+          const d = e.data, px = d.ent ? d.ent.x : e.x, py = d.ent ? d.ent.y : e.y, a = d.ent ? d.ent.aim : d.a;
+          const R = d.r ?? 34, s0 = a - 1.35, sweep = 2.5 * Math.min(1, 0.25 + t * 2.4), tail = Math.max(0, sweep - 1.5);
+          const w = 10 * (1 - t) + 2;
+          ctx.globalAlpha = (1 - t) * 0.5;
+          ctx.fillStyle = d.hit ? '#fff3a8' : '#ffffff';
+          ctx.beginPath(); ctx.arc(px, py, R + w * 0.35, s0 + tail, s0 + sweep); ctx.arc(px, py, R - w, s0 + sweep, s0 + tail, true); ctx.closePath(); ctx.fill();
+          ctx.globalAlpha = (1 - t) * 0.95;
+          ctx.strokeStyle = d.hit ? '#ffe066' : '#ffffff'; ctx.lineWidth = 2.6 / cam.scale; ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.arc(px, py, R + w * 0.35, Math.max(s0 + tail, s0 + sweep - 0.7), s0 + sweep); ctx.stroke();
           ctx.globalAlpha = 1;
           break;
-        case 'flash': { // muzzle flash: a hot core and a few spikes at the gun's tip
-          const d = e.data.d ?? 20, a = e.data.a, big = e.data.big ? 1.45 : 1, k = (1 - t) * big;
-          const cx = e.x + Math.cos(a) * d, cy = e.y + Math.sin(a) * d;
+        }
+        case 'hitmark': { // crosshair tick where your hit landed: white, gold for a crit, red for a kill
+          const k = 1 / cam.scale, d = e.data, pop = t < 0.3 ? 1.35 - t : 1.05;
+          const g = (d.big ? 5 : 4) * k * pop, l = (d.big ? 9 : 7) * k * pop;
+          ctx.globalAlpha = t < 0.6 ? 1 : (1 - t) / 0.4;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          for (let i = 0; i < 4; i++) {
+            const a = Math.PI / 4 + (i * Math.PI) / 2, c = Math.cos(a), sn = Math.sin(a);
+            ctx.moveTo(e.x + c * g, e.y + sn * g); ctx.lineTo(e.x + c * (g + l), e.y + sn * (g + l));
+          }
+          ctx.strokeStyle = '#1d2b3a'; ctx.lineWidth = 4.6 * k; ctx.stroke();
+          ctx.strokeStyle = d.color ?? '#ffffff'; ctx.lineWidth = 2.4 * k; ctx.stroke();
+          ctx.globalAlpha = 1;
+          break;
+        }
+        case 'casing': { // a spent shell thrown out of the gun: flies, bounces once or twice and fades
+          const d = e.data, fly = Math.min(e.age, 0.4), dist = (d.v * (1 - Math.exp(-fly * 6))) / 6;
+          const hop = t < 0.4 ? Math.sin((t / 0.4) * Math.PI) * 10 : Math.abs(Math.sin(((t - 0.4) / 0.3) * Math.PI)) * 3 * Math.max(0, 1 - (t - 0.4) / 0.4);
+          const x = e.x + Math.cos(d.a) * dist, y = e.y + Math.sin(d.a) * dist - hop, r = d.r0 + fly * d.spin;
+          const c = Math.cos(r), sn = Math.sin(r), L = d.len ?? 2.6, W = d.wid ?? 1.3;
+          ctx.globalAlpha = t < 0.7 ? 1 : (1 - t) / 0.3;
+          ctx.fillStyle = d.color ?? '#e8b84a';
+          ctx.beginPath();
+          ctx.moveTo(x + c * L - sn * W, y + sn * L + c * W); ctx.lineTo(x - c * L - sn * W, y - sn * L + c * W);
+          ctx.lineTo(x - c * L + sn * W, y - sn * L - c * W); ctx.lineTo(x + c * L + sn * W, y + sn * L - c * W);
+          ctx.closePath(); ctx.fill();
+          ctx.globalAlpha = 1;
+          break;
+        }
+        case 'streak': { // speed lines behind a dash (they ride along with the dasher, if known)
+          const d = e.data, c = Math.cos(d.a), sn = Math.sin(d.a), L = d.len * (1 - t * 0.5);
+          const px = d.ent ? d.ent.x : e.x, py = d.ent ? d.ent.y : e.y;
+          ctx.globalAlpha = (1 - t) * 0.6;
+          ctx.strokeStyle = d.color ?? '#ffffff'; ctx.lineCap = 'round'; ctx.lineWidth = 2.2 / cam.scale;
+          ctx.beginPath();
+          for (let i = -1; i <= 1; i++) {
+            const ox = -sn * i * 7, oy = c * i * 7, back = 6 + Math.abs(i) * 6;
+            ctx.moveTo(px + ox - c * back, py + oy - sn * back); ctx.lineTo(px + ox - c * (back + L), py + oy - sn * (back + L));
+          }
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+          break;
+        }
+        case 'flash': { // muzzle flash: a hot core and a few spikes at the gun's tip (on the shooter, if known)
+          const ent = e.data.ent, d = e.data.d ?? 20, a = ent ? ent.aim : e.data.a, big = e.data.big ? 1.45 : 1, k = (1 - t) * big;
+          const cx = (ent ? ent.x : e.x) + Math.cos(a) * d, cy = (ent ? ent.y : e.y) + Math.sin(a) * d;
           ctx.globalAlpha = 1 - t * 0.6;
           ctx.fillStyle = '#ffb547';
           ctx.beginPath();

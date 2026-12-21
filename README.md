@@ -38,6 +38,12 @@ unless `VITE_BACKEND_URL` is set, so LAN / phone testing works with `--host`).
   **splitters** burst into crawlers when killed.
 * **Weapons:** pistol, shotgun, assault rifle, sniper, **crossbow** (bolts pierce 3 zombies) and **grenades** (thrown,
   explode on contact), plus melee weapons and tools. Buy them and their ammo at a Crafting Station.
+* **Combat feel:** hits knock zombies back (big hits stagger them; brutes and bosses barely move), each weapon has a
+  crit chance (×2 damage, gold numbers), and quick kills build a **kill combo** that pays bonus XP. **Dash**
+  (Shift / the blue phone button) is a short burst with a moment of invulnerability. Your own shots, swings and
+  tracers show instantly (predicted), and the server still decides every hit.
+* **Next-wave intel:** during the build phase the HUD, minimap and edge arrows show where the next horde and raid
+  will come from, so you can wall up the right side.
 * **Perks:** after every cleared wave each survivor picks one of three perks (more health, damage, fire rate, reload
   speed, harvesting, ammo drops, regeneration). Each stacks a few times; the server applies them.
 * **Quick chat:** the chat button (or **T**) sends one of 8 phrases or 8 emojis as a bubble over your head. No typing.
@@ -54,6 +60,7 @@ unless `VITE_BACKEND_URL` is set, so LAN / phone testing works with `--host`).
 | Weapons / tools | 1–9 and 0, bag (I / Tab) | hotbar, **Bag** button |
 | Quick chat | T | chat button (top right) |
 | Reload / Use | R / E | **Reload** / **Use** (hold to revive) |
+| Dash | Shift | **Dash** button (blue, next to Attack) |
 | Build | B, click to place (drag for walls), R rotate, right-click cancel | **Build** → pick → tap map → **Place** / Cancel |
 | Inspect building | right-click | tap it |
 | Menu | Esc | Menu button (top right) |
@@ -61,8 +68,8 @@ unless `VITE_BACKEND_URL` is set, so LAN / phone testing works with `--host`).
 ## Tests
 
 ```bash
-npm test            # unit + Socket.IO integration + SQL tests   (142 tests)
-npm run test:e2e    # real Chromium (Playwright) against the real server (30 tests)
+npm test            # unit + Socket.IO integration + SQL tests   (260+ tests)
+npm run test:e2e    # real Chromium (Playwright) against the real server (35 tests)
 npm run build       # production frontend build
 ```
 * `shared` (10): deterministic map/seed, collisions, movement.
@@ -124,6 +131,9 @@ interest-managed per player, and one-shot state (buildings, nodes, waves, effect
   with zod, queues it, and simulates with the same `stepPlayer()` the client uses.
 * The client **predicts** its own movement and **reconciles** against the `ack`ed sequence
   number in each snapshot; remote players are **interpolated** ~100 ms in the past.
+* Dashes are part of the shared `stepPlayer()`, so they are predicted and replayed like walking.
+  Your own shots and swings are also drawn at once on the client (same fire timing as the server); damage,
+  crits, knockback and kills always come from the server.
 * Snapshots are compact arrays, broadcast only to the room's Socket.IO channel.
 * The world is never sent: both sides regenerate it from the match **seed**; a checksum in
   `match:init` lets the client detect any mismatch.

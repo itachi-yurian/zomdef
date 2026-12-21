@@ -2,6 +2,7 @@ import {
   generateMap, mapChecksum, CollisionWorld, stepPlayer, TICK_DT, PLAYER_COLORS, GAME_MODES, WORLD_SIZE, SOLID_KINDS, RULES,
   ZOMBIES, WEAPONS, AMMO, createRng, BUILDINGS, canAfford, MODE_RULES, PLAYER, PERKS, rollPerkOffer, QUICK_CHAT, QUICK_CHAT_COOLDOWN,
   sanitizeLook, DECOR_KINDS, BAG, bagSlots, STAGE_MODES, stageKit, MAX_STAGE, VEHICLES, VEHICLE_ABSORB, VEHICLE_REGEN, filterChat, RES_NAMES, GEAR, BOMB, ZOMBIE_MODES,
+  tickDash, DASH, COMBO, comboXp,
 } from '@zd/shared';
 import { GamePlayer, PSTATE } from './Player.js';
 import { GameLoop } from './GameLoop.js';
@@ -312,6 +313,7 @@ export class GameRoom {
     if (z.dead) return;
     const T = ZOMBIES[z.type];
     z.dead = true;
+    const fxData = { t: T.id, z: z.id, a: Math.round((z.lastHitA ?? 0) * 100) / 100 };
     const gold = T.gold * (1 + (z.dmgMult - 1) * 0.3); // an average: paid out in whole coins as it adds up
     if (src && src.state !== PSTATE.ELIMINATED) {
       this.rules.onZombieKilled?.(src, z);
@@ -321,8 +323,17 @@ export class GameRoom {
       this.addXp(src, Math.round(T.xp * (1 + (z.dmgMult - 1) * 0.5)));
       if (z.type === 'boss') src.bossKills++;
       if (this.rng() < src.mods.ammoDrop) this._dropAmmo(src);
+      if (z.lastHand === src.id) { // a kill with your own weapon: chain them into a combo
+        src.combo = this.time - src.comboAt <= COMBO.window ? src.combo + 1 : 1;
+        src.comboAt = this.time;
+        src.bestCombo = Math.max(src.bestCombo, src.combo);
+        const bonus = comboXp(src.combo);
+        if (bonus) this.addXp(src, bonus);
+        fxData.s = src.id;
+        if (src.combo > 1) fxData.n = src.combo;
+      }
     }
-    this.fx('zdie', z.x, z.y, { t: T.id, z: z.id });
+    this.fx('zdie', z.x, z.y, fxData);
     this.removeZombie(z, true);
     this.event({ k: 'zx', id: z.id });
     if (T.split) this._split(z, T.split);
@@ -478,7 +489,7 @@ export class GameRoom {
       if (z.dead || Math.hypot(z.x - p.x, z.y - p.y) > z.radius + PLAYER.radius + 4) return;
       if ((p.ramCd.get(z.id) ?? 0) > this.time) return;
       p.ramCd.set(z.id, this.time + 0.6);
-      this.combat.damageZombie(z, V.ram * p.dmgMult, p.id);
+      this.combat.damageZombie(z, V.ram * p.dmgMult, p.id, null, { kb: 46, dir: Math.atan2(z.y - p.y, z.x - p.x), hand: true });
       this.fx('ram', z.x, z.y, { z: z.id });
     });
     if (this.tick_n % 100 === 0) for (const [k, t] of p.ramCd) if (t < this.time) p.ramCd.delete(k);
@@ -706,8 +717,14 @@ export class GameRoom {
       p.budget -= 1;
       n++;
       p.lastProcessedSeq = cmd.seq;
-      if (!p.alive) { p.fire = false; p.use = false; continue; } // downed / dead / eliminated: inputs are acknowledged but ignored
+      tickDash(p); // every command, like the client's prediction, so both agree on when a dash is ready
+      if (!p.alive) { p.fire = false; p.use = false; p.dashT = 0; continue; } // downed / dead / eliminated: inputs are acknowledged but ignored
       if (!p.seatOf && !this.rules.frozen?.(p)) stepPlayer(this.move, p, cmd, TICK_DT); // passengers ride along
+      if (p.dashStarted) {
+        p.dashStarted = false;
+        p.invuln = Math.max(p.invuln, DASH.iframes);
+        this.fx('dash', p.x, p.y, { p: p.id, a: Math.round(Math.atan2(p.dashY, p.dashX) * 100) / 100 });
+      }
       p.aim = cmd.aim;
       p.fire = !!cmd.fire;
       const use = !!cmd.use;
@@ -793,7 +810,10 @@ export class GameRoom {
       const pr = [];
       for (const b of this.combat.projectiles) {
         const dx = b.x - fx, dy = b.y - fy;
-        if (dx * dx + dy * dy <= R2) pr.push([b.id, PROJ_KIND[b.kind], Math.round(b.x * 10) / 10, Math.round(b.y * 10) / 10, Math.round(b.angle * 10) / 10]);
+        if (dx * dx + dy * dy > R2) continue;
+        const row = [b.id, PROJ_KIND[b.kind], Math.round(b.x * 10) / 10, Math.round(b.y * 10) / 10, Math.round(b.angle * 10) / 10];
+        if (b.hand && b.ownerId === p.id) row.push(1); // yours: your client shows its own copy of it
+        pr.push(row);
       }
       const wm = this.waves.get(p.team);
       const snap = { t: this.tick_n, p: rows, a: acks, z, pr };
@@ -819,7 +839,7 @@ export class GameRoom {
   _rows(list, winnerId) {
     return list.map((p) => ({
       id: p.id, name: p.name, accountId: p.accountId, kills: p.kills, deaths: p.deaths, gathered: p.gathered,
-      built: p.built, revives: p.revives, damage: Math.round(p.damageDealt), level: p.level, xp: p.xpEarned, bossKills: p.bossKills,
+      built: p.built, revives: p.revives, damage: Math.round(p.damageDealt), level: p.level, xp: p.xpEarned, bossKills: p.bossKills, combo: p.bestCombo,
       won: this.rules.won ? this.rules.won(p, winnerId) : p.id === winnerId, left: !!p.saved, score: p.score, team: p.team,
     }));
   }

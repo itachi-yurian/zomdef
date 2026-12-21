@@ -6,6 +6,7 @@ import { RES_NAME } from './format.js';
 
 const OBJ_COLORS = { tree: '#2b8a3e', rock: '#8d97a2', iron: '#ff9d4d', gold: '#ffd34d', house: '#b9a68a', hwall: '#7a4a32', ruin: '#74736c', nest: '#8a4fd1', wreck: '#c4553a', fence: '#6f5436' };
 const MARK_COLORS = { horde: '#ff3b3b', raid: '#ff8a3c', surv: '#7be8ff' };
+const COMPASS_SHORT = ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE']; // same order as the shared COMPASS
 const Z_ORDER = WAVE_ORDER; // same order as the server's wave counts
 export const slotKey = (i) => String((i + 1) % 10); // hotbar keys 1-9, then 0
 const MINI = 160; // minimap backing resolution (CSS scales it per layout)
@@ -66,13 +67,15 @@ export class HUD {
     this.waveSub = el('span', { class: 'w-sub' });
     this.waveBar = el('i');
     this.waveComp = el('div', { class: 'w-comp' });
+    this.waveIntel = el('div', { class: 'w-intel', hidden: true }); // build phase: where the next horde / raiders come from
     this.codeEl = el('b', { class: 'code', text: init.code });
     this.modeEl = el('span', { class: 'mode-label', text: `${init.ranked ? 'Ranked ' : ''}${MODE_RULES[init.mode]?.short ?? init.mode}${init.stage > 1 ? ` · W${init.stage}+` : ''}` });
     this.mode = init.mode;
     this.wavePanel = el('div', { class: 'hud-wave panel glass', id: 'hud-wave', role: 'status' },
       el('div', { class: 'w-row' }, icon('zombie'), this.waveTitle, this.waveSub),
       el('div', { class: 'bar thin' }, this.waveBar),
-      this.waveComp);
+      this.waveComp,
+      this.waveIntel);
     this.roomTag = el('div', { class: 'hud-tc', title: MODE_RULES[init.mode]?.label }, this.modeEl, el('span', { class: 'sep', text: '·' }), el('span', { text: 'Room ' }), this.codeEl);
     this.top = el('div', { class: 'hud-top' }, this.wavePanel, this.roomTag);
 
@@ -130,8 +133,10 @@ export class HUD {
 
     // ---- action buttons (touch) + build/bag (all devices) -----------------------------------
     this.attackBtn = this._attack();
+    this.dashBtn = this._dash();
     this.btns = el('div', { class: 'action-btns', id: 'action-btns' },
       this.attackBtn,
+      this.dashBtn,
       this._hold('btn-use', 'hand', 'Use', 'use'),
       this._tap('btn-reload', 'reload', 'Reload', () => actions.reload()),
       this._tap('btn-build', 'hammer', 'Build', () => actions.toggleBuild(), 'B'),
@@ -150,6 +155,10 @@ export class HUD {
     this.placeInfo = el('div', { class: 'place-info', hidden: true });
     this.useHint = el('div', { class: 'use-hint', id: 'use-hint', hidden: true });
     this.zArrow = el('div', { class: 'z-arrow', id: 'z-arrow', hidden: true, 'aria-hidden': 'true' }, el('i'), el('b'));
+    this.intelArrows = { // build phase: screen-edge arrows towards where the next horde / raiders will come in
+      hd: el('div', { class: 'z-arrow intel horde', hidden: true, 'aria-hidden': 'true' }, el('i'), el('b', { text: 'Horde' })),
+      rd: el('div', { class: 'z-arrow intel raid', hidden: true, 'aria-hidden': 'true' }, el('i'), el('b', { text: 'Raid' })),
+    };
 
     // ---- full-screen state overlays ------------------------------------------------------------
     this.vignette = el('div', { class: 'vignette', hidden: true });
@@ -170,7 +179,7 @@ export class HUD {
     this._perkKey = '';
     this._perkLater = false;
 
-    this.layer.append(this.vignette, this.left, this.top, tr, this.chatPanel, this.chatLogEl, this.banner, this.alert, this.countdown, this.placeInfo, this.useHint, this.zArrow, this.perkBox, this.perkPill, this.bottom, this.btns, this.placeBar, this.stateOverlay);
+    this.layer.append(this.vignette, this.left, this.top, tr, this.chatPanel, this.chatLogEl, this.banner, this.alert, this.countdown, this.placeInfo, this.useHint, this.zArrow, this.intelArrows.hd, this.intelArrows.rd, this.perkBox, this.perkPill, this.bottom, this.btns, this.placeBar, this.stateOverlay);
 
     this.pause = el('div', { class: 'overlay', hidden: true, onClick: (e) => e.target === this.pause && this.togglePause(false) },
       el('div', { class: 'dialog panel pause', role: 'dialog', 'aria-label': 'Paused' },
@@ -245,6 +254,15 @@ export class HUD {
     const set = (v) => { this.actions.setHeld(key, v); b.classList.toggle('down', v); };
     b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.setPointerCapture?.(e.pointerId); set(true); });
     for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, () => set(false));
+    b.addEventListener('contextmenu', (e) => e.preventDefault());
+    return b;
+  }
+
+  /** Dash fires on touch-down (no waiting for the finger to lift); the fill shows it recharging. */
+  _dash() {
+    const b = el('button', { class: 'abtn', id: 'btn-dash', 'aria-label': 'Dash', title: 'Dash [Shift]' }, icon('dash'), el('small', { text: 'Dash' }));
+    b.addEventListener('pointerdown', (e) => { e.preventDefault(); this.actions.dash(); });
+    b.addEventListener('click', (e) => { if (e.detail === 0) this.actions.dash(); }); // keyboard activation
     b.addEventListener('contextmenu', (e) => e.preventDefault());
     return b;
   }
@@ -400,7 +418,17 @@ export class HUD {
     if (this._logT > 1) { this._logT = 0; this._fadeLog(game.time); }
     if (this._alertT > 0) { this._alertT -= dt; if (this._alertT <= 0) this.alert.hidden = true; }
 
+    const charge = Math.round((me?.dashCharge ?? 1) * 20) / 20; // dash recharge, in 5% steps
+    if (this._last.dash !== charge) {
+      this._last.dash = charge;
+      this.dashBtn.style.setProperty('--cd', String(charge));
+      this.dashBtn.classList.toggle('cooling', charge < 1);
+    }
+    const noDash = !!(you?.veh?.ride || you?.veh?.seat);
+    if (this._last.noDash !== noDash) { this._last.noDash = noDash; this.dashBtn.classList.toggle('off', noDash); }
+
     this._straggler(game);
+    this._intelArrows(game);
     this._mt += dt;
     if (this._mt > 0.1 && this.settings.showMinimap) { this._mt = 0; this._minimap(game); }
   }
@@ -539,6 +567,7 @@ export class HUD {
     if (!w) { this.wavePanel.hidden = true; this.countdown.hidden = true; return; }
     this.wavePanel.hidden = false;
     this._countdown(w);
+    this._intel(w);
     const key = `${w.n}|${w.ph}|${w.t}|${w.left}|${w.total}|${w.boss}|${!!w.s}`;
     if (key === this._lastWaveKey) return;
     this._lastWaveKey = key;
@@ -556,6 +585,43 @@ export class HUD {
       this.waveBar.className = '';
     }
     this.waveComp.replaceChildren(...Z_ORDER.map((t, i) => (w.c[i] > 0 ? el('span', { class: `zc${t === 'boss' ? ' boss' : ''}`, title: ZOMBIES[t].name }, icon(ZOMBIE_ICONS[t]), String(w.c[i])) : null)).filter(Boolean));
+  }
+
+  /** Build phase: what the next wave brings and from where ("Horde from NE · 5 raiders from W"). */
+  _intel(w) {
+    const hd = w.ph === 0 ? w.hd : null, rd = w.ph === 0 ? w.rd : null;
+    const key = `${hd?.[2]}|${rd?.[2]}|${rd?.[3]}`;
+    if (key === this._intelKey) return;
+    this._intelKey = key;
+    const parts = [];
+    if (hd) parts.push(el('span', { class: 'wi horde', title: 'A big group of zombies arrives from this side' }, icon('zombie'), `Horde from ${COMPASS_SHORT[hd[2]]}`));
+    if (rd) parts.push(el('span', { class: 'wi raid', title: 'Armed humans attack from this side' }, icon('pistol'), `${rd[3]} raiders from ${COMPASS_SHORT[rd[2]]}`));
+    this.waveIntel.replaceChildren(...parts);
+    this.waveIntel.hidden = !parts.length;
+  }
+
+  /**
+   * Build phase: arrows on a ring around you pointing to where the next horde / raiders will come in
+   * (a ring rather than the screen edge, so they never sit under the HUD on a phone).
+   */
+  _intelArrows(game) {
+    const w = game.wave, cam = game.camera, me = game.entities.get(game.me);
+    const R = Math.max(70, Math.min(140, Math.min(cam.viewW, cam.viewH) * 0.2)); // close to you, clear of the HUD
+    for (const k of ['hd', 'rd']) {
+      const a = this.intelArrows[k], t = w?.ph === 0 && me && !game.ended ? w[k] : null;
+      let show = !!t;
+      if (show) {
+        const sx = cam.worldToScreenX(t[0]), sy = cam.worldToScreenY(t[1]);
+        show = !(sx > 0 && sy > 0 && sx < cam.viewW && sy < cam.viewH); // in sight: the zombies will show up there themselves
+        if (show) {
+          const px = cam.worldToScreenX(me.x), py = cam.worldToScreenY(me.y), ang = Math.atan2(t[1] - me.y, t[0] - me.x);
+          a.style.transform = `translate(${px + Math.cos(ang) * R}px, ${py + Math.sin(ang) * R}px)`;
+          a.firstChild.style.transform = `rotate(${ang}rad)`;
+          a.lastChild.style.transform = `translate(${-Math.cos(ang) * 30}px, ${-Math.sin(ang) * 30 - 25}px)`; // label on your side of the arrow
+        }
+      }
+      this._set(`ia${k}`, a, 'hidden', !show);
+    }
   }
 
   _prepLen(w) { // remember the longest timer seen this prep phase so the bar drains smoothly
@@ -615,6 +681,16 @@ export class HUD {
       g.strokeStyle = '#ff3b3b';
       g.lineWidth = 2;
       g.stroke();
+    }
+    if (game.wave?.ph === 0) { // build phase: where the next horde / raiders will come in (pinned to the map's edge)
+      for (const [t, color] of [[game.wave.hd, MARK_COLORS.horde], [game.wave.rd, MARK_COLORS.raid]]) {
+        if (!t) continue;
+        const px = Math.max(ox + 6 / k, Math.min(ox + MINI_VIEW - 6 / k, t[0])), py = Math.max(oy + 6 / k, Math.min(oy + MINI_VIEW - 6 / k, t[1]));
+        g.beginPath();
+        g.arc(px * k, py * k, 3.5 + pulse * 2.5, 0, 7);
+        g.fillStyle = color; g.globalAlpha = 0.85; g.fill(); g.globalAlpha = 1;
+        g.lineWidth = 1.5; g.strokeStyle = '#1a2230'; g.stroke();
+      }
     }
     for (const m of this.markers ?? []) {
       if (m.until < game.time) continue;

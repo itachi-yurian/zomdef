@@ -1,28 +1,28 @@
 /**
- * Zombie archetypes. speed in units/s, times in seconds. `hp`/`dmg` are scaled per wave.
+ * Zombie archetypes. `kbRes` scales the knockback a hit gives (big ones barely budge). speed in units/s, times in seconds. `hp`/`dmg` are scaled per wave.
  * `gold` is the AVERAGE gold a kill is worth: it builds up per player and pays out in whole coins,
  * so a walker gives a coin only every twenty kills or so. Gold is meant to be rare.
  */
 export const ZOMBIES = {
-  walker:   { id: 0, name: 'Walker',   hp: 70,  speed: 58,  radius: 12, reach: 16, dmg: 9,  bDmg: 7,   interval: 1.0, aggro: 280, gold: 0.05, xp: 4,  cost: 1,   color: '#8fbf6a' },
-  runner:   { id: 1, name: 'Runner',   hp: 44,  speed: 124, radius: 11, reach: 15, dmg: 8,  bDmg: 4,   interval: 0.7, aggro: 480, gold: 0.08, xp: 6,  cost: 1.6, color: '#d8a24a', prefersWeak: true },
-  brute:    { id: 2, name: 'Brute',    hp: 480, speed: 48,  radius: 17, reach: 22, dmg: 28, bDmg: 90,  interval: 1.4, aggro: 240, gold: 0.5,  xp: 22, cost: 6,   color: '#8a5fb0' },
-  exploder: { id: 3, name: 'Exploder', hp: 50,  speed: 90,  radius: 12, reach: 16, dmg: 0,  bDmg: 0,   interval: 1,   aggro: 400, gold: 0.1,  xp: 9,  cost: 2.5, color: '#e5603a', explode: { radius: 78, dmg: 75, bDmg: 280, fuse: 0.85, trigger: 44 } },
-  boss:     { id: 4, name: 'Boss',     hp: 3200, speed: 52, radius: 30, reach: 34, dmg: 42, bDmg: 130, interval: 1.6, aggro: 560, gold: 8,    xp: 200, cost: 60, color: '#b02a3c' },
+  walker:   { id: 0, name: 'Walker',   hp: 70,  speed: 58,  radius: 12, kbRes: 1, reach: 16, dmg: 9,  bDmg: 7,   interval: 1.0, aggro: 280, gold: 0.05, xp: 4,  cost: 1,   color: '#8fbf6a' },
+  runner:   { id: 1, name: 'Runner',   hp: 44,  speed: 124, radius: 11, kbRes: 1.15, reach: 15, dmg: 8,  bDmg: 4,   interval: 0.7, aggro: 480, gold: 0.08, xp: 6,  cost: 1.6, color: '#d8a24a', prefersWeak: true },
+  brute:    { id: 2, name: 'Brute',    hp: 480, speed: 48,  radius: 17, kbRes: 0.35, reach: 22, dmg: 28, bDmg: 90,  interval: 1.4, aggro: 240, gold: 0.5,  xp: 22, cost: 6,   color: '#8a5fb0' },
+  exploder: { id: 3, name: 'Exploder', hp: 50,  speed: 90,  radius: 12, kbRes: 1, reach: 16, dmg: 0,  bDmg: 0,   interval: 1,   aggro: 400, gold: 0.1,  xp: 9,  cost: 2.5, color: '#e5603a', explode: { radius: 78, dmg: 75, bDmg: 280, fuse: 0.85, trigger: 44 } },
+  boss:     { id: 4, name: 'Boss',     hp: 3200, speed: 52, radius: 30, kbRes: 0.08, reach: 34, dmg: 42, bDmg: 130, interval: 1.6, aggro: 560, gold: 8,    xp: 200, cost: 60, color: '#b02a3c' },
   // New types go at the END: snapshots send the type as an index into ZOMBIE_BY_ID.
-  crawler:  { id: 5, name: 'Crawler',  hp: 26,  speed: 138, radius: 9,  reach: 13, dmg: 6,  bDmg: 2,   interval: 0.6, aggro: 440, gold: 0.04, xp: 3,  cost: 0.8, color: '#a3b86a' },
+  crawler:  { id: 5, name: 'Crawler',  hp: 26,  speed: 138, radius: 9, kbRes: 1.3,  reach: 13, dmg: 6,  bDmg: 2,   interval: 0.6, aggro: 440, gold: 0.04, xp: 3,  cost: 0.8, color: '#a3b86a' },
   // Takes only `shield.mult` damage from the front (within `shield.arc` radians of where it faces). Explosions ignore the shield.
-  shielder: { id: 6, name: 'Shielder', hp: 170, speed: 52,  radius: 14, reach: 18, dmg: 15, bDmg: 22,  interval: 1.1, aggro: 320, gold: 0.25, xp: 12, cost: 3.5, color: '#6f8fa6', shield: { arc: 1.1, mult: 0.25 } },
+  shielder: { id: 6, name: 'Shielder', hp: 170, speed: 52,  radius: 14, kbRes: 0.6, reach: 18, dmg: 15, bDmg: 22,  interval: 1.1, aggro: 320, gold: 0.25, xp: 12, cost: 3.5, color: '#6f8fa6', shield: { arc: 1.1, mult: 0.25 } },
   // Bursts into `split.count` crawlers when killed.
-  splitter: { id: 7, name: 'Splitter', hp: 120, speed: 64,  radius: 15, reach: 19, dmg: 13, bDmg: 15,  interval: 1.0, aggro: 320, gold: 0.2,  xp: 10, cost: 4,   color: '#b56fb8', split: { into: 'crawler', count: 3, hpMult: 0.8 } },
+  splitter: { id: 7, name: 'Splitter', hp: 120, speed: 64,  radius: 15, kbRes: 0.8, reach: 19, dmg: 13, bDmg: 15,  interval: 1.0, aggro: 320, gold: 0.2,  xp: 10, cost: 4,   color: '#b56fb8', split: { into: 'crawler', count: 3, hpMult: 0.8 } },
   // Keeps its distance and spits acid.
-  spitter:  { id: 8, name: 'Spitter',  hp: 75,  speed: 70,  radius: 12, reach: 15, dmg: 6,  bDmg: 6,   interval: 1.0, aggro: 420, gold: 0.15, xp: 9,  cost: 2.8, color: '#6fcf5a', ranged: { range: 340, keep: 210, interval: 2.3, speed: 300, dmg: 12, bDmg: 18, kind: 'spit', spread: 0.05 } },
+  spitter:  { id: 8, name: 'Spitter',  hp: 75,  speed: 70,  radius: 12, kbRes: 1, reach: 15, dmg: 6,  bDmg: 6,   interval: 1.0, aggro: 420, gold: 0.15, xp: 9,  cost: 2.8, color: '#6fcf5a', ranged: { range: 340, keep: 210, interval: 2.3, speed: 300, dmg: 12, bDmg: 18, kind: 'spit', spread: 0.05 } },
   // Screams to make every zombie around it faster for a while.
-  screamer: { id: 9, name: 'Screamer', hp: 95,  speed: 74,  radius: 12, reach: 15, dmg: 7,  bDmg: 5,   interval: 1.0, aggro: 360, gold: 0.3,  xp: 12, cost: 3.2, color: '#d9d2c4', scream: { range: 300, radius: 280, cooldown: 8, haste: 1.45, duration: 4 } },
+  screamer: { id: 9, name: 'Screamer', hp: 95,  speed: 74,  radius: 12, kbRes: 1, reach: 15, dmg: 7,  bDmg: 5,   interval: 1.0, aggro: 360, gold: 0.3,  xp: 12, cost: 3.2, color: '#d9d2c4', scream: { range: 300, radius: 280, cooldown: 8, haste: 1.45, duration: 4 } },
   // Leaps at you from a distance.
-  leaper:   { id: 10, name: 'Leaper',  hp: 70,  speed: 96,  radius: 11, reach: 15, dmg: 14, bDmg: 6,   interval: 0.8, aggro: 440, gold: 0.12, xp: 8,  cost: 2.2, color: '#c9773a', leap: { min: 90, max: 240, cooldown: 4, duration: 0.35, speedMult: 4.5, dmg: 18 } },
+  leaper:   { id: 10, name: 'Leaper',  hp: 70,  speed: 96,  radius: 11, kbRes: 1, reach: 15, dmg: 14, bDmg: 6,   interval: 0.8, aggro: 440, gold: 0.12, xp: 8,  cost: 2.2, color: '#c9773a', leap: { min: 90, max: 240, cooldown: 4, duration: 0.35, speedMult: 4.5, dmg: 18 } },
   // Not a zombie: a hostile armed human from a raiding party. Shoots players, survivors and buildings.
-  raider:   { id: 11, name: 'Raider',  hp: 170, speed: 82,  radius: 12, reach: 16, dmg: 10, bDmg: 20,  interval: 0.9, aggro: 520, gold: 1,    xp: 20, cost: 5,   color: '#c0392b', human: true, ranged: { range: 420, keep: 220, interval: 0.85, speed: 720, dmg: 9, bDmg: 14, kind: 'bullet', spread: 0.08, burst: 3 } },
+  raider:   { id: 11, name: 'Raider',  hp: 170, speed: 82,  radius: 12, kbRes: 0.7, reach: 16, dmg: 10, bDmg: 20,  interval: 0.9, aggro: 520, gold: 1,    xp: 20, cost: 5,   color: '#c0392b', human: true, ranged: { range: 420, keep: 220, interval: 0.85, speed: 720, dmg: 9, bDmg: 14, kind: 'bullet', spread: 0.08, burst: 3 } },
 };
 export const ZOMBIE_BY_ID = Object.keys(ZOMBIES);
 

@@ -1,7 +1,9 @@
-import { WEAPONS, ZOMBIES, PLAYER, TILE_SIZE } from '@zd/shared';
+import { WEAPONS, ZOMBIES, PLAYER, TILE_SIZE, CRIT_MULT } from '@zd/shared';
 import { PSTATE } from './Player.js';
 
 const MAX_FX_PER_TICK = 80;
+const KB_RATE = 14; // knockback fades like exp(-KB_RATE·t): a shove of `kb` units, half of it in the first tick
+const KB_MAX_SPEED = 1600;
 
 /**
  * Server-side combat: weapons, projectiles, melee, and all damage application.
@@ -55,9 +57,9 @@ export class Combat {
     const dmg = w.damage * p.dmgMult;
     for (let i = 0; i < w.pellets; i++) {
       const ang = p.aim + (this.room.rng() - 0.5) * 2 * w.spread;
-      this.spawn({ kind: w.proj ?? 'bullet', x: p.x + Math.cos(p.aim) * 16, y: p.y + Math.sin(p.aim) * 16, angle: ang, speed: w.speed, range: w.range, damage: dmg, ownerId: p.id, team: p.team, pierce: w.pierce ?? false, aoe: w.aoe ?? 0 });
+      this.spawn({ kind: w.proj ?? 'bullet', x: p.x + Math.cos(p.aim) * 16, y: p.y + Math.sin(p.aim) * 16, angle: ang, speed: w.speed, range: w.range, damage: dmg, ownerId: p.id, team: p.team, pierce: w.pierce ?? false, aoe: w.aoe ?? 0, kb: w.kb ?? 0, crit: p.zombie ? 0 : w.crit ?? 0, hand: true });
     }
-    this.room.fx('shot', p.x, p.y, { a: p.aim, w: p.cur });
+    this.room.fx('shot', p.x, p.y, { a: p.aim, w: p.cur, p: p.id });
     if (slot.mag === 0) this.startReload(p);
   }
 
@@ -74,7 +76,10 @@ export class Combat {
       return Math.abs(da) <= w.arc / 2 + 0.2;
     };
     if (!p.zombie) room.zhash.forEachNear(p.x, p.y, w.range + 40, (z) => { // turned players leave zombies alone
-      if (inCone(z.x, z.y, z.radius)) { this.damageZombie(z, dmg, p.id, Math.atan2(p.y - z.y, p.x - z.x)); hitSomething = true; }
+      if (!inCone(z.x, z.y, z.radius)) return;
+      const crit = room.rng() < (w.crit ?? 0);
+      this.damageZombie(z, dmg * (crit ? CRIT_MULT : 1), p.id, Math.atan2(p.y - z.y, p.x - z.x), { kb: w.kb ?? 0, crit, hand: true });
+      hitSomething = true;
     });
     for (const q of room.players.values()) {
       if (q === p || !q.alive || !room.hostile(p, q)) continue;
@@ -88,16 +93,17 @@ export class Combat {
     }
     const node = w.gather ? room.resources.nearestInCone(p.x, p.y, p.aim, w.range, w.arc) : null;
     if (node) { room.resources.hit(p, node, p.cur); hitSomething = true; }
-    room.fx('swing', p.x, p.y, { a: p.aim, hit: hitSomething });
+    room.fx('swing', p.x, p.y, { a: p.aim, hit: hitSomething, p: p.id });
   }
 
   // ---- projectiles --------------------------------------------------------------
   /** `pierce`: true = passes through everything, a number = passes through that many extra targets. `aoe`: explodes with this radius. */
-  spawn({ kind, x, y, angle, speed, range, damage, bDamage = null, ownerId = null, team, pierce = false, hostile = false, aoe = 0 }) {
+  /** `kb`: knockback on zombies; `crit`: crit chance on zombies; `hand`: fired by a player (not a turret, trap or survivor). */
+  spawn({ kind, x, y, angle, speed, range, damage, bDamage = null, ownerId = null, team, pierce = false, hostile = false, aoe = 0, kb = 0, crit = 0, hand = false }) {
     this.projectiles.push({
       id: this.room.nextId(), kind, x, y, angle, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
       speed, left: range, damage, bDamage, ownerId, team, pierce: !!pierce, pl: pierce === true ? Infinity : (pierce | 0), hostile, aoe,
-      hits: pierce ? new Set() : null, age: 0,
+      hits: pierce ? new Set() : null, age: 0, kb, crit, hand,
     });
   }
 
@@ -151,7 +157,8 @@ export class Combat {
       if (Math.hypot(z.x - pr.x, z.y - pr.y) < z.radius + 3) {
         if (pr.aoe) { consumed = true; return; } // grenades burst on contact; the blast does the damage
         pr.hits?.add(z.id);
-        this.damageZombie(z, pr.damage, pr.ownerId, pr.angle + Math.PI);
+        const crit = pr.crit > 0 && room.rng() < pr.crit;
+        this.damageZombie(z, pr.damage * (crit ? CRIT_MULT : 1), pr.ownerId, pr.angle + Math.PI, { kb: pr.kb, crit, hand: pr.hand });
         if (pr.pl > 0) pr.pl--; else consumed = true;
       }
     });
@@ -187,7 +194,11 @@ export class Combat {
     const fall = (d, r) => pr.damage * (1 - 0.5 * Math.min(1, Math.max(0, d - r) / R));
     const hit = [];
     room.zhash.forEachNear(pr.x, pr.y, R + 40, (z) => { if (!z.dead && Math.hypot(z.x - pr.x, z.y - pr.y) < R + z.radius) hit.push(z); });
-    for (const z of hit) this.damageZombie(z, fall(Math.hypot(z.x - pr.x, z.y - pr.y), z.radius), pr.ownerId);
+    for (const z of hit) {
+      const d = Math.hypot(z.x - pr.x, z.y - pr.y);
+      const kb = (pr.kb ?? 0) * Math.max(0.3, 1 - d / (R + z.radius));
+      this.damageZombie(z, fall(d, z.radius), pr.ownerId, null, { kb, dir: Math.atan2(z.y - pr.y, z.x - pr.x), hand: !!pr.hand });
+    }
     for (const q of room.players.values()) {
       if (!q.alive || !room.hostileTo(pr.team, q)) continue;
       const d = Math.hypot(q.x - pr.x, q.y - pr.y);
@@ -212,22 +223,56 @@ export class Combat {
   }
 
   // ---- damage ----------------------------------------------------------------------
-  /** `fromAngle`: direction (radians, from the zombie) the hit came from; a shielder blocks most of a hit from the front. */
-  damageZombie(z, amount, sourcePlayerId, fromAngle = null) {
+  /**
+   * `fromAngle`: direction (radians, from the zombie) the hit came from; a shielder blocks most of a hit from the front.
+   * opts: `kb` knockback (units, before the zombie's resistance), `dir` the push direction when there is no
+   * fromAngle (explosions), `crit` this was a critical hit, `hand` dealt by a player's own weapon (hit markers, combos).
+   */
+  damageZombie(z, amount, sourcePlayerId, fromAngle = null, { kb = 0, dir = null, crit = false, hand = false } = {}) {
     if (z.dead || amount <= 0) return;
-    const sh = ZOMBIES[z.type].shield;
+    const T = ZOMBIES[z.type];
+    const sh = T.shield;
+    let blocked = false;
     if (sh && fromAngle !== null) {
       const da = Math.atan2(Math.sin(fromAngle - z.aim), Math.cos(fromAngle - z.aim));
       if (Math.abs(da) < sh.arc) {
-        amount *= sh.mult;
+        blocked = true;
+        amount *= sh.mult / (crit ? CRIT_MULT : 1); // a shield takes the sting out of a crit too
+        crit = false;
+        kb *= 0.3;
         if (this.room.fxBudget() > 0) this.room.fx('block', z.x + Math.cos(fromAngle) * z.radius, z.y + Math.sin(fromAngle) * z.radius, { z: z.id });
       }
     }
     z.hp -= amount;
     const src = sourcePlayerId ? this.room.players.get(sourcePlayerId) : null;
     if (src) src.damageDealt += Math.min(amount, z.hp + amount);
-    if (this.room.fxBudget() > 0) this.room.fx('hit', z.x, z.y, { d: Math.round(amount), z: z.id });
+    const push = dir ?? (fromAngle !== null ? fromAngle + Math.PI : null);
+    if (push !== null) z.lastHitA = push;
+    z.lastHand = hand && src ? src.id : null; // whose own weapon landed the last hit (combos, kill feedback)
+    if (kb > 0 && push !== null && !z.under) this.knock(z, kb * (T.kbRes ?? 1), push);
+    if (this.room.fxBudget() > 0) {
+      const data = { d: Math.round(amount), z: z.id };
+      if (hand && src) data.s = src.id;
+      if (crit) data.c = 1;
+      if (push !== null) data.a = Math.round(push * 100) / 100;
+      if (blocked) data.b = 1;
+      this.room.fx('hit', z.x, z.y, data);
+    }
     if (z.hp <= 0) this.room.killZombie(z, src);
+  }
+
+  /** Shove a zombie `dist` units towards `angle` (it slides there over a few ticks). A big shove staggers it. */
+  knock(z, dist, angle) {
+    if (dist <= 0.5) return;
+    z.kx = (z.kx ?? 0) + Math.cos(angle) * dist * KB_RATE;
+    z.ky = (z.ky ?? 0) + Math.sin(angle) * dist * KB_RATE;
+    const v = Math.hypot(z.kx, z.ky);
+    if (v > KB_MAX_SPEED) { z.kx *= KB_MAX_SPEED / v; z.ky *= KB_MAX_SPEED / v; }
+    if (dist >= 10 && z.type !== 'boss') { // staggered: stumbles back and can't bite for a moment
+      const s = Math.min(0.35, 0.06 + dist * 0.0075);
+      z.stagger = Math.max(z.stagger ?? 0, s);
+      z.cd = Math.max(z.cd, s * 0.8);
+    }
   }
 
   damagePlayer(p, amount, sourceId) {

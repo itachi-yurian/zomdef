@@ -25,6 +25,10 @@ export class ClientPlayer {
     this.hurt = 0; // seconds of hit blink left
     this.kick = 0; // gun recoil 1 -> 0
     this.swing = 0; // melee swing 1 -> 0
+    this.dashing = false; // mid-dash: drawn with afterimages
+    this.dashA = undefined; // direction of the latest dash
+    this.dashUntil = 0;
+    this.dashCharge = 1; // local player only: 0 just dashed … 1 ready again
     this.x = 0;
     this.y = 0;
     this.aim = 0;
@@ -54,6 +58,6 @@ export class ClientPlayer {
     if (this.swing > 0) this.swing = Math.max(0, this.swing - dt / 0.22);
   }
 
-  /** Recoil or swing animation for an attack the server announced. */
+  /** Recoil or swing animation for an attack (ours the moment we fire, others' when the server says). */
   attacked(melee) { if (melee) this.swing = 1; else this.kick = 1; }
 }

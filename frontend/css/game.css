@@ -52,6 +52,11 @@
 .zc { display: inline-flex; align-items: center; gap: 2px; }
 .zc .i { width: 18px; height: 18px; }
 .zc.boss { color: var(--boss); }
+.w-intel { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 6px; }
+.w-intel .wi { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px 2px 5px; border-radius: var(--r-pill); font: 900 var(--fs-xs, 11px)/1.2 var(--font); color: #fff; border: 2px solid var(--ink); }
+.w-intel .wi .i { width: 15px; height: 15px; }
+.w-intel .horde { background: #b8323a; }
+.w-intel .raid { background: #b8641e; }
 .hud-tc { padding: 3px 10px; border-radius: var(--r-pill); background: rgba(18, 26, 38, 0.7); font: 800 var(--fs-xs) var(--font); color: var(--text-2); white-space: nowrap; display: flex; gap: 4px; }
 .hud-tc .code { letter-spacing: 0.12em; color: var(--text); }
 .sep { opacity: 0.45; }
@@ -119,9 +124,18 @@
 #btn-build { background: linear-gradient(var(--primary-hi), var(--primary)); box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.25), 0 4px 0 #2f6b1c; }
 #btn-build small { color: var(--text-dark); }
 #hud.building #btn-build { background: linear-gradient(var(--danger-hi), var(--danger)); box-shadow: 0 4px 0 #6e1820; }
-#hud.building #btn-attack, #hud.building #btn-use, #hud.building #btn-reload { visibility: hidden; }
+#hud.building #btn-attack, #hud.building #btn-use, #hud.building #btn-reload, #hud.building #btn-dash { visibility: hidden; }
+#btn-dash { background: linear-gradient(#3f8fb0, #24637f); box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.22), 0 4px 0 #173f52; overflow: hidden; }
+#btn-dash small { color: #dff7ff; }
+#btn-dash::after { /* recharge: a dark wedge that shrinks clockwise until the dash is ready */
+  content: ''; position: absolute; inset: 0; border-radius: 50%; pointer-events: none; opacity: 0; transition: opacity 120ms;
+  background: conic-gradient(from 0deg, transparent calc(var(--cd, 1) * 360deg), rgba(10, 16, 26, 0.62) 0);
+}
+#btn-dash.cooling::after { opacity: 1; }
+#btn-dash.cooling .i { opacity: 0.6; }
+#btn-dash.off { opacity: 0.45; }
 @media (pointer: fine) {
-  #btn-attack, #btn-use, #btn-reload { display: none; }
+  #btn-attack, #btn-use, #btn-reload, #btn-dash { display: none; }
   .abtn { width: 58px; height: 58px; }
 }
 
@@ -191,6 +205,7 @@
 .results-hero { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 0; }
 .results-hero h2 { font-size: 44px; line-height: 1; text-shadow: 0 4px 0 var(--ink); }
 .results-hero p { color: var(--text-2); font: 800 var(--fs-md) var(--font); }
+.results-hero p.results-combo { color: #ffd34d; font-size: var(--fs-sm); }
 .table-wrap { overflow-x: auto; border: var(--bw) solid var(--ink); border-radius: var(--r); background: var(--bg-2); }
 .results table { width: 100%; border-collapse: collapse; font: 800 var(--fs-sm) var(--font); white-space: nowrap; }
 .results th, .results td { padding: 8px; border-bottom: 1px solid var(--line); }
@@ -262,6 +277,9 @@
 .z-arrow i { position: absolute; left: -18px; top: -18px; width: 36px; height: 36px; display: block; }
 .z-arrow i::before { content: ''; position: absolute; inset: 6px 4px 6px 8px; background: #ff3b3b; clip-path: polygon(0 0, 100% 50%, 0 100%, 25% 50%); filter: drop-shadow(0 0 4px rgba(0,0,0,0.6)); animation: zpulse 0.9s ease-in-out infinite alternate; }
 .z-arrow b { position: absolute; left: -24px; top: 18px; width: 48px; text-align: center; font-size: 12px; color: #fff; text-shadow: 0 1px 2px #000; }
+.z-arrow.intel i::before { animation: none; opacity: 0.9; }
+.z-arrow.intel.raid i::before { background: #ff8a3c; }
+.z-arrow.intel b { font: 900 11px var(--font); text-transform: uppercase; letter-spacing: 0.04em; }
 @keyframes zpulse { from { opacity: 0.6; transform: scale(0.9); } to { opacity: 1; transform: scale(1.1); } }
 
 /* infection / zombie pill, bomb-mode money, gear emoji icons */

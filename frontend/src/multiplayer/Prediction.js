@@ -1,22 +1,25 @@
-import { stepPlayer, TICK_DT, PLAYER } from '@zd/shared';
+import { stepPlayer, tickDash, dashState, setDashState, TICK_DT, PLAYER } from '@zd/shared';
 
 /**
  * Client-side prediction + server reconciliation for the local player.
  * Every command is applied locally right away with the same shared `stepPlayer` the server
  * uses. When a snapshot arrives we rewind to the authoritative position (as of the last
  * acknowledged command) and replay the commands the server has not processed yet.
+ * Dash timers are part of the state: each pending command remembers them as they were before it,
+ * so a replay starts from the right point.
  */
 export class Prediction {
   constructor(world, x, y, startSeq = 0) {
     this.world = world;
-    this.pos = { x, y };
+    this.pos = { x, y, dashT: 0, dashCd: 0, dashX: 1, dashY: 0, speedMult: 1, riding: false };
     this.prev = { x, y };
     this.seq = startSeq;
-    this.pending = [];
-    this.tmp = { x, y };
+    this.pending = []; // {cmd, d}: a command not acknowledged yet + the dash state before it
+    this.tmp = { x, y, dashT: 0, dashCd: 0, dashX: 1, dashY: 0, speedMult: 1, riding: false };
     this.errX = 0; // visual error smoothing after a correction
     this.errY = 0;
     this.others = []; // other standing players ({x, y}): the server pushes overlapping players apart
+    this.dashed = false; // a dash started on the last apply()
   }
 
   /** Mirror of the server's player separation for our side: we move by half of any overlap. */
@@ -31,13 +34,19 @@ export class Prediction {
   }
 
   /** Apply one input step; returns the command to send to the server. */
-  apply(mx, my, aim) {
+  apply(mx, my, aim, dash = false) {
     this.prev.x = this.pos.x;
     this.prev.y = this.pos.y;
     const cmd = { seq: this.seq++, mx, my, aim };
+    if (dash) cmd.dash = true;
+    const d = dashState(this.pos);
+    tickDash(this.pos);
+    this.pos.dashStarted = false;
     stepPlayer(this.world, this.pos, cmd, TICK_DT);
+    this.dashed = !!this.pos.dashStarted;
+    if (dash && !this.dashed) delete cmd.dash; // only ask the server for a dash we are showing (same timers there)
     if (this.others.length) this._pushOut(this.pos);
-    this.pending.push(cmd);
+    this.pending.push({ cmd, d });
     if (this.pending.length > 120) this.pending.shift(); // ~6s without acks: stop growing
     return cmd;
   }
@@ -52,11 +61,19 @@ export class Prediction {
   }
 
   reconcile(sx, sy, ackSeq) {
-    while (this.pending.length && this.pending[0].seq <= ackSeq) this.pending.shift();
+    while (this.pending.length && this.pending[0].cmd.seq <= ackSeq) this.pending.shift();
     const t = this.tmp;
     t.x = sx;
     t.y = sy;
-    for (const cmd of this.pending) { stepPlayer(this.world, t, cmd, TICK_DT); if (this.others.length) this._pushOut(t); }
+    t.speedMult = this.pos.speedMult;
+    t.riding = this.pos.riding;
+    setDashState(t, this.pending.length ? this.pending[0].d : dashState(this.pos));
+    for (const { cmd } of this.pending) {
+      tickDash(t);
+      stepPlayer(this.world, t, cmd, TICK_DT);
+      if (this.others.length) this._pushOut(t);
+    }
+    setDashState(this.pos, dashState(t));
     const dx = t.x - this.pos.x, dy = t.y - this.pos.y;
     const err = Math.hypot(dx, dy);
     if (err < 0.5) return 0; // within network rounding: keep the smooth predicted position

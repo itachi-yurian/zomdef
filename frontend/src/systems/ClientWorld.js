@@ -57,6 +57,24 @@ export class ClientWorld {
 
   isDead(id) { return this.nodeHp.get(id) === 0; }
 
+  /**
+   * True if a bullet at (x, y) hits something solid: map obstacles, house walls and live resource
+   * nodes, like the server's bullets. Buildings never stop a bullet (shots fly over your own walls).
+   */
+  shotBlocked(x, y) {
+    const r = 2, size = this.map.size;
+    if (x < r || y < r || x > size - r || y > size - r) return true;
+    let hit = false;
+    this.move.query(x - r, y - r, x + r, y + r, (c) => {
+      if (hit || typeof c.id === 'string') return; // building colliders have string ids
+      if (c.w !== undefined) {
+        const nx = Math.max(c.x - c.w / 2, Math.min(x, c.x + c.w / 2)), ny = Math.max(c.y - c.h / 2, Math.min(y, c.y + c.h / 2));
+        if ((x - nx) ** 2 + (y - ny) ** 2 < r * r) hit = true;
+      } else if ((x - c.x) ** 2 + (y - c.y) ** 2 < (r + c.r) ** 2) hit = true;
+    });
+    return hit;
+  }
+
   markSearched(id, seconds) { this.searched.set(id, performance.now() + seconds * 1000); }
   isSearched(id) {
     const t = this.searched.get(id);

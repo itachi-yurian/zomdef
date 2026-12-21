@@ -47,7 +47,8 @@
 .touch .action-btns { display: block; width: var(--cluster-w); height: 190px; right: calc(10px + var(--safe-r)); bottom: calc(10px + var(--safe-b)); }
 .touch .action-btns .abtn { position: absolute; width: 56px; height: 56px; }
 .touch #btn-attack { width: 94px; height: 94px; right: 0; bottom: 0; }
-.touch #btn-reload { right: 108px; bottom: 0; }
+.touch #btn-dash { right: 108px; bottom: 0; }
+.touch #btn-reload { right: 84px; bottom: 142px; width: 52px; height: 52px; }
 .touch #btn-use { right: 92px; bottom: 76px; }
 .touch #btn-build { right: 14px; bottom: 112px; width: 54px; height: 54px; }
 .touch #btn-bag { right: 146px; bottom: 132px; width: 52px; height: 52px; }

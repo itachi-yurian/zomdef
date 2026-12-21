@@ -70,6 +70,16 @@ export class GamePlayer {
     this.reserve = { ...STARTING_RESERVE };
     this.attackCd = 0;
     this.reloadLeft = 0;
+    // dash (see DASH in shared/movement): ticks left, cooldown ticks, direction
+    this.dashT = 0;
+    this.dashCd = 0;
+    this.dashX = 1;
+    this.dashY = 0;
+    this.dashStarted = false;
+    // kill combos: kills with your own weapon less than COMBO.window seconds apart
+    this.combo = 0;
+    this.comboAt = -Infinity;
+    this.bestCombo = 0;
 
     // per-state timers
     this.downedLeft = 0;
@@ -165,7 +175,7 @@ export class GamePlayer {
   /**
    * Public (network) representation: [id,x,y,aim,hp,flags,weaponIdx]. flags: bit0 connected, bit1 moving,
    * bits2-3 state, bits4-5 vehicle (0 none, else VEHICLE_ORDER index + 1), bit6 turned zombie, bit7 infected,
-   * bit8 passenger, bit9 carries the bomb, bit10 armor.
+   * bit8 passenger, bit9 carries the bomb, bit10 armor, bit11 dashing.
    */
   toNet() {
     return [
@@ -175,7 +185,8 @@ export class GamePlayer {
       Math.round(this.aim * 100) / 100,
       Math.max(0, Math.round(this.health)),
       (this.connected ? 1 : 0) | (this.moving ? 2 : 0) | (this.state << 2) | ((this.riding ? VEHICLE_ORDER.indexOf(this.riding) + 1 : 0) << 4)
-        | (this.zombie ? 64 : 0) | (this.infected > 0 ? 128 : 0) | (this.seatOf ? 256 : 0) | (this.bomb ? 512 : 0) | (this.armor ? 1024 : 0),
+        | (this.zombie ? 64 : 0) | (this.infected > 0 ? 128 : 0) | (this.seatOf ? 256 : 0) | (this.bomb ? 512 : 0) | (this.armor ? 1024 : 0)
+        | (this.dashT > 0 ? 2048 : 0),
       WEAPON_ORDER.indexOf(this.cur),
     ];
   }
