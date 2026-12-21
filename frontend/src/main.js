@@ -18,7 +18,7 @@ import { AccountClient } from './auth/AccountClient.js';
 import { openAccount, openProfile, openLeaderboard, openFriends } from './ui/AccountUI.js';
 import { openCustomize, loadLook, progress } from './ui/Customize.js';
 import { openChallenges, challengeStore } from './ui/Challenges.js';
-import { openClan } from './ui/Clan.js';
+import { openClan, clanMessage } from './ui/Clan.js';
 import { isNameAllowed, sanitizeLook, WAVE_REWARDS } from '@zd/shared';
 
 /**
@@ -52,7 +52,7 @@ class App {
       onLeaderboard: () => openLeaderboard(this),
       onStats: () => openProfile(this),
       onSettings: () => openSettings(this.settings),
-      onCustomize: () => openCustomize({ onChange: (look) => this.sendLook(look) }),
+      onCustomize: () => openCustomize({ onChange: (look) => this.sendLook(look), onBuy: (id) => this.shopBuy(id) }),
       onChallenges: () => this.openChallenges(),
       onClan: () => openClan(this),
     });
@@ -63,6 +63,7 @@ class App {
       onMode: (mode) => this.socket.request('lobby:setMode', { mode }).then((r) => this.check(r)),
       onStage: (stage) => this.socket.request('lobby:setStage', { stage }).then((r) => this.check(r)),
       onLeave: () => this.leave(),
+      onFriends: () => openFriends(this),
     });
 
     const s = this.socket;
@@ -93,6 +94,7 @@ class App {
       else { progress.setAccountXp(undefined); progress.save(sess.progress, sess.xp ?? 0); this.menu.setRank(null); }
       this.menu.setLevel(progress.shownLevel());
       this.menu.setBestStage(sess.stage ?? 0);
+      progress.setShop(sess.coins, sess.owned);
       this.sendLook(loadLook());
       this.socket.request('challenges:get').then((r) => { if (r?.ok) { challengeStore.save(r.token); this.menu.setChallenges(r); } }).catch(() => {});
     });
@@ -102,6 +104,19 @@ class App {
       (c.done ?? []).forEach((d, i) => setTimeout(() => toast(`✅ Challenge done: ${d.text} · +${d.xp} XP`, 'good', 5000), 3800 + i * 1400));
     });
     s.on('progress', (p) => this.onProgress(p));
+    s.on('xp:bonus', (b) => { // event / clan bonus xp, added by the server at the end of a match
+      const what = (b.list ?? []).map((x) => `${x.label} +${x.pct}%`).join(' · ');
+      setTimeout(() => toast(`⭐ Bonus +${b.xp} XP: ${what}`, 'good', 5500), 1800);
+    });
+    s.on('clan:msg', (m) => { if (!clanMessage(m) && !this.game) toast(`[${m.tag}] ${m.name}: ${m.text}`, 'info', 5000, { label: 'Reply', onClick: () => openClan(this) }); });
+    s.on('friends:invited', (inv) => {
+      if (this.game || this.room?.code === inv.code) return;
+      toast(`${inv.from} invited you to their room`, 'info', 12000, { label: 'Join', onClick: async () => {
+        if (this.room) await this.socket.request('lobby:leave');
+        const r = await this.socket.request('lobby:join', { code: inv.code });
+        if (this.check(r) && r.room) this.onRoomState(r.room);
+      } });
+    });
     s.on('match:rewards', (r) => { // left a ranked match early: say what it cost
       if (!this.game && r?.rank) toast(`Ranked: ${r.rank.delta >= 0 ? '+' : ''}${r.rank.delta} RP · ${r.rank.name}`, r.rank.delta >= 0 ? 'good' : 'bad', 4500);
     });
@@ -129,10 +144,20 @@ class App {
     }
   }
 
+  /** Buy a shop look: the server checks the coins (account database, or the guest's signed token). */
+  async shopBuy(id) {
+    const r = await this.accountRequest('shop:buy', { id }, { needSignIn: false });
+    if (r.ok) {
+      progress.setShop(r.coins, r.owned);
+      if (r.progress) progress.save(r.progress, progress.xp);
+    }
+    return r;
+  }
+
   /** Tell the server which look we want; it checks the level and falls back to defaults for anything locked. */
   sendLook(look) {
     if (!this.socket.socket?.connected) return;
-    this.socket.request('look:set', sanitizeLook(look, 999, 999));
+    this.socket.request('look:set', sanitizeLook(look, 999, 999, true));
   }
 
   /** Guest xp after a match (computed by the server): keep the new signed token and announce unlocks. */
@@ -140,6 +165,8 @@ class App {
     const before = progress.shownLevel();
     if (p.account) { progress.setAccountXp(p.xp); this.menu.setRank(p.rp ?? 0); } // signed in: the account's xp (saved in the database)
     else if (!progress.save(p.token, p.xp)) return;
+    if (p.coins !== undefined) progress.setShop(p.coins, p.owned);
+    if (p.coinsGained > 0) setTimeout(() => toast(`🪙 +${p.coinsGained} coins — spend them in Customize`, 'good', 4500), 3200);
     this.menu.setLevel(progress.shownLevel());
     if (p.stage !== undefined) {
       const was = this.menu.bestStage;

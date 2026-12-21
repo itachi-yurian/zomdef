@@ -377,6 +377,21 @@ export class Renderer {
       ctx.globalAlpha = (1 - t) * 0.55; ctx.strokeStyle = '#8fe0a8'; ctx.lineWidth = 2.5 / scale;
       ctx.beginPath(); ctx.arc(b.x, b.y, 24 + t * 34, 0, TAU); ctx.stroke(); ctx.globalAlpha = 1;
     } else if (b.type === 'electric_trap' && this.quality !== 'low') this._zap(ctx, b, time);
+    else if (b.type === 'frost_tower') { // a cold glow and frost crystals drifting up
+      this._light(b.x, b.y, 90, '#9fe6ff', 0.35);
+      if (this.quality !== 'low') {
+        ctx.fillStyle = '#e8fbff';
+        for (let i = 0; i < 4; i++) {
+          const t = (time * 0.6 + i / 4 + b.x * 0.003) % 1;
+          ctx.globalAlpha = Math.sin(t * Math.PI) * 0.8;
+          ctx.beginPath(); ctx.arc(b.x + Math.sin(i * 2.1 + time) * 12, b.y - 6 - t * 26, 1.8, 0, TAU); ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+      }
+    } else if (b.type === 'landmine' && this.quality !== 'low' && Math.sin(time * 6 + b.x) > 0.6) { // blinking arm light
+      ctx.fillStyle = '#ff3b3b'; ctx.beginPath(); ctx.arc(b.x, b.y - 2, 2.4, 0, TAU); ctx.fill();
+      this._light(b.x, b.y, 22, '#ff3b3b', 0.35);
+    }
 
     const frac = b.hp / b.mx;
     if (frac < 0.66 && def.blocks) this._damage(ctx, b, x, y, W, H, frac, time);
@@ -386,6 +401,8 @@ export class Renderer {
       ctx.strokeRect(x - 3, y - 3, W + 6, H + 6);
       ctx.setLineDash([]);
       if (def.turret) { ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 2 / scale; ctx.beginPath(); ctx.arc(b.x, b.y, turretStats(b.type, b.lv).range, 0, TAU); ctx.stroke(); }
+      if (def.frost) { ctx.strokeStyle = 'rgba(159,230,255,0.6)'; ctx.lineWidth = 2 / scale; ctx.beginPath(); ctx.arc(b.x, b.y, def.frost.radius[b.lv - 1], 0, TAU); ctx.stroke(); }
+      if (def.mine) { ctx.strokeStyle = 'rgba(255,90,95,0.55)'; ctx.lineWidth = 2 / scale; ctx.beginPath(); ctx.arc(b.x, b.y, def.mine.radius[b.lv - 1], 0, TAU); ctx.stroke(); }
       if (def.repairer) { ctx.strokeStyle = 'rgba(95,178,122,0.6)'; ctx.lineWidth = 2 / scale; ctx.beginPath(); ctx.arc(b.x, b.y, def.repairer.radius, 0, TAU); ctx.stroke(); }
     }
   }
@@ -622,7 +639,8 @@ export class Renderer {
     ctx.strokeStyle = pv.ok ? '#b8ffc6' : '#ffc0c0'; ctx.lineWidth = 2;
     ctx.strokeRect(x, y, W, H);
     const def = BUILDINGS[pv.type];
-    if (def.turret) { ctx.strokeStyle = 'rgba(255,255,255,0.4)'; ctx.beginPath(); ctx.arc(x + W / 2, y + H / 2, turretStats(pv.type, 1).range, 0, TAU); ctx.stroke(); }
+    const reach = def.turret ? turretStats(pv.type, 1).range : def.frost ? def.frost.radius[0] : def.mine ? def.mine.radius[0] : 0;
+    if (reach) { ctx.strokeStyle = 'rgba(255,255,255,0.4)'; ctx.beginPath(); ctx.arc(x + W / 2, y + H / 2, reach, 0, TAU); ctx.stroke(); }
   }
 
   /**
@@ -737,7 +755,7 @@ export class Renderer {
       if (f !== this._nameFont || ctx.font !== this._nameFontSet) { ctx.font = f; this._nameFont = f; this._nameFontSet = ctx.font; }
       ctx.textAlign = 'center';
       ctx.lineWidth = 3.5 / scale; ctx.strokeStyle = 'rgba(29,43,58,0.9)'; ctx.lineJoin = 'round';
-      const who = p.tag ? `[${p.tag}] ${p.name}` : p.name;
+      const who = p.tag ? `${p.champ ? '👑' : ''}[${p.tag}] ${p.name}` : p.name;
       const base = p.human ? p.name : p.lv ? `Lv ${p.lv} · ${who}` : who;
       const label = p.connected ? base : `${base} (offline)`, ny = p.y - 24 - 2 / scale;
       ctx.strokeText(label, p.x, ny);

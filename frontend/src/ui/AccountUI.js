@@ -137,14 +137,23 @@ export async function openFriends(app) {
     const r = await app.accountRequest('friends:list');
     if (!r.ok) { body.replaceChildren(el('p', { text: err(r.error) })); return; }
     const act = async (ev, u) => { const x = await app.accountRequest(ev, { username: u }); if (!x.ok) toast(err(x.error), 'bad'); refresh(); };
+    const inRoom = !!app.room && !app.game;
+    const invite = async (u, btn) => {
+      const x = await app.accountRequest('friends:invite', { username: u });
+      if (!x.ok) { toast(err(x.error), 'bad'); return; }
+      toast(`Invite sent to ${u}`, 'good');
+      btn.disabled = true; btn.textContent = 'Sent';
+    };
     const rows = r.friends.map((f) => el('div', { class: 'friend-row' },
       el('span', { class: `dot ${f.online ? 'connected' : 'offline'}` }), el('b', { text: f.username }),
       el('small', { class: 'muted', text: f.status === 'friend' ? (f.online ? 'online' : 'offline') : f.status === 'incoming' ? 'wants to be friends' : 'request sent' }),
       f.status === 'incoming' ? el('button', { class: 'btn small primary', onClick: () => act('friends:accept', f.username), text: 'Accept' }) : null,
+      f.status === 'friend' && f.online && inRoom ? el('button', { class: 'btn small accent', 'data-invite': f.username, onClick: (e) => invite(f.username, e.currentTarget), text: 'Invite' }) : null,
       el('button', { class: 'btn small icon ghost', 'aria-label': 'Remove', onClick: () => act('friends:remove', f.username) }, icon('close'))));
     body.replaceChildren(
       el('div', { class: 'row' }, name, el('button', { class: 'btn primary', id: 'friend-add', onClick: async () => { const x = await app.accountRequest('friends:request', { username: name.value.trim() }); if (!x.ok) toast(err(x.error), 'bad'); else toast('Request sent', 'good'); refresh(); }, text: 'Add' })),
-      rows.length ? el('div', { class: 'friend-list' }, rows) : el('p', { class: 'muted', text: 'No friends yet. Add someone by their exact username.' }));
+      rows.length ? el('div', { class: 'friend-list' }, rows) : el('p', { class: 'muted', text: 'No friends yet. Add someone by their exact username.' }),
+      rows.length && !inRoom ? el('p', { class: 'muted', style: 'font-size:13px', text: 'Make or join a room to invite online friends into it.' }) : null);
   };
   refresh();
   return m;

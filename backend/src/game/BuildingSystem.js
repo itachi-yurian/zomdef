@@ -245,6 +245,8 @@ export class BuildingSystem {
       const def = BUILDINGS[b.type];
       if (def.turret) this._turret(b, def, dt);
       else if (def.trap) this._trap(b, def, dt);
+      else if (def.mine) this._mine(b, def, dt);
+      else if (def.frost) this._frost(b, def, dt);
       else if (def.generator) {
         b.acc += dt;
         if (b.acc >= def.generator.every) {
@@ -313,6 +315,37 @@ export class BuildingSystem {
       if (b.hp <= 0) this.remove(b, 'destroyed');
       else this._emitUpdate(b);
     }
+  }
+
+  /** A landmine arms shortly after it is placed, then blows up (once) when a zombie or enemy steps on it. */
+  _mine(b, def, dt) {
+    const room = this.room, m = def.mine;
+    b.acc += dt;
+    if (b.acc < m.arm) return;
+    let hit = false;
+    room.zhash.forEachNear(b.x, b.y, 40, (z) => { if (!hit && !z.dead && Math.hypot(z.x - b.x, z.y - b.y) < 16 + z.radius) hit = true; });
+    if (!hit) for (const q of room.players.values()) if (q.alive && room.hostileTo(b.team, q) && Math.hypot(q.x - b.x, q.y - b.y) < 22) { hit = true; break; }
+    if (!hit) return;
+    this.remove(b, 'spent');
+    room.combat.explode({ x: b.x, y: b.y, aoe: m.radius[b.level - 1], damage: m.damage[b.level - 1], ownerId: b.ownerId, team: b.team });
+  }
+
+  /** A frost tower sends out a cold pulse that slows every zombie around it. Bosses shrug off half of it. */
+  _frost(b, def, dt) {
+    const room = this.room, f = def.frost, i = b.level - 1;
+    b.acc += dt;
+    if (b.acc < f.every) return;
+    const R = f.radius[i];
+    let any = false;
+    room.zhash.forEachNear(b.x, b.y, R + 30, (z) => {
+      if (z.dead || Math.hypot(z.x - b.x, z.y - b.y) > R + z.radius) return;
+      const mult = z.type === 'boss' ? (1 + f.slow[i]) / 2 : f.slow[i];
+      if (!(z.slowUntil > room.time && z.slowMult < mult)) z.slowMult = mult;
+      z.slowUntil = Math.max(z.slowUntil, room.time + f.every + 0.3);
+      any = true;
+    });
+    b.acc = 0;
+    if (any) room.fx('frost', b.x, b.y, { r: R });
   }
 }
 export { MAX_BUILDING_LEVEL };

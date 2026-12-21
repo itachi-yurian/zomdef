@@ -1,5 +1,5 @@
 import { el, modal, errorText } from './dom.js';
-import { MODE_RULES, STAGE_MODES } from '@zd/shared';
+import { MODE_RULES, STAGE_MODES, eventAt, nextEvent } from '@zd/shared';
 import { stagePicker } from './StagePicker.js';
 import { openSettings } from './Settings.js';
 import { icon } from './icons.js';
@@ -52,6 +52,7 @@ export class MainMenu {
     this.chSub = el('small', { class: 'ch-sub', text: 'Daily and weekly goals for bonus XP' });
     this.chBtn = el('button', { class: 'btn block ch-btn', id: 'btn-challenges', onClick: () => this.api.onChallenges?.() },
       icon('star'), el('span', { class: 'col' }, el('b', { text: 'Challenges' }), this.chSub));
+    this.eventEl = el('div', { class: 'event-banner', id: 'event-banner', role: 'note' });
     this.playSub = el('small');
     this.playBtn = el('button', { class: 'btn primary big block play-btn', id: 'btn-play', onClick: () => this._play() }, icon('play'), 'PLAY');
     this.createSub = el('small');
@@ -74,6 +75,7 @@ export class MainMenu {
             el('span', { class: 'label', text: 'Game mode' }),
             el('div', { class: 'mode-cards', role: 'group', 'aria-label': 'Game mode' }, this.modeBtns),
             this.stageBox,
+            this.eventEl,
             this.playBtn,
             this.chBtn,
             this.status),
@@ -96,8 +98,21 @@ export class MainMenu {
           this.accountBtn)));
     this.setMode(this.mode);
     this.setQueue(this.ranked);
+    this.renderEvent();
+    setInterval(() => this.renderEvent(), 60000);
     this.scene = null;
     try { this.scene = new MenuScene(this.bg, settings); } catch (e) { console.warn('[menu] backdrop unavailable', e); }
+  }
+
+  /** This week's event (the server uses the same schedule and applies it), or when the next one starts. */
+  renderEvent(now = Date.now()) {
+    const ev = eventAt(now), nx = ev ? null : nextEvent(now);
+    const left = (ms) => { const h = Math.max(1, Math.round(ms / 3600000)); return h >= 24 ? `${Math.floor(h / 24)}d ${h % 24}h` : `${h}h`; };
+    const day = (ms) => new Date(ms).toLocaleDateString(undefined, { weekday: 'long', timeZone: 'UTC' });
+    this.eventEl.classList.toggle('live', !!ev);
+    this.eventEl.replaceChildren(...(ev
+      ? [icon(ev.icon), el('span', { class: 'col' }, el('b', { text: `${ev.name} · live now` }), el('small', { text: `${ev.desc} · ends in ${left(ev.ends - now)}` }))]
+      : nx ? [icon(nx.icon), el('span', { class: 'col' }, el('b', { text: `Next event: ${nx.name}` }), el('small', { text: `${day(nx.starts)} · ${nx.desc}` }))] : []));
   }
 
   /** Challenge summary on the menu button; a dot while some are still open. */

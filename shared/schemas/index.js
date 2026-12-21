@@ -71,5 +71,8 @@ export const clanJoinSchema = z.object({ tag: clanTagSchema }).strict();
 export const clanBoardSchema = z.object({ sort: z.enum(['highest_wave', 'kills', 'wins', 'members']).default('highest_wave') }).strict().nullish().transform((v) => v ?? { sort: 'highest_wave' });
 export const leaderboardSchema = z.object({ sort: z.enum(['kills', 'wins', 'highest_wave', 'level', 'rank_points']).default('kills') }).strict().nullish().transform((v) => v ?? { sort: 'kills' });
 export const friendNameSchema = z.object({ username: usernameSchema }).strict();
+export const friendInviteSchema = friendNameSchema;
+export const clanChatSchema = z.object({ text: z.string().trim().min(1).max(100) }).strict();
+export const shopBuySchema = z.object({ id: lookId }).strict();
 export const equipSchema = z.object({ id: z.string().regex(/^[a-z_]{2,40}$/), equipped: z.boolean() }).strict();
 export const anySchema = z.any();

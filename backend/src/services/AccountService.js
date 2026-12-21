@@ -12,6 +12,9 @@ export class AccountService {
     this.repo = repo;
     this.sessions = sessions;
     this.net = net; // {toSession(session, event, payload)} — set once the socket layer exists
+    this.champion = null; // last week's top clan tag (bonus xp + a crown), refreshed every few minutes
+    this._champAt = 0;
+    this.chat = new Map(); // clan tag -> last messages (memory only)
   }
 
   get verifyAccessToken() { return (t) => this.repo.verifyAccessToken(t); }
@@ -47,7 +50,7 @@ export class AccountService {
           const level = levelForXp(s.xp ?? 0), unlocked = [];
           for (let l = before + 1; l <= level; l++) unlocked.push(...unlocksAt(l));
           unlocked.push(...waveUnlocks(stageBefore, s.stage ?? 0)); // milestone rewards
-          this.net?.toSession(s, 'progress', { account: true, xp: s.xp, level, gained: p.xp, unlocked, rp: s.rp ?? 0, stage: s.stage ?? 0 });
+          this.net?.toSession(s, 'progress', { account: true, xp: s.xp, level, gained: p.xp, unlocked, rp: s.rp ?? 0, stage: s.stage ?? 0, coins: s.coins ?? 0, owned: s.owned ?? [], coinsGained: reward?.coins ?? 0 });
         }
       } catch (e) {
         console.error('[accounts] could not apply match result for', p.accountId, e.message);
@@ -72,7 +75,30 @@ export class AccountService {
     session.xp = Math.max(0, Number(p?.progression?.xp) || 0); // unlocks looks the same way as guest progress
     session.rp = Math.max(0, Number(p?.progression?.rank_points) || 0);
     session.stage = Math.max(session.stage ?? 0, Number(p?.stats?.highest_wave) || 0); // best wave cleared
+    session.coins = Math.max(0, Number(p?.progression?.coins) || 0);
+    try { session.owned = this.repo.ownedItems ? await this.repo.ownedItems(session.accountId) : []; } catch { session.owned = session.owned ?? []; }
     await this.refreshClan(session);
+    await this.refreshChampion();
+    session.champ = !!session.clanTag && session.clanTag === this.champion;
+  }
+
+  /** Last week's top clan (its members get bonus xp and a crown). Cached for 5 minutes. */
+  async refreshChampion(force = false) {
+    if (!this.repo.clanWeekly || (!force && Date.now() - this._champAt < 300000)) return this.champion;
+    this._champAt = Date.now();
+    try { const r = await this.repo.clanWeekly(1); this.champion = r?.ok ? r.champion?.tag ?? null : this.champion; } catch { /* keep the last one */ }
+    return this.champion;
+  }
+
+  // ---- coin shop ----
+  buy(session, item) {
+    return this._need(session, async (id) => {
+      const r = await this.repo.buyItem(id, item.id, item.price);
+      if (!r.ok) return r;
+      session.coins = r.coins;
+      session.owned = [...new Set([...(session.owned ?? []), item.id])];
+      return { ok: true, coins: session.coins, owned: session.owned };
+    });
   }
 
   /** The clan tag shown next to the player's name in matches (none if clans aren't set up yet). */
@@ -87,7 +113,8 @@ export class AccountService {
       const r = await this.repo.getClan(id);
       if (!r.ok) return r;
       const online = new Set([...this.sessions.byId.values()].filter((s) => s.connected && s.accountId).map((s) => s.accountId));
-      return { ok: true, clan: r.clan && { ...r.clan, members: r.clan.members.map(({ id: mid, ...m }) => ({ ...m, online: online.has(mid), me: mid === id })) } };
+      await this.refreshChampion();
+      return { ok: true, chat: r.clan ? this.chat.get(r.clan.tag) ?? [] : [], champion: this.champion, clan: r.clan && { ...r.clan, members: r.clan.members.map(({ id: mid, ...m }) => ({ ...m, online: online.has(mid), me: mid === id })) } };
     });
   }
   createClan(session, { name, tag }) {
@@ -96,6 +123,28 @@ export class AccountService {
   }
   joinClan(session, { tag }) { return this._need(session, async (id) => { const r = await this.repo.joinClan(id, tag); if (r.ok) await this.refreshClan(session); return r; }); }
   leaveClan(session) { return this._need(session, async (id) => { const r = await this.repo.leaveClan(id); if (r.ok) session.clanTag = null; return r; }); }
+  async clanWeek() {
+    if (!this.repo.clanWeekly) return { ok: false, error: 'clans_unavailable' };
+    try {
+      const r = await this.repo.clanWeekly(20);
+      if (r.ok) { this.champion = r.champion?.tag ?? null; this._champAt = Date.now(); }
+      return r;
+    } catch (e) { console.error('[accounts]', e.message); return { ok: false, error: 'server_error' }; }
+  }
+
+  /** Clan chat: relayed to clanmates who are online right now, and kept (last 30) while the server runs. */
+  clanChat(session, text) {
+    const tag = session.accountId ? session.clanTag : null;
+    if (!tag) return { ok: false, error: 'not_in_clan' };
+    const msg = { name: session.username, text, t: Date.now() };
+    const log = this.chat.get(tag) ?? [];
+    log.push(msg); if (log.length > 30) log.shift();
+    this.chat.set(tag, log);
+    for (const s of this.sessions.byId.values()) if (s.connected && s.accountId && s.clanTag === tag) this.net?.toSession(s, 'clan:msg', { tag, ...msg });
+    return { ok: true };
+  }
+  clanLog(session) { return session.clanTag ? this.chat.get(session.clanTag) ?? [] : []; }
+
   async clanBoard({ sort }) { try { return { ...(await this.repo.clanLeaderboard(sort, 20)), sort }; } catch (e) { console.error('[accounts]', e.message); return { ok: false, error: 'server_error' }; } }
   async leaderboard({ sort }) { return { ok: true, sort, rows: await this.repo.leaderboard(sort, 20) }; }
 
@@ -104,6 +153,20 @@ export class AccountService {
       const list = await this.repo.listFriends(id);
       const online = new Set([...this.sessions.byId.values()].filter((s) => s.connected && s.accountId).map((s) => s.accountId));
       return { ok: true, friends: list.map((f) => ({ username: f.username, status: f.status, online: online.has(f.id) })) };
+    });
+  }
+
+  /** Invite an online friend into the room you are in: they get a message with a Join button. */
+  invite(session, { username }, room) {
+    return this._need(session, async (id) => {
+      if (!room) return { ok: false, error: 'not_in_room' };
+      const list = await this.repo.listFriends(id);
+      const f = list.find((x) => x.status === 'friend' && x.username.toLowerCase() === username.toLowerCase());
+      if (!f) return { ok: false, error: 'not_friends' };
+      const target = [...this.sessions.byId.values()].find((s) => s.connected && s.accountId === f.id);
+      if (!target) return { ok: false, error: 'friend_offline' };
+      this.net?.toSession(target, 'friends:invited', { from: session.username, code: room.code, mode: room.mode });
+      return { ok: true };
     });
   }
   request(session, { username }) { return this._need(session, (id) => this.repo.requestFriend(id, username)); }

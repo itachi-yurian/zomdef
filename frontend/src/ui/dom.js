@@ -81,5 +81,13 @@ const ERRORS = {
   not_in_clan: 'You are not in a clan.',
   clans_unavailable: 'Clans are being set up on the server — try again soon.',
   not_signed_in: 'Sign in to use this.',
+  not_enough_coins: 'Not enough coins yet — play matches to earn more.',
+  already_owned: 'You already own that.',
+  unknown_item: 'That item is not in the shop.',
+  shop_unavailable: 'The shop is being set up on the server — try again soon.',
+  not_friends: 'You can only invite friends.',
+  friend_offline: 'Your friend is offline right now.',
+  not_in_room: 'Make or join a room first, then invite.',
+  empty: 'Type a message first.',
 };
 export const errorText = (code) => ERRORS[code] ?? `Something went wrong (${code}).`;

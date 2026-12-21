@@ -543,6 +543,8 @@ const WSKINS = {
   gold: { metal: '#f2c14e', wood: '#c9962c', blade: '#ffe08a', dot: '#fff4c2' },
   bone: { metal: '#e8e0cc', wood: '#8a7a5e', blade: '#f6f1e4', dot: '#5a4a3a' },
   inferno: { metal: '#3a2420', wood: '#c2410c', blade: '#ff8a2a', dot: '#ffd36a' },
+  tiger: { metal: '#f08a24', wood: '#3a2a1a', blade: '#ffb347', dot: '#1a1410' },
+  frost_skin: { metal: '#bfefff', wood: '#5aa9e6', blade: '#e8fbff', dot: '#ffffff' },
 };
 /** Distance from a player's centre to the muzzle of a gun (for muzzle flashes). */
 export const muzzleDistance = (id) => { const w = WEAPON_GEOM[id]; return w ? w.x0 + w.len + 1 : 20; };
@@ -708,7 +710,7 @@ function meleePose(g, id, swing, body, skin, skinD, flash, ws) {
 }
 
 // ---- hats (unlockable looks), drawn over the head in player space (+x = facing) ------------------
-const FULL_HATS = new Set(['cap', 'helmet', 'cowboy', 'viking', 'miner']); // these cover the hair completely
+const FULL_HATS = new Set(['cap', 'helmet', 'cowboy', 'viking', 'miner', 'chef_hat', 'pirate_hat', 'wizard_hat']); // these cover the hair completely
 function drawHat(g, hat, hx, pal) {
   g.strokeStyle = INK; g.lineJoin = 'round';
   switch (hat) {
@@ -782,6 +784,35 @@ function drawHat(g, hat, hx, pal) {
       g.strokeStyle = 'rgba(255,220,90,0.45)'; g.lineWidth = 5; g.beginPath(); g.ellipse(hx - 1, 0, 9.4, 9.4, 0, 0, TAU); g.stroke();
       g.strokeStyle = '#ffd34d'; g.lineWidth = 2.2; g.stroke();
       g.strokeStyle = '#fff4c2'; g.lineWidth = 0.9; g.stroke();
+      return;
+    }
+    case 'party_hat': { // a striped cone seen from above, with a pompom on top
+      ballLive(g, hx - 1, 0, 6.8, 6.8, '#ff6fae', '#c2477e', '#ffb3d4', 1.8);
+      g.strokeStyle = '#ffe14d'; g.lineWidth = 1.6;
+      for (let i = 0; i < 5; i++) { const a = (i / 5) * TAU + 0.3; g.beginPath(); g.moveTo(hx - 1 + Math.cos(a) * 1.5, Math.sin(a) * 1.5); g.lineTo(hx - 1 + Math.cos(a + 0.5) * 6.2, Math.sin(a + 0.5) * 6.2); g.stroke(); }
+      g.strokeStyle = INK; g.fillStyle = '#7be8ff'; g.lineWidth = 1.3; g.beginPath(); g.arc(hx - 1, 0, 2.4, 0, TAU); g.fill(); g.stroke();
+      return;
+    }
+    case 'chef_hat': { // a puffy white toque
+      for (const [dx, dy, r] of [[-4, -3.4, 5], [-4, 3.4, 5], [1, 0, 5.6]]) ballLive(g, hx + dx, dy, r, r, '#ffffff', '#cfd6de', '#ffffff', 1.6);
+      g.strokeStyle = '#cfd6de'; g.lineWidth = 1.1; g.beginPath(); g.arc(hx - 1.5, 0, 3, 0, TAU); g.stroke();
+      return;
+    }
+    case 'pirate_hat': { // black tricorn with gold trim and a tiny skull
+      g.fillStyle = '#2a2730'; g.lineWidth = 1.8;
+      g.beginPath(); g.moveTo(hx + 8.5, 0); g.quadraticCurveTo(hx + 1, -5, hx - 7.5, -9.5); g.quadraticCurveTo(hx - 4, 0, hx - 7.5, 9.5); g.quadraticCurveTo(hx + 1, 5, hx + 8.5, 0); g.closePath(); g.fill(); g.stroke();
+      g.strokeStyle = '#e0b84a'; g.lineWidth = 1.2; g.stroke();
+      g.fillStyle = '#f1ece0'; g.strokeStyle = INK; g.lineWidth = 0.9; g.beginPath(); g.arc(hx + 1, 0, 2, 0, TAU); g.fill(); g.stroke();
+      g.fillStyle = INK; g.beginPath(); g.arc(hx + 1.6, -0.7, 0.45, 0, TAU); g.arc(hx + 1.6, 0.7, 0.45, 0, TAU); g.fill();
+      return;
+    }
+    case 'wizard_hat': { // wide purple brim, a pointy crown and stars
+      ballLive(g, hx - 0.5, 0, 11.6, 11, '#5b3aa8', '#3d2478', '#7d5cd0', 1.8);
+      ballLive(g, hx - 1.5, 0, 5.8, 5.8, '#6c46c4', '#45288a', '#9a7ae6', 1.6);
+      g.fillStyle = '#ffe14d';
+      for (const [dx, dy, r] of [[-7, -6, 1.4], [3.5, 7.5, 1.1], [5.5, -6, 1], [-1.5, 0, 1.6]]) {
+        g.beginPath(); for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU, d = i % 2 ? r * 0.45 : r; g.lineTo(hx + dx + Math.cos(a) * d, dy + Math.sin(a) * d); } g.closePath(); g.fill();
+      }
       return;
     }
     default:

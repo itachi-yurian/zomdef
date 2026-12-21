@@ -1,10 +1,12 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { shopItem } from '@zd/shared';
 
 /**
  * Guest progress (total xp) lives on the player's device as a token the SERVER signed, so a
  * guest keeps their level and unlocked looks without an account, and cannot raise it by
  * editing the token. Format: base64url(JSON {v, xp, st, iat}) + "." + base64url(HMAC-SHA256).
- * `st` is the best wave they have cleared (the stages they may start from).
+ * `st` is the best wave they have cleared (the stages they may start from), `c` their coins and
+ * `o` the shop looks they bought.
  */
 export class ProgressTokens {
   constructor(secret) {
@@ -17,8 +19,11 @@ export class ProgressTokens {
 
   _sig(body) { return createHmac('sha256', this.key).update(body).digest('base64url'); }
 
-  sign(xp, stage = 0) {
-    const body = Buffer.from(JSON.stringify({ v: 1, xp: Math.max(0, Math.floor(xp)), st: Math.max(0, Math.floor(stage) || 0), iat: Math.floor(Date.now() / 1000) })).toString('base64url');
+  sign(xp, stage = 0, coins = 0, owned = []) {
+    const body = Buffer.from(JSON.stringify({
+      v: 1, xp: Math.max(0, Math.floor(xp)), st: Math.max(0, Math.floor(stage) || 0), c: Math.max(0, Math.floor(coins) || 0), o: owned.filter((id) => shopItem(id)),
+      iat: Math.floor(Date.now() / 1000),
+    })).toString('base64url');
     return `${body}.${this._sig(body)}`;
   }
 
@@ -46,7 +51,10 @@ export class ProgressTokens {
   /** @returns {number|null} the xp stored in a valid token, otherwise null */
   verify(token) { return this.read(token)?.xp ?? null; }
 
-  /** @returns {{xp:number, stage:number}|null} everything stored in a valid token */
+  /** A guest session's progress, signed. */
+  signSession(s) { return this.sign(s.xp ?? 0, s.stage ?? 0, s.coins ?? 0, s.owned ?? []); }
+
+  /** @returns {{xp:number, stage:number, coins:number, owned:string[]}|null} everything stored in a valid token */
   read(token) {
     if (typeof token !== 'string') return null;
     const [body, sig, extra] = token.split('.');
@@ -56,7 +64,8 @@ export class ProgressTokens {
     try {
       const d = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
       if (d?.v !== 1 || !Number.isSafeInteger(d.xp) || d.xp < 0) return null;
-      return { xp: d.xp, stage: Number.isSafeInteger(d.st) && d.st > 0 ? d.st : 0 };
+      const owned = Array.isArray(d.o) ? [...new Set(d.o.filter((id) => typeof id === 'string' && shopItem(id)))] : [];
+      return { xp: d.xp, stage: Number.isSafeInteger(d.st) && d.st > 0 ? d.st : 0, coins: Number.isSafeInteger(d.c) && d.c > 0 ? d.c : 0, owned };
     } catch { return null; }
   }
 }

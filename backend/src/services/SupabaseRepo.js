@@ -179,6 +179,34 @@ export class SupabaseRepo {
     return data ? { ok: true } : { ok: false, error: 'not_in_clan' };
   }
 
+  async clanWeekly(limit = 20) {
+    const { data, error } = await this.db.from('clan_weekly').select('name, tag, week_start, xp').order('xp', { ascending: false }).limit(200);
+    if (error) { const r = this._clanErr(error); return r.ok === false ? r : { ok: true, rows: [], champion: null }; }
+    const now = new Date(), dow = (now.getUTCDay() + 6) % 7;
+    const thisWeek = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - dow)).toISOString().slice(0, 10);
+    const rows = (data ?? []).filter((r) => String(r.week_start).slice(0, 10) === thisWeek && r.xp > 0).map(({ name, tag, xp }) => ({ name, tag, xp }));
+    const last = (data ?? []).find((r) => String(r.week_start).slice(0, 10) < thisWeek && r.xp > 0);
+    return { ok: true, rows: rows.slice(0, limit), champion: last ? { name: last.name, tag: last.tag, xp: last.xp } : null };
+  }
+
+  async ownedItems(userId) {
+    const { data, error } = await this.db.from('player_inventory').select('item_id, qty').eq('user_id', userId);
+    if (error) return [];
+    return (data ?? []).filter((r) => r.qty > 0).map((r) => r.item_id);
+  }
+
+  async buyItem(userId, id, price) {
+    const { data, error } = await this.db.rpc('buy_item', { p_user: userId, p_item: id, p_price: price });
+    if (error) {
+      const m = error.message ?? '';
+      const known = ['already_owned', 'not_enough_coins'].find((k) => m.includes(k));
+      if (known) return { ok: false, error: known };
+      if (['42883', 'PGRST202'].includes(error.code) || /could not find|does not exist/i.test(m)) return { ok: false, error: 'shop_unavailable' };
+      throw new Error(m || 'shop error');
+    }
+    return { ok: true, coins: Number(data) || 0 };
+  }
+
   async clanLeaderboard(sort = 'highest_wave', limit = 20) {
     const col = ['highest_wave', 'kills', 'wins', 'members'].includes(sort) ? sort : 'highest_wave';
     const { data, error } = await this.db.from('clan_leaderboard').select('*').order(col, { ascending: false }).limit(limit);

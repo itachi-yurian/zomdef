@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { GAME_MODES, MODE_RULES, ROOM_STATUS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, colorValue, levelForXp, STAGE_MODES, stageCap, clampStage } from '@zd/shared';
+import { GAME_MODES, MODE_RULES, ROOM_STATUS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, colorValue, levelForXp, STAGE_MODES, stageCap, clampStage, eventAt } from '@zd/shared';
 import { GameRoom } from '../game/GameRoom.js';
 
 const fail = (error) => ({ ok: false, error });
@@ -179,10 +179,10 @@ export class RoomManager {
     const seed = randomInt(1, 2 ** 31);
     const members = [...room.members.keys()].map((id) => {
       const s = this.sessions.get(id);
-      return { id, name: s.username, accountId: s.accountId, color: colorValue(s.look?.color) ?? s.color ?? null, look: s.look ?? null, xp: s.xp ?? 0, tag: s.accountId ? s.clanTag ?? null : null };
+      return { id, name: s.username, accountId: s.accountId, color: colorValue(s.look?.color) ?? s.color ?? null, look: s.look ?? null, xp: s.xp ?? 0, tag: s.accountId ? s.clanTag ?? null : null, champ: !!(s.accountId && s.champ) };
     });
     const game = new GameRoom({
-      code: room.code, mode: room.mode, ranked: !!room.ranked, seed, members,
+      code: room.code, mode: room.mode, ranked: !!room.ranked, seed, members, special: this.config.events === false ? null : eventAt(Date.now()),
       stage: Math.min(room.stage ?? 1, this._stageMax(room)), // checked again: the leader or the players may have changed
       emit: (event, payload) => this.net.toRoom(room.code, event, payload),
       emitTo: (pid, event, payload) => { const s = this.sessions.get(pid); if (s) this.net.toSession(s, event, payload); },

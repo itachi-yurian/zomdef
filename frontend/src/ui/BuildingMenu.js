@@ -9,8 +9,8 @@ const CAT_ICON = { defense: 'shield', offense: 'crosshair', utility: 'wrench' };
 const DESC = {
   wood_wall: 'Cheap barrier', stone_wall: 'Sturdy barrier', metal_wall: 'Toughest barrier',
   wood_gate: 'Door that opens for your team', reinforced_gate: 'Armoured auto door',
-  spike_trap: 'Hurts zombies that step on it', electric_trap: 'Shocks and slows · needs a Generator',
-  basic_turret: 'Auto-shoots nearby zombies', machine_gun_turret: 'Very fast fire', sniper_turret: 'Huge range and damage', flame_turret: 'Burns crowds up close',
+  spike_trap: 'Hurts zombies that step on it', electric_trap: 'Shocks and slows · needs a Generator', landmine: 'Blows up once when a zombie steps on it',
+  basic_turret: 'Auto-shoots nearby zombies', machine_gun_turret: 'Very fast fire', sniper_turret: 'Huge range and damage', flame_turret: 'Burns crowds up close', frost_tower: 'Slows every zombie around it',
   generator: 'Makes gold · powers traps', storage: 'Raises resource cap', crafting_station: 'Buy weapons & ammo', repair_station: 'Heals nearby buildings',
 };
 
@@ -29,6 +29,8 @@ export function buildingThumb(assets, type) {
 
 function statLine(t, d, lv = 0) {
   if (d.turret) return `${d.turret.damage[lv]} dmg · range ${d.turret.range[lv]}`;
+  if (d.mine) return `${d.mine.damage[lv]} blast dmg · one use`;
+  if (d.frost) return `${Math.round((1 - d.frost.slow[lv]) * 100)}% slow · range ${d.frost.radius[lv]}`;
   if (d.trap) return `${d.trap.damage[lv]} dmg per hit`;
   if (d.generator) return `+${d.generator.gold[lv]} gold / ${d.generator.every}s`;
   if (d.repairer) return `heals ${d.repairer.hps[lv]} HP/s`;

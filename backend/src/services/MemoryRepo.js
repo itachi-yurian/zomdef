@@ -15,6 +15,7 @@ export class MemoryRepo {
     this.tokens = new Map(); // access token -> user id (test double for Supabase auth)
     this.clans = new Map(); // id -> {id, name, tag, owner, members: [{id, role, at}]}
     this._at = 0;
+    this.now = () => Date.now(); // tests move the clock
   }
 
   /** Test helper: registers a user and returns an access token. */
@@ -27,6 +28,7 @@ export class MemoryRepo {
       rankKeys: new Set(),
       cosmetics: new Map(),
       history: [],
+      items: new Set(),
     };
     this.users.set(id, u);
     for (const c of COSMETICS) if (c.unlock_level <= 1) u.cosmetics.set(c.id, false);
@@ -58,7 +60,7 @@ export class MemoryRepo {
     const old = u.prog.level;
     u.prog.xp += xp; u.prog.coins += coins; u.prog.level = levelForXp(u.prog.xp);
     for (const c of COSMETICS) if (c.unlock_level <= u.prog.level && !u.cosmetics.has(c.id)) u.cosmetics.set(c.id, false);
-    u.history.unshift({ match_key: matchKey, mode: d.mode, wave: d.wave, won: d.won, kills: d.kills, xp_earned: xp, coins_earned: coins });
+    u.history.unshift({ at: this.now(), match_key: matchKey, mode: d.mode, wave: d.wave, won: d.won, kills: d.kills, xp_earned: xp, coins_earned: coins });
     return { applied: true, xp, coins, level: u.prog.level, leveled_up: u.prog.level > old };
   }
 
@@ -153,7 +155,7 @@ export class MemoryRepo {
     if ([...this.clans.values()].some((c) => c.tag === tag)) return { ok: false, error: 'tag_taken' };
     if ([...this.clans.values()].some((c) => c.name.toLowerCase() === name.toLowerCase())) return { ok: false, error: 'name_taken' };
     const id = randomUUID();
-    this.clans.set(id, { id, name, tag, owner: userId, members: [{ id: userId, role: 'owner', at: this._at++ }] });
+    this.clans.set(id, { id, name, tag, owner: userId, members: [{ id: userId, role: 'owner', at: this._at++, joined: this.now() }] });
     return { ok: true };
   }
 
@@ -162,7 +164,7 @@ export class MemoryRepo {
     const c = [...this.clans.values()].find((x) => x.tag === tag.toUpperCase());
     if (!c) return { ok: false, error: 'clan_not_found' };
     if (c.members.length >= 20) return { ok: false, error: 'clan_full' };
-    c.members.push({ id: userId, role: 'member', at: this._at++ });
+    c.members.push({ id: userId, role: 'member', at: this._at++, joined: this.now() });
     return { ok: true };
   }
 
@@ -184,5 +186,35 @@ export class MemoryRepo {
     const col = ['highest_wave', 'kills', 'wins', 'members'].includes(sort) ? sort : 'highest_wave';
     return { ok: true, rows: rows.sort((a, b) => b[col] - a[col]).slice(0, limit) };
   }
+
+  /** This week's clan race and last week's winner (mirrors the clan_weekly view in 0005). */
+  async clanWeekly(limit = 20) {
+    const { start, prev } = weekStarts(this.now());
+    const sum = (c, from, to) => c.members.reduce((a, m) => a + (this.users.get(m.id)?.history ?? [])
+      .filter((h) => h.at >= Math.max(from, m.joined ?? 0) && h.at < to).reduce((x, h) => x + h.xp_earned, 0), 0);
+    const all = [...this.clans.values()];
+    const rows = all.map((c) => ({ name: c.name, tag: c.tag, xp: sum(c, start, Infinity) })).filter((r) => r.xp > 0).sort((a, b) => b.xp - a.xp);
+    const last = all.map((c) => ({ name: c.name, tag: c.tag, xp: sum(c, prev, start) })).filter((r) => r.xp > 0).sort((a, b) => b.xp - a.xp)[0] ?? null;
+    return { ok: true, rows: rows.slice(0, limit), champion: last };
+  }
+
+  // ---- coin shop (mirrors buy_item in 0005) ----
+  async ownedItems(userId) { return [...(this.users.get(userId)?.items ?? [])]; }
+  async buyItem(userId, id, price) {
+    const u = this.users.get(userId);
+    if (!u) return { ok: false, error: 'no_profile' };
+    if (u.items.has(id)) return { ok: false, error: 'already_owned' };
+    if (u.prog.coins < price) return { ok: false, error: 'not_enough_coins' };
+    u.prog.coins -= price;
+    u.items.add(id);
+    return { ok: true, coins: u.prog.coins };
+  }
+}
+
+/** Monday 00:00 UTC of this week and of last week, in ms. */
+export function weekStarts(ms) {
+  const DAY = 86400000, day = Math.floor(ms / DAY), dow = (new Date(ms).getUTCDay() + 6) % 7;
+  const start = (day - dow) * DAY;
+  return { start, prev: start - 7 * DAY };
 }
 export { XP_CAP };

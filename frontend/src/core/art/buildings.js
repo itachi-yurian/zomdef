@@ -13,7 +13,7 @@ export const BELOW = 18; // extra room under the footprint for the front face an
 
 /** How tall each kind of building looks (depth of its front face). */
 export function faceDepth(type) {
-  if (type === 'spike_trap' || type === 'electric_trap') return 0;
+  if (type === 'spike_trap' || type === 'electric_trap' || type === 'landmine') return 0;
   if (type.endsWith('_wall') || type.endsWith('_gate')) return 9;
   if (type.endsWith('_turret')) return 7;
   return 10;
@@ -259,6 +259,40 @@ function electricTrap(g, W, H, lv) {
   g.fillStyle = lv === 3 ? '#bff4ff' : '#ffe680'; g.strokeStyle = INK; g.lineWidth = 1.4; g.beginPath(); g.arc(W / 2, H / 2, 4, 0, TAU); g.fill(); g.stroke();
 }
 
+function landmine(g, W, H, lv) {
+  const c = W / 2;
+  g.fillStyle = 'rgba(0,0,0,0.12)'; g.beginPath(); g.ellipse(c + 1, c + 2.5, 12, 10, 0, 0, TAU); g.fill(); // dug-in dirt
+  g.fillStyle = '#7b6a55'; g.beginPath(); g.ellipse(c, c + 1, 12, 10.5, 0, 0, TAU); g.fill();
+  g.fillStyle = 'rgba(0,0,0,0.3)'; g.beginPath(); g.arc(c + 1, c + 2.5, 9, 0, TAU); g.fill();
+  g.fillStyle = lv === 3 ? '#5a5f3a' : '#4f5a3a'; g.strokeStyle = INK; g.lineWidth = 2.2; g.beginPath(); g.arc(c, c, 9, 0, TAU); g.fill(); g.stroke();
+  g.strokeStyle = 'rgba(255,255,255,0.18)'; g.lineWidth = 1.4; g.beginPath(); g.arc(c, c, 6.5, Math.PI * 1.1, Math.PI * 1.7); g.stroke();
+  for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; bolt(g, c + Math.cos(a) * 6.6, c + Math.sin(a) * 6.6, 0.9, '#8d99ab'); }
+  g.fillStyle = lv === 3 ? '#ffd34d' : lv === 2 ? '#dfe6ee' : '#9aa3ad'; g.strokeStyle = INK; g.lineWidth = 1.4;
+  g.beginPath(); g.arc(c, c, 3.2, 0, TAU); g.fill(); g.stroke(); // trigger plate
+}
+
+function frostTower(g, W, H, D, lv) {
+  block(g, W, H, D, 0, { top: '#c7dbe6', side: '#8aa9bb' }, (g) => {
+    for (const [x, y] of [[7, 7], [W - 7, 7], [7, H - 7], [W - 7, H - 7]]) bolt(g, x, y, 2.2);
+    g.fillStyle = '#a9c6d6'; g.strokeStyle = INK; g.lineWidth = 2.2; g.beginPath(); g.arc(W / 2, H / 2, 22, 0, TAU); g.fill(); g.stroke();
+    g.strokeStyle = '#e8fbff'; g.lineWidth = 2; g.setLineDash([5, 4]); g.beginPath(); g.arc(W / 2, H / 2, 18, 0, TAU); g.stroke(); g.setLineDash([]);
+    const glow = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, 16);
+    glow.addColorStop(0, '#ffffff'); glow.addColorStop(0.5, '#9fe6ff'); glow.addColorStop(1, 'rgba(159,230,255,0)');
+    g.fillStyle = glow; g.beginPath(); g.arc(W / 2, H / 2, 16, 0, TAU); g.fill();
+    const tall = 14 + lv * 3; // the ice crystal grows with each level
+    g.fillStyle = '#bff0ff'; g.strokeStyle = INK; g.lineWidth = 2;
+    for (const [dx, h, w] of [[-7, tall * 0.6, 4], [7, tall * 0.7, 4], [0, tall, 5.5]]) {
+      g.beginPath(); g.moveTo(W / 2 + dx, H / 2 - h); g.lineTo(W / 2 + dx + w, H / 2 + 2); g.lineTo(W / 2 + dx, H / 2 + 6); g.lineTo(W / 2 + dx - w, H / 2 + 2); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = 'rgba(255,255,255,0.7)'; g.beginPath(); g.moveTo(W / 2 + dx, H / 2 - h + 3); g.lineTo(W / 2 + dx - w + 1.5, H / 2 + 1); g.lineTo(W / 2 + dx - 0.5, H / 2 + 1); g.closePath(); g.fill();
+      g.fillStyle = '#bff0ff';
+    }
+  }, (g, y0, d) => {
+    g.fillStyle = '#6f8fa3'; for (let x = 8; x < W - 6; x += 10) g.fillRect(x, y0 + 4, 5, d - 7);
+    g.fillStyle = '#e8fbff'; for (let x = 4; x < W; x += 7) g.fillRect(x, y0, 3, 2 + ((x * 7) % 4)); // icicles
+  }, 6);
+  chevrons(g, W, H, D, lv);
+}
+
 // ---- turrets -----------------------------------------------------------------------------------
 const TURRET_ACCENT = { basic_turret: '#6a8f6a', machine_gun_turret: '#8a8f96', sniper_turret: '#566a8f', flame_turret: '#c4623d' };
 function turretBase(g, type, W, H, D, lv) {
@@ -439,6 +473,8 @@ export function paintBuilding(g, type, level, W, H, open, mask = 0) {
     case 'reinforced_gate': return gate(g, W, H, D, level, mask, open, true);
     case 'spike_trap': return spikeTrap(g, W, H, level);
     case 'electric_trap': return electricTrap(g, W, H, level);
+    case 'landmine': return landmine(g, W, H, level);
+    case 'frost_tower': return frostTower(g, W, H, D, level);
     case 'basic_turret': case 'machine_gun_turret': case 'sniper_turret': case 'flame_turret': return turretBase(g, type, W, H, D, level);
     case 'generator': return generator(g, W, H, D, level);
     case 'storage': return storage(g, W, H, D, level);

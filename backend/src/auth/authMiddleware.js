@@ -40,6 +40,8 @@ export function createAuthMiddleware(sessions, { verifyAccessToken = null, onSig
     const saved = progressToken ? progress?.read(progressToken) : null; // guest progress, only if the server signed it
     session.xp = saved?.xp ?? 0;
     session.stage = saved?.stage ?? 0; // best wave cleared: the stages they may start from
+    session.coins = saved?.coins ?? 0; // guests earn coins too, for the shop
+    session.owned = saved?.owned ?? [];
     socket.data.session = session;
     next();
   };

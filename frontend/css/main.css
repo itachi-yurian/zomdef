@@ -472,6 +472,15 @@ table.lb th.sorted, table.lb td.sorted { color: var(--accent); }
 .lb-note { font-size: var(--fs-xs); margin: 6px 0 0; }
 
 /* ---- challenges ---- */
+.event-banner { display: flex; align-items: center; gap: 10px; padding: 8px 12px; margin: var(--s2) 0; border-radius: var(--r); background: rgba(255,255,255,0.06); border: 1px dashed rgba(255,255,255,0.18); }
+.event-banner:empty { display: none; }
+.event-banner .i { width: 26px; height: 26px; flex: none; }
+.event-banner .col { display: flex; flex-direction: column; min-width: 0; }
+.event-banner b { font-size: 14px; }
+.event-banner small { font-weight: 700; font-size: 12px; color: var(--text-2); }
+.event-banner.live { background: linear-gradient(90deg, rgba(245,194,58,0.25), rgba(255,90,95,0.18)); border: 1px solid rgba(245,194,58,0.6); animation: ev-glow 2.4s ease-in-out infinite; }
+@keyframes ev-glow { 50% { box-shadow: 0 0 14px rgba(245,194,58,0.45); } }
+@media (prefers-reduced-motion: reduce) { .event-banner.live { animation: none; } }
 .ch-btn { justify-content: flex-start; gap: 10px; text-align: left; margin-top: var(--s2); position: relative; }
 .ch-btn .col { display: flex; flex-direction: column; min-width: 0; }
 .ch-btn .ch-sub { font-weight: 700; font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -500,3 +509,26 @@ table.lb th.sorted, table.lb td.sorted { color: var(--accent); }
 .clan-owner { display: flex; align-items: center; gap: 3px; color: var(--accent); font-weight: 800; }
 .clan-owner .i { width: 14px; height: 14px; }
 .lb-tag { color: var(--accent); }
+
+/* clan tabs, chat and the weekly race */
+.clan-tabs { display: flex; margin: 4px 0 10px; }
+.clan-tabs button { flex: 1; }
+.clan-chat { max-height: 260px; min-height: 120px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: var(--r); background: rgba(0,0,0,0.22); margin-bottom: 8px; }
+.clan-msg { font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }
+.clan-msg small { margin-left: 6px; font-size: 11px; }
+.champ-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: var(--r); background: rgba(245,194,58,0.16); font-weight: 800; }
+.champ-row .i { width: 22px; height: 22px; }
+.week-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.week-list li { display: flex; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: var(--r); background: rgba(255,255,255,0.05); }
+.week-list li.me { background: rgba(90,169,230,0.2); }
+
+/* coin shop (in Customize) */
+.coin-badge { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; background: rgba(245,194,58,0.18); border: 2px solid rgba(245,194,58,0.6); font-weight: 900; flex: none; }
+.coin-badge .i { width: 20px; height: 20px; }
+.buy-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 12px; margin: 6px 0; border-radius: var(--r); background: rgba(245,194,58,0.14); border: 1px solid rgba(245,194,58,0.5); }
+.buy-bar:empty { display: none; }
+.buy-bar > span { font-weight: 800; flex: 1; min-width: 140px; }
+.look-tile.shop.locked { opacity: 1; cursor: pointer; border-style: dashed; }
+.look-tile .price { display: inline-flex; align-items: center; gap: 3px; color: #ffd34d; font-weight: 900; }
+.look-tile .price .i { width: 14px; height: 14px; }
+.look-tile .owned { color: #7bd957; font-weight: 800; }

@@ -8,6 +8,7 @@ import { SessionStore } from './auth/SessionStore.js';
 import { createAuthMiddleware } from './auth/authMiddleware.js';
 import { ProgressTokens } from './auth/ProgressTokens.js';
 import { rewardFor } from './services/rewards.js';
+import { applyXpBonus } from './services/bonus.js';
 import { levelForXp, unlocksAt, waveUnlocks, STAGE_MODES, applyChallenges, challengeView } from '@zd/shared';
 import { AccountService, createAccountRepo } from './services/AccountService.js';
 import { registerSocketHandlers } from './networking/socketHandlers.js';
@@ -46,12 +47,15 @@ export function createGameServer(overrides = {}) {
       if (!s) continue;
       const before = levelForXp(s.xp ?? 0), stageBefore = s.stage ?? 0;
       s.xp = (s.xp ?? 0) + rewardFor(p).xp;
+      // coins follow the same rule as accounts (apply_match_result): waves cleared, a win, kills
+      const coins = rewardFor({ ...p, wave: STAGE_MODES.has(results.mode) ? results.cleared ?? 0 : 0 }).coins;
+      s.coins = (s.coins ?? 0) + coins;
       if (STAGE_MODES.has(results.mode)) s.stage = Math.max(s.stage ?? 0, results.cleared ?? 0);
       const level = levelForXp(s.xp);
       const unlocked = [];
       for (let l = before + 1; l <= level; l++) unlocked.push(...unlocksAt(l));
       unlocked.push(...waveUnlocks(stageBefore, s.stage ?? 0)); // milestone rewards
-      net?.toSession(s, 'progress', { token: progress.sign(s.xp, s.stage ?? 0), xp: s.xp, level, gained: rewardFor(p).xp, unlocked, stage: s.stage ?? 0 });
+      net?.toSession(s, 'progress', { token: progress.signSession(s), xp: s.xp, level, gained: rewardFor(p).xp, unlocked, stage: s.stage ?? 0, coins: s.coins, coinsGained: coins, owned: s.owned ?? [] });
     }
   };
   /**
@@ -71,9 +75,14 @@ export function createGameServer(overrides = {}) {
       net?.toSession(s, 'challenges', { ...challengeView(state), token: progress.signChallenges(state), done });
     }
   };
+  /** Bonus xp (event, clan squad, champion clan), worked out by the server. */
+  const xpBonus = (results) => {
+    for (const [s, bonus] of applyXpBonus(results, (id) => sessions.get(id), accounts?.champion ?? null)) net?.toSession(s, 'xp:bonus', bonus);
+  };
   const hooks = {
     ...overrides.hooks,
     onMatchEnd: (results, room) => {
+      try { xpBonus(results); } catch (e) { console.error('[bonus] could not add bonus xp', e); }
       try { challengeProgress(results); } catch (e) { console.error('[challenges] could not update challenges', e); }
       try { guestProgress(results); } catch (e) { console.error('[progress] could not update guest progress', e); }
       accounts?.onMatchEnd(results, room);

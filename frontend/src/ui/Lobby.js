@@ -72,6 +72,7 @@ export class Lobby {
         el('ul', { class: 'members', id: 'members' }, members),
         el('div', { class: 'row' },
           el('button', { class: 'btn info', id: 'btn-invite', onClick: invite }, icon('link'), 'Invite'),
+          el('button', { class: 'btn', id: 'btn-invite-friends', onClick: () => this.api.onFriends?.() }, icon('users'), 'Friends'),
           el('button', { class: 'btn danger', id: 'btn-leave', onClick: () => this.api.onLeave() }, icon('logout'), 'Leave')),
         isLeader
           ? el('button', { class: 'btn primary big block col', id: 'btn-start', disabled: !(enoughPlayers && allReady), onClick: () => this.api.onStart() }, el('span', { text: 'START MATCH' }), el('small', { text: startHint }))

@@ -37,7 +37,7 @@ beforeAll(async () => {
     alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
   `);
   await db.exec(readFileSync(new URL('../../supabase/migrations/0001_init.sql', import.meta.url), 'utf8'));
-  for (const f of ['0002_level_curve.sql', '0003_ranked.sql', '0004_clans.sql']) await db.exec(readFileSync(new URL(`../../supabase/migrations/${f}`, import.meta.url), 'utf8'));
+  for (const f of ['0002_level_curve.sql', '0003_ranked.sql', '0004_clans.sql', '0005_clan_week_shop.sql']) await db.exec(readFileSync(new URL(`../../supabase/migrations/${f}`, import.meta.url), 'utf8'));
   await db.exec(`
     insert into auth.users (id, raw_user_meta_data) values
       ('${U1}', '{"username":"Alice"}'), ('${U2}', '{"username":"Bobby"}'), ('${U3}', '{"username":"x"}');
@@ -169,5 +169,24 @@ describe('clans (service role only)', () => {
     expect((await db.query('select owner_id from clans')).rows[0].owner_id).toBe(U2);
     await asService(() => call('leave_clan', U2));
     expect((await db.query('select count(*)::int as n from clans')).rows[0].n).toBe(0);
+  });
+});
+
+describe('coin shop and clan week (0005)', () => {
+  const call = (fn, ...a) => db.query(`select public.${fn}(${a.map((_, i) => `$${i + 1}`).join(',')}) as r`, a).then((r) => r.rows[0].r);
+  it('buy_item: service role only, needs the coins, one of each', async () => {
+    await db.query('update player_progression set coins = 300 where user_id = $1', [U1]);
+    expect(await asUser(U1, () => rejects(call('buy_item', U1, 'party_hat', 0)))).toMatch(/permission denied/i);
+    expect(await asService(() => call('buy_item', U1, 'party_hat', 150))).toBe(150);
+    expect(await asService(() => rejects(call('buy_item', U1, 'party_hat', 150)))).toMatch(/already_owned/);
+    expect(await asService(() => rejects(call('buy_item', U1, 'wizard_hat', 600)))).toMatch(/not_enough_coins/);
+    expect((await db.query('select coins from player_progression where user_id = $1', [U1])).rows[0].coins).toBe(150);
+    expect((await db.query('select item_id from player_inventory where user_id = $1', [U1])).rows.map((r) => r.item_id)).toEqual(['party_hat']);
+  });
+  it('clan_weekly sums xp members earned since joining, this week and last', async () => {
+    await asService(() => call('create_clan', U1, 'Week Crew', 'WK'));
+    await db.query("insert into match_history (match_key, user_id, mode, wave, duration_sec, won, xp_earned, finished_at) values ('wk1', $1, 'coop', 3, 60, false, 400, now()), ('wk0', $1, 'coop', 3, 60, false, 999, now() - interval '30 days')", [U1]);
+    const rows = (await asUser(U2, () => db.query("select tag, xp from clan_weekly where tag = 'WK'"))).rows;
+    expect(rows).toEqual([{ tag: 'WK', xp: 400 }]);
   });
 });

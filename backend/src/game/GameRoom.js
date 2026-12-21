@@ -38,9 +38,11 @@ const fail = (error) => ({ ok: false, error });
  * Mode specific behaviour lives in `rules` (CoopRules / CompetitiveRules).
  */
 export class GameRoom {
-  constructor({ code, mode, seed, members, emit, emitTo = () => {}, tickRate = 20, config = {}, onEnd = null, onLeave = null, ranked = false, stage = 1 }) {
+  constructor({ code, mode, seed, members, emit, emitTo = () => {}, tickRate = 20, config = {}, onEnd = null, onLeave = null, ranked = false, stage = 1, special = null }) {
     this.code = code;
     this.mode = mode;
+    // this week's event (boss rush, night hunt, double xp...); only the wave modes get boss rush / night
+    this.special = special && (STAGE_MODES.has(mode) || !(special.bossEvery || special.night)) ? special : null;
     this.ranked = !!ranked; // ranked matches move rank points; classic ones don't
     this.seed = seed >>> 0;
     this.emit = emit;
@@ -122,8 +124,8 @@ export class GameRoom {
 
   _addPlayer(m, index) {
     const team = this.rules.teamFor(m, index);
-    const look = sanitizeLook(m.look, 999, 999); // already checked against the player's level and waves by the lobby
-    const p = new GamePlayer({ id: m.id, name: m.name, color: this._colorFor(m, index), x: 0, y: 0, team, accountId: m.accountId ?? null, look, xp: m.xp ?? 0, tag: typeof m.tag === 'string' ? m.tag : null });
+    const look = sanitizeLook(m.look, 999, 999, true); // already checked against the player's level and waves by the lobby
+    const p = new GamePlayer({ id: m.id, name: m.name, color: this._colorFor(m, index), x: 0, y: 0, team, accountId: m.accountId ?? null, look, xp: m.xp ?? 0, tag: typeof m.tag === 'string' ? m.tag : null, champ: !!m.champ });
     this.players.set(p.id, p);
     if (this.stage > 1) { // a late start comes with a bigger bag and materials to build with
       const kit = stageKit(this.stage);
@@ -647,6 +649,7 @@ export class GameRoom {
     return {
       ranked: this.ranked,
       stage: this.stage,
+      special: this.special && { id: this.special.id, name: this.special.name, night: !!this.special.night },
       teams: this.rules.teamNames?.() ?? null,
       // A refreshed/reconnected page restarts its prediction; it must continue numbering
       // after the last command the server saw, otherwise its inputs look like duplicates.
@@ -658,7 +661,7 @@ export class GameRoom {
       tickRate: this.tickRate,
       worldSize: WORLD_SIZE,
       you: forPlayerId,
-      players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, color: p.color, team: p.team, hat: p.hat, skin: p.skin, lv: p.lv, tag: p.tag })),
+      players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, color: p.color, team: p.team, hat: p.hat, skin: p.skin, lv: p.lv, tag: p.tag, champ: p.champ || undefined })),
       tick: this.tick_n,
       buildings: this.buildings.netList(),
       ...this.resources.snapshotState(),
@@ -826,7 +829,7 @@ export class GameRoom {
   /** Results for just these players (someone leaving mid-match). */
   _resultsFor(list, reason, winnerId) {
     const players = this._rows(list, winnerId).map((r) => ({ ...r, left: false, place: 0 }));
-    return { mode: this.mode, ranked: this.ranked, size: this.players.size + this.departed.length, reason, winnerId, wave: this._waveReached(), durationSec: Math.round(this.time), players, outcome: 'left', stage: this.stage, cleared: this.cleared };
+    return { mode: this.mode, ranked: this.ranked, size: this.players.size + this.departed.length, reason, winnerId, wave: this._waveReached(), durationSec: Math.round(this.time), players, outcome: 'left', stage: this.stage, cleared: this.cleared, special: this.special?.id ?? null, xpMult: this.special?.xp ?? 1 };
   }
 
   finish({ reason, winnerId }) {
@@ -846,6 +849,7 @@ export class GameRoom {
     const results = {
       mode: this.mode, ranked: this.ranked, size: all.length, reason, winnerId, wave: this._waveReached(),
       durationSec: Math.round(this.time), players: order, stage: this.stage, cleared: this.cleared,
+      special: this.special?.id ?? null, xpMult: this.special?.xp ?? 1,
       outcome: this.rules.outcome ?? (this.mode === GAME_MODES.COMPETITIVE ? 'versus' : 'defeat'),
       winnerTeam: this.rules.winnerTeam ?? null,
       teams: this.rules.teamNames?.() ?? null,

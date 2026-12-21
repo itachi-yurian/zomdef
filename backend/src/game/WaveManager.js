@@ -89,7 +89,7 @@ export class WaveManager {
     this.phase = 'active';
     this.stragT = 0;
     const players = this.playerCount();
-    this.spec = waveSpec(this.wave, players);
+    this.spec = waveSpec(this.wave, players, room.special?.bossEvery);
     const list = [];
     const horde = this.spec.horde ?? {};
     for (const t of ORDER) for (let i = 0; i < this.spec.counts[t] - (horde[t] ?? 0); i++) list.push({ t, at: null });
@@ -108,7 +108,7 @@ export class WaveManager {
     }
     // Raid: armed humans from another direction, first thing in the wave.
     this.raid = 0;
-    if (this.wave >= room.cfg.raidFirstWave && !isBossWave(this.wave) && room.rng() < room.cfg.raidChance) {
+    if (this.wave >= room.cfg.raidFirstWave && !this.spec.boss && room.rng() < room.cfg.raidChance) {
       const a = room.rng() * Math.PI * 2;
       const at = this.edgePoint(a);
       this.raid = raidSize(this.wave);
@@ -165,7 +165,7 @@ export class WaveManager {
 
   /** Public info shown in the HUD. ph: 0 prep, 1 active */
   info() {
-    const next = waveSpec(this.wave + 1, this.playerCount());
+    const next = waveSpec(this.wave + 1, this.playerCount(), this.room.special?.bossEvery);
     const left = this.queue.length + (this.room.teamCount.get(this.team) ?? 0);
     return {
       n: this.phase === 'prep' ? this.wave + 1 : this.wave,

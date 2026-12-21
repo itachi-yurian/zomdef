@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { levelForXp, sanitizeLook, normalizeChallenges, challengeView } from '@zd/shared';
+import { levelForXp, sanitizeLook, normalizeChallenges, challengeView, shopItem, filterChat } from '@zd/shared';
 import {
-  chatSchema, saySchema, lookSchema, leaderboardSchema, friendNameSchema, clanCreateSchema, clanJoinSchema, clanBoardSchema, equipSchema, createRoomSchema, joinRoomSchema, actionSchema, quickMatchSchema, listRoomsSchema, readySchema, setModeSchema, setStageSchema, inputSchema,
+  chatSchema, saySchema, lookSchema, leaderboardSchema, friendNameSchema, clanCreateSchema, clanJoinSchema, clanBoardSchema, clanChatSchema, shopBuySchema, friendInviteSchema, equipSchema, createRoomSchema, joinRoomSchema, actionSchema, quickMatchSchema, listRoomsSchema, readySchema, setModeSchema, setStageSchema, inputSchema,
 } from '@zd/shared/schemas';
 import { RateLimiter, SOCKET_RATE_RULES } from './RateLimiter.js';
 import { RoomManager } from './RoomManager.js';
@@ -40,7 +40,8 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
     const xp = session.xp ?? 0;
     socket.emit('session', {
       id: session.id, token: session.token, username: session.username, signedIn: !!session.accountId,
-      xp, level: levelForXp(xp), rp: session.accountId ? session.rp ?? 0 : null, stage: session.stage ?? 0, progress: !session.accountId && progress ? progress.sign(xp, session.stage ?? 0) : null,
+      xp, level: levelForXp(xp), rp: session.accountId ? session.rp ?? 0 : null, stage: session.stage ?? 0, progress: !session.accountId && progress ? progress.signSession(session) : null,
+      coins: session.coins ?? 0, owned: session.owned ?? [],
     });
 
     const limiter = new RateLimiter(SOCKET_RATE_RULES);
@@ -75,10 +76,22 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
     on('game:chat', chatSchema, (d) => rooms.chat(session, d.i));
     on('game:say', saySchema, (d) => rooms.say(session, d.text));
     on('challenges:get', z.any(), () => challenges());
+    // Coin shop (looks only). Accounts pay from the database; guests from their signed progress token.
+    on('shop:get', z.any(), () => ({ ok: true, coins: session.coins ?? 0, owned: session.owned ?? [] }));
+    on('shop:buy', shopBuySchema, async (d) => {
+      const item = shopItem(d.id);
+      if (!item) return { ok: false, error: 'unknown_item' };
+      if ((session.owned ?? []).includes(item.id)) return { ok: false, error: 'already_owned' };
+      if (session.accountId) return accounts ? accounts.buy(session, item) : { ok: false, error: 'accounts_unavailable' };
+      if ((session.coins ?? 0) < item.price) return { ok: false, error: 'not_enough_coins' };
+      session.coins -= item.price;
+      session.owned = [...(session.owned ?? []), item.id];
+      return { ok: true, coins: session.coins, owned: session.owned, progress: progress ? progress.signSession(session) : null };
+    });
     // Looks are checked against the level the SERVER knows; locked items fall back to the default.
     on('look:set', lookSchema, (d) => {
       const level = levelForXp(session.xp ?? 0);
-      session.look = sanitizeLook(d, level, session.stage ?? 0); // milestone looks need the wave cleared too
+      session.look = sanitizeLook(d, level, session.stage ?? 0, session.owned ?? []); // milestone looks need the wave cleared, shop looks bought
       return { ok: true, look: session.look, level };
     });
 
@@ -93,6 +106,9 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
     on('clan:join', clanJoinSchema, acct((d) => accounts.joinClan(session, d)));
     on('clan:leave', z.any(), acct(() => accounts.leaveClan(session)));
     on('clan:board', clanBoardSchema, acct((d) => accounts.clanBoard(d)));
+    on('clan:week', z.any(), acct(() => accounts.clanWeek()));
+    on('clan:chat', clanChatSchema, acct((d) => { const text = filterChat(d.text); return text ? accounts.clanChat(session, text) : { ok: false, error: 'empty' }; }));
+    on('friends:invite', friendInviteSchema, acct((d) => accounts.invite(session, d, rooms._room(session))));
     on('friends:request', friendNameSchema, acct((d) => accounts.request(session, d)));
     on('friends:accept', friendNameSchema, acct((d) => accounts.accept(session, d)));
     on('friends:remove', friendNameSchema, acct((d) => accounts.remove(session, d)));

@@ -1,7 +1,8 @@
 /**
  * Background music, synthesised (no audio files). Each track is rendered once into a looping
  * AudioBuffer with an OfflineAudioContext, so playing it costs nothing per note on the main thread.
- * Tracks: calm (building between waves), battle (a wave attacks) and boss (a boss wave), crossfaded.
+ * Tracks: calm (building between waves), battle (a wave attacks), boss (a boss wave) and bigboss
+ * (every 10th wave: a slower, heavier theme with choir, war drums and brass), crossfaded.
  */
 const OAC = typeof window !== 'undefined' ? window.OfflineAudioContext || window.webkitOfflineAudioContext : null;
 const hz = (midi) => 440 * 2 ** ((midi - 69) / 12);
@@ -11,6 +12,7 @@ const TRACKS = {
   calm: { bpm: 88, chords: [[57, 60, 64], [53, 57, 60], [48, 52, 55], [55, 59, 62]] }, // Am F C G
   battle: { bpm: 128, chords: [[57, 60, 64], [53, 57, 60], [55, 59, 62], [52, 56, 59]] }, // Am F G E
   boss: { bpm: 136, chords: [[50, 53, 57], [51, 55, 58], [50, 53, 57], [49, 53, 56]] }, // Dm Eb Dm Db
+  bigboss: { bpm: 100, chords: [[45, 48, 52], [46, 50, 53], [43, 46, 50], [44, 48, 51]] }, // Am Bb Gm Ab: an epic half-time theme for the big bosses
 };
 export const TRACK_NAMES = Object.keys(TRACKS);
 
@@ -75,6 +77,7 @@ function compose(name, S, beat) {
       if (late && second) S.tone(t0 + beat * 3, ch[2] + 24, 0.8, { type: 'sine', vol: 0.03 }); // a little chime
       continue;
     }
+    if (name === 'bigboss') { bigBoss(S, ch, t0, beat, s16, b, second); continue; }
     const boss = name === 'boss';
     // drums: four on the floor, snare on 2 and 4, 16th hats
     for (let i = 0; i < 4; i++) S.kick(t0 + i * beat, boss ? 0.55 : 0.48);
@@ -96,6 +99,25 @@ function compose(name, S, beat) {
     }
     if (b === 7) for (let i = 0; i < 4; i++) S.hit(t0 + beat * 3 + i * s16, 0.1, { vol: 0.12 + i * 0.03, freq: 1800, type: 'bandpass' }); // fill into the loop
   }
+}
+
+/** One bar of the big boss theme: choir pad, war drums, low brass and a rising lead in the second half. */
+function bigBoss(S, ch, t0, beat, s16, b, second) {
+  const root = ch[0], late = b >= 4;
+  if (!second) for (const n of [...ch, ch[0] + 12]) for (const det of [-0.08, 0.08]) S.tone(t0, n + det, beat * 8, { type: 'sawtooth', vol: 0.014, attack: 0.5, cutoff: 1300 }); // "choir"
+  // war drums: big hits on 1 and the "and" of 2, a snare-ish crack on 3, a tom roll at the end of each pair
+  for (const i of [0, 1.5]) { S.kick(t0 + i * beat, 0.6); S.tone(t0 + i * beat, 38, 0.5, { type: 'sine', vol: 0.22, slide: -6 }); }
+  S.hit(t0 + 2 * beat, 0.3, { vol: 0.24, freq: 1200, type: 'bandpass' });
+  S.tone(t0 + 2 * beat, 50, 0.2, { type: 'triangle', vol: 0.12, slide: -10 });
+  if (second) for (let i = 0; i < 6; i++) S.tone(t0 + 3 * beat + i * s16 * 0.67, 48 - i * 2, 0.18, { type: 'sine', vol: 0.16 + i * 0.02, slide: -5 });
+  for (let i = 0; i < 8; i++) S.hit(t0 + i * beat / 2, 0.05, { vol: i % 2 ? 0.02 : 0.035, freq: 8000 });
+  // low brass: root, fifth, octave stabs
+  [[0, 0], [1.5, 7], [3, 12]].forEach(([at, k]) => S.tone(t0 + at * beat, root - 12 + k, beat * 1.3, { type: 'sawtooth', vol: 0.09, attack: 0.04, cutoff: 700 }));
+  if (late) { // a heroic lead climbing over the chords
+    const line = second ? [ch[2] + 12, ch[1] + 12, ch[0] + 24, ch[2] + 12] : [ch[0] + 12, ch[1] + 12, ch[2] + 12, ch[0] + 24];
+    line.forEach((n, i) => S.tone(t0 + i * beat, n, beat * 0.9, { type: 'square', vol: 0.03, attack: 0.02, cutoff: 2400 }));
+  }
+  if (b === 0) S.hit(t0, 2.4, { vol: 0.14, freq: 4000 }); // a gong-like crash at the top
 }
 
 /** Renders one track into a seamlessly looping buffer of `ctx` (the tail of the last notes wraps to the start). */

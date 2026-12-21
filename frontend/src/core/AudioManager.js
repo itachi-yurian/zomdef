@@ -104,11 +104,13 @@ export class AudioManager {
     o.start(t); o.stop(t + dur + 0.02);
   }
 
-  _noise(dur, { vol = 0.3, freq = 1800, delay = 0 } = {}) {
+  _noise(dur, { vol = 0.3, freq = 1800, delay = 0, type = 'lowpass', to = 0, q = 0 } = {}) {
     const c = this.ctx, t = c.currentTime + delay;
     const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
     s.buffer = this.noiseBuf;
-    f.type = 'lowpass'; f.frequency.value = freq;
+    f.type = type; f.frequency.setValueAtTime(freq, t);
+    if (to) f.frequency.exponentialRampToValueAtTime(to, t + dur); // filter sweep (explosions darken as they fade)
+    if (q) f.Q.value = q;
     g.gain.setValueAtTime(vol, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     s.connect(f).connect(g).connect(this.master);
@@ -138,20 +140,44 @@ export class AudioManager {
   }
 }
 
-const GAPS = { shot: 0.04, hit: 0.05, zdie: 0.06, swing: 0.1, gather: 0.08, hurt: 0.2, spark: 0.06 };
+const GAPS = { shot: 0.04, hit: 0.05, zdie: 0.06, swing: 0.1, gather: 0.08, hurt: 0.2, spark: 0.06, boom: 0.08, frost: 0.4 };
 const SOUNDS = {
   shot: (a) => { a._noise(0.09, { vol: 0.22, freq: 3200 }); a._tone(210, 0.08, { type: 'sawtooth', vol: 0.12, slide: -120 }); },
   swing: (a) => a._noise(0.12, { vol: 0.12, freq: 900 }),
-  hit: (a) => a._tone(180, 0.06, { type: 'square', vol: 0.1, slide: -80 }),
-  zdie: (a) => { a._tone(150, 0.2, { type: 'sawtooth', vol: 0.14, slide: -100 }); },
+  hit: (a) => { // a sharp crack on top of a meaty thud
+    a._noise(0.035, { vol: 0.16, freq: 2600, type: 'bandpass', q: 1.2 });
+    a._tone(170, 0.08, { type: 'sine', vol: 0.2, slide: -90 });
+    a._tone(320, 0.04, { type: 'square', vol: 0.05, slide: -160 });
+  },
+  zdie: (a) => { // squelch and a dying groan
+    a._noise(0.14, { vol: 0.18, freq: 900, type: 'bandpass', to: 300, q: 2 });
+    a._tone(150, 0.24, { type: 'sawtooth', vol: 0.12, slide: -100 });
+    a._tone(75, 0.2, { type: 'sine', vol: 0.16, slide: -30, delay: 0.02 });
+  },
   hurt: (a) => a._tone(300, 0.18, { type: 'triangle', vol: 0.25, slide: -180 }),
   gather: (a) => a._tone(520, 0.07, { type: 'triangle', vol: 0.16, slide: 160 }),
   build: (a) => { a._tone(330, 0.07, { type: 'square', vol: 0.15 }); a._tone(495, 0.1, { type: 'square', vol: 0.15, delay: 0.07 }); },
   upgrade: (a) => { [392, 523, 659].forEach((f, i) => a._tone(f, 0.12, { type: 'triangle', vol: 0.2, delay: i * 0.07 })); },
   error: (a) => a._tone(130, 0.16, { type: 'square', vol: 0.14, slide: -40 }),
   click: (a) => a._tone(700, 0.04, { type: 'square', vol: 0.08 }),
-  boom: (a) => { a._noise(0.5, { vol: 0.55, freq: 700 }); a._tone(90, 0.4, { type: 'sine', vol: 0.4, slide: -50 }); },
-  slam: (a) => { a._noise(0.35, { vol: 0.4, freq: 500 }); a._tone(70, 0.3, { type: 'sine', vol: 0.4, slide: -30 }); },
+  boom: (a) => { // crack, a fireball that darkens as it fades, a sub-bass thump and falling debris
+    a._noise(0.06, { vol: 0.35, freq: 3000, type: 'highpass' });
+    a._noise(0.8, { vol: 0.6, freq: 2400, to: 160 });
+    a._tone(80, 0.55, { type: 'sine', vol: 0.5, slide: -45 });
+    a._tone(48, 0.7, { type: 'sine', vol: 0.3, slide: -18, delay: 0.03 });
+    a._noise(0.35, { vol: 0.12, freq: 5000, type: 'bandpass', q: 0.8, delay: 0.32 });
+  },
+  slam: (a) => {
+    a._noise(0.5, { vol: 0.45, freq: 900, to: 120 });
+    a._tone(62, 0.45, { type: 'sine', vol: 0.5, slide: -26 });
+    a._tone(124, 0.12, { type: 'square', vol: 0.08, slide: -60 });
+  },
+  frost: (a) => { [1568, 2093, 2637].forEach((f, i) => a._tone(f, 0.25, { type: 'sine', vol: 0.06, delay: i * 0.05 })); a._noise(0.3, { vol: 0.06, freq: 6000, type: 'highpass' }); },
+  roar: (a) => { // a big boss shows up
+    for (const [f, d] of [[98, 0], [104, 0.01], [147, 0.02]]) a._tone(f, 1.1, { type: 'sawtooth', vol: 0.16, slide: -45, delay: d });
+    a._noise(1, { vol: 0.3, freq: 1400, to: 200, type: 'bandpass', q: 0.9 });
+    a._tone(41, 1.2, { type: 'sine', vol: 0.4, slide: -8 });
+  },
   wave: (a) => { a._tone(196, 0.5, { type: 'sawtooth', vol: 0.2 }); a._tone(147, 0.7, { type: 'sawtooth', vol: 0.2, delay: 0.25 }); },
   boss: (a) => { for (let i = 0; i < 3; i++) a._tone(110 - i * 12, 0.5, { type: 'sawtooth', vol: 0.25, delay: i * 0.35 }); },
   clear: (a) => { [523, 659, 784, 1047].forEach((f, i) => a._tone(f, 0.14, { type: 'triangle', vol: 0.2, delay: i * 0.08 })); },

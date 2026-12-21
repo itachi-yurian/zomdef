@@ -17,6 +17,7 @@ export function loadConfig(overrides = {}) {
     maxRooms: num(env.MAX_ROOMS, 200),
     maxZombiesPerMatch: num(env.MAX_ZOMBIES_PER_MATCH, 150), // used from the zombie phase on
     resultsLingerMs: num(env.RESULTS_LINGER_MS, 15000),
+    events: env.EVENTS !== 'off' && env.NODE_ENV !== 'test', // weekly events (boss rush, night hunt, double xp)
     gameRules: {}, // overrides of shared RULES (tests / tuning), e.g. { firstPrepSeconds: 5 }
     supabaseUrl: env.SUPABASE_URL || '',
     supabaseServiceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY || '', // server only, never sent to browsers

@@ -20,6 +20,11 @@ export const HATS = [
   { id: 'miner', name: 'Miner Helmet', level: 1, wave: 10 },
   { id: 'horns', name: 'Boss Horns', level: 1, wave: 20 },
   { id: 'halo', name: 'Halo', level: 1, wave: 40 },
+  // coin shop: bought with coins (looks only, they never change gameplay)
+  { id: 'party_hat', name: 'Party Hat', level: 1, price: 150 },
+  { id: 'chef_hat', name: 'Chef Hat', level: 1, price: 250 },
+  { id: 'pirate_hat', name: 'Pirate Hat', level: 1, price: 400 },
+  { id: 'wizard_hat', name: 'Wizard Hat', level: 1, price: 600 },
 ];
 export const COLORS = [
   { id: 'auto', name: 'Auto', level: 1, value: null },
@@ -31,6 +36,9 @@ export const COLORS = [
   { id: 'black', name: 'Shadow', level: 16, value: '#3a3f4b' },
   { id: 'ember', name: 'Ember', level: 1, wave: 15, value: '#ff7a2a' },
   { id: 'storm', name: 'Storm', level: 1, wave: 30, value: '#4fc3ff' },
+  { id: 'coral', name: 'Coral', level: 1, price: 120, value: '#ff7f6e' },
+  { id: 'violet', name: 'Violet', level: 1, price: 120, value: '#9b5de5' },
+  { id: 'mint_ice', name: 'Mint Ice', level: 1, price: 200, value: '#7fffd4' },
 ];
 export const SKINS = [
   { id: 'none', name: 'Standard', level: 1 },
@@ -39,6 +47,8 @@ export const SKINS = [
   { id: 'gold', name: 'Gold', level: 20 },
   { id: 'bone', name: 'Bone', level: 1, wave: 25 },
   { id: 'inferno', name: 'Inferno', level: 1, wave: 50 },
+  { id: 'tiger', name: 'Tiger', level: 1, price: 350 },
+  { id: 'frost_skin', name: 'Frost', level: 1, price: 500 },
 ];
 export const LOOK_KINDS = { hat: HATS, color: COLORS, skin: SKINS };
 export const DEFAULT_LOOK = Object.freeze({ hat: 'none', color: 'auto', skin: 'none' });
@@ -54,16 +64,24 @@ export function unlocksAt(level) {
 export const WAVE_REWARDS = Object.entries(LOOK_KINDS).flatMap(([kind, list]) => list.filter((it) => it.wave).map((it) => ({ kind, id: it.id, name: it.name, wave: it.wave }))).sort((a, b) => a.wave - b.wave);
 /** Milestone items unlocked by going from `before` to `after` waves cleared. */
 export const waveUnlocks = (before, after) => WAVE_REWARDS.filter((r) => r.wave > before && r.wave <= after);
-/** Is this item unlocked for someone at `level` who has cleared `cleared` waves? */
-export const lookUnlocked = (it, level, cleared = 0) => it.level <= level && (it.wave ?? 0) <= cleared;
+/**
+ * Is this item unlocked for someone at `level` who has cleared `cleared` waves and bought `owned`
+ * (shop item ids, or true for "anything": the match re-checks looks the lobby already checked)?
+ */
+export const lookUnlocked = (it, level, cleared = 0, owned = []) =>
+  it.price ? owned === true || (Array.isArray(owned) && owned.includes(it.id)) : it.level <= level && (it.wave ?? 0) <= cleared;
+
+/** Everything sold in the coin shop. */
+export const SHOP_ITEMS = Object.entries(LOOK_KINDS).flatMap(([kind, list]) => list.filter((it) => it.price).map((it) => ({ kind, id: it.id, name: it.name, price: it.price })));
+export const shopItem = (id) => SHOP_ITEMS.find((it) => it.id === id) ?? null;
 
 /** Keeps only items that exist and are unlocked; anything else falls back to the default. */
-export function sanitizeLook(look, level, cleared = 0) {
+export function sanitizeLook(look, level, cleared = 0, owned = []) {
   const out = { ...DEFAULT_LOOK };
   if (!look || typeof look !== 'object') return out;
   for (const [kind, list] of Object.entries(LOOK_KINDS)) {
     const it = list.find((x) => x.id === look[kind]);
-    if (it && lookUnlocked(it, level, cleared)) out[kind] = it.id;
+    if (it && lookUnlocked(it, level, cleared, owned)) out[kind] = it.id;
   }
   return out;
 }

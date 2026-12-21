@@ -17,7 +17,7 @@ const SPECIALS = ['brute', 'splitter', 'shielder', 'screamer', 'spitter', 'explo
 export const WAVE_ORDER = ['walker', 'crawler', 'runner', 'leaper', 'shielder', 'spitter', 'brute', 'splitter', 'screamer', 'exploder', 'raider', 'boss'];
 
 export const BOSS_EVERY = 5;
-export const isBossWave = (w) => w >= BOSS_EVERY && w % BOSS_EVERY === 0;
+export const isBossWave = (w, every = BOSS_EVERY) => (w >= every && w % every === 0) || (w >= 10 && w % 10 === 0);
 const SMALL_BOSSES = BOSS_VARIANTS.length - BIG_BOSSES.length;
 /** Every 10th wave is a big boss wave (its own boss with a signature attack). */
 export const isBigBossWave = (w) => w >= 10 && w % 10 === 0;
@@ -42,8 +42,9 @@ export const bossHpScale = (players = 1) => 0.55 + 0.45 * players;
  * @returns {{wave:number, counts:Record<string,number>, total:number, hpMult:number, dmgMult:number,
  *   boss:null|{count:number,variant:number}, horde:null|Record<string,number>}}
  */
-export function waveSpec(w, players = 1) {
-  const budget = waveBudget(w, players) * (isBossWave(w) ? 0.7 : 1);
+export function waveSpec(w, players = 1, bossEvery = BOSS_EVERY) {
+  const bossWave = isBossWave(w, bossEvery);
+  const budget = waveBudget(w, players) * (bossWave ? 0.7 : 1);
   const counts = Object.fromEntries(WAVE_ORDER.map((t) => [t, 0]));
   let left = budget;
   for (const t of SPECIALS) {
@@ -56,7 +57,7 @@ export function waveSpec(w, players = 1) {
   }
   counts.walker = Math.max(3, Math.floor(left / ZOMBIES.walker.cost));
   let boss = null;
-  if (isBossWave(w)) {
+  if (bossWave) {
     const variant = bossVariantFor(w);
     boss = { count: 1 + Math.floor(w / 25), variant, hp: BOSS_VARIANTS[variant].hp ?? 1 };
     counts.boss = boss.count;

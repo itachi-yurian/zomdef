@@ -1,6 +1,6 @@
 import { rankBadge } from '../ui/AccountUI.js';
 import {
-  BOSS_VARIANTS, generateMap, mapChecksum, TICK_MS, WORLD_SIZE, TILE_SIZE, MAP_TILES, BUILDINGS, buildingSize, RULES, WEAPON_ORDER, WEAPONS, RES, QUICK_CHAT, isEmojiChat, PERKS,
+  BOSS_VARIANTS, EVENTS, isBigBossWave, generateMap, mapChecksum, TICK_MS, WORLD_SIZE, TILE_SIZE, MAP_TILES, BUILDINGS, buildingSize, RULES, WEAPON_ORDER, WEAPONS, RES, QUICK_CHAT, isEmojiChat, PERKS,
   VEHICLES, VEHICLE_ORDER, MODE_RULES, BOMB, SEARCH_KINDS, ZOMBIE_MODES,
 } from '@zd/shared';
 import { AssetManager } from './AssetManager.js';
@@ -199,6 +199,8 @@ export class Game {
 
   start() {
     this.running = true;
+    const ev = this.init.special && EVENTS[this.init.special.id];
+    if (ev && !this._evShown) { this._evShown = true; setTimeout(() => this.running && toast(`${ev.name}: ${ev.desc}`, 'good', 5000), 2200); }
     this.last = performance.now();
     const loop = (now) => {
       if (!this.running) return;
@@ -572,6 +574,10 @@ export class Game {
       case 'fuse': fx.add('ring', e.x, e.y, 0.9, { color: '#ffb067', r: 40 }); break;
       case 'summon': fx.add('ring', e.x, e.y, 0.7, { color: '#b27bff', r: 90 }); break;
       case 'spark': fx.add('spark', e.x, e.y, 0.3, { seed: e.x, color: '#fff3a8' }); break;
+      case 'frost':
+        fx.add('ring', e.x, e.y, 0.7, { color: '#9fe6ff', r: e.r });
+        if (near) { fx.add('spark', e.x, e.y, 0.5, { seed: e.x + e.y, color: '#e8fbff', n: 6, size: 1.4 }); a.play('frost'); }
+        break;
       case 'spike': case 'zap': fx.add('spark', e.x, e.y, 0.3, { seed: e.y, color: e.f === 'zap' ? '#7be8ff' : '#ffd0a0' }); break;
       case 'gather':
         fx.add('num', e.x, e.y - 12, 0.9, { text: `+${e.n}`, color: RES_COLOR[e.res] ?? '#fff', size: 14, icon: e.res });
@@ -622,7 +628,7 @@ export class Game {
       case 'boss': {
         const v = BOSS_VARIANTS[e.v ?? 0];
         this.hud.flash(v?.big ? `⚠ ${v.name}: ${v.attack.toLowerCase()}` : `⚠ ${v?.name ?? 'A boss'} approaches ⚠`, 'bad', v?.big ? 5500 : 4000);
-        a.play('boss');
+        a.play(v?.big ? 'roar' : 'boss');
         break;
       }
       default: break;
@@ -890,10 +896,10 @@ export class Game {
 
     // music follows the match: calm while building, battle during a wave, boss on a boss wave
     const pvpMode = this.init.mode === 'bomb' || this.init.mode === 'brawl';
-    this.audio.setTrack(this.ended ? null : pvpMode ? (this.modeInfo?.b === 'planted' ? 'boss' : 'battle') : this.wave?.ph === 1 ? (this.wave.boss ? 'boss' : 'battle') : 'calm');
+    this.audio.setTrack(this.ended ? null : pvpMode ? (this.modeInfo?.b === 'planted' ? 'boss' : 'battle') : this.wave?.ph === 1 ? (this.wave.boss ? (isBigBossWave(this.wave.n) ? 'bigboss' : 'boss') : 'battle') : 'calm');
     this.audio.updateMusic();
     // mood: night falls while a wave attacks, a red edge when hurt or nearly dead
-    this.night += ((this.wave?.ph === 1 && !pvpMode ? 1 : 0) - this.night) * (1 - Math.exp(-dt * 0.7));
+    this.night += ((this.init.special?.night ? 0.92 : this.wave?.ph === 1 && !pvpMode ? 1 : 0) - this.night) * (1 - Math.exp(-dt * 0.7));
     if (this.hurtFlash > 0) this.hurtFlash = Math.max(0, this.hurtFlash - dt * 2.4);
     const sc = this.scene;
     sc.time = this.time;

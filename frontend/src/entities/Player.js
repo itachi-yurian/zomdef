@@ -15,6 +15,7 @@ export class ClientPlayer {
     this.armor = false;
     this.lv = info.lv ?? 0; // global level shown on the name tag
     this.tag = info.tag ?? null; // clan tag
+    this.champ = !!info.champ; // last week's top clan
     this.hat = info.hat ?? 'none'; // unlockable looks
     this.wskin = info.skin ?? 'none';
     this.chat = null; // {text, until} speech bubble
