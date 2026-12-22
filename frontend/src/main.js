@@ -83,6 +83,7 @@ class App {
       onLeave: () => this.leave(),
       onInvite: () => openFriends(this),
       onCopy: copyText,
+      onCustomize: () => this.openCustomize(),
       isFriend: (name) => this.friends.some((f) => f.username.toLowerCase() === name.toLowerCase()), // (or asked)
       canFriend: () => this.account.signedIn,
       onAddFriend: (name) => this.addFriend(name),

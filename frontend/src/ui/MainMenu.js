@@ -66,7 +66,7 @@ export class MainMenu {
     this.status = el('div', { class: 'conn', id: 'menu-status', role: 'status' });
 
     this.face = new Portrait();
-    this.faceBtn = el('button', { class: 'face-btn', id: 'btn-face', 'aria-label': 'Customize your survivor', title: 'Customize', onClick: () => this.api.onCustomize?.() }, this.face.node);
+    this.faceBtn = el('button', { class: 'face-btn', id: 'btn-face', 'aria-label': 'Customize your survivor', title: 'Customize', onClick: () => this.api.onCustomize?.() }, this.face.node, el('span', { class: 'dress' }, icon('shirt')));
 
     this.bg = el('div', { class: 'menu-bg' });
     const logo = el('img', { src: logoUrl, alt: '', width: 1116, height: 653, draggable: 'false', fetchpriority: 'high' });

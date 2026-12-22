@@ -12,7 +12,7 @@ import { loadLook } from './Customize.js';
 export class Lobby {
   constructor(root, api) {
     this.root = root;
-    this.api = api; // {onReady, onStart, onLeave, onMode, onStage, onMap, onBots, onInvite, onCopy, isFriend, canFriend, onAddFriend}
+    this.api = api; // {onReady, onStart, onLeave, onMode, onStage, onMap, onBots, onInvite, onCopy, onCustomize, isFriend, canFriend, onAddFriend}
     this.bg = el('div', { class: 'menu-bg lobby-bg' });
     this.main = el('div', { class: 'menu-wrap' });
     root.replaceChildren(this.bg, this.main);
@@ -71,9 +71,10 @@ export class Lobby {
       class: `seg ${st.mode === m ? 'on' : ''}`, disabled: !isLeader, 'aria-pressed': String(st.mode === m), onClick: () => this.api.onMode(m), text: r.short, title: `${r.label} — ${r.desc}`,
     })));
 
-    // the face of somebody you could be friends with has a + on it
+    // tap your own face to dress up (the others see it at once); the face of somebody you could be friends with has a + on it
     const face = (m, i) => {
       const pic = this._face(m, i, m.id === myId);
+      if (m.id === myId) return el('button', { class: 'face-btn', id: 'btn-my-look', title: 'Customize', 'aria-label': 'Customize your survivor', onClick: () => this.api.onCustomize?.() }, pic, el('span', { class: 'dress' }, icon('shirt')));
       if (!m.acc || m.id === myId || !this.api.canFriend?.() || this.api.isFriend?.(m.name)) return pic;
       return el('button', { class: 'add-friend', 'data-add': m.name, title: `Be friends with ${m.name}`, 'aria-label': `Be friends with ${m.name}`, onClick: (e) => { e.currentTarget.disabled = true; this.api.onAddFriend?.(m.name); } }, pic, icon('plus'));
     };

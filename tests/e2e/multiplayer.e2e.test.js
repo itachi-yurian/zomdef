@@ -93,6 +93,12 @@ describe('browser e2e', () => {
     await A.page.waitForFunction(() => document.querySelectorAll('#members .member:not(.empty)').length === 2);
     await A.page.screenshot({ path: `${SHOTS}/lobby.png` });
     expect(await A.page.isDisabled('#btn-start')).toBe(true); // Bob not ready yet
+    // Alice taps her own face and picks another character; Bobby sees it in the lobby and later in the match
+    await A.page.click('#btn-my-look');
+    for (const id of ['gender:woman', 'tone:cocoa', 'hair:pigtails', 'dye:candy']) await A.page.click(`[data-look="${id}"]`);
+    await A.page.keyboard.press('Escape');
+    const alice = { gender: 'woman', tone: 'cocoa', hair: 'pigtails', dye: 'candy' };
+    await B.page.waitForFunction((want) => { const l = window.__zd.room?.members.find((m) => m.name === 'Alice')?.look; return !!l && Object.keys(want).every((k) => l[k] === want[k]); }, alice);
     await B.page.click('#btn-ready');
     await A.page.waitForSelector('#btn-start:not([disabled])');
     await A.page.click('#btn-start');
@@ -102,6 +108,7 @@ describe('browser e2e', () => {
     await B.page.waitForFunction(() => window.__zd.game?.prediction && window.__zd.game.entities.size === 2);
     await Promise.all([ready(A.page), ready(B.page)]);
     await A.page.waitForTimeout(500);
+    expect(await B.page.evaluate(() => { const p = [...window.__zd.game.entities.values()].find((e) => e.name === 'Alice'); return [p.woman, p.style, p.skin, p.hair]; })).toEqual([true, 'pigtails', '#6f4630', '#ff7fb5']);
 
     const before = await gameState(A.page);
     await A.page.mouse.move(900, 360);
