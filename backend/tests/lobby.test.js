@@ -82,7 +82,7 @@ describe('rooms', () => {
     const json = JSON.stringify(rooms);
     expect(json).not.toContain(b.session.token);
     expect(json).not.toContain(b.session.id);
-    expect(Object.keys(listed).sort()).toEqual(['bots', 'capacity', 'code', 'leader', 'mode', 'players', 'ranked', 'stage']);
+    expect(Object.keys(listed).sort()).toEqual(['bots', 'capacity', 'code', 'leader', 'mode', 'players', 'ranked', 'stage', 'theme']);
     const { rooms: onlyCoop } = await c.call('lobby:list', { mode: 'coop' });
     expect(onlyCoop.find((r) => r.code === pub.room.code)).toBeUndefined();
   });

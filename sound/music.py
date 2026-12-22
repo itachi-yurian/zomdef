@@ -333,6 +333,120 @@ def versus():
     return s
 
 
+# ---- snow: "Music Box in the Drifts" (a waltz) ---------------------------------------------------------------------------------
+@track('snow', lufs=-18.5, bright=4)
+def snow():
+    s = Song(92, 32, meter=3, seed=23)
+    A = 'Dm Am Bbadd9 F/A Gm7 Dm/F Em7b5 A7 '
+    B = 'Bbadd9 C Am7 Dm7 Gm7 C7 Fadd9 A7 '
+    w = dict(meter=3)
+    tune = '''D5 - F5 - E5 - | A4 G#4 A4 - C5 - | Bb4 - D5 - F5 - | F5 - C5 - A4 - | Bb4 - D5 - G5 - | F5 - - - D5 - | E5 - G5 - Bb5 - | A5 - - - C#5 - |'''
+    song = '''F5 - - - D5 - | E5 - - - G5 - | E5 - C5 - E5 - | D5 - F5 - A5 - | Bb5 - - A5 G5 - | E5 - G5 - C5 - | A5 - - - - - | G5 - E5 - C#5 - |'''
+    s.part('box', -21, 0.12, 0.38, [('hp', 350, 0.7), ('high', 7000, 0.7, -2)])
+    s.part('halo', -26, -0.25, 0.4, [('hp', 250, 0.7)], 1.2)
+    s.part('flute', -21, -0.1, 0.36, [('hp', 250, 0.7)])
+    s.part('clar', -22.5, 0.2, 0.32, [('hp', 180, 0.7)])
+    s.part('harp', -24, -0.3, 0.34, [('hp', 150, 0.7)])
+    s.part('choir', -26, 0, 0.45, [('hp', 200, 0.7), ('lp', 5000, 0.7)], 1.2, rm='big')
+    s.part('ice', -28, 0, 0.45, [('hp', 500, 0.7)], 1.3)
+    s.part('bass', -21.5, 0, 0.1, [('low', 90, 0.7, 2)])
+    s.part('pizz', -25, 0.15, 0.24, [('hp', 170, 0.7)])
+    s.part('bells', -33, 0.25, 0.2, [('hp', 2500, 0.7)], rm='small')
+    s.part('kick', -27, 0, 0.1, [('lp', 2500, 0.7)], rm='small')
+    s.part('fx', -31, 0, 0.45)
+    s.play('box', ['glock', 'vibes_soft'], seq(tune, vel=0.6), 1.0, up=12, maxlen=1.4)
+    s.play('box', ['glock', 'vibes_soft'], seq(song, at=72, vel=0.5), 1.0, up=12, maxlen=1.4)
+    s.play('box', 'glock', seq('. . A6 G6 E6 C#6', at=45, vel=0.4) + seq('. . A6 E6 C#6 A5', at=93, vel=0.45), 1.0)
+    s.play('flute', 'fl_sus', seq(song, at=24, vel=0.65), 0.96, rel=0.18)
+    s.play('clar', 'cl_sus', seq(tune, at=48, vel=0.6), 0.96, rel=0.18)
+    s.play('flute', 'fl_sus', seq(song, at=72, vel=0.7), 0.96, rel=0.18)
+    s.play('clar', 'cl_sus', seq('''D5 - - - Bb4 - | C5 - - - E5 - | C5 - A4 - C5 - | A4 - D5 - F5 - | D5 - - - Bb4 - | C5 - E5 - G4 - | C5 - - - - - | E5 - C#5 - A4 -''', at=72, vel=0.42), 0.96, rel=0.18)
+    s.play('halo', 'vibes_soft', arp(A + B + A + B, [0, None, 2, None, 3, None], 'D4', 'D6', vel=0.42, **w), 1.0, maxlen=2.4)
+    s.play('harp', 'harp', arp(B, [0, 2, 3, 4, 3, 2], 'D3', 'A5', vel=0.5, at=8, **w) + arp(A, [0, 2, 3, 4, 5, 4], 'D3', 'A5', vel=0.45, at=16, **w) + arp(B, [0, 2, 3, 4, 5, 4], 'D3', 'C6', vel=0.55, at=24, **w), 1.0, maxlen=2.0)
+    s.play('choir', Choir('u', 5, 0.9, 0.5), comping(A + B, 'x - - - - -', 'D4', 'D5', 3, vel=0.4, at=16, **w), 1.0)
+    s.play('ice', ['vln_trem', 'vla_trem'], comping(B, 'x - - - - -', 'D5', 'D6', 3, vel=0.28, at=24, **w), 1.0, rel=0.4)
+    s.play('ice', 'vibes_bow', seq('A4 - - - - - | . . . . . . | F4 - - - - - | . . . . . .', vel=0.4) + seq('E5 - - - - -', vel=0.4, at=69), 1.0)
+    s.play('bass', 'cb_pizz', bassline(A, 'R . . . . .', 'A1', vel=0.6, **w) + bassline(B + A + B, 'R! . . . . 5?', 'A1', vel=0.7, at=8, **w), 1.9)
+    s.play('pizz', ['vla_pizz', 'vln_pizz'], comping(B + A + B, '. . x . o .', 'F4', 'D5', 3, vel=0.42, at=8, **w), 0.6)
+    s.drum('bells', 'tamb', 'x.o.o.', 0.5, bars=range(8, 32), vel=0.42).drum('bells', 'shaker', 'xooxoo', 0.5, bars=range(16, 32), vel=0.4)
+    s.drum('kick', 'frame', 'x.....', 0.5, bars=range(8, 32), vel=0.55)
+    s.fx('fx', KIT['marks'](0.6, 0), 21.5, 0.5, 0.3).fx('fx', KIT['swell4'](0.5, 0), 63.5, 0.55).fx('fx', KIT['marks'](0.5, 1), 92.5, 0.45, -0.3)
+    return s
+
+
+# ---- desert: "Caravan of Bones" ---------------------------------------------------------------------------------------------------
+@track('desert', lufs=-18, bright=3)
+def desert():
+    s = Song(100, 32, seed=29)
+    A = 'D D Eb D D Cm Eb D '
+    B = 'Gm Gm D D Cm Eb D D '
+    tune = '''D4! . F#4 Eb4 . G#4 A4! - | . . A4 Bb4 A4 G4 F#4 - | G4 - Bb4 A4 G4 . Eb4 - | D4 - - - . . . . |
+              A4! . C5 Bb4 . A4 G4 F#4 | G4 - - Eb4 . F4 G4 - | Bb4 A4 G4 - F4 - Eb4 - | D4 - - - - - . . |'''
+    song = '''Bb4 - - A4 G4 - Bb4 - | D5 - - - C5 Bb4 A4 G4 | A4 - - - F#4 - A4 - | C5 - Bb4 - A4 - - - | G4 - - Bb4 A4 G4 F4 Eb4 | G4 - - - Bb4 - - - | A4 - F#4 Eb4 D4 - F#4 - | D4 - - - - - - - |'''
+    s.part('oud', -19, -0.12, 0.18, [('hp', 110, 0.7), ('peak', 700, 0.9, 2)])
+    s.part('reed', -20, 0.15, 0.3, [('hp', 180, 0.7), ('peak', 1100, 0.8, 3)])
+    s.part('zither', -24, 0.32, 0.28, [('hp', 250, 0.7)])
+    s.part('drone', -25, 0, 0.3, [('hp', 80, 0.7), ('lp', 3500, 0.7)], 1.2)
+    s.part('strings', -24.5, 0, 0.35, [('hp', 200, 0.7)], 1.2)
+    s.part('bass', -20, 0, 0.06, [('low', 90, 0.7, 2)])
+    s.part('drum', -20.5, 0, 0.12, rm='small')
+    s.part('tek', -25, 0.2, 0.14, rm='small')
+    s.part('jing', -31, -0.25, 0.14, [('hp', 1500, 0.7)], rm='small')
+    s.part('fx', -30, 0, 0.35)
+    s.play('oud', Pluck(1.3, 0.5, 0.22), seq(tune) + seq(tune, at=64), 0.95, maxlen=0.9)
+    s.play('oud', 'strum', seq(tune, vel=0.55) + seq(tune, at=64, vel=0.6), 0.9, maxlen=0.7, gain=0.5, up=12)
+    s.play('reed', 'cl_sus', seq(song, at=32, vel=0.7), 0.97, rel=0.12)
+    s.play('reed', ['cl_sus', 'fl_sus'], seq(tune, at=96, vel=0.7), 0.94, rel=0.1, up=12)
+    s.play('reed', 'cl_sus', seq('''F#4 - - - - - - - | A4 - - - - - - - | G4 - - - - - - - | F#4 - - - - - - - | A4 - - - - - - - | G4 - - - Eb4 - - - | G4 - - - - - - - | F#4 - - - - - - -''', at=64, vel=0.4), 0.98, rel=0.2)
+    s.play('zither', 'tranh', arp(B, [0, 2, 3, 4, 3, 2, 4, 3], 'D4', 'D6', vel=0.5, at=8) + arp(A, [0, None, 3, 4, None, 3, 2, 4], 'D4', 'D6', vel=0.45, at=24), 0.9, maxlen=1.0)
+    s.play('zither', 'tranh', seq('A5 Bb5 A5 G5 F#5 G5 F#5 Eb5', 0.25, vel=0.55, at=14) + seq('D5 Eb5 F#5 G5 A5 Bb5 C6 D6', 0.25, vel=0.55, at=30) + seq('A5 Bb5 A5 G5 F#5 G5 F#5 Eb5', 0.25, vel=0.55, at=78), 0.9)
+    s.play('drone', ['vc_sus', 'vla_sus'], [(b * 8, 8.4, [midi('D3'), midi('A3')], 0.4) for b in range(16)], 1.0, rel=0.6, check=False)
+    s.play('strings', ['vln_sus', 'vla_sus'], comping(B, 'x - - - - - - -', 'D4', 'D5', 3, vel=0.4, at=8) + comping(A, 'x - - - - - - -', 'D4', 'F5', 3, vel=0.45, at=24), 1.0, rel=0.4)
+    s.play('bass', 'cb_pizz', bassline(A + B, 'R! . . R . . 5? .', 'A1', vel=0.75) + bassline(A + A, 'R! . . R . 5 8? .', 'A1', vel=0.78, at=16), 1.4)
+    al = range(32)
+    s.drum('drum', 'frame', 'X . . . X . . .', 0.5, bars=range(0, 4), vel=0.7).drum('drum', 'frame', 'X . . o X . . .', 0.5, bars=range(4, 32), vel=0.85)
+    s.drum('tek', 'bongo_h', '. x . x . . x .', 0.5, bars=al, vel=0.6).drum('tek', 'bongo_m', '..o.|..oo|.o..|..oo', bars=range(8, 32), vel=0.5).drum('tek', 'bongo_l', '....|....|....|x.x.', bars=[7, 15, 23, 31], vel=0.7)
+    s.drum('jing', 'tamb', '. . x . . . x .', 0.5, bars=range(4, 32), vel=0.5).drum('jing', 'shaker', 'x.oo|x.oo|x.oo|x.oo', bars=range(8, 32), vel=0.6)
+    s.fx('fx', KIT['swell4'](0.5, 0), 26.5, 0.5).fx('fx', KIT['gong'](0.35, 0), 32, 0.35).fx('fx', KIT['swell4'](0.6, 0), 90.5, 0.55).fx('fx', KIT['vibraslap'](0.6, 0), 63, 0.5, 0.3)
+    return s
+
+
+# ---- city: "Last Bus Home" (late at night, nobody on it) ------------------------------------------------------------------------
+@track('city', lufs=-18, bright=3)
+def city():
+    s = Song(84, 24, swing=0.64, seed=31)
+    A = 'Dm9 Bb7 Em7b5 A7b9 Dm9 Gm7 Em7b5,A7b9 Dm6 '
+    B = 'Gm9 C7 Fmaj7 Bbmaj7 Em7b5 A7b9 Dm9 A7b9 '
+    upper = 'Bb Edim Am Dm Gm C#dim Am C#dim Am Ddim Gm C#dim Am Bb Gm,C#dim D5 '  # the same chords from the third up: room for the vibes
+    tune = '''. . D5 F5 E5 - - - | G#4 - - - - - F4 - | G4 - - - Bb4 - D5 - | C#5 - - - - - E5 - | . . A4 D5 F5 - E5 - | D5 - - - Bb4 - G4 - | Bb4 - G4 - C#4 - E4 - | D4 - - - - - . . |'''
+    song = '''G4 - Bb4 - D5 - F5 - | E5 - - - C5 - Bb4 - | A4 - C5 - E5 - G5 - | F5 - - - D5 - Bb4 - | G4 - Bb4 - D5 - E5 - | C#5 - - - A4 - G4 - | F4 - - - A4 - D5 - | E5 - C#5 - G4 - - - |'''
+    s.part('horn', -19.5, 0.1, 0.34, [('hp', 320, 0.7), ('peak', 1700, 0.9, 7), ('lp', 5200, 0.7)])  # as if there were a mute in it
+    s.part('clar', -20.5, -0.15, 0.3, [('hp', 170, 0.7)])
+    s.part('vibes', -23.5, 0.25, 0.32, [('hp', 200, 0.7)], 1.2)
+    s.part('guitar', -25, -0.3, 0.3, [('hp', 170, 0.7)])
+    s.part('bass', -18.5, 0, 0.06, [('low', 90, 0.7, 2), ('lp', 3200, 0.7)])
+    s.part('strings', -27, 0, 0.42, [('hp', 220, 0.7), ('lp', 6000, 0.7)], 1.3, rm='big')
+    s.part('kick', -27, 0, 0.06, [('lp', 3000, 0.7)], rm='small')
+    s.part('brush', -27.5, 0.08, 0.16, rm='small')
+    s.part('ride', -32, 0.25, 0.14, rm='small')
+    s.part('fx', -31, 0, 0.45, rm='big')
+    s.play('horn', 'tpt_sus', seq(tune, vel=0.5), 0.96, rel=0.14)
+    s.play('clar', 'cl_sus', seq(song, at=32, vel=0.62), 0.96, rel=0.14)
+    s.play('horn', 'tpt_sus', seq(tune, at=64, vel=0.55), 0.96, rel=0.14)
+    s.play('clar', 'cl_sus', seq('''A4 - - - - - - - | F4 - - - D4 - - - | D4 - - - G4 - - - | E4 - - - - - - - | F4 - - - A4 - - - | Bb4 - - - G4 - D4 - | G4 - - - E4 - G4 - | F4 - - - - - . .''', at=64, vel=0.42), 0.96, rel=0.16)
+    s.play('vibes', 'vibes_soft', comping(A + B + A, '. . x . . x - -', 'F3', 'E5', 4, vel=0.48), 1.0, maxlen=2.2)
+    s.play('vibes', 'vibes_soft', seq('A5 - F5 - E5 - G#4 -', at=28, vel=0.4) + seq('. . A5 E5 C#5 G4 E4 C#4', at=60, vel=0.42), 1.0, maxlen=1.6)
+    s.play('guitar', Twang(0.45, 5.0, 1.5, 2.0, 0.6), comping(upper, 'x - - - x - . .', 'D3', 'A4', 3, vel=0.4, at=8), 0.95)
+    s.play('bass', 'cb_pizz', bassline(A, 'R! . 3 . 5 . L .', 'E1', vel=0.72) + bassline(B, 'R! . 5 . 3 . L? .', 'E1', vel=0.75, at=8) + bassline(A, 'R! . 3 . 5 5? L .', 'E1', vel=0.78, at=16), 1.25)
+    s.play('strings', ['vln_sus', 'vla_sus'], comping(upper, 'x - - - x - - -', 'G4', 'G5', 3, vel=0.3, at=8), 1.0, rel=0.6)
+    al = range(24)
+    s.drum('kick', 'kick', 'o.....o.', 0.5, bars=al, vel=0.55)
+    s.drum('brush', 'cabasa', '..x...x.', 0.5, bars=al, vel=0.6).drum('brush', 'snare2', '..o...o,', 0.5, bars=range(8, 24), vel=0.42).drum('brush', 'snap', '..x...x.', 0.5, bars=range(0, 8), vel=0.6)
+    s.drum('ride', 'hat', 'x.xxx.xx', 0.5, bars=al, vel=0.5).drum('ride', 'pedal', '..x...x.', 0.5, bars=al, vel=0.5)
+    s.fx('fx', KIT['swell4'](0.45, 0), 26.2, 0.5).fx('fx', KIT['gong'](0.25, 0), 0, 0.3).fx('fx', KIT['swell4'](0.5, 0), 58.2, 0.5)
+    return s
+
+
 # ---- jingles: short stings between the tracks. cue = when the next track comes in ----------------------------------------------
 JINGLES = {}
 

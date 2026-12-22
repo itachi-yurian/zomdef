@@ -12,6 +12,13 @@ LEAF = {
 }
 
 
+# colours that change from map to map (see themes.py)
+GRASS = ['#7ccf4e', '#93dc5c']
+ROCK = {None: ['#a3aebf', '#97a3b5', '#aeb6c2'], 'iron': '#5c6c8a', 'gold': '#84694f'}
+WRECK = ['#d8553c', '#efe3c6', '#4b8fc9']
+IVY = ('#4fae4a', '#7fce5c', '#2f8545')
+
+
 def leaf_ball(m, p, r, cols, seed, line, n=130, L=0.42, w=0.17, sq=0.92):
     M = T(p) @ R('Z', seed * 67) @ S(r, r, r * sq)
     m.ball(p, (r * 0.93, r * 0.93, r * 0.93 * sq), mat(cols[2], rough=0.8, ao=0.4, ao_dist=7), line, n=3)
@@ -20,7 +27,7 @@ def leaf_ball(m, p, r, cols, seed, line, n=130, L=0.42, w=0.17, sq=0.92):
 
 
 def grass(m, x, y, s, seed=0, line='~tuft', col=None):
-    c = col or ['#7ccf4e', '#93dc5c'][seed % 2]
+    c = col or GRASS[seed % 2]
     m.add(tuft_mesh(seed % 5), mat(c, rough=0.7, ao=0.35, ao_dist=3), T(P(x, y, 0)) @ R('Z', seed * 77) @ S(s), line)
 
 
@@ -88,7 +95,7 @@ def stump(kind, look=0):
 def broken_rock(look, ore=None):
     """What a mined rock leaves behind."""
     m = Model()
-    c = {None: '#a3aebf', 'iron': '#5c6c8a', 'gold': '#84694f'}[ore]
+    c = ROCK[ore] if ore else ROCK[None][0]
     rng = random.Random(31 + look * 7 + sum(map(ord, ore or '')))
     spots = [((-6, -1, 4.6), (4.5, 1.5, 5.4), (-1, 6.5, 3.4), (12, 6, 2.8), (-13, 6, 2.6), (9, -4, 2.8)), ((6, 0, 4.8), (-5, 3, 5.0), (1, -4, 3.6), (13, 7, 2.6), (-12, -2, 2.8), (3, 9, 2.6))][look % 2]
     for i, (x, y, r) in enumerate(spots):
@@ -103,9 +110,9 @@ def broken_rock(look, ore=None):
     return m
 
 
-def canopy(name):
+def canopy(name, cols=None):
     m = Model()
-    cols = LEAF[name]
+    cols = cols or LEAF[name]
     kind, look = name[:-1], int(name[-1])
     rng = random.Random(sum(map(ord, name)))
     if kind == 'pine':
@@ -147,28 +154,33 @@ ROCKS = [
 ]
 
 
+def nuggets(m, look, ore, rocks, top):
+    """What is worth mining, sticking out of `rocks`. `top`: height of the gold crystals (None: without them)."""
+    rng = random.Random(look * 3 + 1)
+    nug = mat('#ff8a3a', metal=0.2, rough=0.28, spec=0.7, ao=0.25, wear=0.6, emit=0.12) if ore == 'iron' else mat('#ffc21f', metal=0.3, rough=0.2, spec=0.8, ao=0.25, wear=0.8, emit=0.2)
+    for i, (x, y, r, sq_) in enumerate(rocks):
+        n = 5 if r > 11 else 2
+        for k in range(n):
+            a = 0.35 + (math.pi - 0.7) * (k + 0.5) / n + rng.uniform(-0.15, 0.15)
+            el = rng.uniform(0.35, 1.05)
+            d = Vector((math.cos(a) * math.cos(el), -math.sin(a) * math.cos(el), math.sin(el)))
+            p = P(x, y, r * sq_[2] * 0.52) + Vector((d.x * r * sq_[0], d.y * r * sq_[1], d.z * r * sq_[2])) * 0.86
+            s = rng.uniform(3.4, 5.2) * (1 if r > 10 else 0.72)
+            m.add(hull_mesh(40 + k, 12, 0.14, (1, 1, 1), 0, 0.2), nug, T(p) @ R('X', k * 50) @ S(s), 'ng%d%d' % (i, k))
+    if ore == 'gold' and top:
+        for x, y, u, d in ((-3, 4, top, (-0.3, -0.5, 1)), (4, 3, top - 2, (0.4, -0.4, 1))):
+            m.add(lathe_mesh([(0, 0), (2.0, 0), (2.5, 5.4), (0, 9)], 6), nug, aim_matrix(P(x, y, u - 6), P(x, y, u - 6) + Vector(d)), 'gc%d' % x)
+
+
 def rock(look, ore=None):
     m = Model()
-    c = {None: ['#a3aebf', '#97a3b5', '#aeb6c2'][look], 'iron': '#5c6c8a', 'gold': '#84694f'}[ore]
+    c = ROCK[ore] if ore else ROCK[None][look]
     for i, (x, y, r, sq_) in enumerate(ROCKS[look]):
         ma = stone(c if i != 1 else light(c, 0.12), wear=0.7, mottle=0.6, bump=0.4, bump_scale=0.3)
         m.add(hull_mesh(look * 10 + i + 3, 30 if r > 10 else 18, 0.075, sq_, 0.35, 0.13), ma, T(P(x, y, r * sq_[2] * 0.52)) @ R('Z', 40 * i) @ S(r), 'rk%d' % i)
     pebbles_ring(m, look * 5 + 2, 3, 17, 21, (light(c, 0.05), dark(c, 0.1)))
-    rng = random.Random(look * 3 + 1)
     if ore:
-        nug = mat('#ff8a3a', metal=0.2, rough=0.28, spec=0.7, ao=0.25, wear=0.6, emit=0.12) if ore == 'iron' else mat('#ffc21f', metal=0.3, rough=0.2, spec=0.8, ao=0.25, wear=0.8, emit=0.2)
-        for i, (x, y, r, sq_) in enumerate(ROCKS[look]):
-            n = 5 if r > 11 else 2
-            for k in range(n):
-                a = 0.35 + (math.pi - 0.7) * (k + 0.5) / n + rng.uniform(-0.15, 0.15)
-                el = rng.uniform(0.35, 1.05)
-                d = Vector((math.cos(a) * math.cos(el), -math.sin(a) * math.cos(el), math.sin(el)))
-                p = P(x, y, r * sq_[2] * 0.52) + Vector((d.x * r * sq_[0], d.y * r * sq_[1], d.z * r * sq_[2])) * 0.86
-                s = rng.uniform(3.4, 5.2) * (1 if r > 10 else 0.72)
-                m.add(hull_mesh(40 + k, 12, 0.14, (1, 1, 1), 0, 0.2), nug, T(p) @ R('X', k * 50) @ S(s), 'ng%d%d' % (i, k))
-        if ore == 'gold':
-            for x, y, u, d in ((-3, 4, 24 if look != 2 else 30, (-0.3, -0.5, 1)), (4, 3, 22 if look != 2 else 28, (0.4, -0.4, 1))):
-                m.add(lathe_mesh([(0, 0), (2.0, 0), (2.5, 5.4), (0, 9)], 6), nug, aim_matrix(P(x, y, u - 6), P(x, y, u - 6) + Vector(d)), 'gc%d' % x)
+        nuggets(m, look, ore, ROCKS[look], 30 if look == 2 else 24)
     elif look != 1:
         ms = mat('#74b349', rough=0.95, ao=0.3, bump=0.6, bump_scale=1.1, mottle=0.4)
         x, y, r, sq_ = ROCKS[look][0]
@@ -180,9 +192,9 @@ def rock(look, ore=None):
     return m
 
 
-def bush(look):
+def bush(look, cols=None):
     m = Model()
-    cols = [('#4fae4a', '#86cf5e', '#2f8545'), ('#3c9a55', '#6cc46a', '#27754a'), ('#6db43e', '#a6d957', '#458c3a')][look]
+    cols = cols or [('#4fae4a', '#86cf5e', '#2f8545'), ('#3c9a55', '#6cc46a', '#27754a'), ('#6db43e', '#a6d957', '#458c3a')][look]
     for i, (x, y, u, r) in enumerate(((-8.5, 1, 7, 8.6), (8.5, 2, 7, 8.4), (0, -3, 11.5, 10), (0.5, 6, 6.4, 8.0))):
         leaf_ball(m, P(x, y, u), r, cols, i + look * 3, '~b%d' % i, 100, 0.46, 0.2)
     spots = ((-11, 5, 11), (4, 9, 11.5), (11, 5, 13), (-3, 3, 20), (6, -1, 19), (-6, 10, 7))
@@ -266,7 +278,7 @@ def crate(look, opened):
 def wreck(kind, opened):
     """0 car, 1 van, 2 pickup; nose forward, about 78 long and 40 wide."""
     m = Model()
-    c = ['#d8553c', '#efe3c6', '#4b8fc9'][kind]
+    c = WRECK[kind]
     ru = '#9a5a34'
     body = mat(c, rough=0.6, spec=0.3, ao=0.55, ao_dist=6, wear=0.3, grain=(ru, 0.14, 'z', 0.0), mottle=0.5, mottle_scale=0.1)
     rust = mat(ru, rough=0.95, spec=0.1, mottle=0.9, mottle_scale=0.3, ao=0.4, bump=0.5, bump_scale=0.5)
@@ -356,7 +368,7 @@ def wreck(kind, opened):
             m.limb(V(4, cy + 0.9, cu), V(4 + 5 * math.cos(q), cy + 0.9 - 2.6 * math.sin(q), cu + 3.4 * math.sin(q)), 0.28, 0.12, mat('#eaf6ff', ao=0), '~crk')
     # weeds growing round it
     for i, (s, f) in enumerate(((22, 6), (-22, -8), (20, -34), (-21, 32))):
-        m.add(tuft_mesh(i), mat(['#7ccf4e', '#93dc5c'][i % 2], ao=0.3), T(V(s, f, 0)) @ S(7.5), '~wd')
+        m.add(tuft_mesh(i), mat(GRASS[i % 2], ao=0.3), T(V(s, f, 0)) @ S(7.5), '~wd')
     return m
 
 
@@ -467,7 +479,7 @@ def ruin(look, tall):
     else:
         m.cyl(P(bx - 4, by - 4, 2.6), P(bx - 4, by - 4, 30), 6.4, 5.8, stone('#d6d2c8'), 0.9, 'col')
         m.cyl(P(-W / 2 + 26, H / 2 - 14, 8.0), P(-W / 2 + 50, H / 2 - 18, 8.0), 5.8, 5.4, stone('#d6d2c8'), 0.9, 'col2')
-    iv = ('#4fae4a', '#7fce5c', '#2f8545')
+    iv = IVY
     for i in range(6):
         x = -W / 2 + 6 + i * 5
         if look == 1:
@@ -519,9 +531,13 @@ STYLE = [
 ]
 
 
+CLAD = {}  # more ways to clad a wall: name -> fn(m, style, x, y of the outer face, width, line, rng); see themes.py
+
+
 def wall_block(m, st, v, cx, cy, w, d, line, south=True):
     """One straight piece of house wall with a light cut-away top, cladding on the side facing us."""
-    wa = mat(st['wall'], rough=0.85, spec=0.15, mottle=0.45, mottle_scale=0.09, ao=0.45, ao_dist=7) if v != 2 else stone('#8d5a44')
+    clad = st.get('clad') or ('timber', 'boards', 'brick')[v]
+    wa = mat(st['wall'], rough=0.85, spec=0.15, mottle=0.45, mottle_scale=0.09, ao=0.45, ao_dist=7) if clad != 'brick' else stone(dark(st['wall'], 0.3) if 'clad' in st else '#8d5a44')
     blk(m, cx, cy, 0, w, d, WH - 1, wa, 0.7, line)
     blk(m, cx, cy, WH - 2.4, w + 0.02, d, 2.4, mat(st['trim'], rough=0.7, ao=0.4, wear=0.3), 0.6, line + 't')
     blk(m, cx, cy, WH - 0.6, max(3, w - 6), max(3, d - 6), 1.3, mat(st['top'], rough=0.8, ao=0.35, mottle=0.3, mottle_scale=0.08), 0.4, line + 'c')
@@ -529,13 +545,15 @@ def wall_block(m, st, v, cx, cy, w, d, line, south=True):
         return
     y = cy + d / 2
     rng = random.Random(int(cx * 3 + w))
-    if v == 0:  # plaster with timber
+    if clad in CLAD:
+        CLAD[clad](m, st, cx, y, w, line, rng)
+    elif clad == 'timber':  # plaster with timber
         tr = wood(st['trim'], 'x')
         blk(m, cx, y - 0.2, 0, w, 1.6, 4.0, stone('#9aa0a8'), 0.6, line + 'f')
         blk(m, cx, y - 0.2, 26.4, w, 1.6, 4.2, tr, 0.5, line + 'b1')
-    elif v == 1:  # painted boards
+    elif clad == 'boards':  # painted boards
         for i in range(6):
-            blk(m, cx, y - 0.4, 1.0 + i * 5.2, w, 1.8 + (i % 2) * 0.3, 5.0, mat(['#eef3f7', '#e2e9ef', '#f6fafc'][i % 3], rough=0.7, ao=0.35, wear=0.2, mottle=0.3), 0.5, '~%sbd%d' % (line, i))
+            blk(m, cx, y - 0.4, 1.0 + i * 5.2, w, 1.8 + (i % 2) * 0.3, 5.0, mat(st.get('boards', ['#eef3f7', '#e2e9ef', '#f6fafc'])[i % 3], rough=0.7, ao=0.35, wear=0.2, mottle=0.3), 0.5, '~%sbd%d' % (line, i))
     else:  # bricks
         row = 0
         u = 0.6
@@ -544,7 +562,7 @@ def wall_block(m, st, v, cx, cy, w, d, line, south=True):
             while x < cx + w / 2 - 0.5:
                 a, b = max(x, cx - w / 2), min(x + 8, cx + w / 2)
                 if b - a > 1:
-                    blk(m, (a + b) / 2, y - 0.4, u, b - a - 0.5, 2.0, 3.9, stone(rng.choice(['#c9785a', '#bd6c50', '#d48a6a', '#b8644a']), mottle=0.3), 0.5, '~%sbk' % line)
+                    blk(m, (a + b) / 2, y - 0.4, u, b - a - 0.5, 2.0, 3.9, stone(rng.choice(st.get('bricks', ['#c9785a', '#bd6c50', '#d48a6a', '#b8644a'])), mottle=0.3), 0.5, '~%sbk' % line)
                 x += 8
             u += 4.3
             row += 1
@@ -563,12 +581,24 @@ def window(m, st, x, y, boarded=True, broken=False):
                 m.ball(P(x + sx, y + 4.0, u - sx * math.tan(math.radians(r))), 0.65, steel('#59657a'), '~nl', n=2)
 
 
+WINDOW = {}  # other kinds of windows, by the style's 'window'; see themes.py
+
+
 def house_base(v, tw, th):
     """Floor, back wall and everything lying about inside."""
     m = Model()
     st = STYLE[v]
     W, H = tw * 32, th * 32
     rng = random.Random(v * 11 + tw * 3 + th)
+    with cover(None):  # no snow or sand on the floor
+        _floor(m, st, v, W, H, rng)
+    wall_block(m, st, v, 0, -H / 2 + 16, W, 32, 'back', south=False)
+    with cover(None):
+        _papered(m, st, v, W, H)
+    return m
+
+
+def _floor(m, st, v, W, H, rng):
     blk(m, 0, 0, -3, W - 4, H - 4, 3.4, stone('#8b8f99'), 0.8, 'found')
     y, r = -H / 2 + 18, 0
     while y < H / 2 - 3:  # floor boards
@@ -601,7 +631,10 @@ def house_base(v, tw, th):
             s = rng.uniform(1.6, 3.0)
             m.add(hull_mesh(i + 80, 12, 0.12, (1, 1, 0.8), 0.2), stone('#b4b0a6'), T(P(x, y, 2 + s * 0.4)) @ S(s), '~db%d' % i)
     m.ball(P(-W * 0.16, H * 0.2, 1.5), (9, 7, 0.7), mat('#8c2b34', rough=0.4, ao=0, mottle=0.4), '~stain', n=3)
-    wall_block(m, st, v, 0, -H / 2 + 16, W, 32, 'back', south=False)
+
+
+def _papered(m, st, v, W, H):
+    """The back wall from the inside: wallpaper, skirting and two crooked pictures."""
     yb = -H / 2 + 32
     pa = mat(st['paper'], rough=0.9, spec=0.1, ao=0.5, ao_dist=9, stripes=(light(st['paper'], 0.35), 0.11, 0.3, 'x') if v != 1 else None, mottle=0.3, mottle_scale=0.06)
     blk(m, 0, yb, 0, W - 62, 1.4, 31, pa, 0.3, 'paper')
@@ -611,7 +644,6 @@ def house_base(v, tw, th):
         m.box(P(x, yb + 1.6, 19), (fw, 1.6, fh), gold('#e0a83a'), 0.6, R('Y', sx * 5), 'pic%d' % sx)
         m.box(P(x, yb + 2.4, 19), (fw - 3.4, 1.0, fh - 3.4), mat(c1, ao=0.1), 0.1, R('Y', sx * 5), '~pi%d' % sx)
         m.box(P(x, yb + 2.7, 17), (fw - 3.4, 1.0, (fh - 3.4) * 0.4), mat(c2, ao=0.1), 0.1, R('Y', sx * 5), '~pj%d' % sx)
-    return m
 
 
 def house_side(v, n):
@@ -629,9 +661,9 @@ def house_front(v, n, door_right):
     s = 1 if door_right else -1
     tr = wood(st['trim'])
     blk(m, s * (W / 2 - 2.6), 0, 0, 5.4, 33.4, WH + 1.2, tr, 0.8, 'jamb')
-    if v == 0:
+    if v == 0 and 'clad' not in st:
         blk(m, -s * (W / 2 - 2.6), 15.6, 0, 5.2, 2.2, WH - 2, tr, 0.7, 'cn')
-    window(m, st, -s * 5, 16.2, boarded=v != 1 or door_right, broken=v == 2)
+    WINDOW.get(st.get('window'), window)(m, st, -s * 5, 16.2, boarded=v != 1 or door_right, broken=v == 2)
     # weeds and a lamp by the door
     m.ball(P(s * (W / 2 - 9.6), 18.6, 24), (2.4, 2.4, 3.0), glow('#ffe7a0', 0.9), 'lamp', n=3)
     m.box(P(s * (W / 2 - 9.6), 17.2, 27.6), (5.0, 4.4, 1.6), ink_mat('#2b3142'), 0.5, None, 'lampc')
@@ -649,7 +681,8 @@ def house_roof(v, tw, th):
     L = math.hypot(half, rise)
     ang = math.degrees(math.atan2(rise, half))
     rng = random.Random(v * 5 + tw + th * 3)
-    und = mat('#3b2a26', rough=0.9, ao=0.3)
+    with cover(None):
+        und = mat('#3b2a26', rough=0.9, ao=0.3)
     tile_w, row_h = (10.4, 9.4) if v != 1 else (12.6, 8.4)
     cols = [mat(c, rough=0.72, spec=0.25, mottle=0.4, mottle_scale=0.15, ao=0.5, ao_dist=4, wear=0.35, grain=(dark(c, 0.3), 0.4, 'y', 0.35) if v == 2 else None) for c in st['roof']]
     moss = mat('#7fae4e', rough=0.95, ao=0.3, mottle=0.4)

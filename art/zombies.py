@@ -617,3 +617,6 @@ TYPES = {
     'walker': (walker, 4), 'runner': (runner, 3), 'brute': (brute, 2), 'exploder': (exploder, 2), 'crawler': (crawler, 2), 'shielder': (shielder, 2),
     'splitter': (splitter, 2), 'spitter': (spitter, 2), 'screamer': (screamer, 2), 'leaper': (leaper, 2),
 }
+
+import natives  # the special ones of the snow, desert and city maps
+TYPES.update(natives.TYPES)

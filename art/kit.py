@@ -10,6 +10,7 @@ lands on screen at (x, y*sin(E) + z*cos(E)).
 """
 import math
 import random
+from contextlib import contextmanager
 
 import bpy  # must come before bmesh and mathutils
 import bmesh
@@ -162,6 +163,20 @@ def world_object_light():
 # ---------------------------------------------------------------------------------------------
 # materials
 # ---------------------------------------------------------------------------------------------
+COVER = None  # what lies on everything that faces up: (colour, share of it, normal z where it starts, where it is full, patchiness, size of the patches); see themes.py
+
+
+@contextmanager
+def cover(c):
+    """`with cover(None):` for what stands indoors."""
+    global COVER
+    old, COVER = COVER, c
+    try:
+        yield
+    finally:
+        COVER = old
+
+
 def mat(color, rough=0.62, metal=0.0, emit=0.0, spec=0.3, mottle=0.0, mottle_scale=0.18, wear=0.0, ao=0.55, ao_dist=5.0,
         tint=None, stripes=None, grain=None, alpha=1.0, subsurface=0.0, coat=0.0, grad=None, bump=0.0, bump_scale=0.6, emit_color=None, mask=None):
     """
@@ -169,7 +184,8 @@ def mat(color, rough=0.62, metal=0.0, emit=0.0, spec=0.3, mottle=0.0, mottle_sca
     `stripes=(color, scale, width, axis)` paints bands, `grain=(color, scale, axis, amount)` wood-like streaks,
     `grad=(z0, z1, factor)` multiplies the colour towards `factor` at z0 (grounds a model at its feet).
     """
-    key = (str(color), rough, metal, emit, spec, mottle, mottle_scale, wear, ao, ao_dist, tint, str(stripes), str(grain), alpha, subsurface, coat, str(grad), bump, bump_scale, str(emit_color), mask)
+    lies = None if emit or alpha < 1 else COVER
+    key = (str(color), rough, metal, emit, spec, mottle, mottle_scale, wear, ao, ao_dist, tint, str(stripes), str(grain), alpha, subsurface, coat, str(grad), bump, bump_scale, str(emit_color), mask, lies)
     if key in _mats:
         return _mats[key]
     m = bpy.data.materials.new('m%d' % len(_mats))
@@ -249,6 +265,21 @@ def mat(color, rough=0.62, metal=0.0, emit=0.0, spec=0.3, mottle=0.0, mottle_sca
         geo = N.new('ShaderNodeNewGeometry')
         f = maprange(geo.outputs['Pointiness'], 0.5, 0.56, 0, wear)
         col = mixc(col, rgb(mix(base, '#fffbe8', 0.55)), f)
+    if lies:
+        ccol, share, lo, hi, patchy, size = lies
+        gn = N.new('ShaderNodeNewGeometry')
+        nx = N.new('ShaderNodeSeparateXYZ')
+        Lk.new(gn.outputs['Normal'], nx.inputs[0])
+        nz = N.new('ShaderNodeTexNoise')
+        nz.inputs['Scale'].default_value = 1 / size
+        nz.inputs['Detail'].default_value = 3
+        Lk.new(gn.outputs['Position'], nz.inputs['Vector'])
+        ad = N.new('ShaderNodeMath')
+        ad.operation = 'MULTIPLY_ADD'
+        ad.inputs[1].default_value = patchy
+        Lk.new(nz.outputs[0], ad.inputs[0])
+        Lk.new(nx.outputs['Z'], ad.inputs[2])
+        col = mixc(col, rgb(ccol), maprange(ad.outputs[0], lo + patchy * 0.5, hi + patchy * 0.5, 0, share))
     if ao:
         an = N.new('ShaderNodeAmbientOcclusion')
         an.inputs['Distance'].default_value = ao_dist

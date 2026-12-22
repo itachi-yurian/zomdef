@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { levelForXp, sanitizeLook, normalizeChallenges, challengeView, shopItem, filterChat } from '@zd/shared';
 import {
-  chatSchema, saySchema, lookSchema, leaderboardSchema, friendNameSchema, clanCreateSchema, clanJoinSchema, clanBoardSchema, clanChatSchema, shopBuySchema, friendInviteSchema, equipSchema, createRoomSchema, joinRoomSchema, actionSchema, quickMatchSchema, listRoomsSchema, readySchema, setModeSchema, setStageSchema, setBotsSchema, inputSchema,
+  chatSchema, saySchema, lookSchema, leaderboardSchema, friendNameSchema, clanCreateSchema, clanJoinSchema, clanBoardSchema, clanChatSchema, shopBuySchema, friendInviteSchema, equipSchema, createRoomSchema, joinRoomSchema, actionSchema, quickMatchSchema, listRoomsSchema, readySchema, setModeSchema, setStageSchema, setThemeSchema, setBotsSchema, inputSchema,
 } from '@zd/shared/schemas';
 import { RateLimiter, SOCKET_RATE_RULES } from './RateLimiter.js';
 import { RoomManager } from './RoomManager.js';
@@ -30,6 +30,7 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
       previous.emit('session:replaced');
       previous.disconnect(true);
     }
+    session.maps = socket.handshake.auth?.maps === 1; // see handshakeAuthSchema
     rooms.onConnect(session, socket);
     // challenge progress: kept on the session; a new session picks it up from the device's signed token
     if (!session.ch) session.ch = normalizeChallenges(progress?.readChallenges(socket.handshake.auth?.challenges) ?? null);
@@ -65,12 +66,13 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
 
     on('lobby:create', createRoomSchema, (d) => rooms.createRoom(session, d));
     on('lobby:join', joinRoomSchema, (d) => rooms.joinRoom(session, d.code));
-    on('lobby:quick', quickMatchSchema, (d) => rooms.quickMatch(session, d.mode, !!d.ranked, d.stage ?? 1, !!d.bots));
+    on('lobby:quick', quickMatchSchema, (d) => rooms.quickMatch(session, d.mode, !!d.ranked, d.stage ?? 1, !!d.bots, d.theme));
     on('lobby:list', listRoomsSchema, (d) => ({ ok: true, rooms: rooms.listPublic(d?.mode) }));
     on('lobby:leave', z.any(), () => rooms.leave(session));
     on('lobby:ready', readySchema, (d) => rooms.setReady(session, d.ready));
     on('lobby:setMode', setModeSchema, (d) => rooms.setMode(session, d.mode));
     on('lobby:setStage', setStageSchema, (d) => rooms.setStage(session, d.stage));
+    on('lobby:setTheme', setThemeSchema, (d) => rooms.setTheme(session, d.theme));
     on('lobby:setBots', setBotsSchema, (d) => rooms.setBots(session, d.n, d.skill));
     on('lobby:start', z.any(), () => rooms.startMatch(session));
     on('lobby:tutorial', z.any(), () => rooms.startTutorial(session));

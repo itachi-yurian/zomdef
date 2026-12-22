@@ -4,7 +4,8 @@ import { flatInk } from './art/dye.js';
 import { Ghosts } from './art/ghosts.js';
 import { LOOKS, LIFT, INK, SEEN_DEPTH, TURRET_PIVOT, tallness, gooColor, bodyPoint } from './art/looks.js';
 import { drawPerson, drawVehicle, seatOf } from './art/people.js';
-import { Ground } from './art/terrain.js';
+import { Ground, pondDepth } from './art/terrain.js';
+import { worldOf, treeLook } from './art/worlds.js';
 import { BOSS } from './fx/bosses.js';
 
 const TAU = Math.PI * 2;
@@ -23,6 +24,7 @@ const BULLET = { // tracer look per gun: streak length, thickness and glow colou
   shotgun: { len: 16, w: 6, glow: '#ff7f32' },
   sniper_rifle: { len: 120, w: 7, glow: '#ffe9ae' },
 };
+const SWAY = { cactus: 0.2, pole: 0, dead: 0.5, bare: 0.5, palm: 1.5 }; // how much a tree moves in the wind (1: like any other)
 const NAME_FONT = '"Lilita One", "Trebuchet MS", system-ui, sans-serif';
 
 /** Which sprite resolution suits `px` device pixels per world unit. Sticks to `now`, the one in use, for a bit. */
@@ -72,6 +74,7 @@ export class Renderer {
     this.ctx = canvas.getContext('2d', { alpha: false });
     this.assets = assets;
     this.map = map;
+    this.style = worldOf(map.theme); // how this world looks
     this.pen = new Pen();
     this.ghosts = new Ghosts();
     this.ground = new Ground(map, assets);
@@ -104,21 +107,21 @@ export class Renderer {
   /** Static draw items, built once. */
   _prop(o) {
     const add = (sheet, frame, at) => { const p = new Prop(o, sheet, frame, at); this.props.push(p); return p; };
-    const v = (o.variant ?? 0) % 3, lying = o.w > o.h;
+    const v = (o.variant ?? 0) % 3, lying = o.w > o.h, s = this.style.suffix, nature = `w_nature${s}`, big = `w_big${s}`;
     switch (o.kind) {
       case 'hwall': break; // the walls are part of the house art
-      case 'tree': { // trunk + canopy; a third are pines, a few are in autumn colours
-        const kind = o.id % 13 === 0 ? 'autumn' : o.id % 3 === 0 ? 'pine' : 'leafy';
-        const p = add('w_nature', `canopy/${kind}${(o.variant ?? 0) % (kind === 'leafy' ? 3 : 2)}`, { ext: 80, kind: 4 });
-        p.trunk = `trunk/${kind === 'pine' ? 'pine' : 'leafy'}`;
-        p.left = kind === 'pine' ? 'tree/pine0' : `tree/leafy${o.id % 2}`;
+      case 'tree': { // trunk + canopy
+        const look = treeLook(this.style, o), p = add(nature, look.canopy, { ext: 80, kind: 4 });
+        p.tree = look.kind; p.trunk = look.trunk; p.left = look.stump;
+        p.bend = SWAY[look.kind] ?? 1;
         this.byId.set(o.id, p);
         break;
       }
-      case 'crate': add('w_nature', `crate/${v}`, { ext: 40, open: `crate/${v}o` }); break;
-      case 'wreck': add('w_big', `wreck/${v}${lying ? 'h' : 'v'}`, { ext: 80, open: `wreck/${v}${lying ? 'h' : 'v'}o` }); break;
-      case 'ruin': add('w_big', `ruin/${v}${lying ? 'h' : 'v'}`, { ext: 110 }); break;
-      case 'nest': add('w_big', 'nest', { ext: 100 }); break;
+      case 'crate': add(nature, `crate/${v}`, { ext: 40, open: `crate/${v}o` }); break;
+      case 'lamp': add(nature, `lamp/${v % 2}`, { ext: 190 }).lamp = this.style.lamps?.[v % 2] ?? null; break;
+      case 'wreck': add(big, `wreck/${v}${lying ? 'h' : 'v'}`, { ext: 80, open: `wreck/${v}${lying ? 'h' : 'v'}o` }); break;
+      case 'ruin': add(big, `ruin/${v}${lying ? 'h' : 'v'}`, { ext: 110 }); break;
+      case 'nest': add(big, 'nest', { ext: 100 }); break;
       case 'fence': { // concrete barriers: one module per tile, so people can stand between them
         const L = lying ? o.w : o.h, n = Math.max(1, Math.round(L / T)), step = L / n;
         for (let i = 0; i < n; i++) {
@@ -129,7 +132,7 @@ export class Renderer {
         break;
       }
       case 'house': { // floor and back wall; side and front walls around the doors; the roof on top of it all
-        const S = `w_house${v}`, W = o.tw * T, H = o.th * T, top = o.y - H / 2, size = `${o.tw}x${o.th}`, ext = 170;
+        const S = `w_house${v}${s}`, W = o.tw * T, H = o.th * T, top = o.y - H / 2, size = `${o.tw}x${o.th}`, ext = 170;
         const base = new Prop(o, S, `base/${size}`, { ext });
         this.houses.push(base);
         add(S, `base/${size}`, { sortY: top + 16, ext, kind: 5 }); // its back wall again, for whoever stands behind it
@@ -146,7 +149,7 @@ export class Renderer {
         break;
       }
       default: { // rock, iron, gold, bush
-        const p = add('w_nature', `${o.kind}/${v}`, { ext: 50 });
+        const p = add(nature, `${o.kind}/${v}`, { ext: 50 });
         if (o.kind !== 'bush') p.left = `${o.kind}/${o.kind === 'rock' ? o.id % 2 : 0}`;
         this.byId.set(o.id, p);
       }
@@ -191,12 +194,13 @@ export class Renderer {
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    if (!this.ground.covers(camera)) { ctx.fillStyle = '#26352a'; ctx.fillRect(0, 0, this.canvas.width, this.canvas.height); }
+    if (!this.ground.covers(camera)) { ctx.fillStyle = this.style.beyond; ctx.fillRect(0, 0, this.canvas.width, this.canvas.height); }
     // world -> device pixels, on whole pixels so that nothing shimmers while the camera moves
     pen.view(this.dpr * s, Math.round(this.dpr * (camera.viewW / 2 - camera.x * s)), Math.round(this.dpr * (camera.viewH / 2 - camera.y * s)));
 
     const low = this.quality === 'low';
     this.ground.draw(ctx, pen, camera, art.bank.tier === 'l' ? 1.25 : 2, !low, low ? 3 : 5);
+    if (!low && this.style.pond === 'water') this._water(ctx, camera, time);
     for (const h of this.houses) if (camera.sees(h.x, h.y, h.ext)) { const sh = h.art(art); if (sh) pen.put(ctx, sh, h.i, h.x, h.y); }
     if (this.decals.length) this._decals(ctx, camera);
     if (this.splats.length) this._splats(ctx, camera);
@@ -392,7 +396,7 @@ export class Renderer {
           ctx.globalAlpha = a;
           ctx.drawImage(this.assets.tint('glow', L.color), L.x - r, L.y - r, r * 2, r * 2);
         }
-        for (let i = weather?.rain > 0.2 ? 14 : 0; i < 14; i++) { // (not in the rain)
+        for (let i = weather?.rain > 0.2 || !this.style.fireflies ? 14 : 0; i < 14; i++) { // (not in the rain, and only in the woods)
           const fx = cam.x + wrap(i * 431 + Math.sin(time * 0.4 + i) * 60 - cam.x, cam.worldViewW + 80) - cam.worldViewW / 2 - 40;
           const fy = cam.y + wrap(i * 289 + Math.cos(time * 0.3 + i * 1.7) * 50 - cam.y, cam.worldViewH + 80) - cam.worldViewH / 2 - 40;
           const a = night * (0.5 + 0.5 * Math.sin(time * 3 + i * 2.1));
@@ -404,12 +408,12 @@ export class Renderer {
         ctx.globalCompositeOperation = 'source-over';
       }
     } else if (this.flashes.length) this.flashes.length = 0;
-    weather?.draw(ctx, cam, this.quality === 'high' ? 1 : 0.6);
+    weather?.draw(ctx, cam, this.quality === 'high' ? 1 : this.quality === 'medium' ? 0.6 : 0, this.assets);
   }
 
   /** Banks of mist drifting by, pale in the moonlight. They are part of the tiny light map `g`, so they cost next to nothing. */
   _mist(g, cam, night, k, ox, oy) {
-    const im = this.assets.tint('fog', '#a9c4f0'), w = cam.worldViewW + 800, h = cam.worldViewH + 340, time = this.now;
+    const im = this.assets.tint('fog', this.style.mist), w = cam.worldViewW + 800, h = cam.worldViewH + 340, time = this.now;
     for (let i = 0; i < 5; i++) {
       const x = cam.x + wrap(i * 761 + time * (7 + i * 2) - cam.x, w) - w / 2, y = cam.y + wrap(i * 433 + Math.sin(time * 0.1 + i) * 30 - cam.y, h) - h / 2;
       g.globalAlpha = (0.34 + 0.08 * Math.sin(time * 0.3 + i * 2)) * night;
@@ -431,8 +435,8 @@ export class Renderer {
     g.globalCompositeOperation = 'source-over';
     g.globalAlpha = 1;
     if (low) { g.clearRect(0, 0, lw, lh); g.fillStyle = `rgba(10,16,52,${(0.55 * night).toFixed(3)})`; g.fillRect(0, 0, lw, lh); } else {
-      const m = (c) => Math.round(255 + (c - 255) * night);
-      g.fillStyle = `rgb(${m(76)},${m(92)},${m(158)})`; // moonlight
+      const m = (c) => Math.round(255 + (c - 255) * night), moon = this.style.moon;
+      g.fillStyle = `rgb(${m(moon[0])},${m(moon[1])},${m(moon[2])})`; // moonlight
       g.fillRect(0, 0, lw, lh);
       g.globalAlpha = 0.25 + night * 0.45;
       g.drawImage(this.assets.soft.vignette, 0, 0, lw, lh);
@@ -465,6 +469,7 @@ export class Renderer {
       if (L.hurtA === undefined) ctx.drawImage(im, 0, 0, W, H);
       else ctx.drawImage(im, W * (-0.2 - 0.2 * Math.cos(L.hurtA)), H * (-0.2 - 0.2 * Math.sin(L.hurtA)), W * 1.4, H * 1.4);
     }
+    if (L?.cold > 0.03) { ctx.globalAlpha = L.cold * 0.75; ctx.drawImage(this.assets.tint('vignette', '#bfe9ff'), 0, 0, W, H); } // cold legs: ice at the edges
     if (L?.rim > 0.03) { ctx.globalAlpha = L.rim; ctx.drawImage(this.assets.tint('vignette', L.rimColor), 0, 0, W, H); }
     if (L?.flash > 0.02) { ctx.globalAlpha = L.flash; ctx.fillStyle = L.flashColor; ctx.fillRect(0, 0, W, H); }
     ctx.globalAlpha = 1;
@@ -594,13 +599,44 @@ export class Renderer {
     const searched = it.oi >= 0 && world.isSearched(o.id), shook = time - (it.hitT ?? -9);
     this.pen.put(ctx, sh, searched ? it.oi : it.i, it.x + (shook < 0.25 ? Math.sin(shook * 75) * 1.8 * (1 - shook / 0.25) : 0), it.y);
     const k = o.kind, hp = world.nodeHp.get(o.id);
+    if (it.lamp) this._lamp(ctx, it, time);
     if (k === 'nest') { if (this.quality !== 'low') { this.pen.world(ctx); this._nestGlow(ctx, o, time); } } else if (!searched && (k === 'crate' || k === 'wreck' || k === 'iron' || k === 'gold')) this._glint(ctx, o, time);
     if (hp !== undefined && hp > 0) { this.pen.world(ctx); this._bar(ctx, o.x, o.y - 38, 26, hp / 100, '#7bd957'); }
   }
 
+  /** A lamp: a small glow by day, a pool of light at night. Some of the old ones flicker. */
+  _lamp(ctx, it, time) {
+    const L = it.lamp, o = it.o, x = o.x + L.x, y = o.y - L.h, night = this._night;
+    let a = 1;
+    if (L.fire) a = 0.86 + 0.1 * Math.sin(time * 11 + o.id) + 0.06 * Math.sin(time * 23 + o.id * 2);
+    else if (o.id % 6 === 0) { const t = (time * 0.7 + o.id * 0.37) % 5; a = t < 0.7 ? (Math.sin(time * 41 + o.id) > 0.1 ? 1 : 0.15) : 1; }
+    if (L.fire && this.quality !== 'low') { const sh = this.assets.sheet('fx_small'); if (sh.img) this.pen.put(ctx, sh, sh.at('fire', 0, Math.floor(time * 12 + o.id * 3) & 7), x, y + 3, (o.id & 1) > 0, 0.5); }
+    this.pen.world(ctx);
+    if (night > 0.02 || L.day) this._glow(ctx, x, y, L.glow, L.color, a * (L.day ?? 0) + a * night * 0.75);
+    if (night > 0.01) { this._light(x, y, L.glow * 1.6, L.color, a); this._light(o.x + L.x, o.y + 4, L.r, L.color, 0.9 * a); }
+  }
+
+  /** Light playing on the water of an oasis. */
+  _water(ctx, cam, time) {
+    this.pen.world(ctx);
+    ctx.lineCap = 'round';
+    for (const p of this.map.ponds) {
+      if (!cam.sees(p.x, p.y, p.r * 1.2)) continue;
+      for (let i = 0; i < 9; i++) {
+        const k = (time * 0.22 + i * 0.37 + p.x) % 1, n = Math.floor(time * 0.22 + i * 0.37 + p.x), a = ((n * 2.4 + i * 1.7) % TAU), d = p.r * (0.2 + (((n * 7 + i * 3) % 10) / 10) * 0.62);
+        const x = p.x + Math.cos(a) * d, y = p.y + (Math.sin(a) * d) / 1.3, w = 5 + (i % 3) * 4;
+        if (pondDepth(p, x, y) > 0.86) continue;
+        ctx.globalAlpha = 0.5 * Math.sin(k * Math.PI);
+        ctx.strokeStyle = '#e6fff6'; ctx.lineWidth = 1.7;
+        ctx.beginPath(); ctx.moveTo(x - w + k * 6, y); ctx.quadraticCurveTo(x + k * 6, y - 2.6, x + w + k * 6, y); ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
   /** Stumps, rubble and chips where trees and rocks were taken, until they are back. */
   _leftovers(ctx) {
-    const sh = this.assets.sheet('w_left', 1), pen = this.pen;
+    const sh = this.assets.sheet(`w_left${this.style.suffix}`, 1), pen = this.pen;
     if (sh.img === null) return;
     for (const it of this.gone) {
       if (it.li < 0) { it.li = sh.id(it.left); it.lsi = sh.id(`${it.left}#s`); }
@@ -619,7 +655,7 @@ export class Renderer {
     const behind = me && me.y < o.y + 4 && me.y > o.y - 66 && Math.abs(me.x - o.x) < 36;
     it.fade += ((behind ? 0.42 : 1) - it.fade) * Math.min(1, dt * 10);
     const shook = time - (it.hitT ?? -9); // an axe has just hit it
-    const sway = (this.quality === 'low' ? 0 : Math.sin(time * 1.3 + o.id * 0.7) * 0.012 + Math.sin(time * 2.9 + o.id) * 0.004) + (shook < 0.5 ? Math.sin(shook * 42) * 0.055 * (1 - shook / 0.5) ** 2 : 0);
+    const sway = (this.quality === 'low' ? 0 : (Math.sin(time * 1.3 + o.id * 0.7) * 0.012 + Math.sin(time * 2.9 + o.id) * 0.004) * it.bend) + (shook < 0.5 ? Math.sin(shook * 42) * 0.055 * (1 - shook / 0.5) ** 2 : 0);
     if (it.fade < 0.99) ctx.globalAlpha = it.fade;
     pen.spin(ctx, sh, it.i, o.x, o.y, false, sway);
     ctx.globalAlpha = 1;
@@ -814,6 +850,7 @@ export class Renderer {
     if (st === 8 && sh.has('cast')) i = sh.at('cast', dir, Math.floor(since * 9) & 1); // a boss in agony
     else if ((st === 3 || st === 7 || st === 5) && sh.has('cast')) i = sh.at('cast', dir, since < 0.28 ? 0 : 1); // winding up
     else if (e._boss && (e._was === 3 || e._was === 7) && st !== 4 && since < 0.32 && sh.has('cast')) i = sh.at('cast', dir, 2); // and letting go
+    else if (st === 5 && !e._boss) i = sh.at('attack', dir, Math.floor(since * 11) & 3); // digging in
     else if (st === 4 && sh.has('charge')) i = sh.at('charge', dir, Math.floor(e._g * 8));
     else if (st === 1) { const t = (time * 1.5 + row[0] * 0.37) % 1; i = sh.at('attack', dir, t < 0.34 ? 0 : t < 0.54 ? 1 : t < 0.74 ? 2 : 3); } else i = sh.at('walk', dir, Math.floor(e._g * 8));
     e._i = i;
@@ -1053,6 +1090,12 @@ export class Renderer {
       if (p.bomb && back) this._pack(ctx, p, d, time);
     }
     if (!p.dashing && p._gh) { ctx.globalAlpha = 0.75; pen.cell(ctx, p._gh, p.x, p.y); ctx.globalAlpha = 1; }
+    if (p.cold) { // chilled: frost glitters around the legs
+      pen.world(ctx);
+      this._glow(ctx, p.x, p.y - 8, 19, '#7fd6ff', 0.6);
+      ctx.fillStyle = '#eefaff';
+      for (let i = 0; i < 5; i++) { const a = time * 1.4 + i * 1.26, k = 1.1 + Math.sin(time * 9 + i * 2) * 0.8; if (k > 0.4) ctx.fillRect(p.x + Math.cos(a) * 13 - k, p.y - 3 + Math.sin(a) * 7 - k, k * 2, k * 2); }
+    }
     if (p.infected && !p.zombie) { // green bubbles rising over an infected player
       const sh = art.sheet('fx_small');
       for (let i = 0; i < 3; i++) { const k = (time * 0.8 + i / 3) % 1; pen.put(ctx, sh, sh.at('acid', 0, Math.floor(time * 10) + i), p.x - 9 + i * 9, p.y - 26 - k * 20, false, 0.5 * (1 - k) + 0.12); }

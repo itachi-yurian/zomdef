@@ -37,9 +37,11 @@ export class MatchAudio {
     this.hold = 0; // a jingle decides about the music until then
     this.src = {}; // the nearest generator, fire …: looked up a few times a second
     this._scanT = 0; this._voiceT = 2; this._alarmT = 0;
-    engine.preload(PACKS, 1);
-    engine.preload(this.pvp ? ['mus_versus', 'mus_boss'] : ['mus_calm', 'mus_battle', 'mus_battle_hot'], 3);
-    engine.preload(['amb_day', 'horde', 'heartbeat', 'fire', 'hum', 'amb_night', 'engine_car', 'engine_moto', 'flame'], 6);
+    this.style = game.renderer.style; // the sound of this world: steps, air and the music between the waves
+    this.quiet = this.style.music ?? 'calm';
+    engine.preload([...PACKS, this.style.pack].filter(Boolean), 1);
+    engine.preload(this.pvp ? ['mus_versus', 'mus_boss'] : [`mus_${this.quiet}`, 'mus_battle', 'mus_battle_hot'], 3);
+    engine.preload([this.style.amb, 'horde', 'heartbeat', 'fire', 'hum', this.style.ambNight, 'engine_car', 'engine_moto', 'flame'], 6);
   }
 
   // ---- playing ------------------------------------------------------------------------------------------
@@ -115,7 +117,7 @@ export class MatchAudio {
     this.jingle(big ? 'j_bigboss' : boss ? 'j_boss' : 'j_wave', big ? 'bigboss' : boss ? 'boss' : 'battle');
   }
 
-  waveCleared(boss) { this.jingle(boss ? 'j_bossdown' : 'j_clear', 'calm'); }
+  waveCleared(boss) { this.jingle(boss ? 'j_bossdown' : 'j_clear', this.quiet); }
 
   over(won) {
     this._cancel('gun');
@@ -127,13 +129,13 @@ export class MatchAudio {
   _track() {
     const g = this.g, w = g.wave;
     if (this.pvp) return g.modeInfo?.b === 'planted' ? 'boss' : 'versus';
-    if (w?.ph !== 1) return 'calm';
+    if (w?.ph !== 1) return this.quiet;
     return w.boss ? (isBigBossWave(w.n) ? 'bigboss' : 'boss') : 'battle';
   }
 
   _music(dt) {
     const g = this.g, w = g.wave;
-    if (g.ended) { if (g.time > this.after) { this.after = Infinity; this.e.level(0.6); this.e.music('calm', { fade: 2.5 }); } return; }
+    if (g.ended) { if (g.time > this.after) { this.after = Infinity; this.e.level(0.6); this.e.music(this.quiet, { fade: 2.5 }); } return; }
     if (g.time >= this.hold) this.e.music(this._track());
     // the fight sets how much of the battle track is heard
     const hp = g.you?.st === 0 ? g.you.hp / (g.you.maxHp || 100) : 1;
@@ -146,7 +148,7 @@ export class MatchAudio {
     this._ahead = w.n; // boss tracks are fetched while the wave before is still going on
     const every = EVENTS[g.init.special?.id]?.bossEvery, boss = [w.n, w.n + 1].find((n) => isBossWave(n, every));
     const track = boss === undefined ? null : isBigBossWave(boss) ? 'bigboss' : 'boss';
-    this.e.keepOnly(track ? ['calm', 'battle', track] : ['calm', 'battle']);
+    this.e.keepOnly(track ? [this.quiet, 'battle', track] : [this.quiet, 'battle']);
     if (track) this.e.preload([`mus_${track}`], 4);
   }
 
@@ -231,9 +233,11 @@ export class MatchAudio {
 
   /** What you step on at (x, y). */
   ground(x, y) {
-    const map = this.g.map;
+    const map = this.g.map, st = this.style, soil = this.g.renderer.ground;
     for (const h of map.houses ?? []) if (insideHouse(h, x, y)) return 'step_wood';
-    return map.tiles[Math.floor(y / TILE_SIZE) * MAP_TILES + Math.floor(x / TILE_SIZE)] === TERRAIN.DIRT ? 'step_dirt' : 'step_grass';
+    if (st.pond === 'water' && soil.pondAt(x, y)) return 'step_water';
+    if (st.stepRoad && soil.paved(x, y)) return st.stepRoad;
+    return map.tiles[Math.floor(y / TILE_SIZE) * MAP_TILES + Math.floor(x / TILE_SIZE)] === TERRAIN.DIRT ? st.stepRoad ?? 'step_dirt' : st.step;
   }
 
   _engine(p, dt) {
@@ -246,9 +250,12 @@ export class MatchAudio {
 
   _loops(dt) {
     const g = this.g, e = this.e, night = g.night, x = { fade: 0.8, bus: 'amb' };
-    const rain = g.fx?.rain ?? 0;
-    if (night < 0.98) e.keep('day', 'amb_day', { ...x, vol: (1 - night) * (1 - rain * 0.7) * 0.9 });
-    if (night > 0.02) e.keep('night', 'amb_night', { ...x, vol: night * (1 - rain * 0.5) * 0.9 });
+    const rain = g.fx?.rain ?? 0, gale = g.fx?.weather.gale ?? 0, { amb, ambNight } = this.style;
+    if (amb === ambNight) e.keep('air', amb, { ...x, vol: 0.62 + 0.75 * gale - 0.2 * rain, rate: 1 + gale * 0.22 }); // wind, all day long; it howls in a storm
+    else {
+      if (night < 0.98) e.keep('day', amb, { ...x, vol: (1 - night) * (1 - rain * 0.7) * 0.9 });
+      if (night > 0.02) e.keep('night', ambNight, { ...x, vol: night * (1 - rain * 0.5) * 0.9 });
+    }
     if (rain > 0.02) e.keep('rain', 'amb_rain', { ...x, vol: rain * 0.9 });
     const crowd = clamp((this.near + this.mid * 1.2 + this.far - 5) / 26, 0, 1);
     this._crowd = (this._crowd ?? 0) + (crowd - (this._crowd ?? 0)) * (1 - Math.exp(-dt * 0.8));

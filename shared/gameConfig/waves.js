@@ -13,8 +13,10 @@ export const UNLOCK = { walker: 1, crawler: 3, runner: 4, spitter: 6, shielder: 
 // Share of the budget spent on each type once unlocked (walkers get the remainder).
 const SHARE = { crawler: 0.1, runner: 0.18, spitter: 0.08, shielder: 0.1, leaper: 0.08, brute: 0.2, splitter: 0.08, screamer: 0.05, exploder: 0.1 };
 const SPECIALS = ['brute', 'splitter', 'shielder', 'screamer', 'spitter', 'exploder', 'leaper', 'runner', 'crawler']; // most expensive first
-/** Order of the per-type counts in the wave info sent to clients (the HUD shows them in this order). */
-export const WAVE_ORDER = ['walker', 'crawler', 'runner', 'leaper', 'shielder', 'spitter', 'brute', 'splitter', 'screamer', 'exploder', 'raider', 'boss'];
+/** The special zombie of a world (themes.js) comes from this wave on, for this share of the budget. */
+export const NATIVE = { unlock: 3, share: 0.13 };
+/** Order of the per-type counts in the wave info sent to clients (new types go at the END). */
+export const WAVE_ORDER = ['walker', 'crawler', 'runner', 'leaper', 'shielder', 'spitter', 'brute', 'splitter', 'screamer', 'exploder', 'raider', 'boss', 'freezer', 'digger', 'toxic'];
 
 export const BOSS_EVERY = 5;
 export const isBossWave = (w, every = BOSS_EVERY) => (w >= every && w % every === 0) || (w >= 10 && w % 10 === 0);
@@ -39,19 +41,21 @@ export const raidSize = (w) => 3 + Math.floor(w / 5);
 export const bossHpScale = (players = 1) => 0.55 + 0.45 * players;
 
 /**
+ * `native`: the special zombie of the world the match is in (or null).
  * @returns {{wave:number, counts:Record<string,number>, total:number, hpMult:number, dmgMult:number,
  *   boss:null|{count:number,variant:number}, horde:null|Record<string,number>}}
  */
-export function waveSpec(w, players = 1, bossEvery = BOSS_EVERY) {
+export function waveSpec(w, players = 1, bossEvery = BOSS_EVERY, native = null) {
   const bossWave = isBossWave(w, bossEvery);
   const budget = waveBudget(w, players) * (bossWave ? 0.7 : 1);
   const counts = Object.fromEntries(WAVE_ORDER.map((t) => [t, 0]));
   let left = budget;
-  for (const t of SPECIALS) {
-    if (w < UNLOCK[t]) continue;
+  for (const t of native ? [...SPECIALS.slice(0, 3), native, ...SPECIALS.slice(3)] : SPECIALS) {
+    const from = t === native ? NATIVE.unlock : UNLOCK[t], share = t === native ? NATIVE.share : SHARE[t];
+    if (w < from) continue;
     // Newly unlocked types ramp in over a few waves so the first one is a gentle intro.
-    const ramp = Math.min(1, (w - UNLOCK[t] + 1) / 3);
-    const n = Math.floor((budget * SHARE[t] * ramp) / ZOMBIES[t].cost);
+    const ramp = Math.min(1, (w - from + 1) / 3);
+    const n = Math.floor((budget * share * ramp) / ZOMBIES[t].cost);
     counts[t] = Math.max(n, 1);
     left -= counts[t] * ZOMBIES[t].cost;
   }

@@ -4,6 +4,7 @@ import iconMap from '../assets/art/icons.json';
 import { SheetBank } from './art/sheets.js';
 import { Dye, flatInk, rgb } from './art/dye.js';
 import { LOOKS, TURRET_PIVOT } from './art/looks.js';
+import { worldSheets } from './art/worlds.js';
 import { softShapes } from './fx/soft.js';
 
 /**
@@ -19,7 +20,7 @@ function canvas(w, h, draw, opts) {
   return c;
 }
 
-const ALWAYS = ['t_grass', 't_dirt', 'w_plaza', 'fx_small', 'fx_goo', 'fx_ground', 'fx_boom', 'fx_obj', 'fx_hurt', 'fx_smoke', 'fx_bits', 'p_legs', 'p_head', 'p_u_misc', 'w_nature', 'w_left', 'w_decal'];
+const ALWAYS = ['fx_small', 'fx_goo', 'fx_ground', 'fx_boom', 'fx_obj', 'fx_hurt', 'fx_smoke', 'fx_bits', 'p_legs', 'p_head', 'p_u_misc'];
 
 export class AssetManager {
   constructor() {
@@ -135,13 +136,13 @@ export class AssetManager {
     ctx.drawImage(img, (i % m.cols) * c, Math.floor(i / m.cols) * c, c, c, x - size / 2, y - size / 2, size, size);
   }
 
-  /** What every match needs, whatever happens in it. */
-  essentials(mode = 'coop') {
-    const l = [...ALWAYS, 'p_hats', 'p_u_pistol', 'p_u_bat'];
-    if (mode === 'bomb') l.push('w_fence', 'p_u_assault_rifle', 'w_big', 'w_house0', 'w_house1', 'w_house2');
+  /** What every match needs, whatever happens in it: the world it is in first of all. */
+  essentials(mode = 'coop', theme = 'forest') {
+    const l = [...worldSheets(theme, { arena: mode === 'bomb' }), ...ALWAYS, 'p_hats', 'p_u_pistol', 'p_u_bat'];
+    if (mode === 'bomb') l.push('w_fence', 'p_u_assault_rifle');
     else {
       l.push('b_struct', 'z_walker_0', 'z_walker_1', 'z_walker_2', 'z_walker_3', 'z_runner_0', 'z_runner_1', 'z_runner_2');
-      l.push('b_walls', 'b_gates', 'b_head_basic_turret', 'w_big', 'w_house0', 'w_house1', 'w_house2');
+      l.push('b_walls', 'b_gates', 'b_head_basic_turret');
     }
     return l;
   }

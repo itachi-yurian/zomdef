@@ -46,14 +46,14 @@ class App {
     this.menu = new MainMenu(this.screens.menu, {
       settings: this.settings,
       name: localStorage.getItem('zd.name') || '',
-      onQuick: (mode, name, ranked, stage = 1, bots = false) => {
+      onQuick: (mode, name, ranked, stage = 1, bots = false, map = 'random') => {
         if (ranked && !this.account.signedIn) { toast('Sign in to play Ranked — your rank is saved on your account.', 'info', 3500); openAccount(this); return; }
-        const play = () => this.act(name, () => this.socket.request('lobby:quick', { mode, ranked: !!ranked, stage, ...(bots && !ranked ? { bots: true } : {}) }));
+        const play = () => this.act(name, () => this.socket.request('lobby:quick', { mode, ranked: !!ranked, stage, ...(bots && !ranked ? { bots: true } : {}), ...(map !== 'random' ? { theme: map } : {}) }));
         // somebody new? offer the training first, once
         if (!trainingSeen() && !progress.xp && !this.account.signedIn && this.validName(name)) offerTraining({ onStart: () => this.startTraining(name), onPlay: play }); else play();
       },
       onTraining: (name) => this.startTraining(name),
-      onCreate: (mode, isPrivate, name, stage = 1, bots = false) => this.act(name, () => this.socket.request('lobby:create', { mode, isPrivate, stage, ...(bots ? { bots: true } : {}) })),
+      onCreate: (mode, isPrivate, name, stage = 1, bots = false, map = 'random') => this.act(name, () => this.socket.request('lobby:create', { mode, isPrivate, stage, ...(bots ? { bots: true } : {}), ...(map !== 'random' ? { theme: map } : {}) })),
       onJoin: (code, name) => this.act(name, () => this.socket.request('lobby:join', { code })),
       onBrowse: (name) => this.browse(name),
       onAccount: () => openAccount(this),
@@ -72,6 +72,7 @@ class App {
       onStart: () => this.socket.request('lobby:start').then((r) => this.check(r)),
       onMode: (mode) => this.socket.request('lobby:setMode', { mode }).then((r) => this.check(r)),
       onStage: (stage) => this.socket.request('lobby:setStage', { stage }).then((r) => this.check(r)),
+      onMap: (theme) => this.socket.request('lobby:setTheme', { theme }).then((r) => this.check(r)),
       onBots: (n, skill) => this.socket.request('lobby:setBots', { n, skill }).then((r) => this.check(r)),
       onLeave: () => this.leave(),
       onFriends: () => openFriends(this),

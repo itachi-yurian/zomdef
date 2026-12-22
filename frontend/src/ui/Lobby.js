@@ -3,6 +3,7 @@ import { sound } from '../core/audio/bus.js';
 import { rankBadge } from './AccountUI.js';
 import { MODE_RULES, STAGE_MODES, BOT_SKILLS } from '@zd/shared';
 import { stagePicker } from './StagePicker.js';
+import { mapButton } from './MapPicker.js';
 import { icon } from './icons.js';
 import { Portrait, faceOf } from './portrait.js';
 import { loadLook } from './Customize.js';
@@ -11,7 +12,7 @@ import { loadLook } from './Customize.js';
 export class Lobby {
   constructor(root, api) {
     this.root = root;
-    this.api = api; // {onReady, onStart, onLeave, onMode, onStage, onBots, onFriends}
+    this.api = api; // {onReady, onStart, onLeave, onMode, onStage, onMap, onBots, onFriends}
     this.bg = el('div', { class: 'menu-bg lobby-bg' });
     this.main = el('div', { class: 'menu-wrap' });
     root.replaceChildren(this.bg, this.main);
@@ -107,6 +108,7 @@ export class Lobby {
               el('div', { class: 'room-code', id: 'room-code', role: 'button', tabindex: '0', title: 'Copy room code', onClick: () => copy(st.code, 'Room code copied'), text: st.code })),
             el('button', { class: 'btn small icon', 'aria-label': 'Copy room code', onClick: () => copy(st.code, 'Room code copied') }, icon('copy')))),
         el('div', { class: 'stack mode-pick', style: 'gap:6px' }, el('span', { class: 'label', text: isLeader ? 'Mode (you lead)' : 'Mode (leader picks)' }), modeSel),
+        st.theme ? mapButton({ id: 'lobby-map', theme: st.theme, onPick: isLeader ? (m) => this.api.onMap?.(m) : null, hint: st.forestOnly && st.theme !== 'forest' ? 'Somebody has an old version: this match is in the Green Forest' : '' }) : null,
         STAGE_MODES.has(st.mode) ? el('div', { class: 'stage-box', id: 'lobby-stage' },
           el('div', { class: 'stage-head' }, el('span', { class: 'label', text: `Start at wave ${st.stage}` }),
             el('small', { class: 'muted', text: isLeader ? (st.stageMax > 1 ? (st.ranked ? 'Ranked: waves everyone has cleared' : 'Waves you have cleared') : 'Clear waves to unlock later starts') : 'The leader picks' })),

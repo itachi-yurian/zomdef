@@ -1,6 +1,7 @@
 import { el, modal, errorText } from './dom.js';
 import { MODE_RULES, STAGE_MODES, eventAt, nextEvent } from '@zd/shared';
 import { stagePicker } from './StagePicker.js';
+import { mapButton, mapInfo } from './MapPicker.js';
 import { openSettings } from './Settings.js';
 import { icon } from './icons.js';
 import { MenuScene } from './MenuScene.js';
@@ -43,6 +44,8 @@ export class MainMenu {
     this.bestStage = Math.max(0, Number(localStorage.getItem('zd.best')) || 0);
     this.stage = Math.max(1, Number(localStorage.getItem('zd.stage')) || 1);
     this.stageBox = el('div', { class: 'stage-box', id: 'stage-box' });
+    this.mapBox = el('div', { class: 'map-row' });
+    this.setMap(localStorage.getItem('zd.map'));
     this.chSub = el('small', { class: 'ch-sub', text: 'Daily and weekly goals for bonus XP' });
     this.chBtn = el('button', { class: 'btn block ch-btn', id: 'btn-challenges', onClick: () => this.api.onChallenges?.() },
       icon('star'), el('span', { class: 'col' }, el('b', { text: 'Challenges' }), this.chSub));
@@ -67,6 +70,7 @@ export class MainMenu {
       el('div', { class: 'mode-cards', role: 'group', 'aria-label': 'Game mode' }, this.modeBtns),
       this.modeDesc,
       el('div', { class: 'queue-row' }, el('div', { class: 'segmented queue', role: 'group', 'aria-label': 'Classic, with bots or ranked' }, this.queueBtns), this.rankEl),
+      this.mapBox,
       this.stageBox);
     this.go = el('section', { class: 'menu-go', 'aria-label': 'Play' },
       el('div', { class: 'name-row' }, this.faceBtn, el('label', { class: 'sr-only', for: 'player-name', text: 'Player name' }), this.nameInput,
@@ -82,7 +86,7 @@ export class MainMenu {
         el('div', { class: 'menu-side' },
           el('section', { class: 'menu-card panel friends-panel', 'aria-label': 'Play with friends' },
             el('h2', { class: 'sign', text: 'With friends' }),
-            el('button', { class: 'btn accent block col', id: 'btn-create', onClick: () => this.api.onCreate(this.mode, true, this._name(), this.startStage(), this.queue === 'bots') },
+            el('button', { class: 'btn accent block col', id: 'btn-create', onClick: () => this.api.onCreate(this.mode, true, this._name(), this.startStage(), this.queue === 'bots', this.map) },
               el('span', { class: 'row', style: 'gap:8px;flex-wrap:nowrap' }, icon('lock'), 'Create Private Room'), this.createSub),
             el('div', { class: 'divider', text: 'OR JOIN WITH A CODE' }),
             el('div', { class: 'join-row' }, this.codeInput, el('button', { class: 'btn info', id: 'btn-join', onClick: () => this._join(), text: 'Join' })),
@@ -160,11 +164,19 @@ export class MainMenu {
     this.stageBox.hidden = !show;
     if (!show) return;
     const max = Math.max(1, this.bestStage), stage = this.startStage();
+    this.stageBox.classList.toggle('only', max <= 1);
     this.stageBox.replaceChildren(
       el('div', { class: `stage-head${max > 1 ? '' : ' only'}` }, max > 1 ? el('span', { class: 'label', text: 'Start at wave' }) : null,
         el('small', { class: 'muted', text: this.bestStage ? `Best cleared: wave ${this.bestStage}` : 'Clear waves to unlock later starts' })),
       // (replaceChildren would print a null as text: only pass the picker when there is one)
       ...(max > 1 ? [stagePicker({ stage, max, onPick: (n) => { this.stage = n; localStorage.setItem('zd.stage', String(n)); this._renderStage(); } })] : []));
+  }
+
+  /** The map to play on ('random': a surprise every match). */
+  setMap(id) {
+    this.map = mapInfo(id).id;
+    localStorage.setItem('zd.map', this.map);
+    this.mapBox.replaceChildren(mapButton({ id: 'btn-map', theme: this.map, onPick: (m) => this.setMap(m) }));
   }
 
   setQueue(q) {
@@ -203,7 +215,7 @@ export class MainMenu {
   }
 
   _name() { return this.nameInput.value.trim(); }
-  _play() { this.api.onQuick(this.mode, this._name(), this.queue === 'ranked', this.startStage(), this.queue === 'bots'); }
+  _play() { this.api.onQuick(this.mode, this._name(), this.queue === 'ranked', this.startStage(), this.queue === 'bots', this.map); }
 
   /** Reflect the signed-in account: the name comes from the account and can't be edited. */
   setAccount(acc) {
@@ -243,7 +255,7 @@ export function openBrowser({ fetchRooms, join }) {
     if (!res.rooms.length) return list.replaceChildren(el('div', { class: 'empty-state' }, icon('globe'), el('p', { text: 'No public rooms right now.' }), el('p', { text: 'Press PLAY on the main menu to start one!' })));
     list.replaceChildren(...res.rooms.map((r) => el('div', { class: 'room-item' },
       icon(MODE_RULES[r.mode]?.icon ?? 'swords', 'lg'),
-      el('div', {}, el('b', { text: `${r.ranked ? 'Ranked · ' : ''}${MODE_RULES[r.mode].label}` }), el('small', { text: `Host: ${r.leader}${r.stage > 1 ? ` · starts at wave ${r.stage}` : ''}` })),
+      el('div', {}, el('b', { text: `${r.ranked ? 'Ranked · ' : ''}${MODE_RULES[r.mode].label}` }), el('small', { text: `Host: ${r.leader}${r.theme && r.theme !== 'random' ? ` · ${mapInfo(r.theme).name}` : ''}${r.stage > 1 ? ` · starts at wave ${r.stage}` : ''}` })),
       el('span', { class: 'pill', title: r.bots ? `${r.players} players, ${r.bots} bots` : '' }, `${r.players}/${r.capacity}`, r.bots ? icon('bot') : null, r.bots ? `+${r.bots}` : null),
       el('button', { class: 'btn small primary', disabled: r.players >= r.capacity, onClick: () => { m.close(); join(r.code); }, text: 'Join' }))));
   }

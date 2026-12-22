@@ -2,7 +2,7 @@ import { rankBadge } from '../ui/AccountUI.js';
 import logoUrl from '../assets/art/logo.webp';
 import {
   BOSS_VARIANTS, EVENTS, isBossWave, isBigBossWave, generateMap, mapChecksum, TICK_MS, WORLD_SIZE, TILE_SIZE, MAP_TILES, BUILDINGS, buildingSize, RULES, WEAPON_ORDER, WEAPONS, RES, QUICK_CHAT, isEmojiChat, PERKS,
-  VEHICLES, VEHICLE_ORDER, BOMB, DASH, ZOMBIE_BY_ID, COMPASS, WAVE_ORDER, bossVariantFor,
+  VEHICLES, VEHICLE_ORDER, BOMB, DASH, ZOMBIE_BY_ID, COMPASS, WAVE_ORDER, bossVariantFor, CHILL, THEMES,
 } from '@zd/shared';
 import { getAssets } from './AssetManager.js';
 import { Camera } from './Camera.js';
@@ -49,7 +49,7 @@ export class Game {
     this.myTeam = init.players.find((p) => p.id === this.me)?.team;
 
     // The world is rebuilt locally from the seed; the checksum proves it matches the server's.
-    this.map = generateMap(init.seed, init.mode);
+    this.map = generateMap(init.seed, init.mode, init.theme);
     this.modeInfo = null; // per-mode HUD info from the server (snap.m): bomb rounds, brawl scores
     this.teams = init.teams ?? null;
     if (mapChecksum(this.map) !== init.checksum) console.warn('[game] map checksum mismatch: client/server worlds differ');
@@ -222,11 +222,13 @@ export class Game {
    * curtain covers it. Usually that is a blink: the menu has fetched the art ahead of time.
    */
   async _prepare() {
-    const bank = this.assets.bank, need = this.assets.essentials(this.init.mode), t0 = performance.now();
+    const bank = this.assets.bank, need = this.assets.essentials(this.init.mode, this.map.theme), t0 = performance.now();
     const bar = document.createElement('i'), curtain = document.createElement('div');
     curtain.className = 'curtain';
     curtain.setAttribute('role', 'status');
-    curtain.innerHTML = `<img src="${logoUrl}" alt="" width="1116" height="653"><b>Getting ready…</b><div class="bar"></div>`;
+    const world = THEMES[this.map.theme], [lit, dark] = this.renderer.style.curtain;
+    curtain.style.setProperty('--curtain-in', lit); curtain.style.setProperty('--curtain-out', dark);
+    curtain.innerHTML = `<img src="${logoUrl}" alt="" width="1116" height="653"><b>${world.name}</b><p>${world.text}</p><div class="bar" aria-label="Loading"></div>`;
     curtain.lastChild.append(bar);
     this.root.append(curtain);
     this.curtain = curtain;
@@ -866,7 +868,7 @@ export class Game {
     this.localAim = this.input.getAim(sx, sy, this.mv, this.localAim);
 
     // riding: vehicles move faster (the server applies the same multiplier)
-    pred.pos.speedMult = this.you?.veh?.ride ? VEHICLES[this.you.veh.ride].speed : this.you?.zombie ? RULES.zombieSpeed : 1;
+    pred.pos.speedMult = this.you?.veh?.ride ? VEHICLES[this.you.veh.ride].speed : (this.you?.zombie ? RULES.zombieSpeed : 1) * (this.you?.cold ? CHILL.mult : 1);
     this.cw.autoGates(pred.pos, this.myTeam);
     const k = this.input.keys;
     const wantFire = alive && !this.ended && !this.build && (this.input.mouse.down || this.btn.fire || k.has('Space'));
@@ -992,7 +994,7 @@ export class Game {
         if (row) this._flags(ent, row[5]);
         if (this.you) {
           ent.state = this.you.st; ent.hp = this.you.hp; ent.maxHp = this.you.maxHp; ent.wi = WEAPON_ORDER.indexOf(this.you.cur); ent.vehicle = this.you.veh?.ride ? VEHICLE_ORDER.indexOf(this.you.veh.ride) + 1 : 0;
-          ent.zombie = !!this.you.zombie; ent.infected = this.you.inf > 0; ent.seated = !!this.you.veh?.seat; ent.bomb = !!this.you.bomb; ent.armor = !!this.you.armor;
+          ent.zombie = !!this.you.zombie; ent.infected = this.you.inf > 0; ent.cold = !!this.you.cold; ent.seated = !!this.you.veh?.seat; ent.bomb = !!this.you.bomb; ent.armor = !!this.you.armor;
         }
         if (ent.seated) { const s = this.sampled.get(id); if (s) { ent.x = s.x; ent.y = s.y; } } // a passenger goes where the driver goes
         ent.dashing = pr.pos.dashT > 0;
@@ -1022,7 +1024,7 @@ export class Game {
   }
 
   _flags(ent, f) {
-    ent.zombie = (f & 64) !== 0; ent.infected = (f & 128) !== 0; ent.seated = (f & 256) !== 0; ent.bomb = (f & 512) !== 0; ent.armor = (f & 1024) !== 0;
+    ent.zombie = (f & 64) !== 0; ent.infected = (f & 128) !== 0; ent.cold = (f & 4096) !== 0; ent.seated = (f & 256) !== 0; ent.bomb = (f & 512) !== 0; ent.armor = (f & 1024) !== 0;
   }
 }
 

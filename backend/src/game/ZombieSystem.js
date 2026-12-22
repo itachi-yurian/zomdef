@@ -37,6 +37,7 @@ export class ZombieSystem {
     };
     this.stats = { fieldComputes: 0 };
     this.blasts = []; // {z, x, y, r, t, dmg, bDmg}: delayed hits (boulders)
+    this.clouds = []; // {z, x, y, r, t, next}: poison gas a Hazmat left behind
   }
 
   spawn(type, team, x, y, { hpMult = 1, dmgMult = 1, variant = 0 } = {}) {
@@ -57,6 +58,7 @@ export class ZombieSystem {
     if (type === 'boss') for (const a of BOSS_VARIANTS[variant].abilities) z.ab[a] = BOSS_ABILITY[a].cooldown * 0.6;
     if (T.scream) z.ab.scream = T.scream.cooldown * 0.3;
     if (T.leap) z.ab.leap = T.leap.cooldown * 0.5;
+    if (T.dig) z.ab.dig = 0;
     room.zombies.set(z.id, z);
     room.teamCount.set(team, (room.teamCount.get(team) ?? 0) + 1);
     return z;
@@ -95,6 +97,14 @@ export class ZombieSystem {
       if ((b.t -= dt) > 0) continue;
       this.blasts.splice(i, 1);
       this._areaDamage(b.z, b.x, b.y, b.r, b.dmg, b.bDmg);
+    }
+    for (let i = this.clouds.length - 1; i >= 0; i--) {
+      const c = this.clouds[i];
+      if ((c.t -= dt) <= 0) { this.clouds.splice(i, 1); continue; }
+      if ((c.next -= dt) > 0) continue;
+      const G = ZOMBIES[c.z.type].gas;
+      c.next += G.every;
+      this._near(c.z, c.x, c.y, c.r, (t) => { if (t.isAlly) room.survivors.damage(t, G.dmg * c.z.dmgMult); else room.combat.damagePlayer(t, G.dmg * c.z.dmgMult, null); });
     }
     for (const z of room.zombies.values()) {
       if (z.dead) continue;
@@ -178,10 +188,30 @@ export class ZombieSystem {
     z.tp = best;
   }
 
+  /** Everybody this zombie would go for (players, survivors) in a circle. */
+  _near(z, x, y, r, fn) {
+    for (const p of this.room.players.values()) if (this.preys(z, p) && Math.hypot(p.x - x, p.y - y) < r + PLAYER.radius) fn(p);
+    if (z.team !== '*') this.room.survivors.forEachAlive(z.team, (s) => { if (Math.hypot(s.x - x, s.y - y) < r + 12) fn(s); });
+  }
+
+  /** What a world's special zombie leaves behind when it is killed: a burst of cold, or a cloud of poison gas. */
+  lastBreath(z, T) {
+    const room = this.room;
+    if (T.chill) {
+      room.fx('frostburst', z.x, z.y, { r: T.chill.radius });
+      this._near(z, z.x, z.y, T.chill.radius, (t) => { if (!t.isAlly) room.chill(t); });
+    }
+    if (T.gas) {
+      this.clouds.push({ z, x: z.x, y: z.y, r: T.gas.radius, t: T.gas.seconds, next: 0.6 });
+      room.fx('gas', z.x, z.y, { r: T.gas.radius, t: T.gas.seconds });
+    }
+  }
+
   /** Damage a target that may be a player or a survivor. A zombie's bite can infect a player. */
   _hurt(t, amount, z = null) {
     if (t.isAlly) { this.room.survivors.damage(t, amount); return; }
     this.room.combat.damagePlayer(t, amount, null);
+    if (z && ZOMBIES[z.type].chill) this.room.chill(t);
     if (z && !ZOMBIES[z.type].human && z.type !== 'boss') this.room.maybeInfect(t);
   }
 
@@ -201,7 +231,8 @@ export class ZombieSystem {
       if (z.windup <= 0) { if (z.windKind === 'nova') this._nova(z); else this._slam(z); z.windKind = null; }
       return;
     }
-    if (z.dig > 0 || z.under > 0) { this._burrowing(z, dt); return; }
+    if (z.dig > 0 || z.under > 0) { this._burrowing(z, dt, T.dig ?? BOSS_ABILITY.burrow); return; }
+    if (T.dig) z.ab.dig -= dt;
     if (--z.retarget <= 0) { z.retarget = 8 + (z.id % 5); this._pickTarget(z, T); }
     if (z.tp && !z.tp.alive) z.tp = null;
     const dm = z.dmgMult;
@@ -249,6 +280,7 @@ export class ZombieSystem {
       const b = this._contactB;
       if (b && (z.blocked || !tp)) {
         z.busyAt = room.time;
+        if (T.dig && this._digUnder(z, T.dig, tp)) return;
         if (z.type === 'exploder') this._lightFuse(z, T);
         else if (z.cd <= 0) { room.buildings.damage(b, T.bDmg * dm, null); z.cd = T.interval; room.fx('zatk', z.x, z.y, { z: z.id }); }
         attacking = true;
@@ -381,15 +413,39 @@ export class ZombieSystem {
     }
   }
 
-  /** Gravedigger: digs in, travels underground (it can't be hit), then bursts out where you stood. */
-  _burrowing(z, dt) {
-    const room = this.room, A = BOSS_ABILITY.burrow;
+  /**
+   * Burrower in front of a building: looks for a free spot behind it, on the way to its target (or the base),
+   * and starts to dig. Returns false when there is none (it hits the building like everybody else).
+   */
+  _digUnder(z, D, tp) {
+    if (z.ab.dig > 0) return false;
+    const room = this.room, goal = tp ?? room.buildings.coreOf(z.team);
+    if (!goal) return false;
+    const a = Math.atan2(goal.y - z.y, goal.x - z.x), far = Math.min(D.range, Math.hypot(goal.x - z.x, goal.y - z.y) - (tp ? 26 : 70));
+    for (let r = far; r >= 58; r -= 18) {
+      const x = z.x + Math.cos(a) * r, y = z.y + Math.sin(a) * r;
+      if (x < 60 || y < 60 || x > WORLD_SIZE - 60 || y > WORLD_SIZE - 60 || this.blocked[tileOf(x, y)] || room.move.circleBlocked(x, y, z.radius + 2)) continue;
+      z.ab.dig = D.cooldown;
+      z.dig = D.dig;
+      z.exit = [x, y];
+      z.aim = a;
+      room.fx('dig', z.x, z.y, { z: z.id });
+      return true;
+    }
+    z.ab.dig = 2; // look again in a moment
+    return false;
+  }
+
+  /** Gravedigger and Burrower: digs in, travels underground (it can't be hit), then bursts out where you stood or behind the wall. */
+  _burrowing(z, dt, A) {
+    const room = this.room;
     z.busyAt = room.time;
     if (z.dig > 0) {
       z.state = 5;
       if ((z.dig -= dt) > 0) return;
       const tp = z.tp && z.tp.alive ? z.tp : null;
       z.ux = tp ? tp.x : z.x; z.uy = tp ? tp.y : z.y;
+      if (z.exit) { [z.ux, z.uy] = z.exit; z.exit = null; }
       z.under = A.under;
       room.fx('mark', z.ux, z.uy, { r: A.radius, t: A.under });
       room.fx('dig', z.x, z.y, { z: z.id });

@@ -35,7 +35,7 @@ export class WaveManager {
   _planNext() {
     const n = this.wave + 1;
     if (this.plan?.wave === n) return this.plan;
-    const room = this.room, spec = waveSpec(n, this.playerCount(), room.special?.bossEvery);
+    const room = this.room, spec = this.specOf(n);
     const plan = { wave: n, horde: null, raid: null, hd: null, rd: null };
     if (spec.horde) {
       plan.horde = room.rng() * Math.PI * 2;
@@ -50,6 +50,9 @@ export class WaveManager {
     this.plan = plan;
     return plan;
   }
+
+  /** What wave `n` is made of: by its number, the team's size, this week's event and the world we are in. */
+  specOf(n) { return waveSpec(n, this.playerCount(), this.room.special?.bossEvery, this.room.native); }
 
   playerCount() {
     let n = 0;
@@ -113,8 +116,7 @@ export class WaveManager {
     this.wave++;
     this.phase = 'active';
     this.stragT = 0;
-    const players = this.playerCount();
-    this.spec = waveSpec(this.wave, players, room.special?.bossEvery);
+    this.spec = this.specOf(this.wave);
     const list = [];
     const horde = this.spec.horde ?? {};
     for (const t of ORDER) for (let i = 0; i < this.spec.counts[t] - (horde[t] ?? 0); i++) list.push({ t, at: null });
@@ -190,7 +192,7 @@ export class WaveManager {
 
   /** Public info shown in the HUD. ph: 0 prep, 1 active */
   info() {
-    const next = waveSpec(this.wave + 1, this.playerCount(), this.room.special?.bossEvery);
+    const next = this.specOf(this.wave + 1);
     const left = this.queue.length + (this.room.teamCount.get(this.team) ?? 0);
     const out = {
       n: this.phase === 'prep' ? this.wave + 1 : this.wave,

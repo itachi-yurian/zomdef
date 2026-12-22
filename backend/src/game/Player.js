@@ -1,4 +1,4 @@
-import { NET, WEAPONS, WEAPON_ORDER, STARTING_WEAPONS, STARTING_RESERVE, levelBonuses, levelForXp, xpForLevel, perkMods, DEFAULT_LOOK, VEHICLES, VEHICLE_ORDER, RULES } from '@zd/shared';
+import { NET, WEAPONS, WEAPON_ORDER, STARTING_WEAPONS, STARTING_RESERVE, levelBonuses, levelForXp, xpForLevel, perkMods, DEFAULT_LOOK, VEHICLES, VEHICLE_ORDER, RULES, CHILL } from '@zd/shared';
 
 const MATCH_XP_CAP = 5000;
 
@@ -57,6 +57,7 @@ export class GamePlayer {
     this.infected = 0;
     this.zombie = false;
     this.zombieLeft = 0;
+    this.chill = 0; // seconds of cold legs left (Frostbiter)
     this.gear = { antidote: 0 };
     this.money = 0; // Bomb Defusal
     this.armor = false;
@@ -119,10 +120,15 @@ export class GamePlayer {
   ride(id) {
     if (id && !(id in this.vehicles)) return false;
     this.riding = id;
-    this.speedMult = id ? VEHICLES[id].speed : this.zombie ? RULES.zombieSpeed : 1;
+    this.setSpeed();
     this.fire = false;
     this.dirty = true;
     return true;
+  }
+  /** How fast we move right now: on wheels, as a zombie, or with cold legs. The client works it out the same way. */
+  setSpeed() {
+    this.speedMult = this.riding ? VEHICLES[this.riding].speed : (this.zombie ? RULES.zombieSpeed : 1) * (this.chill > 0 ? CHILL.mult : 1);
+    this.dirty = true;
   }
   get alive() { return this.state === PSTATE.ALIVE; }
 
@@ -176,7 +182,7 @@ export class GamePlayer {
   /**
    * Public (network) representation: [id,x,y,aim,hp,flags,weaponIdx]. flags: bit0 connected, bit1 moving,
    * bits2-3 state, bits4-5 vehicle (0 none, else VEHICLE_ORDER index + 1), bit6 turned zombie, bit7 infected,
-   * bit8 passenger, bit9 carries the bomb, bit10 armor, bit11 dashing.
+   * bit8 passenger, bit9 carries the bomb, bit10 armor, bit11 dashing, bit12 chilled.
    */
   toNet() {
     return [
@@ -187,7 +193,7 @@ export class GamePlayer {
       Math.max(0, Math.round(this.health)),
       (this.connected ? 1 : 0) | (this.moving ? 2 : 0) | (this.state << 2) | ((this.riding ? VEHICLE_ORDER.indexOf(this.riding) + 1 : 0) << 4)
         | (this.zombie ? 64 : 0) | (this.infected > 0 ? 128 : 0) | (this.seatOf ? 256 : 0) | (this.bomb ? 512 : 0) | (this.armor ? 1024 : 0)
-        | (this.dashT > 0 ? 2048 : 0),
+        | (this.dashT > 0 ? 2048 : 0) | (this.chill > 0 ? 4096 : 0),
       WEAPON_ORDER.indexOf(this.cur),
     ];
   }
@@ -203,6 +209,7 @@ export class GamePlayer {
       inf: Math.ceil(this.infected),
       zombie: this.zombie,
       zl: Math.ceil(this.zombieLeft),
+      cold: this.chill > 0 || undefined,
       gear: { ...this.gear },
       money: this.money,
       armor: this.armor,

@@ -2,7 +2,7 @@ import {
   generateMap, mapChecksum, CollisionWorld, stepPlayer, TICK_DT, PLAYER_COLORS, GAME_MODES, WORLD_SIZE, SOLID_KINDS, RULES,
   ZOMBIES, WEAPONS, AMMO, createRng, BUILDINGS, canAfford, MODE_RULES, PLAYER, PERKS, rollPerkOffer, QUICK_CHAT, QUICK_CHAT_COOLDOWN,
   sanitizeLook, DECOR_KINDS, BOT_XP, BAG, bagSlots, STAGE_MODES, stageKit, MAX_STAGE, VEHICLES, VEHICLE_ABSORB, VEHICLE_REGEN, filterChat, RES_NAMES, GEAR, BOMB, ZOMBIE_MODES,
-  tickDash, DASH, COMBO, comboXp,
+  tickDash, DASH, COMBO, comboXp, THEMES, CHILL,
 } from '@zd/shared';
 import { GamePlayer, PSTATE } from './Player.js';
 import { GameLoop } from './GameLoop.js';
@@ -41,7 +41,7 @@ const fail = (error) => ({ ok: false, error });
  * Mode specific behaviour lives in `rules` (CoopRules / CompetitiveRules).
  */
 export class GameRoom {
-  constructor({ code, mode, seed, members, emit, emitTo = () => {}, tickRate = 20, config = {}, onEnd = null, onLeave = null, ranked = false, stage = 1, special = null, botSkill = 'normal', tutorial = false }) {
+  constructor({ code, mode, seed, members, emit, emitTo = () => {}, tickRate = 20, config = {}, onEnd = null, onLeave = null, ranked = false, stage = 1, special = null, botSkill = 'normal', tutorial = false, theme = 'forest' }) {
     this.code = code;
     this.mode = mode;
     this.tutorial = !!tutorial; // the training match: nothing in it counts
@@ -66,8 +66,10 @@ export class GameRoom {
     this.cleared = 0; // highest wave cleared in this match (what unlocks stages and scores ranked)
     this.startedAt = Date.now();
 
-    this.map = generateMap(this.seed, mode);
+    this.map = generateMap(this.seed, mode, theme);
+    this.theme = this.map.theme;
     this.zombieMode = ZOMBIE_MODES.has(mode);
+    this.native = this.zombieMode ? THEMES[this.theme].zombie : null; // the special zombie that lives here
     this.armorMult = BOMB.armor;
     this.checksum = mapChecksum(this.map);
     // `solid` = map obstacles + live resource nodes (bullets, placement). `move` = solid + buildings (walking).
@@ -257,6 +259,7 @@ export class GameRoom {
     p.downedLeft = 0;
     p.reloadLeft = 0;
     p.cur = 'claws';
+    p.chill = 0;
     p.speedMult = this.cfg.zombieSpeed;
     p.recalc();
     p.health = p.maxHealth;
@@ -289,6 +292,14 @@ export class GameRoom {
     p.health = 0;
     p.respawnLeft = this.cfg.respawnSeconds;
     p.dirty = true;
+  }
+
+  /** Cold legs for a moment (Frostbiter): slower on foot. A dash or a fresh respawn shrugs it off. */
+  chill(p, seconds = CHILL.seconds) {
+    if (!p.alive || p.zombie || p.riding || p.invuln > 0) return;
+    const fresh = p.chill <= 0;
+    p.chill = Math.max(p.chill, seconds);
+    if (fresh) { p.setSpeed(); this.fx('chilled', p.x, p.y, { p: p.id }); }
   }
 
   _infectionTick(p, dt) {
@@ -344,6 +355,7 @@ export class GameRoom {
     this.removeZombie(z, true);
     this.event({ k: 'zx', id: z.id });
     if (T.split) this._split(z, T.split);
+    this.zsys.lastBreath(z, T);
   }
 
   /** Ammo pickup from a kill: some pistol ammo, plus ammo for the weapon in hand. */
@@ -677,6 +689,7 @@ export class GameRoom {
       code: this.code,
       mode: this.mode,
       seed: this.seed,
+      theme: this.theme,
       checksum: this.checksum,
       tickRate: this.tickRate,
       worldSize: WORLD_SIZE,
@@ -744,6 +757,7 @@ export class GameRoom {
     }
     if (p.state === PSTATE.ELIMINATED) return;
     this._infectionTick(p, TICK_DT);
+    if (p.chill > 0 && ((p.chill -= TICK_DT) <= 0 || !p.alive)) { p.chill = 0; p.setSpeed(); }
     if (p.seatOf && (!p.alive || !this.players.get(p.seatOf)?.riding)) this.unseat(p);
     if (p.riding && !p.alive) this.setRide(p, null);
     if (p.alive && p.mods.regen > 0 && p.health < p.maxHealth && this.time - p.lastHurt >= 3) {

@@ -445,7 +445,7 @@ table.lb tr:nth-child(2) td:first-child { color: var(--res-gold); } table.lb tr:
   /* the battle shows between the title and the modes; PLAY stays above the tab bar */
   .main-menu { grid-template-rows: auto auto auto auto; row-gap: 10px; min-height: 0; }
   .menu-title img { width: min(290px, 74vw, 34vh); } .slogan { font-size: 11.5px; letter-spacing: 0.1em; margin-top: -2px; }
-  .mode-panel { margin-top: clamp(14px, calc(100dvh - 700px - var(--safe-t) - var(--safe-b)), 150px); }
+  .mode-panel { margin-top: clamp(14px, calc(100dvh - 734px - var(--safe-t) - var(--safe-b)), 150px); }
   .menu-card { padding: 0 13px 18px; gap: 8px; }
   .mode-panel > .sign { display: none; } .mode-panel { padding-top: 13px; }
   .menu-side { gap: 10px; } .menu-side .menu-card { margin-top: 18px; }
@@ -578,6 +578,27 @@ body.in-game.touch-portrait #toasts { --toast-y: 236px; }
 .stepper { display: flex; align-items: center; gap: 6px; } .stepper > b { min-width: 26px; text-align: center; font-size: 22px; }
 .segmented.skill { flex: 1 1 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .member.bot { min-height: 48px; padding: 4px 10px; } .member.bot .portrait { width: 34px; height: 34px; } .member.bot > .i { width: 24px; height: 24px; }
+
+/* the map: a button with a picture (menu, lobby) and the dialog with all of them */
+.map-btn { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 50px; padding: 5px 10px 7px 7px; background: none; border: 2px solid transparent; border-radius: 13px; border-image: var(--ui-slot) 45 fill / 14px; color: inherit; text-align: left; }
+.map-btn.can { cursor: pointer; transition: filter var(--t), transform var(--t-fast); } .map-btn.can:active { transform: scale(0.985); }
+.map-btn .col { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; } .map-btn .pill { flex: none; }
+.map-btn b { font: 400 var(--fs-md)/1.1 var(--font-display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map-btn small { font: 700 11px/1.15 var(--font); color: var(--text-2); }
+.map-thumb { flex: none; width: 64px; height: 36px; object-fit: cover; border: 2px solid var(--ink); border-radius: 9px; background: #24324a; }
+.map-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.map-card { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 8px 8px 11px; background: none; border: 2px solid transparent; border-radius: 13px; border-image: var(--ui-slot) 45 fill / 14px; color: inherit; text-align: left; cursor: pointer; transition: transform var(--t-fast), filter var(--t); }
+.map-card.any { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 12px; } .map-card.any .map-pic { width: 38%; max-width: 220px; }
+.map-card:active { transform: scale(0.985); }
+.map-card.on { border-image-source: var(--ui-slot-on, var(--ui-slot)); } .map-card.on b { color: #ffe07a; } .map-card.on .map-pic { border-color: #ffd34d; }
+.map-pic { width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; border: 3px solid var(--ink); border-radius: 12px; background: #24324a; }
+.map-card .col { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 0 4px; }
+.map-card b { font: 400 var(--fs-lg)/1.1 var(--font-display); } .map-card small { font: 700 12px/1.3 var(--font); color: var(--text-2); }
+.map-z { position: absolute; top: 14px; right: 14px; padding: 2px; border-radius: 50%; background: rgba(18, 26, 42, 0.78); line-height: 0; } .map-z .i { width: 38px; height: 38px; }
+@media (hover: hover) { .map-btn.can:hover, .map-card:hover { filter: brightness(1.12); } }
+@media (max-width: 599px) { .main-menu .stage-box.only { display: none; } .map-z .i { width: 30px; height: 30px; } .map-card b { font-size: var(--fs-md); } .map-card small { font-size: 11px; } }
+@media (max-width: 374px) { .main-menu .mode-desc { display: none; } .map-btn { min-height: 46px; padding-top: 3px; padding-bottom: 5px; } }
+@media (max-height: 520px) and (min-width: 560px) { .map-btn { min-height: 42px; padding: 3px 8px 5px 5px; } .map-thumb { width: 54px; height: 30px; } .map-cards { grid-template-columns: repeat(4, minmax(0, 1fr)); } .map-card.any .map-pic { max-width: 150px; } .main-menu .stage-box.only { display: none; } }
 
 /* start-at-wave picker */
 .stage-box { display: flex; flex-direction: column; gap: 6px; min-width: 0; max-width: 100%; }

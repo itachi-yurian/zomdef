@@ -1,6 +1,7 @@
 """
 Bakes the sounds and the music into MP3 files plus snd.json.   python bake.py <out dir> [sfx] [music]
-  packs (ui, game, world, jingles): sounds one after another; a click at 50 ms shows how far a decoder shifts them
+Only some of them (the rest stays as it is):   bake.py <out dir> sfx:snow,amb_snow music:snow   (packs and loops, tracks)
+  packs (ui, game, world, jingles, and one per map: snow, desert, city): sounds one after another; a click at 50 ms shows how far a decoder shifts them
   loops and music: one file each with extra lead-in and lead-out of the same loop, so the seam is never near the file's ends
 Needs ffmpeg (FFMPEG=path) and the instruments (SND_LIB, see sampler.py).
 """
@@ -18,6 +19,7 @@ import kit
 import music
 import sfx_combat  # noqa: F401
 import sfx_creatures  # noqa: F401
+import sfx_maps  # noqa: F401
 import sfx_world  # noqa: F401
 from dsp import SR, db, limit, loud, secs
 from sampler import Instrument
@@ -26,7 +28,8 @@ FF = os.environ.get('FFMPEG', 'ffmpeg')
 MARK = 0.05  # where the click sits
 GAP = 0.06  # silence between sounds
 LEAD = 0.15  # lead-in and lead-out of a loop
-QUALITY = {'ui': 4, 'game': 5, 'world': 5, 'jingles': 5}
+PACKS = ('ui', 'game', 'world', 'snow', 'desert', 'city')
+QUALITY = {'ui': 4}  # the others: 5
 
 
 def effect(job):
@@ -71,7 +74,7 @@ class Pack:
 
     def save(self, out, man):
         if self.at > self.n0:
-            mp3(np.concatenate(self.parts), os.path.join(out, self.name + '.mp3'), QUALITY[self.name])
+            mp3(np.concatenate(self.parts), os.path.join(out, self.name + '.mp3'), QUALITY.get(self.name, 5))
             man['packs'][self.name] = round(self.at / SR, 3)
 
 
@@ -81,40 +84,42 @@ def loop(x, path, q):
     return round(len(x) / SR, 6)
 
 
-def sfx(out, man):
-    jobs = [(n, i) for n, s in kit.SOUNDS.items() for i in range(s['n'])]
+def sfx(out, man, only=()):
+    jobs = [(n, i) for n, s in kit.SOUNDS.items() for i in range(s['n']) if not only or s['pack'] in only]
     jobs.sort(key=lambda j: -(kit.SOUNDS[j[0]]['loop'] * 10 + (j[0] in ('roar', 'boom', 'boss_die')) * 5))  # long ones first
     done = {}
     with ProcessPoolExecutor(4) as ex:
         for name, i, x, lv in ex.map(effect, jobs):
             done[(name, i)] = (x, lv)
-    man['s'] = {n: v for n, v in man['s'].items() if v['p'] == 'jingles'}
-    for pack in ('ui', 'game', 'world'):
+    man['s'] = {n: v for n, v in man['s'].items() if v['p'] == 'jingles' or (only and v['p'] not in only)}
+    for pack in only or PACKS:
         p = Pack(pack)
         for n, s in kit.SOUNDS.items():
-            if s['pack'] == pack:  # all takes share one gain, so the natural differences between them stay
+            if s['pack'] == pack and not s['loop']:  # all takes share one gain, so the natural differences between them stay
                 g = s['lufs'] - float(np.median([done[(n, i)][1] for i in range(s['n'])]))
                 man['s'][n] = {'p': pack, 'g': round(float(db(g)), 4), 'v': [p.add(done[(n, i)][0]) for i in range(s['n'])]}
         p.save(out, man)
-    man['loops'] = {}
+    man['loops'] = {n: v for n, v in man['loops'].items() if only}
     for n, s in kit.SOUNDS.items():
-        if s['loop']:
+        if s['loop'] and (n, 0) in done:
             x, lv = done[(n, 0)]
             man['loops'][n] = {'g': round(float(db(s['lufs'] - lv)), 4), 'd': loop(x, os.path.join(out, n + '.mp3'), 5 if s['st'] else 4)}
 
 
-def tunes(out, man):
-    names = [*music.TRACKS, *music.JINGLES]
+def tunes(out, man, only=()):
+    names = [*(only or music.TRACKS), *([] if only else music.JINGLES)]
     with ProcessPoolExecutor(4) as ex:
         done = dict(ex.map(tune, names))
-    man['music'] = {}
-    for n in music.TRACKS:
+    man['music'] = {n: v for n, v in man['music'].items() if only}
+    for n in only or music.TRACKS:
         man['music'][n] = {'d': 0, 'g': round(float(db(-16 - done[n]['main'][1])), 4)}
         for k, (x, lv) in done[n].items():
             f = 'mus_' + n + ('' if k == 'main' else '_' + k)
             man['music'][n]['d'] = loop(x, os.path.join(out, f + '.mp3'), 5)
             if k != 'main':
                 man['music'][n][k] = 1
+    if only:
+        return
     p = Pack('jingles', 2)
     man['s'] = {n: v for n, v in man['s'].items() if v['p'] != 'jingles'}
     for n, j in music.JINGLES.items():
@@ -128,10 +133,9 @@ def main():
     os.makedirs(out, exist_ok=True)
     path = os.path.join(out, 'snd.json')
     man = json.load(open(path)) if os.path.exists(path) else {'mark': MARK, 'lead': LEAD, 'packs': {}, 'loops': {}, 'music': {}, 's': {}}
-    if 'sfx' in what:
-        sfx(out, man)
-    if 'music' in what:
-        tunes(out, man)
+    for w in what:
+        kind, _, only = w.partition(':')
+        {'sfx': sfx, 'music': tunes}[kind](out, man, only.split(',') if only else ())
     json.dump(man, open(path, 'w'), separators=(',', ':'))
     tot = 0
     for f in sorted(os.listdir(out)):

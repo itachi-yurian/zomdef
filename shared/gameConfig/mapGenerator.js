@@ -10,7 +10,8 @@ import { createRng } from './rng.js';
  *   solid rects   : ruin, hwall           (x,y = centre, w,h)
  *   solid rects   : wreck (abandoned car: search it for parts), fence (arena walls)
  *   walk-through  : house (floor + roof art; its walls are separate `hwall` rects with door gaps),
- *                   bush (decor), crate   (cupboards and fridges inside houses you can search for loot)
+ *                   bush (decor), crate   (cupboards and fridges inside houses you can search for loot),
+ *                   lamp (decor: a light at night; not in the forest)
  *
  * Layout intent:
  *   - Centre of the map is an open, dirt-ringed building area (cooperative base).
@@ -18,11 +19,15 @@ import { createRng } from './rng.js';
  *   - Dirt roads connect the centre to every spawn zone and to every zombie nest.
  *   - Forests/rock fields cluster between the zones; houses/ruins/nests live in the
  *     outer, dangerous band. Roads and zones are always kept free of solid obstacles.
+ *
+ * The other worlds (themes.js) use the same zones and nests with a mix of their own (LAYOUTS). The city has a
+ * grid of straight streets with blocks of houses, parks, ruins and car parks in between. There, trees also carry
+ * `k`: which of the world's three kinds of tree it is.
  */
 
 export const TERRAIN = { GRASS: 0, DIRT: 1 };
 
-export const OBJECT_RADIUS = { tree: 14, rock: 16, iron: 16, gold: 16, nest: 30, bush: 14, crate: 12 };
+export const OBJECT_RADIUS = { tree: 14, rock: 16, iron: 16, gold: 16, nest: 30, bush: 14, crate: 12, lamp: 6 };
 export const OBJECT_SIZE = { ruin: [128, 64], wreck: [76, 40] };
 /** Wreck looks: 0 car, 1 van, 2 pickup. */
 export const WRECK_LOOKS = ['Wrecked car', 'Wrecked van', 'Wrecked pickup'];
@@ -37,7 +42,7 @@ export const SOLID_KINDS = new Set(['tree', 'rock', 'iron', 'gold', 'nest', 'rui
 /** Things you can search with `use` (personal loot that refills). */
 export const SEARCH_KINDS = new Set(['crate', 'wreck']);
 /** Objects you walk over (they never block movement); crates can still be searched. */
-export const DECOR_KINDS = new Set(['bush', 'crate']);
+export const DECOR_KINDS = new Set(['bush', 'crate', 'lamp']);
 /** Crate looks: 0 wooden crate (outdoors), 1 cupboard, 2 fridge (indoors). */
 export const CRATE_LOOKS = ['Crate', 'Cupboard', 'Fridge'];
 
@@ -48,6 +53,18 @@ const SPAWN_RING_RADIUS = Math.round(880 * S);
 const SPAWN_ZONE_RADIUS = 170;
 const EDGE_MARGIN = 48;
 const OUTER = Math.round(1200 * S); // outer edge of the playable band
+
+/**
+ * What stands where. trees, rocks: [clusters, how many in each, how wide]; singles: [trees, rocks] all over the map;
+ * parked: wrecks beside the roads, wild: wrecks out in the open; kinds: how often each kind of tree makes a cluster;
+ * ponds: [how many, from radius, to radius, trees round each] (flat: you wade through them).
+ */
+const LAYOUTS = {
+  forest: { houses: 24, ruins: 18, trees: [70, 16, 160], rocks: [34, 7, 90], singles: [300, 100], parked: 22, wild: 8, bushes: 520 },
+  snow: { houses: 24, ruins: 16, trees: [84, 18, 165], rocks: [32, 7, 90], singles: [340, 110], parked: 20, wild: 8, bushes: 360, lamps: 54, kinds: [0.62, 0.24, 0.14], ponds: [9, 70, 130, 0] },
+  desert: { houses: 24, ruins: 34, trees: [58, 11, 190], rocks: [46, 8, 110], singles: [240, 150], parked: 18, wild: 14, bushes: 560, lamps: 40, kinds: [0.74, 0, 0.26], ponds: [7, 62, 96, 13] },
+  city: { houses: 0, ruins: 0, trees: [26, 9, 110], rocks: [44, 6, 100], singles: [330, 130], parked: 46, wild: 10, bushes: 380, lamps: 0, kinds: [0.45, 0.35, 0.2], streets: true },
+};
 
 function rectCircleOverlap(rx, ry, rw, rh, cx, cy, cr) {
   const nx = Math.max(rx - rw / 2, Math.min(cx, rx + rw / 2));
@@ -65,12 +82,14 @@ export function searchDist(o, x, y) {
   return Math.hypot(o.x - x, o.y - y);
 }
 
-/** Bomb Defusal gets a compact arena; every other mode the open world. */
-export function generateMap(seed, mode = null) {
-  return mode === 'bomb' ? generateArena(seed) : generateWorld(seed);
+/** Bomb Defusal gets a compact arena; every other mode the open world. `theme`: which world (themes.js). */
+export function generateMap(seed, mode = null, theme = 'forest') {
+  const map = mode === 'bomb' ? generateArena(seed) : generateWorld(seed, LAYOUTS[theme] ?? LAYOUTS.forest);
+  map.theme = LAYOUTS[theme] ? theme : 'forest';
+  return map;
 }
 
-function generateWorld(seed) {
+function generateWorld(seed, L) {
   const rng = createRng(seed);
   const tiles = new Uint8Array(MAP_TILES * MAP_TILES); // TERRAIN values
 
@@ -121,10 +140,16 @@ function generateWorld(seed) {
       if (s % 2 === 0) roads.push({ x, y });
     }
   };
-  for (const z of spawnZones) paintRoad(CENTER, CENTER, z.x, z.y);
-  for (const n of nests) paintRoad(CENTER, CENTER, n.x, n.y);
-  paintDisc(CENTER, CENTER, BASE_ZONE_RADIUS * 0.55); // plaza around the coop objective
-  for (const z of spawnZones) paintDisc(z.x, z.y, z.radius * 0.5);
+  let streets = null;
+  if (L.streets) {
+    streets = layStreets(rng, tiles);
+    for (const s of streets) for (let q = s.from * TILE_SIZE; q < s.to * TILE_SIZE; q += 32) roads.push(s.down ? { x: s.mid, y: q } : { x: q, y: s.mid });
+  } else {
+    for (const z of spawnZones) paintRoad(CENTER, CENTER, z.x, z.y);
+    for (const n of nests) paintRoad(CENTER, CENTER, n.x, n.y);
+    paintDisc(CENTER, CENTER, BASE_ZONE_RADIUS * 0.55); // plaza around the coop objective
+    for (const z of spawnZones) paintDisc(z.x, z.y, z.radius * 0.5);
+  }
 
   // ---- placement helpers -----------------------------------------------
   const objects = [];
@@ -182,12 +207,14 @@ function generateWorld(seed) {
     const ext = extent(o);
     if (x < EDGE_MARGIN + ext || y < EDGE_MARGIN + ext || x > WORLD_SIZE - EDGE_MARGIN - ext || y > WORLD_SIZE - EDGE_MARGIN - ext) return null;
     if (inKeepClear(x, y, ext + 12)) return null;
+    for (const q of ponds) if (Math.hypot(x - q.x, (y - q.y) * 1.3) < q.r + ext + 4) return null;
     for (const h of houses) if (x > h.tx * TILE_SIZE - ext - 10 && x < (h.tx + h.tw) * TILE_SIZE + ext + 10 && y > h.ty * TILE_SIZE - ext - 10 && y < (h.ty + h.th) * TILE_SIZE + ext + 10) return null; // nothing grows inside or on a house
     // Keep roads free of solid obstacles so navigation never gets frustrating.
-    if (SOLID_KINDS.has(kind) && nearRoad(x, y, opts.roadGap ?? ext + 6)) return null;
+    if (SOLID_KINDS.has(kind) && !opts.onRoad && nearRoad(x, y, opts.roadGap ?? ext + 6)) return null;
     if (overlapsExisting(o, gap)) return null;
     if (opts.variant !== undefined) o.variant = opts.variant;
     if (opts.rot) o.rot = 1;
+    if (opts.k !== undefined) o.k = opts.k;
     objects.push(o);
     addToGrid(o);
     return o;
@@ -213,17 +240,19 @@ function generateWorld(seed) {
   };
   // Houses: tile-aligned so their 1-tile-thick walls line up with the navigation grid. Each has a
   // door in the front wall (sometimes a side door too) and cupboards / fridges inside.
-  const houses = [];
-  const placeHouse = (near = null) => {
+  const houses = [], ponds = [];
+  const placeHouse = (near = null, at = null) => {
     const W = rng.int(6, 7), H = rng.int(5, 6);
     let px, py;
-    if (near) { const a = rng.next() * Math.PI * 2, r = rng.range(120, 330); px = near.x + Math.cos(a) * r; py = near.y + Math.sin(a) * r; }
+    if (at) { px = (at.tx + W / 2) * TILE_SIZE; py = (at.ty - H / 2) * TILE_SIZE; } // its left edge and the row in front of its door
+    else if (near) { const a = rng.next() * Math.PI * 2, r = rng.range(120, 330); px = near.x + Math.cos(a) * r; py = near.y + Math.sin(a) * r; }
     else { const a = rng.next() * Math.PI * 2, r = rng.range(460, OUTER - 60); px = CENTER + Math.cos(a) * r; py = CENTER + Math.sin(a) * r; }
     const tx = Math.floor(px / TILE_SIZE - W / 2), ty = Math.floor(py / TILE_SIZE - H / 2);
     if (tx < 2 || ty < 2 || tx + W > MAP_TILES - 2 || ty + H > MAP_TILES - 2) return false;
     const x = (tx + W / 2) * TILE_SIZE, y = (ty + H / 2) * TILE_SIZE, w = W * TILE_SIZE, h = H * TILE_SIZE;
     const cand = { kind: 'house', x, y, w, h };
-    if (inKeepClear(x, y, extent(cand) + 12) || nearRoad(x, y, extent(cand) + 10) || overlapsExisting(cand, 70)) return false;
+    if (inKeepClear(x, y, extent(cand) + 12) || (!at && (nearRoad(x, y, extent(cand) + 10) || overlapsExisting(cand, 70)))) return false;
+    if (at && nests.some((n) => rectCircleOverlap(x, y, w, h, n.x, n.y, 130))) return false;
     const house = { id: objects.length, kind: 'house', x, y, w, h, tx, ty, tw: W, th: H, variant: rng.int(0, 2) };
     objects.push(house);
     addToGrid(house);
@@ -259,7 +288,7 @@ function generateWorld(seed) {
   // Two small abandoned towns (a cluster of houses round a dirt square, with cars left in the street)...
   const towns = [];
   const townPhase = rng.next() * Math.PI * 2;
-  for (let t = 0; t < 2; t++) {
+  for (let t = 0; t < 2 && !streets; t++) {
     const a = townPhase + t * Math.PI + rng.range(-0.4, 0.4), r = OUTER * rng.range(0.62, 0.75);
     const town = { x: Math.round(CENTER + Math.cos(a) * r), y: Math.round(CENTER + Math.sin(a) * r) };
     paintDisc(town.x, town.y, 70);
@@ -268,8 +297,25 @@ function generateWorld(seed) {
     for (let n = 0, tries = 0; n < 6 && tries < 200; tries++) if (placeHouse(town)) n++;
   }
   // ...and lone houses everywhere else.
-  for (let n = 0, tries = 0; n < 24 && tries < 900; tries++) if (placeHouse()) n++;
-  placeBand('ruin', 18, 700 * S, OUTER, 60);
+  for (let n = 0, tries = 0; n < L.houses && tries < 900; tries++) if (placeHouse()) n++;
+  const blocks = streets ? fillBlocks({ rng, streets, towns, placeHouse, tryPlace }) : null;
+  placeBand('ruin', L.ruins, 700 * S, OUTER, 60);
+
+  // Which kind of tree grows here (forest: the client picks by look alone, see Renderer).
+  const treeKind = () => { const q = rng.next(); return q < L.kinds[0] ? 0 : q < L.kinds[0] + L.kinds[1] ? 1 : 2; };
+  // Frozen ponds in the snow, oases with palms in the desert.
+  for (let n = 0, tries = 0; L.ponds && n < L.ponds[0] && tries < 200; tries++) {
+    const a = rng.next() * Math.PI * 2, d = rng.range(560, OUTER - 80), r = Math.round(rng.range(L.ponds[1], L.ponds[2]));
+    const p = { x: Math.round(CENTER + Math.cos(a) * d), y: Math.round(CENTER + Math.sin(a) * d), r };
+    if (inKeepClear(p.x, p.y, r + 40) || nearRoad(p.x, p.y, r + 30) || overlapsExisting(p, 40)) continue;
+    if (ponds.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 420) || houses.some((h) => rectCircleOverlap(h.x, h.y, h.w, h.h, p.x, p.y, r + 60))) continue;
+    ponds.push(p);
+    n++;
+    for (let i = 0; i < L.ponds[3]; i++) {
+      const b = rng.next() * Math.PI * 2, q = r + rng.range(22, 84);
+      tryPlace('tree', p.x + Math.cos(b) * q, p.y + (Math.sin(b) * q) / 1.3, 12, { variant: rng.int(0, 2), k: 1 });
+    }
+  }
 
   // Clustered resources: forests, rock fields, iron veins.
   const cluster = (kind, clusters, perCluster, spread, minR, maxR, gap) => {
@@ -277,38 +323,49 @@ function generateWorld(seed) {
       const a = rng.next() * Math.PI * 2;
       const r = rng.range(minR, maxR);
       const ox = CENTER + Math.cos(a) * r, oy = CENTER + Math.sin(a) * r;
+      const k = kind === 'tree' && L.kinds ? treeKind() : undefined;
       for (let i = 0; i < perCluster; i++) {
         const aa = rng.next() * Math.PI * 2;
         const rr = Math.sqrt(rng.next()) * spread;
-        tryPlace(kind, ox + Math.cos(aa) * rr, oy + Math.sin(aa) * rr, gap, { variant: rng.int(0, 2) });
+        tryPlace(kind, ox + Math.cos(aa) * rr, oy + Math.sin(aa) * rr, gap, { variant: rng.int(0, 2), k: k === undefined || rng.chance(0.8) ? k : treeKind() });
       }
     }
   };
   // Wood is everywhere, stone is common, steel is out in the wilds and gold is rare and far away.
-  cluster('tree', 70, 16, 160, 300, OUTER, 10);
-  cluster('rock', 34, 7, 90, 330, OUTER, 8);
+  cluster('tree', ...L.trees, 300, OUTER, 10);
+  cluster('rock', ...L.rocks, 330, OUTER, 8);
   cluster('iron', 18, 3, 70, 700, OUTER, 10);
   cluster('gold', 9, 2, 40, 1000, OUTER + 40, 14);
   // Wrecked cars: most are left by the side of a road, some in town streets and a few out in the wild.
-  const wreckAt = (x, y, rot) => tryPlace('wreck', x, y, 30, { rot, variant: rng.int(0, 2), roadGap: 6 });
+  const wreckAt = (x, y, rot) => tryPlace('wreck', x, y, 30, { rot, variant: rng.int(0, 2), roadGap: 6, onRoad: !!streets });
+  const crossing = (x, y) => streets.some((s) => s.down && Math.abs(s.mid - x) < 120) && streets.some((s) => !s.down && Math.abs(s.mid - y) < 120);
   let wrecks = 0;
-  for (let tries = 0; wrecks < 22 && tries < 400; tries++) {
+  for (let tries = 0; wrecks < L.parked && tries < 400; tries++) {
     const i = rng.int(1, roads.length - 2), a = roads[i - 1], b = roads[i + 1];
     if (Math.hypot(a.x - CENTER, a.y - CENTER) < 420) continue; // not right next to the base
     const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1, side = rng.chance(0.5) ? 1 : -1;
-    const off = 34 + 28;
+    if (streets && crossing(roads[i].x, roads[i].y)) continue;
+    const off = streets ? 37 : 34 + 28; // in the city they stand at the kerb, half in the street
     if (wreckAt(roads[i].x - (dy / len) * off * side, roads[i].y + (dx / len) * off * side, Math.abs(dy) > Math.abs(dx) ? 1 : 0)) wrecks++;
   }
   for (const t of towns) for (let k = 0, tries = 0; k < 3 && tries < 60; tries++) if (wreckAt(t.x + rng.range(-90, 90), t.y + rng.range(-90, 90), rng.chance(0.5) ? 1 : 0)) k++;
-  for (let k = 0, tries = 0; k < 8 && tries < 200; tries++) {
+  for (let k = 0, tries = 0; k < L.wild && tries < 200; tries++) {
     const a = rng.next() * Math.PI * 2, r = rng.range(500, OUTER);
     if (tryPlace('wreck', CENTER + Math.cos(a) * r, CENTER + Math.sin(a) * r, 40, { rot: rng.chance(0.5) ? 1 : 0, variant: rng.int(0, 2) })) k++;
   }
   // Scattered singles so open ground isn't barren.
-  for (let i = 0; i < 300; i++) tryPlace('tree', rng.range(0, WORLD_SIZE), rng.range(0, WORLD_SIZE), 24, { variant: rng.int(0, 2) });
-  for (let i = 0; i < 100; i++) tryPlace('rock', rng.range(0, WORLD_SIZE), rng.range(0, WORLD_SIZE), 24, { variant: rng.int(0, 2) });
+  for (let i = 0; i < L.singles[0]; i++) tryPlace('tree', rng.range(0, WORLD_SIZE), rng.range(0, WORLD_SIZE), 24, { variant: rng.int(0, 2), k: L.kinds ? treeKind() : undefined });
+  for (let i = 0; i < L.singles[1]; i++) tryPlace('rock', rng.range(0, WORLD_SIZE), rng.range(0, WORLD_SIZE), 24, { variant: rng.int(0, 2) });
   // Decor (walk-through). Loot is only inside houses and in wrecks now.
-  for (let i = 0; i < 520; i++) tryPlace('bush', rng.range(0, WORLD_SIZE), rng.range(0, WORLD_SIZE), 6, { variant: rng.int(0, 2) });
+  if (L.lamps) { // along the roads, most of them still burning
+    for (let n = 0, tries = 0; n < L.lamps && tries < 600; tries++) {
+      const i = rng.int(1, roads.length - 2), a = roads[i - 1], b = roads[i + 1];
+      const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1, side = rng.chance(0.5) ? 1 : -1;
+      if (tryPlace('lamp', roads[i].x - (dy / len) * 52 * side, roads[i].y + (dx / len) * 52 * side, 90, { variant: rng.chance(0.24) ? 1 : 0 })) n++;
+    }
+  }
+  if (streets) streetLamps({ rng, streets, tryPlace });
+  for (let i = 0; i < L.bushes; i++) tryPlace('bush', rng.range(0, WORLD_SIZE), rng.range(0, WORLD_SIZE), 6, { variant: rng.int(0, 2) });
 
   return {
     seed: seed >>> 0,
@@ -321,7 +378,78 @@ function generateWorld(seed) {
     houses,
     towns,
     sites: [],
+    ponds,
+    streets, // the city: {down, mid, from, to} (from, to in tiles)
+    blocks, // and what is between them: {x0, x1, y0, y1 (tiles), park?, lot?}
   };
+}
+
+// ---- the city --------------------------------------------------------------------------------------
+const STREET = 3; // tiles wide
+const BLOCK = 21; // tiles from one street to the next
+const CITY_EDGE = 6; // streets end this many tiles from the edge of the map
+
+/** A grid of straight streets through the centre; a few pieces near the edge are missing. */
+function layStreets(rng, tiles) {
+  const out = [], n = Math.floor((MAP_TILES / 2 - CITY_EDGE) / BLOCK);
+  const mid = Math.floor(MAP_TILES / 2);
+  for (const down of [true, false]) {
+    for (let k = -n; k <= n; k++) {
+      const c = mid + k * BLOCK + (k ? rng.int(-1, 1) : 0); // the middle tile of the street
+      const cut = Math.abs(k) >= 2 ? rng.int(0, 2) * BLOCK : 0, end = rng.chance(0.5);
+      const from = CITY_EDGE + (end ? 0 : cut), to = MAP_TILES - CITY_EDGE - (end ? cut : 0);
+      out.push({ down, mid: (c + 0.5) * TILE_SIZE, at: c - 1, from, to, w: STREET });
+      for (let q = from; q < to; q++) for (let i = -1; i <= 1; i++) tiles[(down ? q : c + i) * MAP_TILES + (down ? c + i : q)] = TERRAIN.DIRT;
+    }
+  }
+  return out;
+}
+
+/** What is built between the streets: houses round a yard, a park, a row of ruins or a car park. */
+function fillBlocks({ rng, streets, towns, placeHouse, tryPlace }) {
+  const T = TILE_SIZE, mid = MAP_TILES / 2;
+  const cols = streets.filter((s) => s.down).sort((a, b) => a.at - b.at), rows = streets.filter((s) => !s.down).sort((a, b) => a.at - b.at);
+  const edges = (list) => { const e = [CITY_EDGE - 3 - STREET, ...list.map((s) => s.at), MAP_TILES - CITY_EDGE + 3]; return e.slice(1).map((q, i) => [e[i] + STREET, q]); }; // free tiles between two streets
+  const plan = [];
+  for (const [x0, x1] of edges(cols)) for (const [y0, y1] of edges(rows)) if (x1 - x0 > 9 && y1 - y0 > 9) plan.push({ x0, x1, y0, y1, d: Math.hypot((x0 + x1) / 2 - mid, (y0 + y1) / 2 - mid) });
+  for (const b of plan) {
+    const cx = ((b.x0 + b.x1) / 2) * T, cy = ((b.y0 + b.y1) / 2) * T, q = rng.next();
+    const some = (kind, n, gap, opts) => { for (let i = 0; i < n; i++) tryPlace(kind, rng.range(b.x0 * T + 24, b.x1 * T - 24), rng.range(b.y0 * T + 24, b.y1 * T - 24), gap, opts()); };
+    if (q < 0.58) { // houses, their doors to the street in the south or to the yard
+      const right = b.x1 - 1, low = b.y1 - 2;
+      for (const [tx, ty] of [[b.x0 + 1, low], [right - 7, low], [b.x0 + 1, low - 9], [right - 7, low - 9]]) if (ty - 6 >= b.y0 && rng.chance(0.74)) placeHouse(null, { tx, ty });
+      if (towns.length < 2 && b.d > 30) towns.push({ x: Math.round(cx), y: Math.round(cy) });
+      some('tree', 5, 26, () => ({ variant: rng.int(0, 2), k: rng.int(0, 1) }));
+    } else if (q < 0.73) { // a park run wild
+      some('tree', 34, 14, () => ({ variant: rng.int(0, 2), k: 0 }));
+      some('bush', 16, 6, () => ({ variant: rng.chance(0.6) ? 2 : 0 }));
+      b.park = true;
+    } else if (q < 0.89) { // what the bombs left
+      some('ruin', 7, 44, () => ({ rot: rng.chance(0.5) ? 1 : 0, variant: rng.int(0, 2) }));
+      some('rock', 12, 12, () => ({ variant: rng.int(0, 2) }));
+      some('iron', 3, 12, () => ({ variant: rng.int(0, 2) }));
+    } else { // a car park: rows of wrecks
+      for (let r = 0; r < 3; r++) for (let i = 0; i < 6; i++) if (rng.chance(0.5)) tryPlace('wreck', cx - 220 + i * 88, cy - 170 + r * 170, 14, { rot: 1, variant: rng.int(0, 2) });
+      some('iron', 4, 12, () => ({ variant: rng.int(0, 2) }));
+      b.lot = true;
+    }
+  }
+  return plan;
+}
+
+/** Lamps along both kerbs and traffic lights at the crossings. */
+function streetLamps({ rng, streets, tryPlace }) {
+  const T = TILE_SIZE, off = (STREET / 2) * T + 12;
+  for (const s of streets) {
+    const cross = streets.filter((o) => o.down !== s.down);
+    let side = 1;
+    for (let q = s.from * T + 90; q < s.to * T; q += 210) {
+      side = -side;
+      if (cross.some((o) => Math.abs(o.mid - q) < 90) || rng.chance(0.12)) continue;
+      tryPlace('lamp', s.down ? s.mid + side * off : q, s.down ? q : s.mid + side * off, 8, { variant: 0 });
+    }
+    if (s.down) for (const o of cross) for (const [sx, sy] of [[1, 1], [-1, -1]]) if (rng.chance(0.8)) tryPlace('lamp', s.mid + sx * off, o.mid + sy * off, 4, { variant: 1 });
+  }
 }
 
 /**

@@ -376,7 +376,7 @@ def _bigsnare(v, k):
 
 
 # ---- the desk ----------------------------------------------------------------------------------------------------------------
-def comping(chords, rhythm, lo, hi, k=3, step=0.5, vel=0.7, at=0, prev=None):
+def comping(chords, rhythm, lo, hi, k=3, step=0.5, vel=0.7, at=0, prev=None, meter=4):
     """Voice-led chords, one name per bar ('Dm Dm' or 'Gm,A7' for two halves), played on a rhythm like '. x . x'."""
     names = [n.split(',') for n in chords.split()]
     flat = voice_lead([c for n in names for c in n], lo, hi, k, prev)
@@ -389,11 +389,11 @@ def comping(chords, rhythm, lo, hi, k=3, step=0.5, vel=0.7, at=0, prev=None):
             if tk == '-' and out and i:
                 out[-1][1] += step
             elif tk[0] in 'xXo':
-                out.append([(bar + at) * 4 + i * step, step, v[min(len(n) - 1, i * len(n) // len(toks))], min(1, vel * {'x': 1, 'X': 1.25, 'o': .65}[tk[0]])])
+                out.append([(bar + at) * meter + i * step, step, v[min(len(n) - 1, i * len(n) // len(toks))], min(1, vel * {'x': 1, 'X': 1.25, 'o': .65}[tk[0]])])
     return [tuple(n) for n in out]
 
 
-def arp(chords, order, lo, hi, step=0.5, vel=0.6, at=0, accents=None):
+def arp(chords, order, lo, hi, step=0.5, vel=0.6, at=0, accents=None, meter=4):
     """Broken chords: `order` picks chord tones (counted upwards from lo) for every step of a bar."""
     out = []
     lo, hi = midi(lo), midi(hi)
@@ -404,11 +404,11 @@ def arp(chords, order, lo, hi, step=0.5, vel=0.6, at=0, accents=None):
                 continue
             c = hs[min(len(hs) - 1, i * len(hs) // len(order))]
             pool = [m for m in range(lo, hi + 1) if m % 12 in chord(c)[0]]
-            out.append(((bar + at) * 4 + i * step, step, [pool[min(o, len(pool) - 1)]], vel * (accents[i % len(accents)] if accents else 1)))
+            out.append(((bar + at) * meter + i * step, step, [pool[min(o, len(pool) - 1)]], vel * (accents[i % len(accents)] if accents else 1)))
     return out
 
 
-def bassline(chords, pattern, lo='G1', step=0.5, vel=0.85, at=0):
+def bassline(chords, pattern, lo='G1', step=0.5, vel=0.85, at=0, meter=4):
     """pattern tokens: R root (the slash note), 5, 3, 8 (octave), 7, L (a semitone under the next root), - . as usual"""
     out = []
     names = [n.split(',') for n in chords.split()]
@@ -430,7 +430,7 @@ def bassline(chords, pattern, lo='G1', step=0.5, vel=0.85, at=0):
             r0 = PC[re.match(r'[A-G](#|b)?', c)[0]]
             up = lambda iv: midi(lo) + ((r0 + iv) % 12 - midi(lo) % 12) % 12  # noqa: E731
             m = {'R': root, '8': root + 12, '5': up(pcs_iv(c, 2)), '3': up(pcs_iv(c, 1)), '7': up(10), 'L': nxt - 1, 'U': nxt + 1}[tk]
-            out.append([(bar + at) * 4 + i * step, step, [m], min(1, vel * acc)])
+            out.append([(bar + at) * meter + i * step, step, [m], min(1, vel * acc)])
     return [tuple(n) for n in out]
 
 

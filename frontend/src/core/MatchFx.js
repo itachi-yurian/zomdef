@@ -12,7 +12,6 @@ const FIRE = ['#ffe27a', '#ffb02e', '#ff7a1a'];
 const RES_COLOR = { wood: '#e8b36a', stone: '#dfe6ee', iron: '#ffb067', gold: GOLD };
 const RES_CHIPS = { wood: 'wood', stone: 'stone', iron: 'metal', gold: 'stone' };
 const RES_SOUND = { wood: 'chop', stone: 'mine', iron: 'mine_metal', gold: 'mine_metal' };
-const LEAVES = { leafy: '#7cb83e', autumn: '#e8912e' };
 /**
  * What each gun does besides its flash. kick: jolt of the view (world units); shell: what flies out of it [sprite, size,
  * seconds later]; smoke: size of the wisp at the muzzle; zoom: how much the view leans in.
@@ -41,7 +40,9 @@ export class MatchFx {
     this.fx = game.effects;
     this.a = game.audio;
     this.r = game.renderer;
-    this.weather = new Weather();
+    this.style = this.r.style; // the look of this world
+    this.fx.soil = this.style.soil ?? 'dust';
+    this.weather = new Weather(this.style.weather);
     this.queue = []; // things that come a moment later: {t, fn}
     this.rocks = []; // boulders in the air: {x, y, t}
     this.nums = new Map(); // zombie id -> its latest damage number (hits landing together add up)
@@ -53,7 +54,7 @@ export class MatchFx {
     // how the view moves: shake 0..1, recoil, leaning in; and what lies over it: red edges, a flash, a coloured rim
     this.shake = 0; this.kx = 0; this.ky = 0; this.lean = 0;
     this.dx = 0; this.dy = 0; this.scale = 1;
-    this.look = { hurt: 0, hurtA: undefined, flash: 0, flashColor: '#ffffff', rim: 0, rimColor: RED, weather: this.weather };
+    this.look = { hurt: 0, hurtA: undefined, flash: 0, flashColor: '#ffffff', rim: 0, rimColor: RED, cold: 0, weather: this.weather };
     this.calm = !!game._calm; // the player prefers less motion
     this._seed = (game.init.seed ?? 0) % 7;
   }
@@ -382,7 +383,7 @@ export class MatchFx {
     if (o.kind === 'tree') {
       this.a.at('tree_fall', x, y);
       if (!near) return;
-      const p = this.r.propOf(o.id), by = this.playerAt(x, y, 120), away = by ? x - by.x : rnd(-1, 1), kind = p?.frame.includes('pine') ? '#4c8a3a' : p?.frame.includes('autumn') ? LEAVES.autumn : LEAVES.leafy;
+      const p = this.r.propOf(o.id), by = this.playerAt(x, y, 120), away = by ? x - by.x : rnd(-1, 1), kind = this.style.leaves[p?.tree] ?? [];
       if (p) fx.add('timber', x, y, 1.45, { sheet: p.sheet, frame: p.frame, trunk: p.trunk, side: away < 0 ? -1 : 1 });
       this.later(1.02, () => { // it hits the ground
         const tx = x + (away < 0 ? -46 : 46);
@@ -403,19 +404,26 @@ export class MatchFx {
     this.shakeAt(x, y, 0.16);
   }
 
-  _leaves(x, y, n, color, r) {
-    for (let i = this.fx._n(n); i > 0; i--) this.fx.parts.add('leaf', x + rnd(-r, r), y + rnd(-6, 8), { c: color, row: i & 1, z: rnd(24, 58), vx: rnd(-20, 26), vz: rnd(-6, 16), sway: rnd(14, 34), rot: rnd(0, 6), flip: (i & 2) > 0, s: rnd(0.8, 1.2), life: rnd(1.5, 2.6) });
+  _leaves(x, y, n, colors, r) {
+    if (!colors.length) return;
+    for (let i = this.fx._n(n); i > 0; i--) this.fx.parts.add('leaf', x + rnd(-r, r), y + rnd(-6, 8), { c: colors[(Math.random() * colors.length) | 0], row: i & 1, z: rnd(24, 58), vx: rnd(-20, 26), vz: rnd(-6, 16), sway: rnd(14, 34), rot: rnd(0, 6), flip: (i & 2) > 0, s: rnd(0.8, 1.2), life: rnd(1.5, 2.6) });
   }
 
   /** A foot is set down on `what` (see MatchAudio). */
   step(p, what) {
     const fx = this.fx;
     if (fx.low || !this.near(p.x, p.y, 620)) return;
-    if (what === 'bush') { for (let i = fx._n(3); i > 0; i--) fx.parts.add('leaf', p.x + rnd(-9, 9), p.y + rnd(-4, 6), { c: i & 1 ? '#6fb53a' : '#4f9a34', row: i & 1, z: rnd(6, 20), vx: rnd(-46, 46), vz: rnd(30, 80), g: 150, sway: 12, rot: rnd(0, 6), s: rnd(0.6, 0.9), life: rnd(0.6, 1) }); return; }
+    if (what === 'bush') { for (let i = fx._n(3); i > 0; i--) fx.parts.add('leaf', p.x + rnd(-9, 9), p.y + rnd(-4, 6), { c: this.style.bush[i & 1], row: i & 1, z: rnd(6, 20), vx: rnd(-46, 46), vz: rnd(30, 80), g: 150, sway: 12, rot: rnd(0, 6), s: rnd(0.6, 0.9), life: rnd(0.6, 1) }); return; }
     const wet = this.weather.rain > 0.3 && what !== 'step_wood';
+    if (what === 'step_water') { fx.drops(p.x, p.y + 2, 3, '#c8f5ee', { z: 0, v: 46, up: 96, s: 1.4 }); fx.add('ring', p.x, p.y + 3, 0.7, { color: '#d8fff6', r: 17, w: 2, flat: true }); return; }
     if (wet) fx.drops(p.x, p.y + 2, 2, '#a9d4ff', { z: 0, v: 40, up: 90, s: 1.3 });
+    else if (what === 'step_snow' || what === 'step_sand') { // it leaves a footprint
+      const a = p.legA, side = p._foot ? 3.6 : -3.6;
+      fx.add('print', p.x - Math.sin(a) * side, p.y + 3 + Math.cos(a) * side * SEEN_DEPTH, 6, { a, color: this.style.prints });
+      if (Math.random() < 0.5 * fx.q) fx.puff(p.x - Math.cos(a) * 5, p.y + 2, { s: 0.17, z: 1, vz: 5, life: 0.4, a: 0.6, low: true });
+    }
     else if (what === 'step_dirt') fx.puff(p.x - Math.cos(p.legA) * 5, p.y + 2, { s: 0.24, z: 1, vz: 5, life: 0.45, a: 0.55, low: true });
-    else if (what === 'step_grass' && Math.random() < 0.35 * fx.q) fx.parts.add('leaf', p.x, p.y, { c: '#86c24a', row: 1, z: 2, vx: rnd(-26, 26), vz: rnd(20, 44), g: 120, s: 0.5, life: 0.55 });
+    else if (what === 'step_grass' && Math.random() < 0.35 * fx.q) fx.parts.add('leaf', p.x, p.y, { c: this.style.leaves.leafy?.[1] ?? '#9aa05a', row: 1, z: 2, vx: rnd(-26, 26), vz: rnd(20, 44), g: 120, s: 0.5, life: 0.55 });
   }
 
   /** Your crystal is about to break. */
@@ -488,6 +496,8 @@ export class MatchFx {
     const w = g.wave, storm = w?.ph === 1 && !g.ended && !this.fx.low;
     this.weather.want = !storm ? 0 : w.boss ? (isBigBossWave(w.n) ? 1 : 0.7) : (w.n * 3 + this._seed) % 7 === 3 ? 0.5 : 0;
     this.weather.update(dt, !this.calm && g.settings.particles !== false, () => this.a.later(rnd(0.3, 1.4), 'thunder', { vol: rnd(0.5, 0.9), pan: rnd(-0.6, 0.6) }));
+    const cold = g.you?.cold && !g.ended ? 1 : 0;
+    this.look.cold += (cold - this.look.cold) * Math.min(1, dt * (cold ? 9 : 3));
     this._feel(dt, t);
   }
 
@@ -563,7 +573,9 @@ export class MatchFx {
     }
     if (n % 6 === 0 && Math.random() < fx.q) { // a leaf comes down somewhere
       const l = this.r.drawList, it = l[(Math.random() * l.length) | 0];
-      if (it?._k === 4 && !it.frame.includes('pine')) this._leaves(it.x, it.y - 20, 1.2, it.frame.includes('autumn') ? LEAVES.autumn : LEAVES.leafy, 26);
+      const falls = it?._k === 4 ? this.style.falls[it.tree] : null;
+      if (falls === 'snow') fx.puff(it.x + rnd(-20, 20), it.y + 4, { kind: 'snow', s: rnd(0.2, 0.34), z: rnd(30, 52), vz: -34, life: 0.9, a: 0.9 }); // a branch lets go of its snow
+      else if (falls) this._leaves(it.x, it.y - 20, 1.2, this.style.leaves[it.tree], 26);
     }
   }
 
@@ -809,17 +821,56 @@ const ON = {
       m.shakeAt(e.x, e.y, 0.12 + k * 0.05);
     });
   },
-  dig(m, e, near) {
-    m.a.at('dig', e.x, e.y);
+  /** A Frostbiter bursts: splinters of ice, and a ring of cold. */
+  frostburst(m, e, near) {
+    const { x, y, r } = e;
+    m.a.at('frostburst', x, y);
     if (!near) return;
+    m.fx.ice(x, y, r);
+    m.fx.add('wave', x, y, 0.4, { r: r * 1.1, color: '#dff4ff' });
+    m.fx.add('ring', x, y, 0.55, { color: ICE, r, w: 10 });
+    m.light(x, y, r * 1.8, ICE, 0.7);
+    m.shakeAt(x, y, 0.24);
+  },
+  /** Somebody's legs went cold. */
+  chilled(m, e, near) {
+    const mine = e.p === m.g.me, who = m.g.entities.get(e.p);
+    if (mine) m.a.play('chilled'); else m.a.at('chilled', e.x, e.y, 0.6);
+    if (!near) return;
+    m.fx.add('ring', e.x, e.y, 0.5, { color: ICE, r: 26, ent: who ?? null });
+    m.fx.stars(e.x, e.y, 5, '#dff7ff', { r: 14, up: 34, s: 6 });
+    if (mine) m.fx.add('num', e.x, e.y - 24, 1, { text: 'COLD!', color: ICE, under: '#2f6f9a', size: 16, pop: 0.4 });
+  },
+  /** A Hazmat's suit gives way: a cloud that stays (the server hurts whoever stands in it). */
+  gas(m, e, near) {
+    const { x, y, r } = e;
+    m.a.at('gas', x, y);
+    m.fx.add('gas', x, y, e.t, { r, color: '#b9e03a', keep: true });
+    if (!near) return;
+    m.fx.gore(x, y, '#b9e03a', { size: 1, power: 0.7 });
+    m.light(x, y, r * 1.6, '#b9e03a', 0.8);
+  },
+  dig(m, e, near) {
+    const small = m.g.zombies.get(e.z), light = small && ZOMBIE_BY_ID[small.row[1]] !== 'boss'; // a Burrower makes less fuss than the Gravedigger
+    m.a.at('dig', e.x, e.y, light ? 0.55 : 1, light ? { rate: 1.35 } : null);
+    if (!near) return;
+    if (light) { m.fx.dust(e.x, e.y, 30, { ttl: 0.7 }); m.fx.chips(e.x, e.y, 'dirt', 8, { v: 80, up: 190 }); return; }
     m.fx.dust(e.x, e.y, 62, { ttl: 0.9 });
     m.fx.chips(e.x, e.y, 'dirt', 14, { v: 120, up: 270, s: 1.4 });
     m.shakeAt(e.x, e.y, 0.35);
   },
   erupt(m, e, near) {
-    const { x, y, r } = e, fx = m.fx;
-    m.a.at('erupt', x, y);
+    const { x, y, r } = e, fx = m.fx, small = r < 70;
+    m.a.at('erupt', x, y, small ? 0.6 : 1, small ? { rate: 1.3 } : null);
     if (!near) return;
+    if (small) {
+      fx.add('wave', x, y, 0.35, { r: r * 1.2, color: '#ffe0b0' });
+      fx.dust(x, y, r, { ttl: 0.8 });
+      fx.chips(x, y, 'dirt', 13, { v: 110, up: 300, s: 1.2 });
+      m.r.addScorch(x, y, r * 0.7, true);
+      m.shakeAt(x, y, 0.35);
+      return;
+    }
     fx.add('wave', x, y, 0.5, { r: r * 1.35, color: '#ffe0b0' });
     fx.dust(x, y, r * 1.1, { ttl: 1.1, from: 0.35 });
     fx.dust(x, y, r * 0.6, { ttl: 0.8, from: 0.1, lift: 18, down: false });

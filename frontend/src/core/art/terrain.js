@@ -1,4 +1,5 @@
 import { TILE_SIZE, MAP_TILES, WORLD_SIZE, TERRAIN } from '@zd/shared';
+import { worldOf } from './worlds.js';
 
 /**
  * THE GROUND
@@ -11,6 +12,9 @@ import { TILE_SIZE, MAP_TILES, WORLD_SIZE, TERRAIN } from '@zd/shared';
  *          natural edges; grass hangs over them and throws a little shadow
  *  plaza   rings of old paving stones around the core
  *  details tufts along every edge, flowers, clover, stones, litter under trees, rot around zombie nests
+ *
+ * The other worlds (worlds.js) swap the textures, colours and details. Snow and desert have ponds: ice, or water with
+ * a wet shore. The city has straight asphalt streets with kerbs and worn road markings, and paved ground along them.
  */
 
 const T = TILE_SIZE;
@@ -52,20 +56,46 @@ function noise() {
 
 const make = (w, h, opts) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d', opts)]; };
 
-// big soft patches that keep the grass from looking like a repeated texture
-const TINTS = [['214,226,92', 0.2], ['24,104,70', 0.2], ['240,214,104', 0.14], ['16,92,54', 0.17], ['150,222,96', 0.2], ['60,140,120', 0.13]];
+/** How far (x, y) is from the middle of a pond, as a share of the way to its shore there (below 1: in the pond). */
+export function pondDepth(p, x, y) {
+  const dx = x - p.x, dy = (y - p.y) * 1.3;
+  return Math.hypot(dx, dy) / shoreAt(p, Math.atan2(dy, dx));
+}
+const shoreAt = (p, t) => {
+  const a = hash2(p.x, p.y, 70) * TAU, b = hash2(p.x, p.y, 71) * TAU;
+  return p.r * (1 + 0.09 * Math.sin(2 * t + a) + 0.06 * Math.sin(3 * t + b) + 0.035 * Math.sin(5 * t + a * 2));
+};
+/** The outline of a pond, `grow` times its size. */
+function shorePath(g, p, grow = 1) {
+  const n = 40, at = (i) => { const t = (i / n) * TAU, r = shoreAt(p, t) * grow; return [p.x + Math.cos(t) * r, p.y + (Math.sin(t) * r) / 1.3]; };
+  let [x, y] = at(0);
+  g.beginPath();
+  for (let i = 1; i <= n + 1; i++) {
+    const [nx, ny] = at(i % n), mx = (x + nx) / 2, my = (y + ny) / 2;
+    if (i === 1) g.moveTo(mx, my); else g.quadraticCurveTo(x, y, mx, my);
+    x = nx; y = ny;
+  }
+  g.closePath();
+}
+
+const STREET_R = 48; // half the width of a city street
+const PAVED = 46; // so far from the kerb the ground is paved
 
 export class Ground {
   constructor(map, art) {
     this.map = map;
     this.art = art;
+    this.world = worldOf(map.theme);
+    this.plazaSheet = `w_plaza${this.world.suffix}`;
+    this.decalSheet = `w_decal${this.world.suffix}`;
+    this.sheets = [this.world.ground.tex, this.world.road.tex, this.world.pave?.tex, this.world.pond === 'ice' ? 't_ice' : null, this.decalSheet].filter(Boolean);
     this.chunks = new Map(); // key -> {c, ready, ss, used, job}
     this.frame = 0;
     this.detail = true;
     this.ss = 2;
     this._near = new Map(); // chunk key -> map objects that leave a mark on it
     for (const o of map.objects) {
-      if (o.kind === 'hwall' || o.kind === 'crate' || o.kind === 'fence') continue;
+      if (o.kind === 'hwall' || o.kind === 'crate' || o.kind === 'fence' || o.kind === 'lamp') continue;
       const r = (o.w ? Math.max(o.w, o.h) / 2 : o.r) + (o.kind === 'nest' ? 120 : 40);
       for (let cy = Math.floor((o.y - r) / CW); cy <= Math.floor((o.y + r) / CW); cy++)
         for (let cx = Math.floor((o.x - r) / CW); cx <= Math.floor((o.x + r) / CW); cx++) {
@@ -81,8 +111,7 @@ export class Ground {
 
   /** Are the textures there? (Until then the ground is a plain green.) */
   get textures() {
-    const s = (n) => this.art.sheet(n);
-    return s('t_grass').ready && s('t_dirt').ready && s('w_decal').ready && (!this.plaza || s('w_plaza').ready);
+    return this.sheets.every((n) => this.art.sheet(n).ready) && (!this.plaza || this.art.sheet(this.plazaSheet).ready);
   }
 
   /** Is everything the camera sees painted? */
@@ -116,8 +145,8 @@ export class Ground {
         if (c) c.used = this.frame;
         if (c?.ready) ctx.drawImage(c.c, cx * CW, cy * CW, CW + 0.5, CW + 0.5); // +0.5 hides hairline seams
         else {
-          if (tex) this._quarter(ctx, 't_grass', cx, cy, cx * CW, cy * CW, CW + 0.5);
-          else { ctx.fillStyle = '#66a83c'; ctx.fillRect(cx * CW, cy * CW, CW + 0.5, CW + 0.5); }
+          if (tex) this._quarter(ctx, this.world.ground.tex, cx, cy, cx * CW, cy * CW, CW + 0.5);
+          else { ctx.fillStyle = this.world.ground.base; ctx.fillRect(cx * CW, cy * CW, CW + 0.5, CW + 0.5); }
           todo ??= [cx, cy];
         }
       }
@@ -176,12 +205,14 @@ export class Ground {
 
   /** Paint one chunk; yields now and then so the frame rate never notices. */
   * _paint(g, cx, cy) {
-    const ss = this.ss, ox = cx * CW, oy = cy * CW, near = this._near.get(cy * 64 + cx) ?? [];
+    const ss = this.ss, ox = cx * CW, oy = cy * CW, near = this._near.get(cy * 64 + cx) ?? [], L = this.world;
     const world = () => g.setTransform(ss, 0, 0, ss, -ox * ss, -oy * ss);
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.globalAlpha = 1;
-    this._quarter(g, 't_grass', cx, cy, 0, 0, CW * ss);
+    this._quarter(g, L.ground.tex, cx, cy, 0, 0, CW * ss);
+    if (L.ground.wash) { g.fillStyle = L.ground.wash; g.fillRect(0, 0, CW * ss, CW * ss); }
     world();
+    const TINTS = L.ground.tints; // big soft patches that keep the ground from looking like a repeated texture
     const CELL = 170, PR = 190;
     for (let j = Math.floor((oy - PR) / CELL); j <= Math.floor((oy + CW + PR) / CELL); j++)
       for (let i = Math.floor((ox - PR) / CELL); i <= Math.floor((ox + CW + PR) / CELL); i++) {
@@ -195,19 +226,24 @@ export class Ground {
 
     // what stands here leaves a mark: litter and shade under trees, bare soil around rocks, rot around nests
     for (const o of near) {
-      if (o.kind === 'tree') this._stain(g, o.x + 2, o.y + 3, 38, 27, '58,64,22', 0.34);
-      else if (o.kind === 'rock' || o.kind === 'iron' || o.kind === 'gold') this._stain(g, o.x + 1, o.y + 4, 31, 22, '92,72,40', 0.4);
-      else if (o.kind === 'wreck' || o.kind === 'ruin') this._stain(g, o.x + 2, o.y + 4, o.w / 2 + 22, o.h / 2 + 20, '74,58,36', 0.42);
-      else if (o.kind === 'house') this._stain(g, o.x, o.y + 6, o.w / 2 + 46, o.h / 2 + 46, '104,82,44', 0.36);
+      if (o.kind === 'tree') this._stain(g, o.x + 2, o.y + 3, 38, 27, ...L.stains.tree);
+      else if (o.kind === 'rock' || o.kind === 'iron' || o.kind === 'gold') this._stain(g, o.x + 1, o.y + 4, 31, 22, ...L.stains.rock);
+      else if (o.kind === 'wreck' || o.kind === 'ruin') this._stain(g, o.x + 2, o.y + 4, o.w / 2 + 22, o.h / 2 + 20, ...L.stains.wreck);
+      else if (o.kind === 'house') this._stain(g, o.x, o.y + 6, o.w / 2 + 46, o.h / 2 + 46, ...L.stains.house);
     }
+    for (const p of this.map.ponds ?? []) if (this._sees(p, p.r * 1.5, ox, oy)) { this._pond(g, p, cx, cy); world(); yield; }
 
-    const field = yield* this._field(cx, cy, near), pl = this.plaza;
-    if (field) yield* this._soil(g, cx, cy, field);
-    if (pl && pl.x + 130 > ox && pl.x - 130 < ox + CW && pl.y + 130 > oy && pl.y - 130 < oy + CW) this._put(g, this.art.sheet('w_plaza'), 'plaza', pl.x - ox, pl.y - oy, false, 1);
+    const city = this.map.streets, pl = this.plaza;
+    const paved = L.pave ? yield* this._paved(cx, cy, near) : null;
+    if (paved) { yield* this._soil(g, cx, cy, paved, L.pave); world(); }
+    const field = yield* city ? this._street(cx, cy) : this._field(cx, cy, near);
+    if (field) yield* this._soil(g, cx, cy, field, L.road);
+    if (city) { world(); this._markings(g, ox, oy); yield; }
+    if (pl && this._sees(pl, 130, ox, oy)) this._put(g, this.art.sheet(this.plazaSheet), 'plaza', pl.x - ox, pl.y - oy, false, 1);
     world();
     for (const o of near) if (o.kind === 'nest') this._rot(g, o);
     yield;
-    yield* this._details(g, cx, cy, field);
+    yield* this._details(g, cx, cy, field, paved);
     g.setTransform(1, 0, 0, 1, 0, 0);
   }
 
@@ -217,6 +253,145 @@ export class Ground {
     g.save(); g.translate(x, y); g.scale(rx, ry);
     g.fillStyle = gr; g.fillRect(-1, -1, 2, 2);
     g.restore();
+  }
+
+  /** Is something at o.x, o.y with this reach on the chunk at ox, oy? */
+  _sees(o, r, ox, oy) { return o.x + r > ox && o.x - r < ox + CW && o.y + r > oy && o.y - r < oy + CW; }
+
+  /** A frozen pond (snow), or water with a wet shore (desert). */
+  _pond(g, p, cx, cy) {
+    const ice = this.world.pond === 'ice', ss = this.ss, ox = cx * CW, oy = cy * CW;
+    if (ice) { // snow banked up around it, and its shade on the ice
+      for (const [k, col] of [[1.13, 'rgba(255,255,255,0.35)'], [1.07, 'rgba(255,255,255,0.55)'], [1.025, 'rgba(116,146,196,0.55)']]) { shorePath(g, p, k); g.fillStyle = col; g.fill(); }
+    } else for (const [k, col] of [[1.34, 'rgba(150,96,44,0.16)'], [1.22, 'rgba(136,84,38,0.24)'], [1.11, 'rgba(112,66,30,0.4)'], [1.035, 'rgba(70,52,34,0.55)']]) { shorePath(g, p, k); g.fillStyle = col; g.fill(); }
+    g.save();
+    shorePath(g, p, 1);
+    g.clip();
+    if (ice) {
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      this._quarter(g, 't_ice', cx, cy, 0, 0, CW * ss);
+      g.setTransform(ss, 0, 0, ss, -ox * ss, -oy * ss);
+      for (let i = 0; i < 7; i++) { // snow blown over the ice
+        const a = hash2(p.x, i, 72) * TAU, d = p.r * (0.35 + hash2(p.y, i, 73) * 0.6), r = p.r * (0.2 + hash2(i, p.x, 74) * 0.26);
+        this._stain(g, p.x + Math.cos(a) * d, p.y + (Math.sin(a) * d) / 1.3, r, r * 0.5, '244,249,255', 0.75);
+      }
+    } else {
+      const w = g.createRadialGradient(p.x, p.y, p.r * 0.1, p.x, p.y, p.r * 1.08);
+      w.addColorStop(0, '#16707f'); w.addColorStop(0.5, '#1f8f98'); w.addColorStop(0.82, '#43b7ae'); w.addColorStop(1, '#8fdcc2');
+      g.fillStyle = w; g.fillRect(p.x - p.r * 1.3, p.y - p.r * 1.3, p.r * 2.6, p.r * 2.6);
+      g.lineCap = 'round';
+      for (let i = 0; i < 16; i++) { // ripples
+        const a = hash2(p.x, i, 75) * TAU, d = Math.sqrt(hash2(p.y, i, 76)) * p.r * 0.85, len = 8 + hash2(i, p.y, 77) * 20, x = p.x + Math.cos(a) * d, y = p.y + (Math.sin(a) * d) / 1.3;
+        g.strokeStyle = i % 3 ? 'rgba(200,250,240,0.34)' : 'rgba(10,70,86,0.3)'; g.lineWidth = i % 3 ? 1.6 : 2.2;
+        g.beginPath(); g.moveTo(x - len, y); g.quadraticCurveTo(x, y + (i % 2 ? 3 : -3), x + len, y); g.stroke();
+      }
+    }
+    // the far bank throws a shade on it, the near edge catches light
+    g.lineWidth = 11; g.strokeStyle = ice ? 'rgba(86,120,180,0.5)' : 'rgba(8,60,72,0.42)';
+    g.translate(0, 4); shorePath(g, p, 1.02); g.stroke();
+    g.translate(0, -7); g.lineWidth = 3.4; g.strokeStyle = ice ? 'rgba(255,255,255,0.75)' : 'rgba(224,255,240,0.6)';
+    shorePath(g, p, 1); g.stroke();
+    g.restore();
+  }
+
+  /** The city: is it street or pavement here? */
+  paved(x, y) {
+    const S = this.map.streets, R = STREET_R + PAVED - 8;
+    if (!S) return this.isDirt(Math.floor(x / T), Math.floor(y / T));
+    for (const s of S) if (Math.abs((s.down ? x : y) - s.mid) < R && (s.down ? y : x) > s.from * T && (s.down ? y : x) < s.to * T) return true;
+    return this.map.blocks.some((b) => b.lot && x > b.x0 * T && x < b.x1 * T && y > b.y0 * T && y < b.y1 * T);
+  }
+
+  /** The pond at a point, or null. */
+  pondAt(x, y) {
+    for (const p of this.map.ponds ?? []) if (Math.abs(x - p.x) < p.r * 1.2 && Math.abs(y - p.y) < p.r && pondDepth(p, x, y) < 1) return p;
+    return null;
+  }
+
+  /** What `draw` paints on this chunk (in world units, plus a margin) as a field of M×M, 0..1, blurred `passes` times. */
+  * _mask(cx, cy, draw, blur, passes) {
+    if (!this._maskC) [this._maskC, this._mg] = make(M, M, { willReadFrequently: true });
+    const g = this._mg;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, M, M);
+    g.translate(PAD - cx * CW, PAD - cy * CW);
+    g.strokeStyle = g.fillStyle = '#fff';
+    draw(g);
+    const d = g.getImageData(0, 0, M, M).data;
+    const f = new Float32Array(M * M), tmp = new Float32Array(M * M);
+    for (let i = 0; i < f.length; i++) f[i] = d[i * 4 + 3] / 255;
+    yield;
+    for (let k = 0; k < passes; k++) { blurRows(f, tmp, M, blur); blurRows(tmp, f, M, blur); yield; } // each pass also transposes
+    return f;
+  }
+
+  /** The pieces of city street on this chunk: [x, y, w, h], each `grow` units bigger all around; and its car parks. */
+  _pieces(cx, cy, grow, lots) {
+    const x0 = cx * CW - PAD - grow, y0 = cy * CW - PAD - grow, x1 = x0 + M + grow * 2, y1 = y0 + M + grow * 2, out = [];
+    const add = (x, y, w, h) => { if (x < x1 && x + w > x0 && y < y1 && y + h > y0) out.push([x - grow, y - grow, w + grow * 2, h + grow * 2]); };
+    for (const s of this.map.streets) { const a = s.from * T, l = (s.to - s.from) * T; if (s.down) add(s.mid - STREET_R, a, STREET_R * 2, l); else add(a, s.mid - STREET_R, l, STREET_R * 2); }
+    if (lots) for (const b of this.map.blocks) if (b.lot) add(b.x0 * T + 34, b.y0 * T + 34, (b.x1 - b.x0) * T - 68, (b.y1 - b.y0) * T - 68);
+    return out;
+  }
+
+  /** City streets: straight, with a sharp edge. */
+  * _street(cx, cy) {
+    const l = this._pieces(cx, cy, 0, true);
+    return l.length ? yield* this._mask(cx, cy, (g) => { for (const r of l) g.fillRect(...r); }, 1, 1) : null;
+  }
+
+  /** Paved ground along the streets and around houses; grass creeps over its edge. */
+  * _paved(cx, cy, near) {
+    const l = this.map.streets ? this._pieces(cx, cy, PAVED, true) : [];
+    for (const o of near) if (o.kind === 'house') l.push([o.x - o.w / 2 - 28, o.y - o.h / 2 - 24, o.w + 56, o.h + 62]);
+    return l.length ? yield* this._mask(cx, cy, (g) => { for (const r of l) g.fillRect(...r); }, 5, 2) : null;
+  }
+
+  /** Kerbs, worn lines down the middle, zebra crossings and parking bays. */
+  _markings(g, ox, oy) {
+    const S = this.map.streets, x1 = ox + CW, y1 = oy + CW, R = STREET_R;
+    const rect = (down, along, across, len, wide) => { // along the street, across it
+      const [x, y, w, h] = down ? [across, along, wide, len] : [along, across, len, wide];
+      if (x < x1 && x + w > ox && y < y1 && y + h > oy) g.fillRect(x, y, w, h);
+    };
+    S.forEach((s, n) => {
+      if (s.mid + R + 8 < (s.down ? ox : oy) || s.mid - R - 8 > (s.down ? x1 : y1)) return;
+      const cross = S.filter((o) => o.down !== s.down && s.mid > o.from * T - R && s.mid < o.to * T + R).map((o) => o.mid);
+      const a = s.from * T, b = s.to * T, lo = Math.max(a, (s.down ? oy : ox) - 40), hi = Math.min(b, (s.down ? y1 : x1) + 40);
+      const away = (q) => Math.min(1e9, ...cross.map((c) => Math.abs(c - q)));
+      for (let k = Math.floor(lo / 32); k * 32 < hi; k++) { // kerb stones: here and there one is broken or gone
+        const q = k * 32;
+        if (q < a || away(q + 16) < R + 10) continue;
+        for (const side of [-1, 1]) {
+          const r = hash2(k, n * 2 + side, 80), edge = s.mid + side * (R + 2.6);
+          if (r < 0.09) continue;
+          g.fillStyle = 'rgba(22,20,24,0.5)'; rect(s.down, q, edge - 3.4 + 1.6, 32, 7);
+          g.fillStyle = r < 0.5 ? '#a9a79c' : '#b8b5a8'; rect(s.down, q + 0.7, edge - 3, r < 0.17 ? 17 : 30.6, 5.6);
+          g.fillStyle = 'rgba(255,252,236,0.5)'; rect(s.down, q + 0.7, edge - 3, r < 0.17 ? 17 : 30.6, 1.5);
+        }
+      }
+      for (let k = Math.floor(lo / 62); k * 62 < hi; k++) { // the broken line
+        const q = k * 62;
+        if (q < a + 20 || q > b - 50 || away(q + 15) < R + 58) continue;
+        g.fillStyle = `rgba(238,226,176,${0.18 + hash2(k, n, 81) * 0.5})`;
+        rect(s.down, q, s.mid - 2, 30, 4);
+      }
+      for (const c of cross) for (const side of [-1, 1]) { // zebra crossings
+        const q = c + side * (R + 26);
+        if (q < a + 10 || q > b - 10 || hash2(c, s.mid, 82 + side) < 0.3) continue;
+        for (let i = 0; i < 7; i++) { g.fillStyle = `rgba(232,230,222,${0.16 + hash2(i, c + side, 83) * 0.5})`; rect(s.down, q - 11, s.mid - R + 6 + i * 12.6, 22, 7); }
+        g.fillStyle = `rgba(232,230,222,${0.25 + hash2(c, n, 84) * 0.3})`; rect(s.down, q + side * 21 - 2, side > 0 ? s.mid - R + 5 : s.mid + 2, 4, R - 7);
+      }
+    });
+    for (const b of this.map.blocks) { // parking bays
+      if (!b.lot) continue;
+      const cx = ((b.x0 + b.x1) / 2) * T, cy = ((b.y0 + b.y1) / 2) * T;
+      for (let r = 0; r < 3; r++) for (let i = 0; i < 7; i++) {
+        g.fillStyle = `rgba(232,230,222,${0.2 + hash2(i, r + b.x0, 85) * 0.42})`;
+        const x = cx - 264 + i * 88, y = cy - 170 + r * 170;
+        if (x > ox - 8 && x < x1 + 8 && y > oy - 60 && y < y1 + 60) g.fillRect(x - 1.8, y - 50, 3.6, 100);
+      }
+    }
   }
 
   /** How much of a road each unit of the chunk (plus a margin) is, 0..1 in a field of M×M; null when there is none here. */
@@ -242,29 +417,20 @@ export class Ground {
       if (o.doors?.includes('e')) dots.push((o.tx + o.tw) * T + 8, o.y + 2, 23);
     }
     if (!dots.length) return null;
-    if (!this._mask) [this._mask, this._mg] = make(M, M, { willReadFrequently: true });
-    const g = this._mg;
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.clearRect(0, 0, M, M);
-    g.translate(-ox, -oy);
-    g.strokeStyle = g.fillStyle = '#fff'; g.lineCap = 'round'; g.lineWidth = ROAD_R * 2;
-    g.beginPath();
-    for (let i = 0; i < segs.length; i += 4) { g.moveTo(segs[i], segs[i + 1]); g.lineTo(segs[i + 2], segs[i + 3]); }
-    g.stroke();
-    g.beginPath();
-    for (let i = 0; i < dots.length; i += 3) { g.moveTo(dots[i] + dots[i + 2], dots[i + 1]); g.arc(dots[i], dots[i + 1], dots[i + 2], 0, TAU); }
-    g.fill();
-    const d = g.getImageData(0, 0, M, M).data;
-    const f = new Float32Array(M * M), tmp = new Float32Array(M * M);
-    for (let i = 0; i < f.length; i++) f[i] = d[i * 4 + 3] / 255;
-    yield;
-    for (let k = 0; k < 2; k++) { blurRows(f, tmp, M, 5); blurRows(tmp, f, M, 5); yield; } // each pass also transposes
-    return f;
+    return yield* this._mask(cx, cy, (g) => {
+      g.lineCap = 'round'; g.lineWidth = ROAD_R * 2;
+      g.beginPath();
+      for (let i = 0; i < segs.length; i += 4) { g.moveTo(segs[i], segs[i + 1]); g.lineTo(segs[i + 2], segs[i + 3]); }
+      g.stroke();
+      g.beginPath();
+      for (let i = 0; i < dots.length; i += 3) { g.moveTo(dots[i] + dots[i + 2], dots[i + 1]); g.arc(dots[i], dots[i + 1], dots[i + 2], 0, TAU); }
+      g.fill();
+    }, 5, 2);
   }
 
-  /** Cut the dirt out along the ragged edge of the field and shade that edge. */
-  * _soil(g, cx, cy, dirt) {
-    const ss = this.ss, P = Math.round(CW * ss), nz = noise();
+  /** Cut the dirt (or asphalt, or paving: `L`, see worlds.js) out along the ragged edge of the field and shade that edge. */
+  * _soil(g, cx, cy, dirt, L) {
+    const ss = this.ss, P = Math.round(CW * ss), nz = noise(), rag = L.rag, [dr, dg, db] = L.dark, [lr, lg, lb] = L.light, [hr, hg, hb] = L.hug;
     if (this._sm?.width !== P) { [this._sm, this._smg] = make(P, P); [this._la, this._lag] = make(P, P); }
     const cut = this._smg.createImageData(P, P), shade = this._lag.createImageData(P, P), C = cut.data, S = shade.data;
     const step = 1 / ss, at = (f, x, y, k) => f[y * M + x] + nz[((y - PAD) & 255) * NOISE + ((x - PAD) & 255)] * k;
@@ -275,17 +441,17 @@ export class Ground {
         const r = y0 * M + x0, raw = dirt[r];
         const q = (y * P + x) * 4;
         if (raw > 0.02) {
-          const a = at(dirt, x0, y0, 0.24), b = at(dirt, x0 + 1, y0, 0.24), c = at(dirt, x0, y0 + 1, 0.24), e = at(dirt, x0 + 1, y0 + 1, 0.24);
+          const a = at(dirt, x0, y0, rag), b = at(dirt, x0 + 1, y0, rag), c = at(dirt, x0, y0 + 1, rag), e = at(dirt, x0 + 1, y0 + 1, rag);
           const v = a + (b - a) * fx + (c - a + (a - b - c + e) * fx) * fy;
           const k = v < 0.46 ? 0 : v > 0.54 ? 1 : (v - 0.46) / 0.08;
           if (k > 0) {
             C[q + 3] = k * 255;
             // the grass above and to the left stands over the path and shades it; the far edge catches light
-            const up = at(dirt, x0 - 2, y0 - 4, 0.24), dn = at(dirt, x0 + 1, y0 + 4, 0.24);
+            const up = at(dirt, x0 - 2, y0 - 4, rag), dn = at(dirt, x0 + 1, y0 + 4, rag);
             let dark = v < 0.72 ? (0.72 - v) * 0.7 : 0;
             if (up < 0.52) dark += Math.min(0.42, (0.52 - up) * 1.5);
-            if (dark > 0.01) { S[q] = 74; S[q + 1] = 44; S[q + 2] = 22; S[q + 3] = Math.min(0.62, dark) * k * 255; } else if (dn < 0.56 && v < 0.95) { S[q] = 255; S[q + 1] = 236; S[q + 2] = 190; S[q + 3] = Math.min(0.2, (0.56 - dn) * 0.8) * 255; }
-          } else if (v > 0.26) { S[q] = 26; S[q + 1] = 62; S[q + 2] = 22; S[q + 3] = ((v - 0.26) / 0.2) * 0.42 * 255; } // darker grass hugging the path
+            if (dark > 0.01) { S[q] = dr; S[q + 1] = dg; S[q + 2] = db; S[q + 3] = Math.min(0.62, dark) * k * 255; } else if (dn < 0.56 && v < 0.95) { S[q] = lr; S[q + 1] = lg; S[q + 2] = lb; S[q + 3] = Math.min(0.2, (0.56 - dn) * 0.8) * 255; }
+          } else if (v > 0.26) { S[q] = hr; S[q + 1] = hg; S[q + 2] = hb; S[q + 3] = ((v - 0.26) / 0.2) * 0.42 * 255; } // darker grass hugging the path
         }
       }
       if ((y & 63) === 63) yield;
@@ -294,7 +460,8 @@ export class Ground {
     m.globalCompositeOperation = 'source-over';
     m.putImageData(cut, 0, 0);
     m.globalCompositeOperation = 'source-in';
-    this._quarter(m, 't_dirt', cx, cy, 0, 0, P);
+    this._quarter(m, L.tex, cx, cy, 0, 0, P);
+    if (L.wash) { m.globalCompositeOperation = 'source-atop'; m.fillStyle = L.wash; m.fillRect(0, 0, P, P); }
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.drawImage(this._sm, 0, 0);
     this._lag.putImageData(shade, 0, 0);
@@ -336,8 +503,9 @@ export class Ground {
   }
 
   /** Grass tufts, flowers, stones: one candidate per 8×8 units, thick along the edge of a path. */
-  * _details(g, cx, cy, field) {
-    const sh = this.art.sheet('w_decal'), pl = this.plaza;
+  * _details(g, cx, cy, field, paved) {
+    const sh = this.art.sheet(this.decalSheet), pl = this.plaza, D = this.world.decals, rag = this.world.road.rag;
+    const ponds = (this.map.ponds ?? []).filter((p) => this._sees(p, p.r * 1.5, cx * CW, cy * CW));
     const put = (name, x, y, flip, sc) => this._put(g, sh, name, x - cx * CW, y - cy * CW, flip, sc);
     const C = 8, R = 2, n = CW / C, nz = noise();
     for (let j = -R; j < n + R + 1; j++) {
@@ -347,31 +515,32 @@ export class Ground {
         if (x < 0 || y < 0 || x > WORLD_SIZE || y > WORLD_SIZE) continue;
         const lx = Math.round(x - cx * CW) + PAD, ly = Math.round(y - cy * CW) + PAD;
         let v = 0;
-        if (field && lx >= 0 && ly >= 0 && lx < M && ly < M) v = field[ly * M + lx] + nz[((ly - PAD) & 255) * NOISE + ((lx - PAD) & 255)] * 0.24;
+        if (field && lx >= 0 && ly >= 0 && lx < M && ly < M) v = field[ly * M + lx] + nz[((ly - PAD) & 255) * NOISE + ((lx - PAD) & 255)] * rag;
         const h = hash2(X, Y, 42), h2 = hash2(X, Y, 43), flip = h2 > 0.5, sc = 0.85 + hash2(X, Y, 44) * 0.4;
         if (pl) { // grass grows where the paving breaks up
           const d = Math.hypot(x - pl.x, y - pl.y);
-          if (d < pl.r + 12) { if (d > 84 && h < (d > 98 ? 0.26 : 0.05)) put(`tuft${(h2 * 4) | 0}`, x, y, flip, sc * 0.85); continue; }
+          if (d < pl.r + 12) { if (d > 84 && h < (d > 98 ? 0.26 : 0.05)) put(D.plaza(h, h2), x, y, flip, sc * 0.85); continue; }
         }
-        if (v > 0.55) { // on the path: a few stones, bones and sticks
-          if (!this.detail || v < 0.8) continue;
-          if (h < 0.02) put(`pebble${(h2 * 2) | 0}`, x, y, flip, sc);
-          else if (h < 0.028) put(`stone${(h2 * 3) | 0}`, x, y, flip, sc * 0.8);
-          else if (h < 0.031) put(h2 < 0.4 ? 'bone0' : 'stick0', x, y, flip, sc);
-          continue;
+        if (ponds.length) {
+          let q = 9;
+          for (const p of ponds) q = Math.min(q, pondDepth(p, x, y));
+          if (q < 1.28) { const name = q > 1.03 && D.shore ? D.shore(h, h2) : null; if (name) put(name, x, y, flip, sc); continue; }
         }
-        if (v > 0.24) { if (h < 0.62) put(`tuft${(h2 * 4) | 0}`, x, y + 1, flip, sc); continue; } // the fringe
-        if (!this.detail) continue;
-        // tall grass and flowers grow in patches, with open lawn between them
-        const tall = Math.min(1, Math.max(0, (nz[((y * 0.2) & 255) * NOISE + ((x * 0.2) & 255)] - 0.12) * 2.6));
-        const bloom = Math.max(0, nz[((x * 0.16 + 90) & 255) * NOISE + ((y * 0.16) & 255)] - 0.2);
-        if (h < 0.009 + tall * 0.13) put(`tuft${(h2 * 4) | 0}`, x, y, flip, sc * (0.9 + tall * 0.18));
-        else if (h > 0.9975 - bloom * 0.075) put(`flower${(hash2(X >> 4, Y >> 4, 46) * 4) | 0}`, x, y, flip, sc);
-        else if (h > 0.972 && h < 0.9745) put(`stone${(h2 * 3) | 0}`, x, y, flip, sc);
-        else if (h > 0.968 && h < 0.971) put('clover0', x, y, flip, sc);
-        else if (h > 0.9655 && h < 0.967) put(h2 < 0.5 ? 'leaf0' : 'leaf1', x, y, flip, sc);
-        else if (h > 0.9648 && h < 0.9655) put(`mush${(h2 * 2) | 0}`, x, y, flip, sc);
-        else if (h > 0.9641 && h < 0.9648) put('stick0', x, y, flip, sc);
+        let name = null;
+        if (v > 0.55) { if (this.detail && v >= 0.8) name = D.road(h, h2); } // on the road: a few stones, bones and sticks
+        else if (v > 0.24) name = paved ? null : D.edge(h, h2); // its fringe
+        else if (this.detail || paved) {
+          const u = paved && lx >= 0 && ly >= 0 && lx < M && ly < M ? paved[ly * M + lx] : 0;
+          if (u > 0.62) name = D.pave(h, h2);
+          else if (u > 0.3) name = D.edge(h, h2);
+          else if (this.detail) {
+            const tall = Math.min(1, Math.max(0, (nz[((y * 0.2) & 255) * NOISE + ((x * 0.2) & 255)] - 0.12) * 2.6));
+            const bloom = Math.max(0, nz[((x * 0.16 + 90) & 255) * NOISE + ((y * 0.16) & 255)] - 0.2);
+            name = D.open(h, h2, tall, bloom, hash2(X >> 4, Y >> 4, 46));
+            if (name?.startsWith('tuft')) { put(name, x, y, flip, sc * (0.9 + tall * 0.18)); continue; }
+          }
+        }
+        if (name) put(name, x, y, flip, name.startsWith('stone') && v > 0.55 ? sc * 0.8 : sc);
       }
       if ((j & 7) === 7) yield;
     }

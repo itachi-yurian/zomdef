@@ -23,7 +23,16 @@ export const ZOMBIES = {
   leaper:   { id: 10, name: 'Leaper',  hp: 70,  speed: 96,  radius: 11, kbRes: 1, reach: 15, dmg: 14, bDmg: 6,   interval: 0.8, aggro: 440, gold: 0.12, xp: 8,  cost: 2.2, color: '#c9773a', leap: { min: 90, max: 240, cooldown: 4, duration: 0.35, speedMult: 4.5, dmg: 18 } },
   // Not a zombie: a hostile armed human from a raiding party. Shoots players, survivors and buildings.
   raider:   { id: 11, name: 'Raider',  hp: 170, speed: 82,  radius: 12, kbRes: 0.7, reach: 16, dmg: 10, bDmg: 20,  interval: 0.9, aggro: 520, gold: 1,    xp: 20, cost: 5,   color: '#c0392b', human: true, ranged: { range: 420, keep: 220, interval: 0.85, speed: 720, dmg: 9, bDmg: 14, kind: 'bullet', spread: 0.08, burst: 3 } },
+  // --- one special zombie per world (themes.js): they only come where they live ---
+  // Frostbiter: its hits chill you, and it bursts into an icy ring when it dies (CHILL: slower legs for a moment).
+  freezer:  { id: 12, name: 'Frostbiter', hp: 125, speed: 62, radius: 13, kbRes: 0.8, reach: 17, dmg: 9, bDmg: 12, interval: 1.1, aggro: 340, gold: 0.2, xp: 11, cost: 3, color: '#7cc4ee', chill: { radius: 92 } },
+  // Burrower: stopped by a building it digs under it and comes up on the other side.
+  digger:   { id: 13, name: 'Burrower', hp: 130, speed: 66,  radius: 13, kbRes: 0.8, reach: 17, dmg: 13, bDmg: 20,  interval: 1.0, aggro: 340, gold: 0.25, xp: 12, cost: 3.4, color: '#c08a4a', dig: { cooldown: 7, dig: 0.8, under: 1.3, range: 250, radius: 42, dmg: 12, bDmg: 0 } },
+  // Hazmat: its suit bursts when it dies and leaves a cloud of poison gas for a while.
+  toxic:    { id: 14, name: 'Hazmat',   hp: 115, speed: 60,  radius: 13, kbRes: 0.8, reach: 17, dmg: 9,  bDmg: 10,  interval: 1.0, aggro: 340, gold: 0.2,  xp: 11, cost: 3.2, color: '#c3d633', gas: { radius: 84, seconds: 6, every: 0.5, dmg: 3.2 } },
 };
+/** Chilled by a Frostbiter: this much slower on foot for this long. */
+export const CHILL = Object.freeze({ mult: 0.62, seconds: 2.4 });
 export const ZOMBIE_BY_ID = Object.keys(ZOMBIES);
 
 /**

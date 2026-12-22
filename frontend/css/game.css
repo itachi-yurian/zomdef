@@ -299,9 +299,10 @@
 .spec-label b { font: 900 var(--fs-md)/1.2 var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 
 /* covers the view until the sprites of the match are there */
-.curtain { position: absolute; inset: 0; z-index: 60; display: grid; place-content: center; justify-items: center; gap: 14px; background: radial-gradient(circle at 50% 42%, #4d7f45, #1b2b25 72%); color: #fff; transition: opacity 0.4s ease; }
+.curtain { position: absolute; inset: 0; z-index: 60; display: grid; place-content: center; justify-items: center; gap: 14px; background: radial-gradient(circle at 50% 42%, var(--curtain-in, #4d7f45), var(--curtain-out, #1b2b25) 72%); color: #fff; transition: opacity 0.4s ease; }
 .curtain img { width: min(340px, 62vw, 70vh); height: auto; filter: drop-shadow(0 12px 14px rgba(8, 14, 26, 0.45)); }
-.curtain b { font: 400 20px var(--font-display); letter-spacing: 0.02em; text-shadow: var(--lined); }
+.curtain b { font: 400 26px/1 var(--font-display); letter-spacing: 0.02em; text-shadow: var(--lined); }
+.curtain p { max-width: min(420px, 82vw); margin: -6px 0 0; font: 800 15px/1.35 var(--font); text-align: center; text-shadow: 0 2px 3px rgba(8, 14, 26, 0.6); }
 .curtain .bar { width: min(280px, 60vw); height: 24px; border-width: 4px; border-image-width: 11px; } .curtain .bar i { background: linear-gradient(#c9f7a4, #74d44c 42%, #3f9a2a); width: 0; }
 .curtain.open { opacity: 0; pointer-events: none; }
 

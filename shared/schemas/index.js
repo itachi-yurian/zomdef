@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { USERNAME_RE, ROOM_CODE_LENGTH, ROOM_CODE_ALPHABET, MAP_TILES } from '../constants/index.js';
+import { THEME_CHOICES } from '../gameConfig/themes.js';
 
 // All client -> server payloads are validated with these schemas before use.
 
@@ -18,16 +19,19 @@ export const handshakeAuthSchema = z.object({
   accessToken: z.string().max(4096).optional(), // Supabase JWT (phase 7)
   progress: z.string().max(1600).optional(), // server-signed guest progress token (opaque to the client)
   challenges: z.string().max(400).optional(), // server-signed challenge progress (opaque to the client)
+  maps: z.literal(1).optional(), // this client can draw the other worlds; without it a match stays in the forest
 });
 
 const stageSchema = z.number().int().min(1).max(200);
-export const createRoomSchema = z.object({ mode: modeSchema, isPrivate: z.boolean(), stage: stageSchema.optional(), bots: z.boolean().optional() }).strict();
+const themeSchema = z.enum(THEME_CHOICES);
+export const createRoomSchema = z.object({ mode: modeSchema, isPrivate: z.boolean(), stage: stageSchema.optional(), bots: z.boolean().optional(), theme: themeSchema.optional() }).strict();
 export const joinRoomSchema = z.object({ code: roomCodeSchema }).strict();
-export const quickMatchSchema = z.object({ mode: modeSchema, ranked: z.boolean().optional(), stage: stageSchema.optional(), bots: z.boolean().optional() }).strict();
+export const quickMatchSchema = z.object({ mode: modeSchema, ranked: z.boolean().optional(), stage: stageSchema.optional(), bots: z.boolean().optional(), theme: themeSchema.optional() }).strict();
 export const listRoomsSchema = z.object({ mode: modeSchema.optional() }).strict().nullish(); // socket.io turns `undefined` into `null`
 export const readySchema = z.object({ ready: z.boolean() }).strict();
 export const setModeSchema = z.object({ mode: modeSchema }).strict();
 export const setStageSchema = z.object({ stage: stageSchema }).strict();
+export const setThemeSchema = z.object({ theme: themeSchema }).strict();
 export const setBotsSchema = z.object({ n: z.number().int().min(0).max(9), skill: z.enum(['easy', 'normal', 'hard']).optional() }).strict();
 
 export const inputSchema = z

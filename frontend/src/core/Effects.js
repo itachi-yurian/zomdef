@@ -31,6 +31,7 @@ export class Effects {
     this.q = 1;
     this.now = 0;
     this.onSplat = null; // (x, y, colour, size, angle): a drop of goo has landed
+    this.soil = 'dust'; // what is thrown up from the ground: dust, or snow
   }
 
   /** How much decoration: 'low' none, 'medium' (phones) about half, 'high' all of it. */
@@ -89,7 +90,7 @@ export class Effects {
   }
 
   /** One small cloud (`kind`: dust, smoke or snow). */
-  puff(x, y, { kind = 'dust', s = 0.5, z = LIFT, vx = 0, vy = 0, vz = 12, life = 0.55, a = 1, wait = 0, low = false } = {}) {
+  puff(x, y, { kind = this.soil, s = 0.5, z = LIFT, vx = 0, vy = 0, vz = 12, life = 0.55, a = 1, wait = 0, low = false } = {}) {
     if (!this.low) this.parts.add('puff', x, y, { an: kind, row: Math.random() < 0.5 ? 0 : 1, z, vx, vy, vz, s, life, a, wait, low, flip: Math.random() < 0.5 });
   }
 
@@ -99,7 +100,7 @@ export class Effects {
   }
 
   /** Clouds of dust rolling outwards from (x, y). */
-  dust(x, y, r, { kind = 'dust', ttl = 0.8, down = true, from = 0.45, a = 0.94, k = 1, lift = 0 } = {}) { this.add('dust', x, y, ttl, { r, kind, seed: x + y, down, from, a, k, lift }); }
+  dust(x, y, r, { kind = this.soil, ttl = 0.8, down = true, from = 0.45, a = 0.94, k = 1, lift = 0 } = {}) { this.add('dust', x, y, ttl, { r, kind, seed: x + y, down, from, a, k, lift }); }
 
   /** A pillar of light from the ground: something good happened here. */
   pillar(x, y, color, { h = 120, w = 40, ttl = 0.9, stars = 8, rays = 0, ring = 46 } = {}) {
@@ -426,6 +427,29 @@ const KINDS = {
     const sh = art.sheet('fx_ice'), grow = 0.5 + 0.5 * out(Math.min(1, t * 6));
     ctx.globalAlpha = 0.92 * (t > 0.45 ? (1 - t) / 0.55 : 1);
     pen.put(ctx, sh, sh.at('frost', d.row, 0), e.x, e.y, (e.seed & 1) > 0, (d.r / 60) * grow);
+  } },
+
+  /** A footprint in snow or sand. */
+  print: { layer: 0, decor: true, draw(_, ctx, pen, art, e, t, d) {
+    const c = Math.cos(d.a), s = Math.sin(d.a) * SEEN_DEPTH;
+    ctx.globalAlpha = t > 0.6 ? (1 - t) / 0.4 : 1;
+    ctx.fillStyle = d.color;
+    ctx.beginPath(); ctx.ellipse(e.x + c * 1.4, e.y + s * 1.4, 3.4, 1.9, Math.atan2(s, c), 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(e.x - c * 2.7, e.y - s * 2.7, 1.8, 1.4, 0, 0, TAU); ctx.fill();
+  } },
+
+  /** Poison gas hanging about: puffs that swell and drift, over a stained ground. */
+  gas: { layer: 1, draw(fx, ctx, pen, art, e, t, d) {
+    const im = art.tint('fog', d.color), glow = art.tint('glow', d.color), k = Math.min(1, e.age * 2.4) * Math.min(1, (e.ttl - e.age) / 1.2), r = d.r * (0.55 + 0.45 * Math.min(1, e.age * 1.8));
+    if (k <= 0) return;
+    ctx.globalAlpha = 0.34 * k; ctx.drawImage(glow, e.x - r * 1.2, e.y - r * 1.2 * SEEN_DEPTH, r * 2.4, r * 2.4 * SEEN_DEPTH);
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * TAU + e.seed + e.age * (i & 1 ? 0.5 : -0.36), q = r * (i ? 0.52 : 0), w = r * (1.02 + 0.16 * Math.sin(e.age * 1.7 + i * 2));
+      ctx.globalAlpha = (0.5 + 0.14 * Math.sin(e.age * 2 + i)) * k;
+      ctx.drawImage(im, e.x + Math.cos(a) * q - w, e.y + Math.sin(a) * q * SEEN_DEPTH - w * 0.62 - 7, w * 2, w * 1.12);
+    }
+    ctx.globalAlpha = 0.55 * k; ctx.strokeStyle = d.color; ctx.lineWidth = 1.6; ctx.setLineDash([7, 9]); ctx.lineDashOffset = -e.age * 16;
+    ctx.beginPath(); ctx.ellipse(e.x, e.y, d.r, d.r * SEEN_DEPTH, 0, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
   } },
 
   /** Clouds rolling outwards (slams, collapsing buildings, a dash). `from`: where the ring starts. */

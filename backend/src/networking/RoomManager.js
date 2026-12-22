@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { GAME_MODES, MODE_RULES, ROOM_STATUS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, colorValue, levelForXp, STAGE_MODES, stageCap, clampStage, eventAt, botRoster, BOT_FILL, BOT_SKILLS, DEFAULT_BOT_SKILL, TUTORIAL } from '@zd/shared';
+import { GAME_MODES, MODE_RULES, ROOM_STATUS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, colorValue, levelForXp, STAGE_MODES, stageCap, clampStage, eventAt, botRoster, BOT_FILL, BOT_SKILLS, DEFAULT_BOT_SKILL, TUTORIAL, pickTheme } from '@zd/shared';
 import { GameRoom } from '../game/GameRoom.js';
 import { botMembers } from '../game/bots/roster.js';
 
@@ -50,6 +50,9 @@ export class RoomManager {
     return Math.max(0, Math.min(MODE_RULES[room.mode].max, room.botFill) - room.members.size);
   }
 
+  /** Does everybody's game know the other worlds? A page from before they came out would build the wrong map. */
+  _knowsMaps(room) { return [...room.members.keys()].every((id) => this.sessions.get(id)?.maps); }
+
   lobbyState(room) {
     const rules = MODE_RULES[room.mode];
     return {
@@ -66,6 +69,8 @@ export class RoomManager {
       leaderId: room.leaderId,
       bots: room.ranked ? undefined : botRoster(room.code, this._botCount(room)),
       botSkill: room.botSkill,
+      theme: room.theme,
+      forestOnly: !this._knowsMaps(room) || undefined,
       members: [...room.members.entries()].map(([id, m]) => {
         const s = this.sessions.get(id);
         return { id, name: s?.username ?? '?', ready: id === room.leaderId ? true : m.ready, connected: !!s?.connected, lv: levelForXp(s?.xp ?? 0), rp: room.ranked ? s?.rp ?? 0 : undefined };
@@ -76,7 +81,7 @@ export class RoomManager {
   _broadcast(room) { this.net.toRoom(room.code, 'room:state', this.lobbyState(room)); }
 
   // ---- lobby actions -----------------------------------------------------
-  createRoom(session, { mode, isPrivate, ranked = false, stage = 1, bots = false, tutorial = false }) {
+  createRoom(session, { mode, isPrivate, ranked = false, stage = 1, bots = false, tutorial = false, theme = 'random' }) {
     if (this._room(session)) return fail('already_in_room');
     if (ranked && (isPrivate || !session.accountId)) return fail(isPrivate ? 'ranked_is_public' : 'sign_in_for_ranked');
     if (this.rooms.size >= this.config.maxRooms) return fail('server_busy');
@@ -84,6 +89,7 @@ export class RoomManager {
       code: this._newCode(), mode, isPrivate, ranked: !!ranked, status: ROOM_STATUS.LOBBY,
       leaderId: session.id, members: new Map(), game: null, createdAt: Date.now(), tutorial,
       stage: clampStage(stage, session.stage), // start wave, from the waves the creator has cleared
+      theme, // the world to play in, or 'random'
       botFill: bots && !ranked ? BOT_FILL[mode] : 0, botSkill: DEFAULT_BOT_SKILL, // people + bots; 0: no bots
     };
     this.rooms.set(room.code, room);
@@ -93,7 +99,7 @@ export class RoomManager {
 
   /** The training match: a room for one that starts right away. */
   startTutorial(session) {
-    const r = this.createRoom(session, { mode: GAME_MODES.COOP, isPrivate: true, tutorial: true });
+    const r = this.createRoom(session, { mode: GAME_MODES.COOP, isPrivate: true, tutorial: true, theme: 'forest' });
     return r.ok ? this.startMatch(session) : r;
   }
 
@@ -116,8 +122,11 @@ export class RoomManager {
     return { ok: true, room: this.lobbyState(room) };
   }
 
-  /** Join the fullest compatible public lobby, or open a new public one. Who doesn't want bots never lands in a room with bots. */
-  quickMatch(session, mode, ranked = false, stage = 1, bots = false) {
+  /**
+   * Join the fullest compatible public lobby, or open a new public one. Who doesn't want bots never lands
+   * in a room with bots, and who picked a world only in a room that plays there.
+   */
+  quickMatch(session, mode, ranked = false, stage = 1, bots = false, theme = 'random') {
     if (this._room(session)) return fail('already_in_room');
     if (ranked && !session.accountId) return fail('sign_in_for_ranked');
     stage = STAGE_MODES.has(mode) ? clampStage(stage, session.stage) : 1;
@@ -127,9 +136,10 @@ export class RoomManager {
       if ((r.stage ?? 1) !== stage) continue; // only rooms starting at the same wave
       if (r.members.size >= MODE_RULES[r.mode].max) continue;
       if (!bots && this._botCount(r)) continue;
+      if (theme !== 'random' && r.theme !== theme) continue;
       if (!best || r.members.size > best.members.size) best = r;
     }
-    return best ? this.joinRoom(session, best.code) : this.createRoom(session, { mode, isPrivate: false, ranked, stage, bots });
+    return best ? this.joinRoom(session, best.code) : this.createRoom(session, { mode, isPrivate: false, ranked, stage, bots, theme });
   }
 
   /** Public listing. Deliberately minimal: no player ids, tokens or private rooms. */
@@ -146,6 +156,7 @@ export class RoomManager {
         bots: this._botCount(r),
         capacity: MODE_RULES[r.mode].max,
         stage: STAGE_MODES.has(r.mode) ? r.stage ?? 1 : null,
+        theme: r.theme,
         leader: this.sessions.get(r.leaderId)?.username ?? '?',
       });
     }
@@ -183,6 +194,16 @@ export class RoomManager {
     for (const m of room.members.values()) m.ready = false;
     this._broadcast(room);
     return { ok: true, stage };
+  }
+
+  /** Leader picks the world the next match is played in ('random': a surprise every time). */
+  setTheme(session, theme) {
+    const room = this._room(session);
+    if (!room || room.status !== ROOM_STATUS.LOBBY) return fail('not_in_lobby');
+    if (room.leaderId !== session.id) return fail('not_leader');
+    room.theme = theme;
+    this._broadcast(room);
+    return { ok: true, theme };
   }
 
   /** Leader picks how many bots play along (0: none) and how good they are. */
@@ -223,6 +244,7 @@ export class RoomManager {
     const game = new GameRoom({
       code: room.code, mode: room.mode, ranked: !!room.ranked, seed, members, botSkill: room.botSkill, tutorial: room.tutorial, special: this.config.events === false || room.tutorial ? null : eventAt(Date.now()),
       stage: Math.min(room.stage ?? 1, this._stageMax(room)), // checked again: the leader or the players may have changed
+      theme: this._knowsMaps(room) ? pickTheme(room.theme, seed) : 'forest',
       emit: (event, payload) => this.net.toRoom(room.code, event, payload),
       emitTo: (pid, event, payload) => { const s = this.sessions.get(pid); if (s) this.net.toSession(s, event, payload); },
       tickRate: this.config.tickRate,

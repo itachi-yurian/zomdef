@@ -127,6 +127,7 @@ export class BrawlRules extends GameRules {
     if (minutes > 1.5) pool.push('runner', 'spitter', 'leaper');
     if (minutes > 3) pool.push('brute', 'exploder', 'shielder', 'screamer');
     if (minutes > 5) pool.push('brute', 'splitter');
+    if (room.native && minutes > 0.7) pool.push(room.native, ...(minutes > 2 ? [room.native] : []));
     const n = Math.min(3, cap - (room.teamCount.get('*') ?? 0));
     for (let i = 0; i < n; i++) {
       const p = alive[Math.floor(room.rng() * alive.length)];

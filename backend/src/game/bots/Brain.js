@@ -106,6 +106,7 @@ export class Brain {
     });
     this.crowd = { n, near, x: cx, y: cy };
     for (const b of room.zsys.blasts) this._danger(`b${b.x}:${b.y}`, b.x, b.y, b.r, now);
+    for (const c of room.zsys.clouds) this._danger(`c${c.x}:${c.y}`, c.x, c.y, c.r, now);
     for (const q of room.players.values()) {
       if (q === p || !q.alive || q.invuln > 0 || !room.hostile(p, q)) continue;
       const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy);
