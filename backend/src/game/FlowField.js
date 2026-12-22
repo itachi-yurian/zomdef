@@ -2,34 +2,8 @@ import { MAP_TILES, TILE_SIZE } from '@zd/shared';
 
 const N = MAP_TILES;
 const DIRS = [[1, 0, 10], [-1, 0, 10], [0, 1, 10], [0, -1, 10], [1, 1, 14], [1, -1, 14], [-1, 1, 14], [-1, -1, 14]];
-
-/** Tiny binary min-heap keyed by float priority (ints as payload). */
-class Heap {
-  constructor(cap) { this.k = new Float32Array(cap); this.v = new Int32Array(cap); this.n = 0; }
-  push(key, val) {
-    let i = this.n++;
-    while (i > 0) {
-      const p = (i - 1) >> 1;
-      if (this.k[p] <= key) break;
-      this.k[i] = this.k[p]; this.v[i] = this.v[p]; i = p;
-    }
-    this.k[i] = key; this.v[i] = val;
-  }
-  pop() {
-    const top = this.v[0];
-    const key = this.k[--this.n], val = this.v[this.n];
-    let i = 0;
-    for (;;) {
-      let c = 2 * i + 1;
-      if (c >= this.n) break;
-      if (c + 1 < this.n && this.k[c + 1] < this.k[c]) c++;
-      if (this.k[c] >= key) break;
-      this.k[i] = this.k[c]; this.v[i] = this.v[c]; i = c;
-    }
-    this.k[i] = key; this.v[i] = val;
-    return top;
-  }
-}
+const FAR = 0x3fffffff;
+const BUCKETS = 2048; // more than the most one step can cost (a diagonal step through the strongest wall), and a power of two
 
 /**
  * Navigation by flow fields instead of per-zombie A*: one Dijkstra per *goal* (a player or a
@@ -37,36 +11,49 @@ class Heap {
  * Cost is O(tiles) per goal and goals are recomputed at a low rate, independent of the number
  * of zombies. Static obstacles are impassable; buildings are passable at a high cost, which
  * makes zombies route around walls when they can and bash through when they cannot.
+ *
+ * All costs are whole numbers, so the open tiles wait in buckets by distance (Dial's algorithm)
+ * rather than in a heap: this is the most expensive thing the server does.
  */
 export class FlowField {
   constructor() {
-    this.heap = new Heap(N * N * 4);
+    this.head = new Int32Array(BUCKETS).fill(-1); // newest entry per bucket
+    this.next = new Int32Array(N * N * 8); // entry -> the one below it
+    this.tile = new Int32Array(N * N * 8);
   }
 
   /**
    * @param {Uint8Array} blocked  1 = impassable tile
    * @param {Uint16Array} extra   additional traversal cost per tile (buildings)
    * @param {number[]} goalTiles  tile indices that are cost 0
-   * @returns {Float32Array} distance field
+   * @returns {Int32Array} distance field (FAR where there is no way)
    */
-  compute(blocked, extra, goalTiles, out = new Float32Array(N * N)) {
-    out.fill(Infinity);
-    const h = this.heap;
-    h.n = 0;
-    for (const g of goalTiles) { out[g] = 0; h.push(0, g); }
-    while (h.n) {
-      const cur = h.pop();
-      const cd = out[cur];
-      const cx = cur % N, cy = (cur / N) | 0;
-      for (let d = 0; d < 8; d++) {
-        const dx = DIRS[d][0], dy = DIRS[d][1];
-        const nx = cx + dx, ny = cy + dy;
-        if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
-        const ni = ny * N + nx;
-        if (blocked[ni]) continue;
-        if (dx && dy && (blocked[cy * N + nx] || blocked[ny * N + cx])) continue; // no corner cutting
-        const nd = cd + DIRS[d][2] + extra[ni] * (DIRS[d][2] / 10);
-        if (nd < out[ni]) { out[ni] = nd; h.push(nd, ni); }
+  compute(blocked, extra, goalTiles, out = new Int32Array(N * N)) {
+    const { head, next, tile } = this, mask = BUCKETS - 1;
+    out.fill(FAR);
+    let used = 0, open = 0;
+    const put = (d, t) => { out[t] = d; next[used] = head[d & mask]; tile[used] = t; head[d & mask] = used++; open++; };
+    for (const g of goalTiles) put(0, g);
+    for (let d = 0; open > 0; d++) {
+      const b = d & mask;
+      while (head[b] >= 0) {
+        const e = head[b];
+        head[b] = next[e];
+        open--;
+        const cur = tile[e];
+        if (out[cur] !== d) continue; // reached on a shorter way meanwhile
+        const cx = cur % N, cy = (cur - cx) / N;
+        const w = cx > 0 && !blocked[cur - 1], o = cx < N - 1 && !blocked[cur + 1], u = cy > 0 && !blocked[cur - N], s = cy < N - 1 && !blocked[cur + N];
+        let t, nd;
+        if (o) { t = cur + 1; nd = d + 10 + extra[t]; if (nd < out[t]) put(nd, t); }
+        if (w) { t = cur - 1; nd = d + 10 + extra[t]; if (nd < out[t]) put(nd, t); }
+        if (s) { t = cur + N; nd = d + 10 + extra[t]; if (nd < out[t]) put(nd, t); }
+        if (u) { t = cur - N; nd = d + 10 + extra[t]; if (nd < out[t]) put(nd, t); }
+        // diagonally only when both sides are open: no corner cutting
+        if (s && o) { t = cur + N + 1; if (!blocked[t]) { nd = d + 14 + ((extra[t] * 7 / 5) | 0); if (nd < out[t]) put(nd, t); } }
+        if (u && o) { t = cur - N + 1; if (!blocked[t]) { nd = d + 14 + ((extra[t] * 7 / 5) | 0); if (nd < out[t]) put(nd, t); } }
+        if (s && w) { t = cur + N - 1; if (!blocked[t]) { nd = d + 14 + ((extra[t] * 7 / 5) | 0); if (nd < out[t]) put(nd, t); } }
+        if (u && w) { t = cur - N - 1; if (!blocked[t]) { nd = d + 14 + ((extra[t] * 7 / 5) | 0); if (nd < out[t]) put(nd, t); } }
       }
     }
     return out;

@@ -62,6 +62,17 @@ export class BuildingSystem {
   coreOf(team) { return this.core?.get(team) ?? null; }
 
   // ---- player actions -------------------------------------------------------
+  /** May `p` build this there (whatever it costs and wherever they stand)? */
+  check(p, { type, tx, ty, rot = 0 }) {
+    const room = this.room;
+    return checkPlacement({ type, tx, ty, rot }, {
+      solid: room.move,
+      decor: room.decor,
+      occupied: this.occupied,
+      restricted: (x0, y0, x1, y1) => room.rules.restricted(p, x0, y0, x1, y1),
+    });
+  }
+
   place(p, { type, tx, ty, rot = 0 }) {
     const room = this.room;
     if (!p.alive) return fail('not_alive');
@@ -70,12 +81,7 @@ export class BuildingSystem {
     if (room.rules.noBuild) return fail('no_building_in_this_mode');
     const def = BUILDINGS[type];
     if (!def || def.unbuildable) return fail('unknown_building');
-    const res = checkPlacement({ type, tx, ty, rot }, {
-      solid: room.move,
-      decor: room.decor,
-      occupied: this.occupied,
-      restricted: (x0, y0, x1, y1) => room.rules.restricted(p, x0, y0, x1, y1),
-    });
+    const res = this.check(p, { type, tx, ty, rot });
     if (!res.ok) return fail(res.reason);
     if (Math.hypot(res.x - p.x, res.y - p.y) > RULES.buildRange) return fail('too_far');
     const pool = room.poolOf(p);

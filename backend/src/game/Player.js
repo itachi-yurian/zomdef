@@ -6,9 +6,10 @@ export const PSTATE = { ALIVE: 0, DOWNED: 1, DEAD: 2, ELIMINATED: 3 };
 
 /** Server-side player entity. Clients never write to any of these fields. */
 export class GamePlayer {
-  constructor({ id, name, color, x, y, team, accountId = null, look = DEFAULT_LOOK, xp = 0, tag = null, champ = false }) {
+  constructor({ id, name, color, x, y, team, accountId = null, look = DEFAULT_LOOK, xp = 0, tag = null, champ = false, bot = false }) {
     this.id = id;
     this.name = name;
+    this.bot = bot; // played by the server (see bots/): fills an empty seat
     this.tag = tag; // clan tag, shown before the name
     this.champ = !!champ; // in last week's champion clan (a crown by the tag)
     this.spec = null; // while dead: id of the player they watch

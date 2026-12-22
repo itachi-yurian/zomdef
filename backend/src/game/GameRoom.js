@@ -12,6 +12,7 @@ import { BuildingSystem } from './BuildingSystem.js';
 import { ResourceManager, ResourcePool } from './ResourceManager.js';
 import { ZombieSystem } from './ZombieSystem.js';
 import { Survivors } from './Survivors.js';
+import { BotSystem } from './bots/BotSystem.js';
 import { CoopRules } from './rules/CoopRules.js';
 import { CompetitiveRules } from './rules/CompetitiveRules.js';
 import { HomesRules } from './rules/HomesRules.js';
@@ -39,7 +40,7 @@ const fail = (error) => ({ ok: false, error });
  * Mode specific behaviour lives in `rules` (CoopRules / CompetitiveRules).
  */
 export class GameRoom {
-  constructor({ code, mode, seed, members, emit, emitTo = () => {}, tickRate = 20, config = {}, onEnd = null, onLeave = null, ranked = false, stage = 1, special = null }) {
+  constructor({ code, mode, seed, members, emit, emitTo = () => {}, tickRate = 20, config = {}, onEnd = null, onLeave = null, ranked = false, stage = 1, special = null, botSkill = 'normal' }) {
     this.code = code;
     this.mode = mode;
     // this week's event (boss rush, night hunt, double xp...); only the wave modes get boss rush / night
@@ -102,6 +103,7 @@ export class GameRoom {
       p.x = sp.x; p.y = sp.y;
     }
     this.recomputeCaps();
+    this.bots = members.some((m) => m.bot) ? new BotSystem(this, botSkill) : null;
     this.loop = new GameLoop(() => this.tick(), tickRate);
   }
 
@@ -126,7 +128,7 @@ export class GameRoom {
   _addPlayer(m, index) {
     const team = this.rules.teamFor(m, index);
     const look = sanitizeLook(m.look, 999, 999, true); // already checked against the player's level and waves by the lobby
-    const p = new GamePlayer({ id: m.id, name: m.name, color: this._colorFor(m, index), x: 0, y: 0, team, accountId: m.accountId ?? null, look, xp: m.xp ?? 0, tag: typeof m.tag === 'string' ? m.tag : null, champ: !!m.champ });
+    const p = new GamePlayer({ id: m.id, name: m.name, color: this._colorFor(m, index), x: 0, y: 0, team, accountId: m.accountId ?? null, look, xp: m.xp ?? 0, tag: typeof m.tag === 'string' ? m.tag : null, champ: !!m.champ, bot: !!m.bot });
     this.players.set(p.id, p);
     if (this.stage > 1) { // a late start comes with a bigger bag and materials to build with
       const kit = stageKit(this.stage);
@@ -516,6 +518,7 @@ export class GameRoom {
     p.chatAt = this.time;
     // Everyone in the match sees it (a canned phrase gives nothing away, even in competitive).
     this.event({ k: 'chat', p: p.id, i });
+    this.bots?.heard(p, i);
     return { ok: true };
   }
 
@@ -672,7 +675,7 @@ export class GameRoom {
       tickRate: this.tickRate,
       worldSize: WORLD_SIZE,
       you: forPlayerId,
-      players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, color: p.color, team: p.team, hat: p.hat, skin: p.skin, lv: p.lv, tag: p.tag, champ: p.champ || undefined })),
+      players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, color: p.color, team: p.team, hat: p.hat, skin: p.skin, lv: p.lv, tag: p.tag, champ: p.champ || undefined, bot: p.bot || undefined })),
       tick: this.tick_n,
       buildings: this.buildings.netList(),
       ...this.resources.snapshotState(),
@@ -692,6 +695,7 @@ export class GameRoom {
     this.zhash.clear();
     for (const z of this.zombies.values()) if (!z.under) this.zhash.insert(z); // a burrowed boss can't be hit
 
+    this.bots?.update();
     for (const p of this.players.values()) this._updatePlayer(p);
     this._separatePlayers();
     for (const p of this.players.values()) if (p.riding && p.passengers.length) this._placeSeated(p);
@@ -800,6 +804,7 @@ export class GameRoom {
     for (const p of this.players.values()) acks[p.id] = p.lastProcessedSeq;
 
     for (const p of this.players.values()) {
+      if (p.bot) continue; // nobody is watching
       const focus = this.focusOf(p); // dead / knocked-out players see what the teammate they watch sees
       const fx = focus.x, fy = focus.y, R2 = VIEW_RADIUS * VIEW_RADIUS;
       const z = [];
@@ -840,7 +845,7 @@ export class GameRoom {
     return list.map((p) => ({
       id: p.id, name: p.name, accountId: p.accountId, kills: p.kills, deaths: p.deaths, gathered: p.gathered,
       built: p.built, revives: p.revives, damage: Math.round(p.damageDealt), level: p.level, xp: p.xpEarned, bossKills: p.bossKills, combo: p.bestCombo,
-      won: this.rules.won ? this.rules.won(p, winnerId) : p.id === winnerId, left: !!p.saved, score: p.score, team: p.team,
+      won: this.rules.won ? this.rules.won(p, winnerId) : p.id === winnerId, left: !!p.saved, score: p.score, team: p.team, bot: p.bot || undefined,
     }));
   }
 
