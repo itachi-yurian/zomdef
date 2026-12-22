@@ -4,24 +4,17 @@ import { stagePicker } from './StagePicker.js';
 import { openSettings } from './Settings.js';
 import { icon } from './icons.js';
 import { MenuScene } from './MenuScene.js';
+import { Portrait } from './portrait.js';
 import { rankBadge } from './AccountUI.js';
-
-export const LOGO = `
-<svg viewBox="0 0 120 120" class="logo-mark" aria-hidden="true">
-  <circle cx="60" cy="62" r="46" fill="#8fd06b" stroke="#1a2230" stroke-width="6"/>
-  <path d="M22 40c8-18 28-26 46-22 14 3 26 13 30 28-14-10-30-12-46-8-12 3-22 2-30 2z" fill="#5aab3c" stroke="#1a2230" stroke-width="5" stroke-linejoin="round"/>
-  <circle cx="42" cy="58" r="12" fill="#fff" stroke="#1a2230" stroke-width="5"/><circle cx="78" cy="58" r="10" fill="#fff" stroke="#1a2230" stroke-width="5"/>
-  <circle cx="45" cy="60" r="5" fill="#d22" /><circle cx="76" cy="60" r="4" fill="#d22"/>
-  <path d="M38 84q22 14 44 0" fill="none" stroke="#1a2230" stroke-width="6" stroke-linecap="round"/>
-  <path d="M48 88v8m10-6v9m10-9v8" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
-</svg>`;
+import logoUrl from '../assets/art/logo.webp';
 
 const MODE_IDS = { coop: 'btn-coop', competitive: 'btn-versus', homes: 'btn-homes', brawl: 'btn-brawl', bomb: 'btn-bomb' };
 const MODES = Object.fromEntries(['coop', 'homes', 'competitive', 'brawl', 'bomb'].map((m) => [m, { id: MODE_IDS[m], icon: MODE_RULES[m].icon, title: MODE_RULES[m].short, sub: MODE_RULES[m].desc }]));
 
 /**
  * Main menu. Pick a mode, press PLAY (quick match), or set up a private game with friends.
- * Every control here is wired to a real server request — nothing is decorative.
+ * Every control here is wired to a real server request. The panels stand around a battle that goes on
+ * behind them (MenuScene); the title and PLAY share the open middle with it.
  */
 export class MainMenu {
   constructor(root, { onQuick, onCreate, onJoin, onBrowse, onAccount, onFriends, onLeaderboard, onStats, onSettings, onCustomize, onChallenges, onClan, settings, name }) {
@@ -42,9 +35,10 @@ export class MainMenu {
     this.codeInput.addEventListener('keydown', (e) => e.key === 'Enter' && this._join());
 
     this.modeBtns = Object.entries(MODES).map(([m, d]) => el('button', {
-      class: `mode-card${m === this.mode ? ' on' : ''}`, id: d.id, 'data-mode': m, 'aria-pressed': String(m === this.mode),
+      class: `mode-card${m === this.mode ? ' on' : ''}`, id: d.id, 'data-mode': m, 'aria-pressed': String(m === this.mode), title: d.sub,
       onClick: () => this.setMode(m),
-    }, icon(d.icon), el('b', { text: d.title }), el('small', { text: d.sub })));
+    }, icon(d.icon), el('span', { class: 'col' }, el('b', { text: d.title }), el('small', { text: d.sub }))));
+    this.modeDesc = el('p', { class: 'mode-desc', 'aria-hidden': 'true' }); // small screens: only the chosen mode explains itself
     // start wave: any wave you have already cleared (remembered on this device for the menu; the server decides)
     this.bestStage = Math.max(0, Number(localStorage.getItem('zd.best')) || 0);
     this.stage = Math.max(1, Number(localStorage.getItem('zd.stage')) || 1);
@@ -53,41 +47,47 @@ export class MainMenu {
     this.chBtn = el('button', { class: 'btn block ch-btn', id: 'btn-challenges', onClick: () => this.api.onChallenges?.() },
       icon('star'), el('span', { class: 'col' }, el('b', { text: 'Challenges' }), this.chSub));
     this.eventEl = el('div', { class: 'event-banner', id: 'event-banner', role: 'note' });
+    this.playText = el('span', { text: 'PLAY' });
     this.playSub = el('small');
-    this.playBtn = el('button', { class: 'btn primary big block play-btn', id: 'btn-play', onClick: () => this._play() }, icon('play'), 'PLAY');
+    this.playBtn = el('button', { class: 'btn play-btn', id: 'btn-play', onClick: () => this._play() }, this.playText, this.playSub);
     this.createSub = el('small');
 
     const nav = (id, ic, label, fn) => el('button', { class: 'navbtn', id, onClick: () => fn?.() }, icon(ic), el('span', { text: label }));
     this.accountBtn = nav('btn-account', 'user', 'Account', () => this.api.onAccount?.());
     this.status = el('div', { class: 'conn', id: 'menu-status', role: 'status' });
 
+    this.face = new Portrait();
+    this.faceBtn = el('button', { class: 'face-btn', id: 'btn-face', 'aria-label': 'Customize your survivor', title: 'Customize', onClick: () => this.api.onCustomize?.() }, this.face.node);
+
     this.bg = el('div', { class: 'menu-bg' });
+    const logo = el('img', { src: logoUrl, alt: '', width: 1116, height: 653, draggable: 'false', fetchpriority: 'high' });
+    this.title = el('h1', { class: 'menu-title' }, logo, el('span', { class: 'sr-only', text: 'ZOMBIE DEFENSE' }));
+    this.modeCard = el('section', { class: 'menu-card panel mode-panel', 'aria-label': 'Game mode' },
+      el('h2', { class: 'sign', text: 'Game mode' }),
+      el('div', { class: 'mode-cards', role: 'group', 'aria-label': 'Game mode' }, this.modeBtns),
+      this.modeDesc,
+      el('div', { class: 'queue-row' }, el('div', { class: 'segmented queue', role: 'group', 'aria-label': 'Classic or ranked' }, this.queueBtns), this.rankEl),
+      this.stageBox);
+    this.go = el('section', { class: 'menu-go', 'aria-label': 'Play' },
+      el('div', { class: 'name-row' }, this.faceBtn, el('label', { class: 'sr-only', for: 'player-name', text: 'Player name' }), this.nameInput),
+      this.playBtn,
+      this.status);
     this.root.replaceChildren(
       this.bg,
-      el('div', { class: 'menu-wrap' },
-        el('div', { class: 'menu-grid' },
-          el('section', { class: 'menu-card panel', 'aria-label': 'Play' },
-            el('div', { class: 'brand' }, el('div', { html: LOGO }),
-              el('div', {}, el('h1', {}, el('span', { text: 'ZOMBIE' }), el('span', { class: 'accent', text: 'DEFENSE' })),
-                el('p', { class: 'slogan', text: 'BUILD. SURVIVE. DEFEND. CONQUER.' }))),
-            el('label', { class: 'label', for: 'player-name', text: 'Player name' }), this.nameInput,
-            el('div', { class: 'queue-row' }, el('div', { class: 'segmented queue', role: 'group', 'aria-label': 'Classic or ranked' }, this.queueBtns), this.rankEl),
-            el('span', { class: 'label', text: 'Game mode' }),
-            el('div', { class: 'mode-cards', role: 'group', 'aria-label': 'Game mode' }, this.modeBtns),
-            this.stageBox,
-            this.eventEl,
-            this.playBtn,
-            this.chBtn,
-            this.status),
-          el('section', { class: 'menu-card panel', 'aria-label': 'Play with friends' },
-            el('div', { class: 'side-head' }, el('h2', { class: 'section-title' }, icon('users'), 'Play with friends')),
+      el('div', { class: 'menu-wrap main-menu' },
+        this.title,
+        this.modeCard,
+        this.go,
+        el('div', { class: 'menu-side' },
+          el('section', { class: 'menu-card panel friends-panel', 'aria-label': 'Play with friends' },
+            el('h2', { class: 'sign', text: 'With friends' }),
             el('button', { class: 'btn accent block col', id: 'btn-create', onClick: () => this.api.onCreate(this.mode, true, this._name(), this.startStage()) },
-              el('span', { class: 'row', style: 'gap:8px' }, icon('lock'), 'Create Private Room'), this.createSub),
+              el('span', { class: 'row', style: 'gap:8px;flex-wrap:nowrap' }, icon('lock'), 'Create Private Room'), this.createSub),
             el('div', { class: 'divider', text: 'OR JOIN WITH A CODE' }),
             el('div', { class: 'join-row' }, this.codeInput, el('button', { class: 'btn info', id: 'btn-join', onClick: () => this._join(), text: 'Join' })),
-            el('div', { class: 'divider', text: 'OR' }),
-            el('button', { class: 'btn block', id: 'btn-browse', onClick: () => this.api.onBrowse(this._name()) }, icon('globe'), 'Browse Public Rooms'),
-            el('p', { class: 'muted', style: 'font-size:13px', text: 'Share your room code or invite link — friends can join from any phone or computer.' }))),
+            el('button', { class: 'btn block', id: 'btn-browse', onClick: () => this.api.onBrowse(this._name()) }, icon('globe'), 'Browse Public Rooms')),
+          this.chBtn,
+          this.eventEl),
         el('nav', { class: 'menu-nav panel glass', 'aria-label': 'More' },
           this.customizeBtn = nav('btn-customize', 'shirt', 'Customize', () => this.api.onCustomize?.()),
           nav('btn-friends', 'users', 'Friends', () => this.api.onFriends?.()),
@@ -102,6 +102,18 @@ export class MainMenu {
     setInterval(() => this.renderEvent(), 60000);
     this.scene = null;
     try { this.scene = new MenuScene(this.bg, settings); } catch (e) { console.warn('[menu] backdrop unavailable', e); }
+    const aim = () => this._aim();
+    window.addEventListener('resize', aim);
+    logo.addEventListener('load', aim);
+    requestAnimationFrame(aim);
+  }
+
+  /** The battle takes place in the gap the layout leaves open: below the title, above PLAY (or the modes on a phone). */
+  _aim() {
+    if (!this.scene || this.root.hidden) return;
+    const W = window.innerWidth, H = window.innerHeight, at = (n) => ({ x: n.offsetLeft + n.offsetWidth / 2, top: n.offsetTop, end: n.offsetTop + n.offsetHeight });
+    const t = at(this.title), stacked = this.modeCard.offsetTop >= t.end - 4, below = at(stacked ? this.modeCard : this.go);
+    this.scene.setFocus(t.x / W, Math.max(0.16, Math.min(0.62, (t.end + Math.min(H, below.top)) / 2 / H)), H < 520 ? 1.15 : stacked ? 1.2 : 1.3);
   }
 
   /** This week's event (the server uses the same schedule and applies it), or when the next one starts. */
@@ -128,7 +140,8 @@ export class MainMenu {
     localStorage.setItem('zd.mode', m);
     for (const b of this.modeBtns) { const on = b.dataset.mode === m; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
     this.createSub.textContent = `${MODE_RULES[m].label} · invite only`;
-    this.playBtn.title = `Quick match: ${MODE_RULES[m].label}`;
+    this.modeDesc.textContent = MODE_RULES[m].desc;
+    this._playLabel();
     this._renderStage();
   }
 
@@ -148,7 +161,7 @@ export class MainMenu {
     if (!show) return;
     const max = Math.max(1, this.bestStage), stage = this.startStage();
     this.stageBox.replaceChildren(
-      el('div', { class: 'stage-head' }, el('span', { class: 'label', text: 'Start at wave' }),
+      el('div', { class: `stage-head${max > 1 ? '' : ' only'}` }, max > 1 ? el('span', { class: 'label', text: 'Start at wave' }) : null,
         el('small', { class: 'muted', text: this.bestStage ? `Best cleared: wave ${this.bestStage}` : 'Clear waves to unlock later starts' })),
       // (replaceChildren would print a null as text: only pass the picker when there is one)
       ...(max > 1 ? [stagePicker({ stage, max, onPick: (n) => { this.stage = n; localStorage.setItem('zd.stage', String(n)); this._renderStage(); } })] : []));
@@ -158,9 +171,19 @@ export class MainMenu {
     this.ranked = ranked;
     localStorage.setItem('zd.queue', ranked ? 'ranked' : 'classic');
     for (const b of this.queueBtns) { const on = (b.dataset.queue === 'ranked') === ranked; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
-    this.playBtn.lastChild.textContent = ranked ? 'PLAY RANKED' : 'PLAY';
+    this.playText.textContent = ranked ? 'PLAY RANKED' : 'PLAY';
     this.playBtn.classList.toggle('ranked', ranked);
+    this._playLabel();
   }
+
+  _playLabel() {
+    const l = MODE_RULES[this.mode].label;
+    this.playSub.textContent = l;
+    this.playBtn.title = `Quick match: ${l}`;
+  }
+
+  /** Your survivor's face next to your name. */
+  setFace(who) { this.face.set(who); }
 
   /** Rank badge next to the queue switch (signed in), or nothing for guests. */
   setRank(rp) {
@@ -168,8 +191,14 @@ export class MainMenu {
     this.rankEl.replaceChildren(...(this.rankEl.hidden ? [] : [rankBadge(rp)]));
   }
 
-  /** The menu backdrop only animates while the menu is on screen. */
-  setVisible(v) { if (v) this.scene?.start(); else this.scene?.stop(); }
+  /** The battle behind the menu only runs while it can be seen. The lobby shows it too (`host`). */
+  setVisible(v, host = this.bg) {
+    if (!this.scene) return;
+    if (!v) { this.scene.stop(); return; }
+    this.scene.attach(host);
+    if (host === this.bg) this._aim(); else this.scene.setFocus(window.innerWidth >= 1000 ? 0.32 : 0.5, 0.5, 1.3);
+    this.scene.start();
+  }
 
   _name() { return this.nameInput.value.trim(); }
   _play() { this.api.onQuick(this.mode, this._name(), this.ranked, this.startStage()); }

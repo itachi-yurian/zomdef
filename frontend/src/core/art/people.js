@@ -77,7 +77,7 @@ export function drawPerson(pen, ctx, art, p, x, y, { pose = 'stand', legs = true
   if (still && !down) uy -= bob * 0.3;
   if (down) uy += 3.6; // slumped
   const hat = z || !p.hat || p.hat === 'none' ? null : p.hat, style = HAIRDOS[p.style ?? 0] ?? 'short';
-  pen.cell(ctx, dye.cell(hs, hs.at(z ? 'zombie' : down ? 'dizzy' : 'brave', row, 0), inks({ skin })), x, uy, flip);
+  pen.cell(ctx, dye.cell(hs, hs.at(z ? 'zombie' : down || p.mood === 'dizzy' ? 'dizzy' : 'brave', row, 0), inks({ skin })), x, uy, flip);
   if (hat && FULL_HATS.has(hat)) { // the hat presses the hair flat
     const under = style === 'ponytail' ? 'ponytail_under' : 'short_under';
     pen.cell(ctx, dye.cell(hs, hs.at(under, row, 0), inks({ hair })), x, uy, flip);
@@ -86,6 +86,24 @@ export function drawPerson(pen, ctx, art, p, x, y, { pose = 'stand', legs = true
     const ht = art.sheet('p_hats');
     if (ht.ready) pen.cell(ctx, dye.cell(ht, ht.at(hat, row, 0), inks({ cloth })), x, uy, flip);
   }
+}
+
+/**
+ * A close-up of a survivor looking a little to the right (sheet p_hero): portraits and the wardrobe.
+ * `body`: 'empty' or 'assault_rifle'. Returns false while the pictures are loading.
+ */
+export function drawHero(pen, ctx, art, p, x, y, { body = 'empty', legs = false, bob = 0 } = {}) {
+  const sh = art.sheet('p_hero');
+  if (!sh.ready) return false;
+  const z = p.zombie, skin = z ? TURNED.skin : p.skin, hair = z ? TURNED.hair : p.hair, cloth = z ? TURNED.color : p.color;
+  const put = (name, ink, up) => { const i = sh.id(name); if (i >= 0) pen.cell(ctx, art.dye.cell(sh, i, inks(ink)), x, y - up, false); };
+  const hat = z || !p.hat || p.hat === 'none' ? null : p.hat, style = HAIRDOS[p.style ?? 0] ?? 'short';
+  if (legs) put('legs', {}, 0);
+  put(`body/${z ? 'claws' : body}`, { cloth, skin, gun: p.wskin }, bob);
+  put(`head/${z ? 'zombie' : p.mood === 'dizzy' ? 'dizzy' : 'brave'}`, { skin }, bob * 1.3);
+  put(`hair/${hat && FULL_HATS.has(hat) ? (style === 'ponytail' ? 'ponytail_under' : 'short_under') : style}`, { hair, cloth }, bob * 1.3);
+  if (hat) put(`hat/${hat}`, { cloth }, bob * 1.3);
+  return true;
 }
 
 const KICK = { pistol: 3.4, smg: 2, shotgun: 6, assault_rifle: 2.6, sniper_rifle: 6.5, crossbow: 3, flamethrower: 0.8, rocket_launcher: 6 };

@@ -1,4 +1,5 @@
 import { rankBadge } from '../ui/AccountUI.js';
+import logoUrl from '../assets/art/logo.webp';
 import {
   BOSS_VARIANTS, EVENTS, isBigBossWave, generateMap, mapChecksum, TICK_MS, WORLD_SIZE, TILE_SIZE, MAP_TILES, BUILDINGS, buildingSize, RULES, WEAPON_ORDER, WEAPONS, RES, QUICK_CHAT, isEmojiChat, PERKS,
   VEHICLES, VEHICLE_ORDER, MODE_RULES, BOMB, SEARCH_KINDS, ZOMBIE_MODES, DASH, ZOMBIES, ZOMBIE_BY_ID, COMPASS, WAVE_ORDER, bossVariantFor,
@@ -232,7 +233,7 @@ export class Game {
     const bar = document.createElement('i'), curtain = document.createElement('div');
     curtain.className = 'curtain';
     curtain.setAttribute('role', 'status');
-    curtain.innerHTML = '<b>Getting ready…</b><div class="bar"></div>';
+    curtain.innerHTML = `<img src="${logoUrl}" alt="" width="1116" height="653"><b>Getting ready…</b><div class="bar"></div>`;
     curtain.lastChild.append(bar);
     this.root.append(curtain);
     this.curtain = curtain;
@@ -339,7 +340,7 @@ export class Game {
         case 'clear':
           if (e.team === this.myTeam) {
             this.hud.flash(`Wave ${e.n} cleared!`, 'good'); this.audio.play('clear');
-            if (e.ability) setTimeout(() => this.running && toast('Boss down! Pick a wave ability ✨', 'good', 3500), 900);
+            if (e.ability) setTimeout(() => this.running && toast('⭐ Boss down! Pick a wave ability', 'good', 3500), 900);
           }
           break;
         case 'surv':
@@ -837,7 +838,7 @@ export class Game {
       case 'hhurt': { const h = this.humanEnts.get(e.h); if (h) h.hurt = 0.2; break; }
       case 'hdie': fx.add('disc', e.x, e.y, 0.6, { color: '#7be8ff', r: 40 }); break;
       case 'build': fx.add('ring', e.x, e.y, 0.4, { color: '#ffffff', r: 34 }); if (near) fx.add('dust', e.x, e.y + 8, 0.5, { r: 26, seed: e.x }); if (near) a.play('build'); break;
-      case 'upgrade': fx.add('ring', e.x, e.y, 0.6, { color: '#7bd957', r: 44 }); if (near) fx.add('stars', e.x, e.y, 0.8, { n: 5, r: 34, size: 11 }); fx.add('num', e.x, e.y - 14, 0.9, { text: '▲ UPGRADED', color: '#7bd957', size: 13 }); if (near) a.play('upgrade'); break;
+      case 'upgrade': fx.add('ring', e.x, e.y, 0.6, { color: '#7bd957', r: 44 }); if (near) fx.add('stars', e.x, e.y, 0.8, { n: 5, r: 34, size: 11 }); fx.add('num', e.x, e.y - 14, 0.9, { text: 'UPGRADED', color: '#7bd957', size: 13 }); if (near) a.play('upgrade'); break;
       case 'repair': fx.add('plus', e.x, e.y, 0.9, { color: '#8df08a', r: 20 }); break;
       case 'bdie': { // a building was destroyed: it collapses in dust and splinters
         const r = 26 + (e.w ?? 1) * 10;
@@ -860,7 +861,7 @@ export class Game {
       case 'revive': fx.add('ring', e.x, e.y, 0.9, { color: '#7bd957', r: 56 }); fx.add('plus', e.x, e.y, 1.1, { color: '#8df08a', r: 20 }); fx.add('num', e.x, e.y - 18, 1, { text: 'REVIVED', color: '#7bd957', size: 15 }); a.play('revive'); break;
       case 'boss': {
         const v = BOSS_VARIANTS[e.v ?? 0];
-        this.hud.flash(v?.big ? `⚠ ${v.name}: ${v.attack.toLowerCase()}` : `⚠ ${v?.name ?? 'A boss'} approaches ⚠`, 'bad', v?.big ? 5500 : 4000);
+        this.hud.flash(v?.big ? `⚠ ${v.name}: ${v.attack.toLowerCase()}` : `⚠ ${v?.name ?? 'A boss'} approaches!`, 'bad', v?.big ? 5500 : 4000);
         a.play(v?.big ? 'roar' : 'boss');
         break;
       }
@@ -876,7 +877,7 @@ export class Game {
     this.cancelBuild();
     this.buildMenu.hide(); this.inventory.hide(); this.deselect();
     const won = showResults(this.root, results, {
-      me: this.me,
+      me: this.me, face: this.hud.face.who,
       onContinue: () => { this.resultsOpen = false; this.onContinue?.(); },
       onLeave: () => { this.resultsOpen = false; this.onLeave?.(); },
     });
@@ -897,7 +898,7 @@ export class Game {
     const bits = [`+${r.xp} XP`, `+${r.coins} coins`, `Level ${r.level}`];
     const p = document.createElement('p');
     p.className = 'rewards';
-    p.textContent = `${bits.join(' · ')}${r.leveled_up ? ' — LEVEL UP! 🎉' : ''}`;
+    p.textContent = `${bits.join(' · ')}${r.leveled_up ? ' · LEVEL UP!' : ''}`;
     card.querySelector('.table-wrap').after(p);
     if (r.rank) {
       const d = r.rank.delta;

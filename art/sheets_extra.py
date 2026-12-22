@@ -20,7 +20,7 @@ def put(cells, key, fn, deg, C, base):
 
 
 def sheet(name, C, base, **k):
-    return dict(name=name, cells=[], cw=C, ch=C, base=base, ppu=2.0, low=1.25, **k)
+    return {**dict(name=name, cells=[], cw=C, ch=C, base=base, ppu=2.0, low=1.25), **k}
 
 
 def legs_sheet():
@@ -80,6 +80,30 @@ def misc_sheet(armor):
     return s
 
 
+def hero_sheet():
+    """One survivor from close by, looking a little to the right: portraits and the wardrobe."""
+    C, B, d = 84, 24, D9[1]
+    s = sheet('p_hero', C, B, masks=MASKS, ppu=6.0, low=5.0, render=9.0)
+    put(s['cells'], 'legs', lambda: people.legs('idle', 0), d, C, B)
+    for w in ('empty', 'assault_rifle', 'claws'):
+        put(s['cells'], 'body/' + w, lambda w=w: people.upper(w), d, C, B)
+    for mood in ('brave', 'zombie', 'dizzy'):
+        put(s['cells'], 'head/' + mood, lambda mood=mood: people.head(mood=mood), d, C, B)
+    for st in people.HAIRS:
+        put(s['cells'], 'hair/' + st, lambda st=st: people.hair_layer(st), d, C, B)
+    for st in ('short', 'ponytail'):
+        put(s['cells'], 'hair/%s_under' % st, lambda st=st: people.hair_layer(st, True), d, C, B)
+    for h in people.HATS:
+        put(s['cells'], 'hat/' + h, lambda h=h: people.hat_layer(h), d, C, B)
+
+    def gun(col, row):  # what the weapon skins are shown on
+        import objects
+        m, pre = objects.gun('assault_rifle', 24)
+        m.place(col, row, C, C, 0, base=C / 2, pre=S(0.55) @ objects.fit(m, pre))
+    s['cells'].append(('gun', gun))
+    return s
+
+
 def vehicle_sheet(kind):
     fn, C = (vehicles.car, 104) if kind == 'car' else (vehicles.motorcycle, 84)
     s = sheet('v_' + kind, C, C * 0.42, masks=('blade',), glass='front')
@@ -90,7 +114,7 @@ def vehicle_sheet(kind):
 
 
 def sheets():
-    s = {'p_legs': legs_sheet, 'p_head': head_sheet, 'p_hats': hats_sheet, 'v_car': lambda: vehicle_sheet('car'), 'v_motorcycle': lambda: vehicle_sheet('motorcycle')}
+    s = {'p_legs': legs_sheet, 'p_head': head_sheet, 'p_hats': hats_sheet, 'p_hero': hero_sheet, 'v_car': lambda: vehicle_sheet('car'), 'v_motorcycle': lambda: vehicle_sheet('motorcycle')}
     for a in (False, True):
         s['p_u_misc' + ('_a' if a else '')] = lambda a=a: misc_sheet(a)
         for w in GUNS + MELEE + ['grenade', 'claws']:

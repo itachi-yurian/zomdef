@@ -359,9 +359,11 @@ export class Ground {
         }
         if (v > 0.24) { if (h < 0.62) put(`tuft${(h2 * 4) | 0}`, x, y + 1, flip, sc); continue; } // the fringe
         if (!this.detail) continue;
-        const meadow = hash2(X >> 5, Y >> 5, 45); // some spots are full of flowers, others bare
-        if (h < 0.05 + meadow * 0.05) put(`tuft${(h2 * 4) | 0}`, x, y, flip, sc);
-        else if (h > 0.997 - meadow * 0.018) put(`flower${(hash2(X >> 4, Y >> 4, 46) * 4) | 0}`, x, y, flip, sc);
+        // tall grass and flowers grow in patches, with open lawn between them
+        const tall = Math.min(1, Math.max(0, (nz[((y * 0.2) & 255) * NOISE + ((x * 0.2) & 255)] - 0.12) * 2.6));
+        const bloom = Math.max(0, nz[((x * 0.16 + 90) & 255) * NOISE + ((y * 0.16) & 255)] - 0.2);
+        if (h < 0.009 + tall * 0.13) put(`tuft${(h2 * 4) | 0}`, x, y, flip, sc * (0.9 + tall * 0.18));
+        else if (h > 0.9975 - bloom * 0.075) put(`flower${(hash2(X >> 4, Y >> 4, 46) * 4) | 0}`, x, y, flip, sc);
         else if (h > 0.972 && h < 0.9745) put(`stone${(h2 * 3) | 0}`, x, y, flip, sc);
         else if (h > 0.968 && h < 0.971) put('clover0', x, y, flip, sc);
         else if (h > 0.9655 && h < 0.967) put(h2 < 0.5 ? 'leaf0' : 'leaf1', x, y, flip, sc);

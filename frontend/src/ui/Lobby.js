@@ -3,6 +3,8 @@ import { rankBadge } from './AccountUI.js';
 import { MODE_RULES, STAGE_MODES } from '@zd/shared';
 import { stagePicker } from './StagePicker.js';
 import { icon } from './icons.js';
+import { Portrait, faceOf } from './portrait.js';
+import { loadLook } from './Customize.js';
 
 /** Lobby screen: renders the authoritative room state sent by the server (re-rendered on every change). */
 export class Lobby {
@@ -12,6 +14,15 @@ export class Lobby {
     this.bg = el('div', { class: 'menu-bg lobby-bg' });
     this.main = el('div', { class: 'menu-wrap' });
     root.replaceChildren(this.bg, this.main);
+  }
+
+  /** A member's picture (kept between renders, so it never flickers). Only your own look is known here. */
+  _face(m, i, mine) {
+    this.faces ??= new Map();
+    const who = { ...faceOf(mine ? loadLook() : null, i), ...(m.color ? { color: m.color } : {}) };
+    let f = this.faces.get(m.id);
+    if (!f) { f = new Portrait(who); this.faces.set(m.id, f); } else f.set(who);
+    return f.node;
   }
 
   render(st, myId) {
@@ -38,7 +49,7 @@ export class Lobby {
     })));
 
     const members = st.members.map((m, i) => el('li', { class: `member ${m.connected ? '' : 'offline'}` },
-      el('span', { class: 'avatar', style: `background:${m.color || ['#ff5a5f', '#3ea6ff', '#ffc233', '#7bd957', '#c77dff', '#ff8c42'][i % 6]}`, text: m.name.slice(0, 1).toUpperCase() }),
+      this._face(m, i, m.id === myId),
       el('span', { class: 'mname' }, el('span', { text: m.lv ? `Lv ${m.lv} · ${m.name}` : m.name }),
         m.id === st.leaderId ? el('em', { class: 'crown', title: 'Room leader' }, icon('crown'), 'Leader') : null,
         m.rp !== undefined && m.rp !== null ? rankBadge(m.rp, 'small') : null,
@@ -51,9 +62,9 @@ export class Lobby {
 
     this.main.replaceChildren(
       el('section', { class: 'menu-card panel lobby-card lobby', 'aria-label': 'Lobby' },
+        el('h2', { class: 'sign', text: st.isPrivate ? 'Private room' : 'Public room' }),
         el('div', { class: 'lobby-head' },
           el('div', { class: 'stack', style: 'gap:6px' },
-            el('span', { class: 'label', text: st.isPrivate ? 'Private room' : 'Public room' }),
             el('div', { class: 'row', style: 'gap:6px' },
               el('span', { class: 'pill info' }, icon(MODE_RULES[st.mode]?.icon ?? 'shield'), MODE_RULES[st.mode].label),
               st.ranked ? el('span', { class: 'pill ranked', id: 'lobby-ranked' }, icon('trophy'), 'Ranked') : null,

@@ -225,6 +225,7 @@ if __name__ == '__main__':
                 part, whole = (os.path.join(OUT, x + '.npz') for x in (s['name'], k))
                 old, new = dict(np.load(whole)), np.load(part)
                 old.update({x: new[x] for x in new.files if '|' in x})
+                old['index'] = np.array(list(old['index']) + [x for x in new['index'] if x not in old['index']])
                 np.savez_compressed(whole[:-4] + '.part.npz', **old)
                 os.replace(whole[:-4] + '.part.npz', whole)
                 os.remove(part)

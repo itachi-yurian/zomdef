@@ -1,7 +1,8 @@
 import { WORLD_SIZE, TILE_SIZE, MAP_TILES, TERRAIN, MODE_RULES, RES, WEAPONS, AMMO, ZOMBIES, WAVE_ORDER, QUICK_CHAT, isEmojiChat, PERKS, slotsUsed, bagRoom } from '@zd/shared';
 import { el } from './dom.js';
 import { openSettings } from './Settings.js';
-import { icon, ZOMBIE_ICONS, PERK_ICONS } from './icons.js';
+import { icon, iconHtml, pictured, ZOMBIE_ICONS, PERK_ICONS } from './icons.js';
+import { Portrait } from './portrait.js';
 import { RES_NAME } from './format.js';
 
 const OBJ_COLORS = { tree: '#2b8a3e', rock: '#8d97a2', iron: '#ff9d4d', gold: '#ffd34d', house: '#b9a68a', hwall: '#7a4a32', ruin: '#74736c', nest: '#8a4fd1', wreck: '#c4553a', fence: '#6f5436' };
@@ -39,7 +40,8 @@ export class HUD {
     this.nameEl = el('div', { class: 'hud-name' });
     this.lvlEl = el('b', { class: 'lvl', text: '1' });
     this.xpFill = el('i');
-    this.swatch = el('div', { class: 'swatch' }, this.lvlEl);
+    this.face = new Portrait();
+    this.swatch = el('div', { class: 'swatch' }, this.face.node, this.lvlEl);
     this.hpBar = el('div', { class: 'bar hp', role: 'meter', 'aria-label': 'Health' }, this.hpFill, this.hpText);
     const card = el('div', { class: 'hud-card panel glass' }, this.swatch,
       el('div', { class: 'hud-info' },
@@ -55,10 +57,12 @@ export class HUD {
       this.resEls[r] = { n, chip, v: -1 };
       res.append(chip);
     }
-    this.capEl = el('small', { class: 'cap', title: 'Bag slots used / total' });
+    this.capText = el('span');
+    this.capEl = el('small', { class: 'cap', title: 'Bag slots used / total' }, icon('bag'), this.capText);
     res.append(this.capEl);
     if (init.mode === 'bomb') res.hidden = true; // money instead of resources
-    this.moneyEl = el('div', { class: 'hud-money panel glass', hidden: init.mode !== 'bomb' }, el('b', { text: '$0' }));
+    this.armorEl = icon('armor');
+    this.moneyEl = el('div', { class: 'hud-money panel glass', hidden: init.mode !== 'bomb' }, el('b', { text: '$0' }), this.armorEl);
     this.infBtn = el('button', { class: 'btn danger inf-pill', id: 'btn-antidote', hidden: true, onClick: () => actions.cure?.() });
     this.left = el('div', { class: 'hud-left' }, card, res, this.moneyEl, this.infBtn);
 
@@ -168,9 +172,9 @@ export class HUD {
     // while dead: whose view you're watching, with buttons to switch
     this.specName = el('b', { id: 'spec-name' });
     this.specBar = el('div', { class: 'spec-bar panel glass', id: 'spec-bar', hidden: true },
-      el('button', { class: 'btn small icon', id: 'spec-prev', 'aria-label': 'Watch the previous player', onClick: () => this.actions?.spectate?.(-1) }, el('span', { text: '◀' })),
+      el('button', { class: 'btn small icon', id: 'spec-prev', 'aria-label': 'Watch the previous player', onClick: () => this.actions?.spectate?.(-1) }, icon('prev')),
       el('span', { class: 'spec-label' }, el('small', { text: 'WATCHING' }), this.specName),
-      el('button', { class: 'btn small icon', id: 'spec-next', 'aria-label': 'Watch the next player', onClick: () => this.actions?.spectate?.(1) }, el('span', { text: '▶' })));
+      el('button', { class: 'btn small icon', id: 'spec-next', 'aria-label': 'Watch the next player', onClick: () => this.actions?.spectate?.(1) }, icon('next')));
     this.stateOverlay.append(this.stateTitle, this.stateSub, this.specBar);
 
     // ---- perk choice after a cleared wave ---------------------------------------------------------
@@ -358,7 +362,7 @@ export class HUD {
   }
 
   flash(text, kind = 'warn', ms = 2600) {
-    this.alert.textContent = text;
+    this.alert.replaceChildren(...pictured(text));
     this.alert.className = `alert ${kind}`;
     this.alert.hidden = false;
     this._alertT = ms / 1000;
@@ -389,7 +393,7 @@ export class HUD {
   _set(key, node, prop, value) { // write to the DOM only when the value changed
     if (this._last[key] === value) return;
     this._last[key] = value;
-    if (prop === 'text') node.textContent = value; else if (prop === 'width') node.style.width = value; else if (prop === 'hidden') node.hidden = value;
+    if (prop === 'text') node.textContent = value; else if (prop === 'width') node.style.width = value; else if (prop === 'hidden') node.hidden = value; else if (prop === 'hide') node.toggleAttribute('hidden', value); else if (prop === 'html') node.innerHTML = value;
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -399,8 +403,9 @@ export class HUD {
     if (me && !this._applied) {
       this._applied = true;
       this.nameEl.textContent = me.name;
-      this.swatch.style.background = me.color;
+      this.swatch.style.setProperty('--team', me.color);
     }
+    if (me) this.face.set({ color: me.color, hat: me.hat, hair: me.hair, skin: me.skin, style: me.style, zombie: me.zombie, mood: !me.zombie && (me.state === 1 || me.hp < me.maxHp * 0.3) ? 'dizzy' : 'brave' });
     if (you) this._you(you, game);
     if (game.modeInfo) this._modePanel(game.modeInfo, game); else this._wave(game.wave);
 
@@ -459,7 +464,7 @@ export class HUD {
       const mine = game.myTeam === 'ct' ? 1 : 0, names = game.teams ?? { t: 'Attackers', ct: 'Defenders' };
       title = `Round ${m.r} · ${m.s[mine]} : ${m.s[1 - mine]}`;
       if (m.ph === 1) sub = m.w ? `${m.w === game.myTeam ? 'You won the round' : 'Round lost'}` : 'Next round…';
-      else if (m.b === 'planted') { sub = `💣 Bomb at ${m.site} — ${m.t}s`; cls = 'boss'; }
+      else if (m.b === 'planted') { sub = `Bomb at ${m.site}: ${m.t}s`; cls = 'boss'; }
       else sub = `${fmtTime(m.t)}${m.buy ? ` · buy ${m.buy}s` : ''} · ${m.al[mine]} vs ${m.al[1 - mine]}`;
       frac = m.b === 'planted' ? m.t / 35 : 0;
       this._set('wcomp', this.waveComp, 'text', game.myTeam === 't' ? `You: ${names.t ?? 'Attackers'} — plant the bomb` : `You: ${names.ct ?? 'Defenders'} — protect the sites`);
@@ -498,7 +503,7 @@ export class HUD {
     }
     if (you.bag) {
       const used = slotsUsed(you.res);
-      this._set('cap', this.capEl, 'text', `🎒 ${used}/${you.bag.slots}`);
+      this._set('cap', this.capText, 'text', `${used}/${you.bag.slots}`);
       this.capEl.classList.toggle('full', used >= you.bag.slots);
     }
     const seated = !!you.veh?.seat;
@@ -506,12 +511,13 @@ export class HUD {
     this._set('ride', this.rideBtn, 'hidden', !hasVeh);
     if (hasVeh) this.rideBtn.classList.toggle('on', !!you.veh?.ride || seated);
     this._set('ridel', this.rideBtn.lastChild, 'text', seated ? 'Get off' : you.veh?.ride ? `Ride${you.veh.pass ? ` +${you.veh.pass}` : ''}` : Object.keys(you.veh?.own ?? {}).length ? 'Ride' : 'Hop in');
-    this._set('bmoney', this.moneyEl.firstChild, 'text', `$${you.money ?? 0}${you.armor ? ' · 🛡️' : ''}`);
+    this._set('bmoney', this.moneyEl.firstChild, 'text', `$${you.money ?? 0}`);
+    this._set('barmor', this.armorEl, 'hide', !you.armor);
     if (this.mode !== 'bomb') this._set('bbuild', this.buildBtn, 'hidden', !!you.zombie);
     // infection: a big button to use the antidote, then the time left as a zombie
     const inf = you.inf > 0 && !you.zombie, anti = you.gear?.antidote ?? 0;
     this._set('infh', this.infBtn, 'hidden', !inf && !you.zombie);
-    this._set('inft', this.infBtn, 'text', you.zombie ? `🧟 Zombie — ${you.zl}s left` : inf ? (anti ? `💉 Infected ${you.inf}s — tap to cure (${anti})` : `🦠 Infected ${you.inf}s — find an antidote!`) : '');
+    this._set('inft', this.infBtn, 'html', you.zombie ? `${iconHtml('zombie')}<span>Zombie for ${you.zl | 0}s more</span>` : inf ? (anti ? `${iconHtml('antidote')}<span>Infected ${you.inf | 0}s: tap to cure (${anti | 0})</span>` : `${iconHtml('zombie')}<span>Infected ${you.inf | 0}s: find an antidote!</span>`) : '');
     this.infBtn.disabled = !inf || !anti;
 
     // hotbar (rebuilt only when ownership changes)

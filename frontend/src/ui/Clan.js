@@ -84,7 +84,7 @@ export function openClan(app) {
         if (!box.isConnected) return;
         if (!w.ok) { box.replaceChildren(el('p', { text: errorText(w.error) })); return; }
         box.replaceChildren(
-          el('p', { class: 'muted', text: 'XP earned by each clan\'s members this week (Monday to Sunday). The top clan wins a 👑 by their tag and +10% XP all next week.' }),
+          el('p', { class: 'muted', text: 'XP earned by each clan\'s members this week (Monday to Sunday). The top clan wins a crown by their tag and +10% XP all next week.' }),
           w.champion ? el('div', { class: 'champ-row' }, icon('crown'), el('span', { text: `Last week's champions: [${w.champion.tag}] ${w.champion.name}` })) : null,
           w.rows.length ? el('ol', { class: 'week-list' }, w.rows.map((x, i) => el('li', { class: x.tag === c.tag ? 'me' : '' },
             el('b', { text: `${i + 1}. [${x.tag}] ${x.name}` }), el('span', { text: `${x.xp.toLocaleString()} XP` }))))
@@ -101,7 +101,7 @@ export function openClan(app) {
     };
     tabs.append(...Object.entries(VIEWS).map(([k, [label]]) => el('button', { class: 'seg', 'data-tab': k, id: `clan-tab-${k}`, role: 'tab', onClick: () => show(k), text: label })));
     body.replaceChildren(
-      el('div', { class: 'clan-head' }, el('span', { class: 'clan-tag', text: c.tag }), el('div', {}, el('h3', { text: `${champ ? '👑 ' : ''}${c.name}` }),
+      el('div', { class: 'clan-head' }, el('span', { class: 'clan-tag', text: c.tag }), el('div', {}, el('h3', {}, champ ? icon('crown') : null, c.name),
         el('small', { class: 'muted', text: `${c.members.length}/20 members${champ ? ' · champions: +10% XP this week' : ''}` }))),
       tabs, pane);
     show(tab);

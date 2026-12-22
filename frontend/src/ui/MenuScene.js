@@ -7,7 +7,7 @@ import { ClientWorld } from '../systems/ClientWorld.js';
 import { ClientPlayer } from '../entities/Player.js';
 import { graphicsLevel } from './Settings.js';
 
-const MAX_DPR = { low: 1, medium: 2, high: 2 };
+const MAX_DPR = { low: 1, medium: 1.5, high: 2 }; // as in Game.applyGraphics
 const SQUAD = [ // who defends the menu base: tile offset from the centre, weapon, hat and colour
   { x: -2.2, y: 2.4, w: 'assault_rifle', hat: 'cap', c: 0 }, { x: 1.6, y: -2.6, w: 'shotgun', hat: 'none', c: 1 },
   { x: 0.4, y: 3.0, w: 'smg', hat: 'none', c: 2 }, { x: -2.6, y: -1.4, w: 'sniper_rifle', hat: 'cowboy', c: 3 },
@@ -40,6 +40,7 @@ export class MenuScene {
     this.camera.setZoom(1.3);
     const c = Math.floor(WORLD_SIZE / TILE_SIZE / 2);
     this.center = { x: c * TILE_SIZE, y: c * TILE_SIZE };
+    this.focus = { x: 0.5, y: 0.5 }; // where on the screen the base stands (the layout leaves a gap for it)
     this._base(c);
     this.zombies = new Map();
     this.players = SQUAD.map((s, i) => {
@@ -90,8 +91,26 @@ export class MenuScene {
     add('spike_trap', c - 7, c); add('spike_trap', c - 7, c - 1); add('spike_trap', c + 6, c - 1); add('spike_trap', c + 6, c);
   }
 
+  /** Show the battle behind another screen (the lobby borrows it from the menu). */
+  attach(host) {
+    if (host === this.host) return;
+    if (this.host.classList.contains('ready')) host.classList.add('ready');
+    this.host = host;
+    host.prepend(this.canvas);
+    this.resize();
+  }
+
+  /** Put the base at this spot of the screen (0…1) and pick the zoom. */
+  setFocus(x, y, zoom = 1.3) {
+    this.focus = { x, y };
+    this.camera.setZoom(zoom);
+    if (!this.running || !this.animated) this.draw(0);
+  }
+
   _spawnZombie(i, near = false) {
-    const a = Math.random() * Math.PI * 2, r = near ? 300 + Math.random() * 240 : 560 + Math.random() * 120;
+    const a = Math.random() * Math.PI * 2, cam = this.camera;
+    let r = near ? 260 + Math.random() * 240 : 420;
+    if (!near) { while (r < 1300 && cam.sees(this.center.x + Math.cos(a) * r, this.center.y + Math.sin(a) * r, 50)) r += 40; r += Math.random() * 90; } // just out of sight
     const type = i % 9 === 8 ? 'brute' : i % 7 === 5 ? 'exploder' : i % 3 === 2 ? 'runner' : 'walker';
     const t = ZOMBIE_BY_ID.indexOf(type);
     return { id: i, aim: a + Math.PI, x: this.center.x + Math.cos(a) * r, y: this.center.y + Math.sin(a) * r, speed: type === 'runner' ? 44 : type === 'brute' ? 18 : 25, row: [i, t, 0, 0, 100, 0, 0, 0], dead: false, hp: type === 'brute' ? 6 : 2 };
@@ -186,8 +205,9 @@ export class MenuScene {
     }
     if (dt) { this._fight(dt); this.effects.update(dt); }
     // slow drift around the base
-    this.camera.x = this.center.x + Math.cos(this.t * 0.05) * 60;
-    this.camera.y = this.center.y + 30 + Math.sin(this.t * 0.05) * 40;
+    const cam = this.camera;
+    cam.x = this.center.x + Math.cos(this.t * 0.05) * 26 - (this.focus.x - 0.5) * cam.worldViewW;
+    cam.y = this.center.y + Math.sin(this.t * 0.05) * 18 - (this.focus.y - 0.5) * cam.worldViewH;
     this.renderer.render(this.camera, {
       world: this.world, players: this.players, zombies: this.zombies, projectiles: new Map(), effects: this.effects,
       preview: null, selected: null, localId: null, time: this.t, showGrid: false, night: 0,

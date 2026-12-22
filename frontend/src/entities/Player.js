@@ -5,6 +5,9 @@ const wrap = (a) => a - Math.round(a / (Math.PI * 2)) * Math.PI * 2;
 const HAIR = ['#7a5232', '#e0b04a', '#3a3a46', '#c0582f', '#7a5ab0', '#2f7fb8'];
 const SKIN = ['#ffd7a8', '#e8b68a', '#c98f5f', '#ffe2c2', '#a8714a', '#f3c79c'];
 
+/** The face someone gets for their seat in the room: hair, skin and hairdo (short, spiky, ponytail, beanie). */
+export const faceFor = (seat) => ({ hair: HAIR[seat % HAIR.length], skin: SKIN[(seat * 5 + 2) % SKIN.length], style: (seat * 3 + 1) % 4 });
+
 /** Client-side view model of a player (what the renderer draws). Reused every frame. */
 export class ClientPlayer {
   constructor(info, index) {
@@ -23,9 +26,7 @@ export class ClientPlayer {
     this.hat = info.hat ?? 'none'; // unlockable looks
     this.wskin = info.skin ?? 'none';
     this.chat = null; // {text, until} speech bubble
-    this.hair = HAIR[index % HAIR.length];
-    this.skin = SKIN[(index * 5 + 2) % SKIN.length];
-    this.style = (index * 3 + 1) % 4; // hairdo: short, spiky, ponytail, beanie
+    Object.assign(this, faceFor(index));
     this.hurt = 0; // seconds of hit blink left
     this.kick = 0; // gun recoil 1 -> 0
     this.swing = 0; // melee swing 1 -> 0

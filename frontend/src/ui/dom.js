@@ -1,4 +1,4 @@
-import { icon } from './icons.js';
+import { icon, pictured } from './icons.js';
 
 /** Tiny DOM helpers shared by the UI modules. */
 export function el(tag, props = {}, ...children) {
@@ -18,7 +18,7 @@ export function el(tag, props = {}, ...children) {
 let toastHost;
 export function toast(msg, kind = 'info', ms = 3200, action = null) {
   toastHost ??= document.body.appendChild(el('div', { id: 'toasts', 'aria-live': 'polite' }));
-  const t = el('div', { class: `toast ${kind}` }, el('span', { text: msg }),
+  const t = el('div', { class: `toast ${kind}` }, pictured(msg),
     action ? el('button', { class: 'btn small accent', onClick: action.onClick, text: action.label }) : null);
   toastHost.append(t);
   setTimeout(() => t.classList.add('out'), ms);

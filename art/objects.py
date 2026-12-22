@@ -422,6 +422,277 @@ def claws_icon():
     return m
 
 
+def bust(m, look, hairdo, hat=None, at=(0, 0, 0), turn=0, k=1.0):
+    """Head and shoulders of a survivor."""
+    people.WARD = WARDS[look % 4]
+    q = Model()
+    try:
+        people.torso(q, pack=False)
+        q.merge(people.head(mood='brave'))
+        for layer in [people.hair_layer(hairdo, hat in people.FULL)] + ([people.hat_layer(hat)] if hat else []):
+            layer.parts = [x for x in layer.parts if not (x[1] and x[1].name.startswith('holdout'))]
+            q.merge(layer)
+    finally:
+        people.WARD = None
+    m.merge(q, T(*at) @ R('Z', turn) @ S(k))
+
+
+def user_icon():
+    m = Model()
+    bust(m, 0, 'short')
+    return m
+
+
+def users_icon():
+    m = Model()
+    bust(m, 3, 'ponytail', at=(9.5, 9, 0), turn=16, k=0.92)
+    bust(m, 1, 'spiky', at=(-6.5, 0, 0), turn=-8)
+    return m
+
+
+def shirt_icon():
+    m = Model()
+    M = R('X', 90)
+    b, d = cloth('#3e9bf0'), cloth('#2f7fd0')
+    half = [(4.6, 12.6), (9.0, 11.4), (17.0, 4.6), (12.6, -1.4), (9.2, 1.4), (9.6, -13.4)]
+    m.prism(half + [(-x, y) for x, y in reversed(half)] + [(-2.6, 10.0), (0, 9.2), (2.6, 10.0)], 7.5, b, T(0, 3.7, 0) @ M, 2.2, 'shirt')
+    m.add(torus_mesh(4.4, 1.0, 36, 10), d, T(0, -1.6, 11.6) @ R('X', 62) @ S(1.08, 0.8, 1), '~collar')
+    m.prism([(math.sin(i * math.pi / 5) * (5.2 if i % 2 == 0 else 2.3), math.cos(i * math.pi / 5) * (5.2 if i % 2 == 0 else 2.3)) for i in range(10)], 1.4, gold('#ffd04a'), T(0, -4.0, -2.4) @ M, 0.4, '~st')
+    return m
+
+
+def gear_icon():
+    m = Model()
+    c = steel('#b9c7da')
+    out = []
+    for i in range(8):
+        a = i / 8 * TAU
+        for da, r in ((-0.30, 11.6), (-0.18, 16.4), (0.18, 16.4), (0.30, 11.6)):
+            out.append((math.cos(a + da) * r, math.sin(a + da) * r))
+    m.prism(out, 7, c, T(0, 3.5, 0) @ R('X', 90), 1.3, 'g')
+    m.add(torus_mesh(6.4, 1.9, 40, 12), steel('#dbe6f4'), T(0, -3.6, 0) @ R('X', 90), 'r')
+    m.cyl((0, -2.6, 0), (0, -4.4, 0), 5.2, 5.2, mat('#3a4a63', ao=0.3), 0.3, '~h')
+    return m
+
+
+def chart_icon():
+    m = Model()
+    m.box((0, 0, 1.6), (32, 12, 3.2), wood('#8d5a31', 'x'), 0.9, None, 'base')
+    for i, (h, c) in enumerate(((9, '#3f8df0'), (16, '#5fcf5a'), (25, '#ffc73a'))):
+        m.box((-10 + i * 10, 0, 3 + h / 2), (7.6, 8, h), mat(c, rough=0.3, spec=0.6, coat=0.3, ao=0.35), 1.1, None, 'b%d' % i)
+    return m
+
+
+def globe_icon():
+    m = Model()
+    m.ball((0, 0, 0), 14, mat('#3f9df5', rough=0.25, spec=0.7, coat=0.4, ao=0.2), 'sea', n=5)
+    g = mat('#6fd05a', rough=0.5, ao=0.3)
+    rng = random.Random(8)
+    for az, el, n, r in ((-58, 28, 7, 4.6), (-20, -18, 6, 4.2), (24, 22, 8, 4.8), (56, -8, 5, 4.0), (-70, -30, 4, 3.6), (10, 62, 5, 4.2), (30, -48, 4, 3.4)):
+        parts = []
+        for k in range(n):
+            a, e = math.radians(az + rng.uniform(-14, 14)), math.radians(el + rng.uniform(-13, 13))
+            d = Vector((math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)))
+            parts.append((sphere_mesh(3), aim_matrix(d * 12.6, d * 14.0) @ S(r * rng.uniform(0.6, 1), r * rng.uniform(0.6, 1), 1.9)))
+        m.add(fused_mesh('land%d%d' % (az, el), parts, 0.5, 4), g, None, 'l%d%d' % (az, el))
+    m.ball((-6.0, -10.6, 7.6), (2.6, 1.3, 1.8), mat('#ffffff', emit=0.8, ao=0), '~hl', R('Y', 35), 3)
+    return m
+
+
+def home_icon():
+    m = Model()
+    m.box((0, 0, 8), (22, 18, 16), mat('#f3dcae', rough=0.6, ao=0.45), 0.8, None, 'w')
+    for s in (-1, 1):
+        m.box((s * 7.4, 0, 20.6), (19.6, 23, 3.0), mat('#e2503f', rough=0.5, ao=0.4), 0.9, R('Y', s * 40), 'roof%d' % s)
+    m.prism([(-10.6, 0), (10.6, 0), (0, 9.4)], 17, mat('#f3dcae', rough=0.6, ao=0.45), T(0, 8.5, 15.6) @ R('X', 90), 0.4, 'w')
+    m.box((0, -9.2, 5.6), (7.4, 1.6, 11.4), wood('#8d5a31'), 0.6, None, 'door')
+    m.ball((2.0, -10.4, 5.4), 0.8, gold(), '~k', n=3)
+    m.ball((0, -9.0, 18.6), (2.6, 1.0, 2.6), glow('#8fe6ff', 1.2), '~win')
+    m.box((8.4, 3, 25), (4.6, 4.6, 9), mat('#b06a4a', ao=0.4), 0.6, None, 'ch')
+    return m
+
+
+def moon_icon():
+    m = Model()
+    a = [math.radians(52 + k * 256 / 40) for k in range(41)]
+    out = [(14 * math.cos(x), 14 * math.sin(x)) for x in a]
+    c, r = 6.9, 11.4
+    b0, b1 = math.atan2(out[-1][1], out[-1][0] - c), math.atan2(out[0][1], out[0][0] - c)
+    b0, b1 = (b0 + TAU) % TAU, (b1 + TAU) % TAU
+    inn = [(c + r * math.cos(b0 + (b1 - b0) * k / 30), r * math.sin(b0 + (b1 - b0) * k / 30)) for k in range(1, 30)]
+    m.prism(out + inn, 6, mat('#ffe27a', rough=0.35, spec=0.5, emit=0.12, ao=0.3), T(0, 3, 0) @ R('X', 90), 1.9, 'm')
+    for x, z, q in ((-8.6, 3.4, 1.9), (-7.4, -5.0, 1.4), (-2.6, -9.6, 1.6)):
+        m.ball((x, -2.9, z), (q, 0.7, q), mat('#e9bd4a', ao=0), '~c', n=3)
+    for x, z, q in ((8.6, 6.6, 3.0), (12.4, -4.0, 2.0)):
+        m.prism([(math.sin(i * math.pi / 4) * (q if i % 2 == 0 else q * 0.38), math.cos(i * math.pi / 4) * (q if i % 2 == 0 else q * 0.38)) for i in range(8)], 1.8, glow('#fff6c9', 1.3), T(x, 0.9, z) @ R('X', 90), 0.3, 's%d' % x)
+    return m
+
+
+def clock_icon():
+    m = Model()
+    red = mat('#ea4b40', rough=0.3, spec=0.6, coat=0.4, ao=0.35)
+    m.cyl((0, 4, 0), (0, -3.4, 0), 14, 14, red, 1.5, 'c')
+    m.cyl((0, -2, 0), (0, -4.2, 0), 11.2, 11.2, mat('#fffaf0', rough=0.4, ao=0.15), 0.5, 'f')
+    k = ink_mat('#2b3142')
+    for i in range(4):
+        a = i / 4 * TAU
+        m.ball((math.sin(a) * 9, -4.4, math.cos(a) * 9), (0.9, 0.5, 0.9), k, '~t%d' % i, n=3)
+    m.limb((0, -5, 0), (0, -5, 7.4), 1.0, 0.8, k, '~h')
+    m.limb((0, -5, 0), (4.8, -5, -2.4), 1.0, 0.8, k, '~h')
+    m.ball((0, -5.2, 0), 1.5, red, '~p', n=3)
+    for s in (-1, 1):
+        m.ball((s * 9.4, 0, 12.8), (4.6, 4.2, 3.4), gold(), 'b%d' % s, R('Y', s * 36))
+        m.limb((s * 9.6, 0, -11), (s * 11.6, 0, -15.4), 1.7, 1.4, steel('#8b99b0'), 'l%d' % s)
+    return m
+
+
+def chat_icon():
+    m = Model()
+    w = mat('#ffffff', rough=0.35, spec=0.4, ao=0.3, ao_dist=4)
+    m.box((0, 0, 3), (32, 7, 22), w, 3.4, None, 'b')
+    m.prism([(-9.6, 0), (-0.6, 0), (-11.6, -9.4)], 5.4, w, T(0, 2.7, -7) @ R('X', 90), 0.9, 'b')
+    for i, c in enumerate(('#3f8df0', '#5fcf5a', '#ffb52e')):
+        m.ball((-8.4 + i * 8.4, -3.6, 3), (2.7, 1.3, 2.7), mat(c, rough=0.3, ao=0.1), '~d%d' % i)
+    return m
+
+
+GLOSS = dict(rough=0.28, spec=0.65, coat=0.4, ao=0.3)
+
+
+def flat(m, pts, h, material, bev=1.3, line=None, y=0.0):
+    """A thick shape standing upright, facing the viewer."""
+    m.prism(pts, h, material, T(0, y + h / 2, 0) @ R('X', 90), bev, line)
+
+
+def arc_arrow(m, a0, a1, r0, r1, head, color, line, n=26):
+    """A curved arrow around the middle, from angle a0 to a1 (degrees, counter-clockwise)."""
+    at = lambda r, a: (r * math.cos(math.radians(a)), r * math.sin(math.radians(a)))
+    s = 1 if a1 > a0 else -1
+    rm, w = (r0 + r1) / 2, (r1 - r0) / 2
+    arc = [a0 + (a1 - a0) * i / n for i in range(n + 1)]
+    pts = [at(r1, a) for a in arc] + [at(r1 + head - w, a1), at(rm, a1 + s * head * 5.4), at(r0 - head + w, a1)] + [at(r0, a) for a in reversed(arc)]
+    flat(m, pts, 6, mat(color, **GLOSS), 1.2, line)
+
+
+def crosshair_icon():
+    m = Model()
+    red = mat('#ff4d46', **GLOSS)
+    m.add(torus_mesh(10.4, 2.7, 48, 14), red, R('X', 90), 'ring')
+    for a in range(4):
+        m.push(R('Y', a * 90))
+        m.limb((0, -0.8, 6.6), (0, -0.8, 15.6), 1.9, 1.9, steel('#eef3fa'), 'b%d' % a)
+        m.pop()
+    m.ball((0, -1, 0), 2.9, red, 'dot')
+    return m
+
+
+def reload_icon():
+    m = Model()
+    arc_arrow(m, 158, 26, 7.6, 12.8, 6.4, '#ffc12e', 'a')
+    arc_arrow(m, -22, -154, 7.6, 12.8, 6.4, '#ffc12e', 'b')
+    return m
+
+
+def rotate_icon():
+    m = Model()
+    arc_arrow(m, 20, 300, 7.8, 13.2, 6.6, '#5fbcff', 'a')
+    return m
+
+
+def hand_icon():
+    m = Model()
+    g = mat('#ffc65c', rough=0.5, spec=0.35, ao=0.45)
+    m.soft((0, 0, -1), (7.8, 4.2, 7.4), g, 0.75, 0.8, line='h')
+    for i, (x, a, n) in enumerate(((-5.6, -14, 8.0), (-1.9, -4, 10.6), (1.9, 5, 10.0), (5.5, 15, 7.2))):
+        d = Vector((math.sin(math.radians(a)), -0.06, math.cos(math.radians(a))))
+        q = Vector((x, -0.4, 4.0))
+        m.limb(q, q + d * n, 2.5, 2.2, g, 'f%d' % i)
+    m.limb((-4.6, -1.2, -3.4), (-12.4, -2.6, 2.2), 2.9, 2.3, g, 'th')
+    m.cyl((0, 0, -7.0), (0, 0, -13.4), 6.8, 7.8, mat('#e2503f', rough=0.5, ao=0.4), 1.3, 'cuff')
+    return m
+
+
+def dash_icon():
+    m = Model()
+    for k, (x, c) in enumerate(((-6.2, '#3f9df5'), (4.8, '#8fe2ff'))):
+        flat(m, [(x - 5.0, -11.6), (x + 1.8, -11.6), (x + 10.4, 0), (x + 1.8, 11.6), (x - 5.0, 11.6), (x + 3.0, 0)], 6, mat(c, emit=0.08, **GLOSS), 1.3, 'c%d' % k)
+    for z, x0, x1 in ((7.0, -17.4, -13.6), (0, -16.6, -8.6), (-7.0, -17.4, -13.6)):
+        m.limb((x0, 0, z), (x1, 0, z), 1.3, 1.6, mat('#ffffff', rough=0.4, ao=0.1), '~l%d' % z)
+    return m
+
+
+def up_icon():
+    m = Model()
+    flat(m, [(-5.4, -13.4), (5.4, -13.4), (5.4, -0.8), (13.4, -0.8), (0, 14.4), (-13.4, -0.8), (-5.4, -0.8)], 7, mat('#6fdc48', **GLOSS), 1.7, 'a')
+    return m
+
+
+def sound_icon():
+    m = Model()
+    m.box((-10.4, 0, 0), (7.6, 9, 10.4), steel('#8fa0b8'), 1.4, None, 'back')
+    m.cyl((-7.4, 0, 0), (2.6, 0, 0), 4.4, 11.6, mat('#ff9a35', **GLOSS), 1.1, 'horn')
+    for k, r in enumerate((8.4, 13.2)):
+        a = [math.radians(-40 + i * 8) for i in range(11)]
+        m.tube([(2.4 + math.cos(x) * r, 0, math.sin(x) * r) for x in a], [1.7] * 11, mat('#ffffff', rough=0.4, ao=0.15), 'w%d' % k)
+    return m
+
+
+def monitor_icon():
+    m = Model()
+    f = mat('#50627f', rough=0.4, metal=0.2, spec=0.5, ao=0.35)
+    m.cyl((0, 1, -7), (0, 1, -14), 2.4, 2.8, f, 0.5, 'st')
+    m.box((0, 1, -14.4), (15, 8, 2.4), f, 1.0, None, 'st')
+    m.box((0, 0, 3.6), (33, 5, 22), f, 2.2, None, 'f')
+    m.box((0, -2.4, 3.6), (28, 1.2, 17), mat('#58c3ff', rough=0.2, spec=0.8, emit=0.35, ao=0), 1.0, None, 's')
+    m.prism([(-13.2, -8), (13.2, -8), (13.2, -2.0), (7.6, 2.6), (1.4, -3.2), (-5.6, 3.6), (-13.2, -3.6)], 0.8, mat('#63d054', emit=0.25, ao=0), T(0, -2.7, 4.0) @ R('X', 90), 0.2, '~h')
+    m.ball((7.6, -3.2, 8.2), (2.2, 0.6, 2.2), mat('#ffe27a', emit=0.6, ao=0), '~sun', n=3)
+    return m
+
+
+def gamepad_icon():
+    m = Model()
+    w = mat('#eef2f8', rough=0.35, spec=0.5, ao=0.35)
+    parts = [(soft_mesh(0.8, 0.7), T(0, 0, 2.4) @ S(13.6, 4.6, 7.4))] + [(capsule_mesh(9.0, 5.6, 4.6), aim_matrix((q * 10.4, 0, 1.6), (q * 14.4, 0, -8.6))) for q in (-1, 1)]
+    m.add(fused_mesh('pad', parts, 0.6, 5), w, None, 'pad')
+    k = ink_mat('#3a465e')
+    m.box((-8.4, -4.6, 3.6), (7.6, 2.0, 2.6), k, 0.5, None, '~d')
+    m.box((-8.4, -4.6, 3.6), (2.6, 2.0, 7.6), k, 0.5, None, '~d')
+    for (x, z), c in zip(((8.4, 7.0), (11.8, 3.6), (8.4, 0.2), (5.0, 3.6)), ('#ffc12e', '#ff4d46', '#5fcf5a', '#3f9df5')):
+        m.ball((x, -4.4, z), (1.8, 1.5, 1.8), mat(c, **GLOSS), '~b%s' % c, n=3)
+    return m
+
+
+def phone_icon():
+    m = Model()
+    m.box((0, 0, 0), (18, 4.4, 31), mat('#50627f', rough=0.35, metal=0.2, spec=0.6, ao=0.35), 2.0, None, 'f')
+    m.box((0, -2.2, 1.2), (14.4, 1.0, 23.4), mat('#58c3ff', rough=0.2, spec=0.8, emit=0.35, ao=0), 0.8, None, 's')
+    m.box((0, -2.5, 14.0), (5, 0.8, 1.1), ink_mat('#222c3e'), 0.3, None, '~sp')
+    m.cyl((0, -2.0, -13.0), (0, -2.9, -13.0), 1.5, 1.5, mat('#c8d4e4', ao=0), 0.2, '~hb')
+    m.prism([(-3.4, -4.6), (5.2, 0), (-3.4, 4.6)], 1.2, mat('#ffffff', rough=0.4, ao=0), T(0, -2.6, 1.4) @ R('X', 90), 0.4, 'pl')
+    return m
+
+
+def logout_icon():
+    m = Model()
+    m.box((-5.6, 2, 0), (20, 3, 31), mat('#7a4a2a', rough=0.6, ao=0.4), 1.0, None, 'fr')
+    m.box((-5.6, 0.2, -1.0), (15, 2.4, 27), wood('#c98546'), 0.8, None, 'dr')
+    m.ball((-1.0, -1.6, -1), 1.3, gold(), '~k', n=3)
+    flat(m, [(-2.0, -3.4), (7.4, -3.4), (7.4, -9.0), (17.4, 0), (7.4, 9.0), (7.4, 3.4), (-2.0, 3.4)], 5, mat('#ff4d46', **GLOSS), 1.2, 'a', -5.5)
+    return m
+
+
+def trash_icon():
+    m = Model()
+    c = steel('#a9b8cc')
+    m.cyl((0, 0, -13), (0, 0, 7), 8.8, 10.8, c, 1.0, 'b')
+    for i in range(7):
+        a = math.radians(-66 + i * 22)
+        m.limb((math.sin(a) * 9.6, -math.cos(a) * 9.6, -10), (math.sin(a) * 10.9, -math.cos(a) * 10.9, 4.4), 0.75, 0.75, steel('#7f90a8'), '~r%d' % i)
+    m.cyl((0, 0, 7.2), (0, 0, 10.8), 12.4, 11.4, mat('#ff5a50', **GLOSS), 1.2, 'l')
+    m.tube([(-4, 0, 10.4), (-3.4, 0, 14.0), (3.4, 0, 14.0), (4, 0, 10.4)], [1.3] * 4, steel('#c3d0e2'), 'h')
+    return m
+
+
 def creature(fn, *a):
     return fn(*a), pose(26, 0, 14)
 
@@ -486,6 +757,14 @@ def icons():
     for i in range(7):
         I['boss%d' % i] = lambda i=i: creature(bosses.boss, i, 'walk', 0.08)
     I['boss'] = I['boss1']
+    I.update({
+        'user': lambda: (user_icon(), pose(14, 0, 12)), 'users': lambda: (users_icon(), pose(16, 0, 0)), 'shirt': lambda: (shirt_icon(), pose(8, 0, 10)), 'gear': lambda: (gear_icon(), pose(8, 0, 14)),
+        'chart': lambda: (chart_icon(), pose(22, 0, 18)), 'globe': lambda: (globe_icon(), pose(0, 0, 0)), 'home': lambda: (home_icon(), pose(24, 0, 24)), 'moon': lambda: (moon_icon(), pose(4, -14, 8)),
+        'clock': lambda: (clock_icon(), pose(6, 0, 12)), 'chat': lambda: (chat_icon(), pose(6, 0, 12)),
+        'crosshair': lambda: (crosshair_icon(), pose(4, 0, 8)), 'reload': lambda: (reload_icon(), pose(6, 0, 8)), 'rotate': lambda: (rotate_icon(), pose(6, 0, 8)), 'hand': lambda: (hand_icon(), pose(6, 6, 10)),
+        'dash': lambda: (dash_icon(), pose(6, 0, 10)), 'up': lambda: (up_icon(), pose(6, 0, 12)), 'sound': lambda: (sound_icon(), pose(10, 0, 18)), 'monitor': lambda: (monitor_icon(), pose(10, 0, 14)),
+        'gamepad': lambda: (gamepad_icon(), pose(16, 0, 0)), 'phone': lambda: (phone_icon(), pose(8, -8, 16)), 'logout': lambda: (logout_icon(), pose(8, 0, 12)), 'trash': lambda: (trash_icon(), pose(18, 0, 0)),
+    })
     return I
 
 

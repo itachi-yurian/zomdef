@@ -1,8 +1,9 @@
 import { el } from './dom.js';
 import { icon } from './icons.js';
+import { Portrait } from './portrait.js';
 
-/** End-of-match scoreboard. Shown over the (frozen) game; "Back to Lobby" is handled by the app. */
-export function showResults(root, results, { me, onContinue, onLeave }) {
+/** End-of-match scoreboard. Shown over the (frozen) game; "Back to Lobby" is handled by the app. `face`: your look. */
+export function showResults(root, results, { me, face, onContinue, onLeave }) {
   root.querySelector('.results')?.remove();
   const won = results.winnerTeam ? results.players.find((p) => p.id === me)?.won === true : results.winnerId ? results.winnerId === me : results.outcome === 'victory';
   const mode = results.mode;
@@ -32,7 +33,9 @@ export function showResults(root, results, { me, onContinue, onLeave }) {
   const node = el('div', { class: 'overlay results', id: 'results' },
     el('div', { class: 'dialog panel results-card', role: 'dialog', 'aria-label': title },
       el('div', { class: 'dialog-body' },
-        el('div', { class: 'results-hero' }, icon(won ? 'trophy' : coop ? 'shield' : mode === 'bomb' ? 'bomb' : 'zombie', 'xl'), el('h2', { class: won ? 'win' : 'lose', text: title }), el('p', { text: sub }),
+        el('div', { class: 'results-hero' },
+          el('div', { class: 'results-face' }, new Portrait({ ...face, zombie: false, mood: won ? 'brave' : 'dizzy' }).node, icon(won ? 'trophy' : coop ? 'shield' : mode === 'bomb' ? 'bomb' : 'zombie')),
+          el('h2', { class: won ? 'win' : 'lose', text: title }), el('p', { text: sub }),
           bestCombo >= 3 ? el('p', { class: 'results-combo', text: `Your best kill combo: ×${bestCombo}` }) : null),
         el('div', { class: 'table-wrap' }, el('table', {}, el('thead', {}, el('tr', {}, head.map((h) => el('th', { text: h })))), el('tbody', {}, rows))),
         el('div', { class: 'row' },

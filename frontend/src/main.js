@@ -17,6 +17,7 @@ import { toast, modal, el, errorText } from './ui/dom.js';
 import { AccountClient } from './auth/AccountClient.js';
 import { openAccount, openProfile, openLeaderboard, openFriends } from './ui/AccountUI.js';
 import { openCustomize, loadLook, progress } from './ui/Customize.js';
+import { faceOf } from './ui/portrait.js';
 import { openChallenges, challengeStore } from './ui/Challenges.js';
 import { openClan, clanMessage } from './ui/Clan.js';
 import { isNameAllowed, sanitizeLook, WAVE_REWARDS } from '@zd/shared';
@@ -52,11 +53,12 @@ class App {
       onLeaderboard: () => openLeaderboard(this),
       onStats: () => openProfile(this),
       onSettings: () => openSettings(this.settings),
-      onCustomize: () => openCustomize({ onChange: (look) => this.sendLook(look), onBuy: (id) => this.shopBuy(id) }),
+      onCustomize: () => openCustomize({ onChange: (look) => { this.sendLook(look); this.menu.setFace(faceOf(look)); }, onBuy: (id) => this.shopBuy(id) }),
       onChallenges: () => this.openChallenges(),
       onClan: () => openClan(this),
     });
     this.menu.setLevel(progress.shownLevel());
+    this.menu.setFace(faceOf(loadLook()));
     this.lobby = new Lobby(this.screens.lobby, {
       onReady: (ready) => this.socket.request('lobby:ready', { ready }).then((r) => this.check(r)),
       onStart: () => this.socket.request('lobby:start').then((r) => this.check(r)),
@@ -183,7 +185,7 @@ class App {
 
   show(name) {
     for (const [k, node] of Object.entries(this.screens)) node.hidden = k !== name;
-    this.menu.setVisible(name === 'menu');
+    this.menu.setVisible(name !== 'game', name === 'lobby' ? this.lobby.bg : undefined);
     document.body.classList.toggle('in-game', name === 'game');
   }
 
