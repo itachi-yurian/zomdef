@@ -1,5 +1,5 @@
 """
-Packs baked cells into WebP atlases.   pack.py <raw dir> <out dir> [sheet ...]
+Packs baked cells into WebP atlases.   pack.py <raw dir> <out dir> [sheet ... | icons]    pack.py <png dir> <out dir> textures
 For each sheet and resolution (h = 2 px per unit, l = phones):  <out>/<h|l>/<sheet>.webp  (+ <sheet>.m.webp with region ids)
 and an entry in <out>/<h|l>.json:  { s: px per unit, a: [[anim, dirs, frames]...] or n: [names], f: [x, y, w, h, ax*8, ay*8, ...] }
 """
@@ -15,6 +15,8 @@ from PIL import Image
 PAD = 2
 QUALITY = {'h': 82, 'l': 82}
 IDS = 40  # region id 1..6 is stored as red = id * 40
+SHADOW = (10, 24, 40)
+ICON, ICON_COLS = 112, 9  # the UI icons are a plain grid, so CSS can use them too
 
 
 def shelves(sizes, W):
@@ -107,6 +109,9 @@ def run(raw, out, name):
         f = []
         for k, c, (x, y) in zip(index, cells, pos):
             h, w = c.shape[:2]
+            if k.endswith('#s'):  # shadows: one flat colour, only their alpha matters
+                c = c.copy()
+                c[..., :3] = SHADOW
             img[y:y + h, x:x + w] = c
             ax, ay = d['%s|%s|a' % (tag, k)]
             f += [x, y, w, h, int(round(float(ax) * 8)), int(round(float(ay) * 8))]
@@ -134,9 +139,43 @@ def run(raw, out, name):
     return res
 
 
+def icon_grid(raw, out):
+    """ui_icons -> <out>/icons.webp (a grid) and <out>/icons.json (names in grid order)."""
+    d = np.load(os.path.join(raw, 'ui_icons.npz'))
+    index = [str(k) for k in d['index']]
+    rows = -(-len(index) // ICON_COLS)
+    grid = Image.new('RGBA', (ICON_COLS * ICON, rows * ICON))
+    for i, k in enumerate(index):
+        im = Image.fromarray(d['h|' + k])
+        f = min(1, (ICON - 4) / max(im.size))
+        im = im.resize((max(1, round(im.width * f)), max(1, round(im.height * f))), Image.LANCZOS)
+        grid.alpha_composite(im, (i % ICON_COLS * ICON + (ICON - im.width) // 2, i // ICON_COLS * ICON + (ICON - im.height) // 2))
+    p = os.path.join(out, 'icons.webp')
+    grid.save(p, quality=86, alpha_quality=92, method=6)
+    json.dump({'cols': ICON_COLS, 'rows': rows, 'names': index}, open(os.path.join(out, 'icons.json'), 'w'), separators=(',', ':'))
+    print('icons %dx%d  %.0f KB' % (grid.width, grid.height, os.path.getsize(p) / 1024))
+
+
+def textures(src, out):
+    """Seamless ground textures (1024 px = 512 units) -> <out>/<h|l>/t_<name>.webp"""
+    for p in sorted(glob.glob(os.path.join(src, '*.png'))):
+        im, name = Image.open(p).convert('RGB'), os.path.basename(p)[:-4]
+        for tag, size in (('h', 1024), ('l', 640)):
+            os.makedirs(os.path.join(out, tag), exist_ok=True)
+            q = os.path.join(out, tag, 't_%s.webp' % name)
+            im.resize((size, size), Image.LANCZOS).save(q, quality=80 if tag == 'h' else 78, method=6)
+            print('t_%s %s %.0f KB' % (name, tag, os.path.getsize(q) / 1024))
+
+
 if __name__ == '__main__':
     raw, out = sys.argv[1:3]
-    names = sys.argv[3:] or sorted(os.path.basename(p)[:-4] for p in glob.glob(os.path.join(raw, '*.npz')))
+    if len(sys.argv) > 3 and sys.argv[3] == 'icons':
+        icon_grid(raw, out)
+        sys.exit()
+    if len(sys.argv) > 3 and sys.argv[3] == 'textures':  # <raw dir> is the folder with the PNGs here
+        textures(raw, out)
+        sys.exit()
+    names = sys.argv[3:] or sorted(os.path.basename(p)[:-4] for p in glob.glob(os.path.join(raw, '*.npz')) if 'ui_icons' not in p)
     man = {}
     for tag in ('h', 'l'):
         p = os.path.join(out, tag + '.json')

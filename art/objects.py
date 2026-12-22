@@ -9,7 +9,7 @@ import weapons
 import world as W
 import zombies
 import bosses
-from buildings import P, blk, gold, rivets, stone, wood
+from buildings import KY, P, blk, gold, rivets, stone, wood
 from weapons import *
 
 
@@ -41,8 +41,8 @@ def bolt():
 
 def rocket():
     m = Model()
-    olive = mat('#7f8f4a', rough=0.45, spec=0.4, ao=0.4, ao_dist=3, wear=0.5)
-    red = mat('#ea4035', rough=0.35, spec=0.6, coat=0.3, ao=0.35, wear=0.4)
+    olive = mat('#71853a', rough=0.45, spec=0.4, ao=0.4, ao_dist=3, wear=0.15)
+    red = mat('#ea3a2e', rough=0.35, spec=0.6, coat=0.3, ao=0.35)
     m.cyl(V(0, -8, 0), V(0, 3.6, 0), 2.7, 2.7, olive, 0.4, 'b')
     m.add(lathe_mesh([(0, 0), (2.9, 0), (3.3, 1.0), (2.9, 3.6), (1.7, 6.0), (0.6, 7.6), (0, 7.9)], 28, 2), red, aim_matrix(V(0, 3.0, 0), V(0, 9, 0)), 'n')
     m.cyl(V(0, 1.6, 0), V(0, 3.2, 0), 2.95, 2.95, mat('#ffd04a', ao=0.2), 0.2, 'r')
@@ -73,11 +73,10 @@ def chip(kind, v):
 
 
 def rubble(kind, big):
-    """What is left of a destroyed structure: low, scattered pieces on a dusty patch."""
+    """What is left of a destroyed structure: low, scattered pieces (the game puts a dust patch under them)."""
     m = Model()
     rng = random.Random(3 + big)
     h = 28 if big else 14
-    m.add(cyl_mesh(1, 1, 1, 0.2, 40), mat('#8f7a62' if kind == 'wood' else '#8a8a90', rough=1, spec=0, mottle=0.6, mottle_scale=0.15, ao=0.3), T(0, 0, -0.35) @ S(h * 0.92, h * 0.92 * KY, 0.8), 'dust')
     for i in range(16 if big else 7):
         x, y = rng.uniform(-h, h) * 0.95, rng.uniform(-h, h) * 0.95
         a = rng.uniform(0, 360)
@@ -208,7 +207,7 @@ def rounds(kind):
         for i, a in enumerate((-20, 0, 20)):
             m.merge(bolt(), T(0, i * 2.2, 0) @ R('Y', a) @ R('X', 90) @ S(1.35))
     elif kind == 'fuel':
-        red = mat('#e2403a', rough=0.4, spec=0.5, ao=0.45, ao_dist=4, wear=0.5)
+        red = mat('#e2332c', rough=0.4, spec=0.5, ao=0.45, ao_dist=4)
         m.box((0, 0, 13), (22, 10, 24), red, 2.4, None, 'can')
         m.box((-3.4, 0, 27.6), (12, 3.4, 2.6), red, 1.0, None, 'hd')
         for x in (-8.6, 1.8):
@@ -376,8 +375,16 @@ def medkit():
 
 def vest_icon():
     m = Model()
-    m.soft((0, 0, 11), (11, 7.0, 11.5), cloth('#4d5870'), 0.6, 0.8, line='b')
-    people.vest(m)
+    M = R('X', 90)
+    v = mat('#4d6a8a', rough=0.6, spec=0.3, ao=0.5, ao_dist=4)
+    sil = [(-10.4, -13), (10.4, -13), (11.6, -9), (11.4, 0), (8.8, 5.0), (8.6, 13.4), (4.4, 15.4), (3.0, 9.0), (0, 7.4), (-3.0, 9.0), (-4.4, 15.4), (-8.6, 13.4), (-8.8, 5.0), (-11.4, 0), (-11.6, -9)]
+    m.prism(sil, 8, v, T(0, 4, 0) @ M, 2.0, 'v')
+    m.prism([(x * 0.9, y * 0.9 - 0.6) for x, y in sil], 1.6, mat('#5f82aa', rough=0.55, spec=0.35, ao=0.35), T(0, -3.6, 0) @ M, 0.7, 'v2')
+    m.box((0, -6.0, 1.4), (13.4, 2.6, 5.6), mat('#2f3b52', rough=0.5, ao=0.35), 0.8, None, 'plate')
+    m.prism([(math.sin(i * math.pi / 5) * (2.7 if i % 2 == 0 else 1.2), math.cos(i * math.pi / 5) * (2.7 if i % 2 == 0 else 1.2)) for i in range(10)], 1.2, gold('#ffd04a'), T(0, -7.2, 1.4) @ M, 0.2, '~st')
+    for x in (-6.8, 0, 6.8):
+        m.box((x, -6.4, -7.4), (5.4, 4.0, 6.4), mat('#39485f', rough=0.6, ao=0.45), 0.9, None, 'p%d' % x)
+        m.box((x, -8.4, -5.4), (5.6, 1.2, 2.2), mat('#2f3b52', rough=0.6, ao=0.2), 0.4, None, 'f%d' % x)
     return m
 
 
@@ -386,7 +393,7 @@ def swords_icon():
     for i, s in enumerate((-1, 1)):
         q = Model()
         machete(q)
-        m.merge(q, T(0, i * 3.0, 0) @ R('Y', s * 42) @ R('X', 90) @ T(V(0, -9, 0)) if s > 0 else T(0, i * 3.0, 0) @ R('Y', s * 42) @ S(-1, 1, 1) @ R('X', 90) @ T(V(0, -9, 0)))
+        m.merge(q, T(0, i * 3.0, 0) @ R('Y', s * 40) @ S(s, 1, 1) @ R('X', 90) @ R('Y', 90) @ T(V(0, -9, 0)))
     return m
 
 
@@ -439,9 +446,9 @@ def survivor(look=0, weapon='assault_rifle', hairdo='spiky', hat=None, frame=0, 
         m.merge(people.legs('run' if run is not None else 'idle', run or 0, o['pants'], o['boots']))
         m.merge(people.upper(weapon, frame, armor, kick))
         m.merge(people.head(mood=mood))
-        m.merge(people.hair_layer(hairdo, hat in people.FULL))
-        if hat:
-            m.merge(people.hat_layer(hat))
+        for layer in [people.hair_layer(hairdo, hat in people.FULL)] + ([people.hat_layer(hat)] if hat else []):
+            layer.parts = [q for q in layer.parts if not (q[1] and q[1].name.startswith('holdout'))]
+            m.merge(layer)
     finally:
         people.WARD = None
     return m

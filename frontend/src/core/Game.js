@@ -3,7 +3,7 @@ import {
   BOSS_VARIANTS, EVENTS, isBigBossWave, generateMap, mapChecksum, TICK_MS, WORLD_SIZE, TILE_SIZE, MAP_TILES, BUILDINGS, buildingSize, RULES, WEAPON_ORDER, WEAPONS, RES, QUICK_CHAT, isEmojiChat, PERKS,
   VEHICLES, VEHICLE_ORDER, MODE_RULES, BOMB, SEARCH_KINDS, ZOMBIE_MODES, DASH, ZOMBIES, ZOMBIE_BY_ID, COMPASS,
 } from '@zd/shared';
-import { AssetManager } from './AssetManager.js';
+import { getAssets } from './AssetManager.js';
 import { Camera } from './Camera.js';
 import { Renderer } from './Renderer.js';
 import { InputManager } from './InputManager.js';
@@ -20,18 +20,16 @@ import { InventoryUI } from '../ui/InventoryUI.js';
 import { showResults } from '../ui/ResultsScreen.js';
 import { toast } from '../ui/dom.js';
 import { graphicsLevel, lowerAutoQuality } from '../ui/Settings.js';
-import { muzzleDistance } from './art/characters.js';
+import { LIFT, TURRET_BARREL } from './art/looks.js';
 
-let sharedAssets = null;
 const WEAPON_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0'];
 const NO_FLASH = new Set(['crossbow', 'grenade', 'flamethrower', 'rocket_launcher']); // weapons without a muzzle flash
 const CHAT_LOG_SECONDS = 300; // chat lines stay on the side of the screen for 5 minutes, fading out at the end
 const RES_COLOR = { wood: '#e8b36a', stone: '#dfe6ee', iron: '#ffb067', gold: '#ffd34d' };
-const CHIP_COLOR = { wood: '#c9965a', stone: '#a9adb5', iron: '#9aa4b4', gold: '#ffd34d' }; // chips flying off when gathering
-const TURRET_MUZZLE = { basic_turret: 31, machine_gun_turret: 32, sniper_turret: 42, flame_turret: 26 };
+const CHIPS = { wood: 'wood', stone: 'stone', iron: 'metal', gold: 'stone' }; // what flies off when gathering
 // camera kick per shot (world units, away from where you aim) and the shell each gun throws out
 const KICK = { pistol: 3, smg: 1.6, assault_rifle: 2.2, shotgun: 7, sniper_rifle: 9, crossbow: 3, flamethrower: 0.5, rocket_launcher: 10, grenade: 1.5 };
-const CASING = { pistol: {}, smg: {}, assault_rifle: { len: 3.2 }, sniper_rifle: { len: 4.2, wid: 1.6 }, shotgun: { color: '#d23b2e', len: 3.6, wid: 1.9 } };
+const CASING = { pistol: { size: 0.85 }, smg: { size: 0.85 }, assault_rifle: { size: 1 }, sniper_rifle: { size: 1.3 }, shotgun: { shell: true, size: 1.1 } };
 const COMBO_TIER = ['#ffffff', '#ffd34d', '#ff9a3c', '#ff5a5f', '#c77dff'];
 const CALLOUT = { 5: 'RAMPAGE!', 10: 'UNSTOPPABLE!', 15: 'MASSACRE!', 20: 'GODLIKE!', 30: 'LEGENDARY!', 50: 'ZOMBIE BANE!' };
 
@@ -64,12 +62,12 @@ export class Game {
     this.cw.noLoot = init.mode === 'bomb';
     this._setupZones(init);
 
-    sharedAssets ??= new AssetManager();
+    const assets = getAssets();
+    this.assets = assets;
     this.canvas = root.querySelector('#game-canvas');
-    this.renderer = new Renderer(this.canvas, sharedAssets, this.map);
+    this.renderer = new Renderer(this.canvas, assets, this.map);
     this.camera = new Camera();
     this.effects = new Effects();
-    this.effects.icons = sharedAssets.icons;
     this.audio = new AudioManager(settings);
 
     this.actions = {
@@ -92,8 +90,8 @@ export class Game {
     };
     this.btn = { fire: false, use: false };
     this.hud = new HUD(root, { map: this.map, settings, onLeave, init, actions: this.actions, audio: this.audio });
-    this.buildMenu = new BuildMenu(this.hud.layer, { onPick: (t) => this.startBuild(t), assets: sharedAssets });
-    this.inspect = new InspectPanel(this.hud.layer, { onAction: (kind, id) => this.manage(kind, id), assets: sharedAssets });
+    this.buildMenu = new BuildMenu(this.hud.layer, { onPick: (t) => this.startBuild(t), assets });
+    this.inspect = new InspectPanel(this.hud.layer, { onAction: (kind, id) => this.manage(kind, id), assets });
     this.inventory = new InventoryUI(this.hud.layer, {
       onEquip: (id) => this.setWeapon(id), onBuy: (what, item) => this.buy(what, item),
       onBag: () => this.act({ t: 'bag' }).then((r) => { if (r.ok) { toast(`Bag upgraded — level ${r.lv}`, 'good', 1800); this.audio.play('upgrade'); } }),
@@ -475,9 +473,9 @@ export class Game {
       if (along > 0 && along < bestAlong && Math.abs(dy * c - dx * s) < 10) return;
     }
     best.fired = this.time; best.aim = best.aimT = pr.aim;
-    if (pr.row[1] === 0 && this._near(best.x, best.y)) {
-      this.effects.add('flash', best.x, best.y - 1, 0.08, { a: pr.aim, d: TURRET_MUZZLE[best.type] ?? 30, big: best.type === 'sniper_turret' });
-    }
+    const barrel = TURRET_BARREL[best.type][0];
+    pr.x0 = best.x + c * barrel; pr.y0 = best.y + s * barrel;
+    if (pr.row[1] === 0 && this._near(best.x, best.y)) this.effects.add('flash', best.x, best.y, 0.08, { a: pr.aim, w: best.type });
   }
 
   /** Shake the screen, more when (x, y) is close to the camera. Off with reduced motion or in Settings. */
@@ -505,13 +503,13 @@ export class Game {
     if (!me) return;
     me.attacked(false);
     const fx = this.effects;
-    if (!NO_FLASH.has(id)) fx.add('flash', me.x, me.y, 0.09, { a: aim, d: muzzleDistance(id), big: id === 'shotgun' || id === 'sniper_rifle', ent: me });
-    else if (id === 'rocket_launcher') fx.add('dust', me.x - Math.cos(aim) * 16, me.y - Math.sin(aim) * 16, 0.5, { r: 20, color: '#d8d2c8', seed: this.time });
+    if (!NO_FLASH.has(id)) fx.add('flash', me.x, me.y, 0.09, { a: aim, w: id, ent: me });
+    else if (id === 'rocket_launcher') fx.add('dust', me.x - Math.cos(aim) * 18, me.y - Math.sin(aim) * 18, 0.6, { r: 22, lift: LIFT, seed: this.time });
     this.audio.play(SHOT_SOUND[id] ?? 'shot', { rate: 0.95 + Math.random() * 0.1 });
     const shell = CASING[id];
     if (shell) {
       const side = aim + Math.PI / 2 + (Math.random() - 0.5) * 0.7;
-      fx.add('casing', me.x + Math.cos(aim) * 9, me.y + Math.sin(aim) * 9, 0.75, { a: side, v: 55 + Math.random() * 45, r0: Math.random() * 6, spin: 16 + Math.random() * 12, color: shell.color ?? '#e8b84a', len: shell.len, wid: shell.wid });
+      fx.add('casing', me.x + Math.cos(aim) * 10, me.y + Math.sin(aim) * 10, 0.9, { a: side, v: 60 + Math.random() * 50, r0: Math.random() * 6, spin: 14 + Math.random() * 10, shell: shell.shell, size: shell.size });
     }
     this._kick(aim, KICK[id] ?? 2);
   }
@@ -536,7 +534,9 @@ export class Game {
     if (!hit) for (const p of this.drawPlayers) if (this._hostile(p) && inCone(p.x, p.y, 12)) { hit = p; break; }
     if (hit) {
       this.audio.play('thwack', { rate: 0.92 + Math.random() * 0.16 });
-      this.effects.add('spark', hit.x, hit.y, 0.22, { seed: this.time * 13, color: hit.row ? this.renderer.goo(hit.row[1], hit.row) : '#ff6b6b', n: 5, size: 1 });
+      const color = hit.row ? this.renderer.goo(hit.row[1], hit.row) : '#ff6b6b';
+      this.effects.add('spark', hit.x, hit.y, 0.22, { seed: this.time * 13, color: '#fff3c8', n: 5, size: 1.2 });
+      this.effects.add('goo', hit.x, hit.y, 0.3, { color, size: 0.7, row: this._frames & 1, lift: LIFT });
       this._kick(aim + Math.PI, 1.6); // a small lunge into the blow
     }
   }
@@ -547,7 +547,7 @@ export class Game {
     if (t.row[1] === 1) return; // flames: the burning shows with the server's hits
     if (!target) { // a wall, rock or tree
       fx.add('spark', t.x, t.y, 0.2, { seed: t.x, color: '#fff3a8', n: 4, size: 0.7 });
-      fx.add('dust', t.x, t.y, 0.35, { r: 9, color: '#cbbfa8', seed: t.y });
+      fx.add('puff', t.x, t.y, 0.4, { size: 0.42, up: 8, lift: LIFT, row: (t.x | 0) & 1 });
       return;
     }
     fx.add('spark', t.x, t.y, 0.2, { seed: t.x + t.y, color: target.row ? this.renderer.goo(target.row[1], target.row) : '#ff6b6b', n: 4, size: 0.8 });
@@ -566,6 +566,7 @@ export class Game {
     if (z && !e.b) {
       const goo = this.renderer.goo(z.row[1], z.row);
       fx.add('spark', x, y, 0.25, { seed: e.d + e.z, color: goo, n: mine ? 5 : 3, size: e.c ? 1.3 : 0.9 });
+      if (e.c || (mine && e.d > 45)) fx.add('goo', x, y, 0.32, { color: goo, size: e.c ? 0.95 : 0.7, row: e.z & 1, lift: LIFT });
       if (mine && e.a !== undefined) this.renderer.addSplat(x, y, goo, 10 + Math.min(14, e.d / 6), e.a);
     }
     if (mine) {
@@ -612,10 +613,10 @@ export class Game {
     if (!me) return;
     const tier = n >= 20 ? 4 : n >= 15 ? 3 : n >= 10 ? 2 : n >= 5 ? 1 : 0, color = COMBO_TIER[tier];
     if (this._comboFx?.data?.combo) this._comboFx.age = this._comboFx.ttl; // the new count replaces the old one
-    this._comboFx = this.effects.add('num', me.x, me.y - 50, 0.9, { text: `COMBO ×${n}`, color, size: 14 + tier * 2.5, pop: 0.55, rise: 10, combo: true }); // above the name tag
+    this._comboFx = this.effects.add('num', me.x, me.y - 56, 0.9, { text: `COMBO ×${n}`, color, size: 14 + tier * 2.5, pop: 0.55, rise: 10, combo: true }); // above the name tag
     const call = CALLOUT[n];
     if (call) {
-      this.effects.add('num', me.x, me.y - 74, 1.6, { text: call, color, size: 22 + tier * 2, pop: 0.6, rise: 16 });
+      this.effects.add('num', me.x, me.y - 82, 1.6, { text: call, color, size: 22 + tier * 2, pop: 0.6, rise: 16 });
       this.audio.play('combo2');
     } else this.audio.play('combo', { rate: 1 + Math.min(0.6, n * 0.04), vol: 0.8 });
   }
@@ -624,14 +625,14 @@ export class Game {
     const me = this.entities.get(this.me);
     if (!me) return;
     const text = n === 2 ? 'DOUBLE KILL!' : n === 3 ? 'TRIPLE KILL!' : `MULTI KILL ×${n}!`;
-    this.effects.add('num', me.x, me.y - 98, 1.4, { text, color: '#7be8ff', size: 19 + Math.min(6, n), pop: 0.6, rise: 14 });
+    this.effects.add('num', me.x, me.y - 108, 1.4, { text, color: '#7be8ff', size: 19 + Math.min(6, n), pop: 0.6, rise: 14 });
     this.audio.play('combo2');
   }
 
   /** Dust where a dash starts and speed lines that follow the dasher. */
   _dashFx(x, y, a, who) {
-    this.effects.add('dust', x, y, 0.45, { r: 16, color: '#cbbfa8', seed: x + y });
-    this.effects.add('streak', x, y, 0.28, { a, len: 24, ent: who ?? null });
+    this.effects.add('dust', x, y, 0.5, { r: 20, seed: x + y });
+    this.effects.add('streak', x, y, 0.28, { a, len: 28, ent: who ?? null });
   }
 
   /** Dash (Shift / the Dash button): the next few input steps carry the request; the server dashes once. */
@@ -668,7 +669,7 @@ export class Game {
         if (!near) break;
         const who = e.h !== undefined ? this.humanEnts.get(e.h) ?? null // a survivor
           : (e.p !== undefined ? this.entities.get(e.p) : null) ?? this._playerAt(e.x, e.y);
-        if (!NO_FLASH.has(e.w)) fx.add('flash', e.x, e.y, 0.09, { a: e.a, d: muzzleDistance(e.w), big: e.w === 'shotgun' || e.w === 'sniper_rifle', ent: who });
+        if (!NO_FLASH.has(e.w)) fx.add('flash', e.x, e.y, 0.09, { a: e.a, w: e.w, ent: who });
         who?.attacked(false);
         a.play(SHOT_SOUND[e.w] ?? 'shot', { vol: this._volAt(e.x, e.y) * 0.7, rate: 0.95 + Math.random() * 0.1 });
         break;
@@ -710,9 +711,14 @@ export class Game {
         if (mine) this._ownKill(e, z);
         if (near) {
           this.renderer.addRemains(e.x, e.y, e.t, z, e.a !== undefined ? { a: e.a, d: mine ? 26 : 18 } : null);
-          const sz = e.t === 4 ? 2.2 : 1.4;
-          fx.add('spark', z?.x ?? e.x, z?.y ?? e.y, 0.45, { seed: e.z, color: this.renderer.goo(e.t, z?.row), size: mine ? sz * 1.25 : sz, n: mine ? 10 : 7 });
-          if (e.t === 4) { fx.add('dust', e.x, e.y, 1, { r: 70, color: '#9a8a74', seed: e.z }); this._shakeAt(e.x, e.y, 0.9); }
+          const boss = e.t === 4, sz = boss ? 2.6 : ZOMBIE_BY_ID[e.t] === 'brute' ? 1.6 : 1.1, zx = z?.x ?? e.x, zy = z?.y ?? e.y, color = this.renderer.goo(e.t, z?.row);
+          fx.add('goo', zx, zy, boss ? 0.7 : 0.45, { color, size: sz * (mine ? 1.15 : 1), row: e.z & 1, flip: (e.z & 2) > 0, lift: boss ? 26 : 10, keep: true });
+          fx.add('spark', zx, zy, 0.45, { seed: e.z, color, size: sz * 1.1, n: mine ? 9 : 6 });
+          if (boss) {
+            for (let i = 0; i < 4; i++) fx.add('goo', zx + Math.cos(i * 1.7) * 34, zy + Math.sin(i * 1.7) * 24, 0.6 + i * 0.12, { color, size: 1.5, row: i & 1, lift: 14 });
+            fx.add('dust', zx, zy, 1.1, { r: 95, seed: e.z });
+            this._shakeAt(e.x, e.y, 0.9);
+          }
           if (!mine) a.play('zdie', { vol: this._volAt(e.x, e.y) });
         }
         break;
@@ -720,22 +726,23 @@ export class Game {
       case 'block': // a shielder's shield stopped most of a hit
         if (near) { fx.add('spark', e.x, e.y, 0.3, { seed: e.x + e.y, color: '#dfe6ee', n: 5 }); fx.add('num', e.x, e.y - 10, 0.5, { text: 'BLOCK', color: '#c7d2de', size: 11 }); }
         break;
-      case 'split': fx.add('ring', e.x, e.y, 0.5, { color: '#d9a0dc', r: 40 }); if (near) fx.add('spark', e.x, e.y, 0.4, { seed: e.z, color: '#b56fb8', n: 8, size: 1.4 }); break;
-      case 'perk': fx.add('ring', e.x, e.y, 0.8, { color: '#f5c23a', r: 46 }); break;
+      case 'split': fx.add('ring', e.x, e.y, 0.5, { color: '#d9a0dc', r: 40 }); if (near) fx.add('goo', e.x, e.y, 0.5, { color: '#c765cf', size: 1.7 }); break;
+      case 'perk': fx.add('ring', e.x, e.y, 0.8, { color: '#f5c23a', r: 46 }); fx.add('stars', e.x, e.y, 0.9, { n: 6, r: 38 }); break;
       case 'infect': fx.add('ring', e.x, e.y, 0.6, { color: '#8fdc5a', r: 36 }); break;
-      case 'cure': fx.add('ring', e.x, e.y, 0.8, { color: '#7be8ff', r: 50 }); fx.add('num', e.x, e.y - 18, 1, { text: 'CURED', color: '#7be8ff', size: 15 }); break;
+      case 'cure': fx.add('ring', e.x, e.y, 0.8, { color: '#7be8ff', r: 50 }); fx.add('plus', e.x, e.y, 1, { color: '#7be8ff' }); fx.add('num', e.x, e.y - 18, 1, { text: 'CURED', color: '#7be8ff', size: 15 }); break;
       case 'turn':
         fx.add('ring', e.x, e.y, 0.9, { color: '#5fae3a', r: 70 });
-        fx.add('spark', e.x, e.y, 0.6, { seed: e.x, color: '#7bc043', n: 10, size: 1.6 });
+        fx.add('goo', e.x, e.y, 0.6, { color: '#7bc043', size: 1.5, lift: LIFT });
+        fx.add('dust', e.x, e.y, 0.8, { r: 34, kind: 'smoke', seed: e.x });
         if (near) { this._shakeAt(e.x, e.y, 0.4); a.play('zdie'); }
         break;
       case 'plant': fx.add('ring', e.x, e.y, 0.9, { color: '#ff5a5f', r: 60 }); if (near) a.play('build'); break;
       case 'defuse': fx.add('ring', e.x, e.y, 0.9, { color: '#7be8ff', r: 60 }); fx.add('num', e.x, e.y - 18, 1.2, { text: 'DEFUSED', color: '#7be8ff', size: 16 }); a.play('revive'); break;
       case 'boom': // an exploder blew up (or a grenade, or the bomb)
-        fx.add('boom', e.x, e.y, e.big ? 1.3 : 0.7, { r: e.r });
+        fx.add('boom', e.x, e.y, e.big ? 1.7 : 0.8, { r: e.r });
         if (e.big) { this._shakeAt(this.camera.x, this.camera.y, 1); a.play('boom'); }
         if (near) {
-          fx.add('debris', e.x, e.y, 0.7, { color: '#5a4a3e', n: 7, size: 3, r: e.r * 0.9, seed: e.x });
+          fx.add('debris', e.x, e.y, 1, { mat: 'dirt', n: 10, size: 4, r: Math.min(130, e.r), seed: e.x });
           this.renderer.addScorch(e.x, e.y, e.r * 0.75);
           this.renderer.addFlashLight(e.x, e.y, e.r * 2.6, '#ff9a3d', 0.5);
           this._shakeAt(e.x, e.y, 0.7);
@@ -744,25 +751,24 @@ export class Game {
         break;
       case 'slam': // boss ground slam
         fx.add('ring', e.x, e.y, 0.5, { color: '#ff5a5f', r: e.r });
-        fx.add('dust', e.x, e.y, 0.8, { r: e.r, color: '#b89c74', seed: e.y });
-        fx.add('debris', e.x, e.y, 0.7, { color: '#7a5f45', n: 8, size: 3.2, r: e.r * 0.85, seed: e.x });
-        if (near) { this.renderer.addScorch(e.x, e.y, e.r * 0.5); this._shakeAt(e.x, e.y, 0.8); a.play('slam'); }
+        fx.add('dust', e.x, e.y, 0.9, { r: e.r, seed: e.y });
+        fx.add('debris', e.x, e.y, 1, { mat: 'dirt', n: 12, size: 4.4, r: e.r * 0.85, seed: e.x });
+        if (near) { this.renderer.addScorch(e.x, e.y, e.r * 0.8, true); this._shakeAt(e.x, e.y, 0.8); a.play('slam'); }
         break;
       case 'windup': fx.add('ring', e.x, e.y, 0.9, { color: '#ff3b3b', r: e.r }); break;
       case 'mark': fx.add('mark', e.x, e.y, e.t ?? 1, { r: e.r, b: e.b }); if (e.b && near) a.play('swing'); break;
       case 'novawarn': fx.add('mark', e.x, e.y, e.t ?? 1.4, { r: e.r, i: e.i, color: '#4fc3ff' }); if (near) { this.hud.flash('⚡ Shock nova! Get close to it or far away', 'warn', 1600); a.play('boss'); } break;
       case 'nova':
-        fx.add('ring', e.x, e.y, 0.5, { color: '#7be8ff', r: e.r });
-        fx.add('ring', e.x, e.y, 0.4, { color: '#ffffff', r: e.i ?? 90 });
-        fx.add('spark', e.x, e.y, 0.5, { seed: e.x, color: '#bff3ff', n: 14, size: 2.4 });
+        fx.add('nova', e.x, e.y, 0.6, { i: e.i ?? 90, r: e.r });
+        fx.add('spark', e.x, e.y, 0.5, { seed: e.x, color: '#bff3ff', n: 14, size: 2.6 });
         if (near) { this.renderer.addFlashLight(e.x, e.y, e.r * 1.6, '#7be8ff', 0.6); this._shakeAt(e.x, e.y, 0.8); a.play('slam'); }
         break;
-      case 'dig': fx.add('dust', e.x, e.y, 0.9, { r: 60, color: '#8a6a44', seed: e.z }); fx.add('debris', e.x, e.y, 0.7, { color: '#6a4a2e', n: 8, size: 3, r: 50, seed: e.y }); if (near) a.play('gather'); break;
+      case 'dig': fx.add('dust', e.x, e.y, 0.9, { r: 60, seed: e.z }); fx.add('debris', e.x, e.y, 0.9, { mat: 'dirt', n: 12, size: 4.5, r: 55, seed: e.y }); if (near) a.play('gather'); break;
       case 'erupt':
-        fx.add('dust', e.x, e.y, 0.9, { r: e.r, color: '#8a6a44', seed: e.y });
-        fx.add('debris', e.x, e.y, 0.9, { color: '#6a4a2e', n: 12, size: 4, r: e.r, seed: e.x });
+        fx.add('dust', e.x, e.y, 0.9, { r: e.r, seed: e.y });
+        fx.add('debris', e.x, e.y, 1.1, { mat: 'dirt', n: 16, size: 5, r: e.r, seed: e.x });
         fx.add('ring', e.x, e.y, 0.5, { color: '#ff5a5f', r: e.r });
-        if (near) { this.renderer.addScorch(e.x, e.y, e.r * 0.6); this._shakeAt(e.x, e.y, 1); a.play('slam'); }
+        if (near) { this.renderer.addScorch(e.x, e.y, e.r * 0.8, true); this._shakeAt(e.x, e.y, 1); a.play('slam'); }
         break;
       case 'firering': fx.add('ring', e.x, e.y, 0.6, { color: '#ff8a2a', r: 120 }); if (near) { this.renderer.addFlashLight(e.x, e.y, 220, '#ff8a2a', 0.5); a.play('boom'); } break;
       case 'fuse': fx.add('ring', e.x, e.y, 0.9, { color: '#ffb067', r: 40 }); break;
@@ -770,17 +776,17 @@ export class Game {
       case 'spark': fx.add('spark', e.x, e.y, 0.3, { seed: e.x, color: '#fff3a8' }); break;
       case 'frost':
         fx.add('ring', e.x, e.y, 0.7, { color: '#9fe6ff', r: e.r });
-        if (near) { fx.add('spark', e.x, e.y, 0.5, { seed: e.x + e.y, color: '#e8fbff', n: 6, size: 1.4 }); a.play('frost'); }
+        if (near) { fx.add('dust', e.x, e.y, 0.8, { r: e.r * 0.8, kind: 'snow', seed: e.x + e.y }); a.play('frost'); }
         break;
       case 'spike': case 'zap': fx.add('spark', e.x, e.y, 0.3, { seed: e.y, color: e.f === 'zap' ? '#7be8ff' : '#ffd0a0' }); break;
       case 'gather':
         fx.add('num', e.x, e.y - 12, 0.9, { text: `+${e.n}`, color: RES_COLOR[e.res] ?? '#fff', size: 14, icon: e.res });
-        if (near) { fx.add('debris', e.x, e.y, 0.45, { color: CHIP_COLOR[e.res] ?? '#c9965a', n: 4, size: 2.2, r: 20, seed: this.time * 7 }); a.play('gather'); }
+        if (near) { fx.add('debris', e.x, e.y, 0.7, { mat: CHIPS[e.res] ?? 'wood', n: 5, size: 3, r: 26, lift: LIFT, seed: this.time * 7 }); a.play('gather'); }
         break;
       case 'loot': {
         fx.add('ring', e.x, e.y, 0.6, { color: e.rare ? '#b27bff' : '#ffd34d', r: 36 });
         if (e.p !== this.me) break; // what someone else found is their business
-        fx.add('spark', e.x, e.y, 0.5, { seed: 1, color: '#ffd34d' });
+        fx.add('stars', e.x, e.y, 0.8, { n: e.rare ? 8 : 4, r: e.rare ? 44 : 30, size: 11 });
         (e.found ?? []).forEach(([r, n], i) => fx.add('num', e.x, e.y - 14 - i * 15, 1.3, { text: `+${n}${RES_COLOR[r] ? '' : ` ${r}`}`, color: RES_COLOR[r] ?? '#c7e0ff', size: 13, icon: RES_COLOR[r] ? r : undefined }));
         if (e.item === 'antidote') toast('💉 Found an antidote!', 'good', 2400);
         else if (e.item === 'medkit') toast('🩹 Found a medkit: +35 HP', 'good', 2000);
@@ -790,35 +796,37 @@ export class Game {
         break;
       }
       case 'zshot':
-        if (near) { if (!e.k) fx.add('flash', e.x, e.y, 0.08, { a: e.a, d: 22 }); a.play(e.k ? 'swing' : 'shot'); }
+        if (near) { if (!e.k) fx.add('flash', e.x, e.y, 0.08, { a: e.a, w: 'smg' }); a.play(e.k ? 'swing' : 'shot'); }
         break;
       case 'scream': fx.add('ring', e.x, e.y, 0.9, { color: '#f4f0e6', r: e.r }); fx.add('ring', e.x, e.y, 0.6, { color: '#ff9a9a', r: e.r * 0.6 }); if (near) { this.hud.flash('😱 A screamer is speeding the horde up!', 'warn', 1800); a.play('boss'); } break;
-      case 'leap': if (near) fx.add('dust', e.x, e.y, 0.5, { r: 26, color: '#9a8a74', seed: e.z }); break;
+      case 'leap': if (near) fx.add('dust', e.x, e.y, 0.6, { r: 26, seed: e.z }); break;
       case 'ram': if (near) { fx.add('spark', e.x, e.y, 0.3, { seed: e.z, color: '#ffffff', n: 6 }); this._shakeAt(e.x, e.y, 0.25); a.play('hit'); } break;
-      case 'zport': if (near) fx.add('dust', e.x, e.y, 0.5, { r: 30, color: '#9a8a74', seed: e.z }); break;
+      case 'zport': if (near) fx.add('dust', e.x, e.y, 0.6, { r: 30, seed: e.z }); break;
       case 'vehicle': fx.add('ring', e.x, e.y, 0.4, { color: e.on ? '#7be8ff' : '#ffffff', r: 34 }); break;
       case 'hhurt': { const h = this.humanEnts.get(e.h); if (h) h.hurt = 0.2; break; }
       case 'hdie': fx.add('disc', e.x, e.y, 0.6, { color: '#7be8ff', r: 40 }); break;
-      case 'build': fx.add('ring', e.x, e.y, 0.4, { color: '#ffffff', r: 34 }); if (near) a.play('build'); break;
-      case 'upgrade': fx.add('ring', e.x, e.y, 0.6, { color: '#7bd957', r: 44 }); fx.add('num', e.x, e.y - 14, 0.9, { text: '▲ UPGRADED', color: '#7bd957', size: 13 }); if (near) a.play('upgrade'); break;
-      case 'repair': fx.add('spark', e.x, e.y, 0.5, { seed: 2, color: '#7bd957' }); break;
+      case 'build': fx.add('ring', e.x, e.y, 0.4, { color: '#ffffff', r: 34 }); if (near) fx.add('dust', e.x, e.y + 8, 0.5, { r: 26, seed: e.x }); if (near) a.play('build'); break;
+      case 'upgrade': fx.add('ring', e.x, e.y, 0.6, { color: '#7bd957', r: 44 }); if (near) fx.add('stars', e.x, e.y, 0.8, { n: 5, r: 34, size: 11 }); fx.add('num', e.x, e.y - 14, 0.9, { text: '▲ UPGRADED', color: '#7bd957', size: 13 }); if (near) a.play('upgrade'); break;
+      case 'repair': fx.add('plus', e.x, e.y, 0.9, { color: '#8df08a', r: 20 }); break;
       case 'bdie': { // a building was destroyed: it collapses in dust and splinters
         const r = 26 + (e.w ?? 1) * 10;
-        fx.add('dust', e.x, e.y, 0.9, { r: r * 1.15, color: '#aaa299', seed: e.x });
-        fx.add('debris', e.x, e.y, 0.8, { color: '#9a7350', n: 9, size: 3.6, r, seed: e.y });
-        if (near) { this.renderer.addScorch(e.x, e.y, r * 0.7); this._shakeAt(e.x, e.y, 0.45); a.play('boom'); }
+        const mat = this.cw.madeOf(e.x, e.y);
+        fx.add('dust', e.x, e.y, 0.9, { r: r * 1.3, seed: e.x });
+        fx.add('debris', e.x, e.y, 1.1, { mat, n: 11, size: 4.5, r: r * 1.2, seed: e.y });
+        if (near) { this.renderer.addRubble(e.x, e.y, (e.w ?? 1) > 1, mat); this._shakeAt(e.x, e.y, 0.45); a.play('boom'); }
         break;
       }
       case 'gold': fx.add('num', e.x, e.y - 14, 1, { text: `+${e.n}`, color: '#ffd34d', size: 14, icon: 'gold' }); break;
       case 'level':
         fx.add('ring', e.x, e.y, 0.9, { color: '#ffd34d', r: 60 });
         { const pl = this.entities.get(e.p); if (pl) pl.lv = e.l; }
+        fx.add('stars', e.x, e.y, 1.1, { n: 9, r: 54 });
         if (e.p === this.me) { fx.add('num', e.x, e.y - 20, 1.4, { text: `LEVEL ${e.l}!`, color: '#ffd34d', size: 20 }); a.play('level'); }
         break;
       case 'down': fx.add('ring', e.x, e.y, 0.8, { color: '#ff5a5f', r: 50 }); if (e.p === this.me || near) a.play('down'); break;
       case 'die': fx.add('disc', e.x, e.y, 0.6, { color: '#ff5a5f', r: 40 }); break;
       case 'respawn': fx.add('ring', e.x, e.y, 0.8, { color: '#7bd957', r: 50 }); break;
-      case 'revive': fx.add('ring', e.x, e.y, 0.9, { color: '#7bd957', r: 56 }); fx.add('num', e.x, e.y - 18, 1, { text: 'REVIVED', color: '#7bd957', size: 15 }); a.play('revive'); break;
+      case 'revive': fx.add('ring', e.x, e.y, 0.9, { color: '#7bd957', r: 56 }); fx.add('plus', e.x, e.y, 1.1, { color: '#8df08a', r: 20 }); fx.add('num', e.x, e.y - 18, 1, { text: 'REVIVED', color: '#7bd957', size: 15 }); a.play('revive'); break;
       case 'boss': {
         const v = BOSS_VARIANTS[e.v ?? 0];
         this.hud.flash(v?.big ? `⚠ ${v.name}: ${v.attack.toLowerCase()}` : `⚠ ${v?.name ?? 'A boss'} approaches ⚠`, 'bad', v?.big ? 5500 : 4000);
@@ -1011,14 +1019,15 @@ export class Game {
       return;
     }
     if (type === 'down' && !p.touch && p.button === 2) {
-      const b = this.cw.buildingAt(wx, wy);
+      const b = this.cw.buildingAt(wx, wy + LIFT) ?? this.cw.buildingAt(wx, wy); // what you see stands above its footprint
       if (b) this.select(b); else this.deselect();
     }
   }
 
   onTap(sx, sy) {
     if (this.ended || this.build) return;
-    const b = this.cw.buildingAt(this.camera.screenToWorldX(sx), this.camera.screenToWorldY(sy));
+    const wx = this.camera.screenToWorldX(sx), wy = this.camera.screenToWorldY(sy);
+    const b = this.cw.buildingAt(wx, wy + LIFT) ?? this.cw.buildingAt(wx, wy);
     if (b) this.select(b); else this.deselect();
   }
 
@@ -1065,7 +1074,13 @@ export class Game {
     this.interp.sampleChannel(now, 'pr', this.projectiles, 2, 3, 4);
     this.interp.sampleChannel(now, 'h', this.humanRows, 1, 2, 3);
     this._updateHumans(dt);
-    for (const pr of this.projectiles.values()) if (!pr.seen) { pr.seen = true; if (pr.row[1] <= 1 && pr.row[5] !== 1) this._turretShot(pr); } // bullets and flames only (not our own)
+    for (const pr of this.projectiles.values()) {
+      if (pr.seen) continue;
+      pr.seen = true;
+      if (pr.row[5] === 1 || pr.row[1] === 4) continue; // ours, or thrown
+      pr.x0 = pr.x + Math.cos(pr.aim) * 11; pr.y0 = pr.y + Math.sin(pr.aim) * 11; // it leaves the gun, not the body
+      if (pr.row[1] <= 1) this._turretShot(pr); // bullets and flames only
+    }
     this._updateEntities(dt);
     this.effects.update(dt);
     this.lc.update(dt);
@@ -1172,7 +1187,7 @@ export class Game {
     const seated = !!this.you?.veh?.seat;
     if (!alive || this.ended || seated || this._frozen()) { this.mv.mx = 0; this.mv.my = 0; }
     const local = this.entities.get(this.me);
-    const sx = this.camera.worldToScreenX(local.x), sy = this.camera.worldToScreenY(local.y);
+    const sx = this.camera.worldToScreenX(local.x), sy = this.camera.worldToScreenY(local.y - LIFT); // guns are held above the ground, and so are shots
     this.localAim = this.input.getAim(sx, sy, this.mv, this.localAim);
 
     // riding: vehicles move faster (the server applies the same multiplier)

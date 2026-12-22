@@ -1,3 +1,7 @@
+import { WEAPON_ORDER } from '@zd/shared';
+
+const STEP = 40; // world units one run cycle (two steps) covers
+const wrap = (a) => a - Math.round(a / (Math.PI * 2)) * Math.PI * 2;
 const HAIR = ['#7a5232', '#e0b04a', '#3a3a46', '#c0582f', '#7a5ab0', '#2f7fb8'];
 const SKIN = ['#ffd7a8', '#e8b68a', '#c98f5f', '#ffe2c2', '#a8714a', '#f3c79c'];
 
@@ -39,22 +43,34 @@ export class ClientPlayer {
     this.wi = 0; // weapon index into WEAPON_ORDER
     this.revive = 0; // 0..1 revive progress while downed
     this.moving = false;
-    this.phase = 0; // walk-cycle phase
+    this.gait = 0; // position in the walk cycle, 0..1
+    this.legA = 0; // where the legs are turned (they run where you go, not where you aim)
     this._lx = 0;
     this._ly = 0;
     this.placed = false;
   }
 
+  /** The weapon in hand. */
+  get weapon() { return WEAPON_ORDER[this.wi] ?? 'pistol'; }
+
   /** Advance the walk animation based on actual on-screen movement. */
   animate(dt) {
-    const moved = Math.hypot(this.x - this._lx, this.y - this._ly);
+    const dx = this.x - this._lx, dy = this.y - this._ly, moved = Math.hypot(dx, dy);
     this._lx = this.x;
     this._ly = this.y;
     this.moving = this.placed && moved > 0.15;
+    if (this.moving) { // walking backwards, the legs stay turned the way you aim and step in reverse
+      const a = Math.atan2(dy, dx), back = Math.abs(wrap(a - this.aim)) > 1.8;
+      this.legA += wrap((back ? a + Math.PI : a) - this.legA) * Math.min(1, dt * 18);
+      this.gait = (((this.gait + (back ? -1 : 1) * Math.min(moved / STEP, dt * 3)) % 1) + 1) % 1;
+    } else {
+      this.gait = 0;
+      const d = wrap(this.aim - this.legA);
+      if (!this.placed) this.legA = this.aim; else if (Math.abs(d) > 0.9 || this._turning) { this._turning = Math.abs(d) > 0.1; this.legA += d * Math.min(1, dt * 12); } // turn on the spot
+    }
     this.placed = true;
-    if (this.moving) this.phase += dt * 14;
     if (this.hurt > 0) this.hurt = Math.max(0, this.hurt - dt);
-    if (this.kick > 0) this.kick = Math.max(0, this.kick - dt * 9);
+    if (this.kick > 0) this.kick = Math.max(0, this.kick - dt * (WEAPON_ORDER[this.wi] === 'grenade' ? 4 : 9));
     if (this.swing > 0) this.swing = Math.max(0, this.swing - dt / 0.22);
   }
 

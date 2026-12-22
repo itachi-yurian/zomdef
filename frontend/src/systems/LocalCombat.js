@@ -1,4 +1,5 @@
 import { WEAPONS, ZOMBIES, ZOMBIE_BY_ID, PLAYER, TICK_DT, perkMods } from '@zd/shared';
+import { LIFT, muzzleAt } from '../core/art/looks.js';
 
 // Projectiles the client draws itself for its own shots (the server's copies are hidden).
 // Grenades and rockets are not: where they blow up is the server's call, so they are drawn from snapshots.
@@ -91,19 +92,20 @@ export class LocalCombat {
   launch(id, x, y, aim, spread) {
     const w = WEAPONS[id], kind = w.proj ?? 'bullet', kid = KIND_ID[kind];
     if (kid !== undefined) {
+      const m = muzzleAt(id, aim), d = Math.hypot(m.x, m.y + LIFT); // it shows from the tip of the barrel on
       for (let i = 0; i < w.pellets; i++) {
         const a = aim + (spread ? (Math.random() - 0.5) * 2 * w.spread : 0);
-        this._tracer(kid, id, x + Math.cos(aim) * 16, y + Math.sin(aim) * 16, a, w);
+        this._tracer(kid, id, x + Math.cos(aim) * 16, y + Math.sin(aim) * 16, a, w, x + Math.cos(aim) * d, y + Math.sin(aim) * d);
       }
     }
     this.game.localShot(id, aim);
   }
 
-  _tracer(kid, wid, x, y, a, w) {
+  _tracer(kid, wid, x, y, a, w, x0, y0) {
     if (this.tracers.length > 90) this.tracers.shift();
     const pierce = w.pierce === true ? Infinity : (w.pierce | 0);
     this.tracers.push({
-      id: `L${this._n++}`, x, y, x0: x, y0: y, aim: a, vx: Math.cos(a), vy: Math.sin(a), speed: w.speed, left: w.range,
+      id: `L${this._n++}`, x, y, x0, y0, aim: a, vx: Math.cos(a), vy: Math.sin(a), speed: w.speed, left: w.range,
       w: wid, row: [this._n, kid], t0: this.game.time, pierce, hits: null, dead: false, fade: 0,
     });
   }

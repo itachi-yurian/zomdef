@@ -139,7 +139,7 @@ def crossbow(m):
 
 
 def flamethrower(m):
-    red = mat('#e8433a', rough=0.3, spec=0.6, coat=0.4, ao=0.45, ao_dist=3, wear=0.5, mask='wood')
+    red = mat('#ea3a2e', rough=0.3, spec=0.6, coat=0.4, ao=0.45, ao_dist=3, wear=0.12, mask='wood')
     for sx in (-2.3, 2.3):
         m.cyl(V(sx, -7.6, -1.0), V(sx, 2.6, -1.0), 2.5, 2.5, red, 1.1, 'tank%d' % (sx > 0))
         m.add(torus_mesh(2.55, 0.42, 26, 8), light_metal(), T(V(sx, -2.4, -1.0)) @ R('X', 90), '~tb')
@@ -162,7 +162,7 @@ def rocket_launcher(m):
     m.cyl(V(0, -17.6, 3.6), V(0, -12.6, 3.6), 4.6, 3.2, gun_metal(), 0.5, 'flare')
     for f in (-8.0, 2.0, 11.0):
         m.add(torus_mesh(3.4, 0.6, 32, 8), mat('#ffc63a', ao=0.2, mask='wood'), T(V(0, f, 3.6)) @ R('X', 90), 'band%d' % f)
-    red = mat('#ea4035', rough=0.35, spec=0.6, coat=0.3, ao=0.35, wear=0.4, mask='blade')
+    red = mat('#ea3a2e', rough=0.35, spec=0.6, coat=0.3, ao=0.35, wear=0.1, mask='blade')
     m.add(lathe_mesh([(0, 0), (2.5, 0), (3.5, 1.2), (3.4, 3.4), (2.2, 6.4), (0.9, 8.6), (0, 9.0)], 32, 2), red, aim_matrix(V(0, 13.6, 3.6), V(0, 20, 3.6)), 'warhead')
     grip(m, rubber(), -0.2, 10, 5.2)
     m.box(V(0, 7.2, -0.8), (2.3, 2.6, 4.6), rubber(), 0.7, None, 'fgrip')
@@ -196,7 +196,7 @@ def bat(m):
 
 
 def crowbar(m):
-    red = gun_metal('#e2453a', metal=0.1)
+    red = gun_metal('#e2362c', metal=0.1, wear=0.12)
     m.tube([V(0, -5.0, 0), V(0, 6, 0), V(0, 16.0, 0), V(0, 19.4, 0.8), V(0, 21.0, 3.6), V(0, 19.6, 6.2)], [1.05, 1.05, 1.05, 1.1, 1.15, 0.5], red, 'bar', 8)
     m.tube([V(0, -4.6, 0), V(0, -7.4, -0.9), V(0, -9.2, -2.8)], [1.05, 1.0, 0.5], red, 'bar', 8)
     m.box(V(0, 19.2, 6.8), (2.4, 1.2, 1.5), light_metal(), 0.3, R('X', 30), 'claw')
@@ -205,7 +205,7 @@ def crowbar(m):
 def axe(m):
     w = gun_wood('#c98a4a')
     m.tube([V(0, -5.4, 0), V(0, 4, 0.2), V(0, 13, 0), V(0, 21.6, 0)], [1.25, 1.0, 1.0, 1.15], w, 'handle', 12)
-    red = mat('#e2453a', mask='metal', rough=0.4, spec=0.5, ao=0.4, ao_dist=2.5, wear=0.5)
+    red = mat('#e2362c', mask='metal', rough=0.4, spec=0.5, ao=0.4, ao_dist=2.5, wear=0.12)
     m.box(V(0, 19.2, -0.6), (2.9, 4.4, 4.8), red, 0.6, None, 'back')
     # blade hangs below the handle, so it leads the swing
     pts = [(-2.0, -1.6), (2.0, -1.6), (4.6, -8.2), (2.6, -9.6), (0, -10.0), (-2.6, -9.6), (-4.6, -8.2)]

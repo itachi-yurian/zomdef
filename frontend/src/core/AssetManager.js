@@ -1,220 +1,171 @@
-import { TILE_SIZE, ZOMBIES, ZOMBIE_BY_ID } from '@zd/shared';
-import { paintZombie, zombieHalf, paintSplat } from './art/characters.js';
-import { paintBuilding, paintTurretHead, paintCrystal, MARGIN, BELOW } from './art/buildings.js';
-import { paintTrunk, paintCanopy, paintRock, paintBush, paintCrate, paintNest, paintHouse, paintRuin, paintWreck, paintFence, paintHouseBase, paintHouseRoof, TREE_LOOKS } from './art/nature.js';
+import { BUILDINGS, ZOMBIE_BY_ID } from '@zd/shared';
+import iconsUrl from '../assets/art/icons.webp?url';
+import iconMap from '../assets/art/icons.json';
+import { SheetBank } from './art/sheets.js';
+import { Dye } from './art/dye.js';
+import { LOOKS } from './art/looks.js';
 
 /**
- * GENERATED ART PIPELINE.
- * Every sprite is painted with Canvas 2D (the painters live in ./art/) into an offscreen canvas,
- * supersampled for crisp edges, either at start-up or the first time it is needed. There are no
- * image files, so there can be no broken asset paths. Every sprite is requested through this
- * class by name, so swapping one for a hand-drawn PNG/SVG later only touches this file.
+ * Everything the renderer draws with: the baked spritesheets (loaded on demand, see art/sheets.js),
+ * recoloured copies of them (art/dye.js) and a few soft gradients that are quicker to paint than to
+ * download. There is one instance for the whole app, so the menu and the match share what is loaded.
  */
-const SS = 2; // supersampling factor
-const CHAR_SS = 2.5; // characters get a little more, they are what you look at most
 
-function make(w, h, draw, ss = SS) {
+function canvas(w, h, draw, opts) {
   const c = document.createElement('canvas');
-  c.width = Math.ceil(w * ss);
-  c.height = Math.ceil(h * ss);
-  const g = c.getContext('2d');
-  g.scale(ss, ss);
-  g.lineJoin = 'round';
-  g.lineCap = 'round';
-  draw(g, w, h);
+  c.width = w; c.height = h;
+  draw(c.getContext('2d', opts), w, h);
   return c;
 }
-const INK = '#1d2b3a';
 
-function blob(g, cx, cy, r, fill, stroke = INK, lw = 2) {
-  g.beginPath();
-  g.arc(cx, cy, r, 0, Math.PI * 2);
-  g.fillStyle = fill;
-  g.fill();
-  if (stroke) { g.lineWidth = lw; g.strokeStyle = stroke; g.stroke(); }
-}
+const ALWAYS = ['fx_small', 'fx_goo', 'fx_ground', 'fx_boom', 'fx_obj', 'p_legs', 'p_head', 'p_u_misc', 'w_nature', 'w_decal'];
 
 export class AssetManager {
   constructor() {
-    this.sprites = new Map();
-    this._build();
+    this.bank = new SheetBank();
+    this.dye = new Dye();
+    this.tints = new Map();
+    this.soft = { // gradients
+      // round shadow under a character: dense in the middle, soft at the rim
+      shadow: canvas(64, 64, (g) => {
+        const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+        gr.addColorStop(0, 'rgba(10,24,40,1)'); gr.addColorStop(0.5, 'rgba(10,24,40,0.9)'); gr.addColorStop(0.8, 'rgba(10,24,40,0.4)'); gr.addColorStop(1, 'rgba(10,24,40,0)');
+        g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+      }),
+      // light pool: falls off like light does
+      glow: canvas(128, 128, (g) => {
+        const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+        for (let i = 0; i <= 10; i++) { const t = i / 10; gr.addColorStop(t, `rgba(255,255,255,${((1 - t) ** 2 * (1 + t * 0.6)).toFixed(3)})`); }
+        g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+      }),
+      // screen edges, stretched over the whole view
+      vignette: canvas(128, 128, (g) => {
+        const gr = g.createRadialGradient(64, 60, 34, 64, 64, 92);
+        gr.addColorStop(0, 'rgba(8,12,34,0)'); gr.addColorStop(0.6, 'rgba(8,12,34,0.2)'); gr.addColorStop(1, 'rgba(8,12,34,0.62)');
+        g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+      }),
+      cloud: canvas(200, 128, (g) => {
+        for (const [x, y, r] of [[62, 66, 40], [104, 54, 48], [142, 70, 38], [88, 84, 36], [126, 86, 30], [40, 74, 26]]) {
+          const gr = g.createRadialGradient(x, y, 0, x, y, r);
+          gr.addColorStop(0, 'rgba(10,24,40,0.5)'); gr.addColorStop(0.5, 'rgba(10,24,40,0.32)'); gr.addColorStop(1, 'rgba(10,24,40,0)');
+          g.fillStyle = gr; g.fillRect(0, 0, 200, 128);
+        }
+      }),
+    };
+    this.iconMap = iconMap;
+    this.iconImg = new Image();
+    this.iconImg.src = iconsUrl;
   }
 
-  /**
-   * Zombie sprite for (type index, look, walk frame), painted on first use and cached.
-   * Faces +x and is anchored on the zombie's centre.
-   */
-  zombie(typeIdx, look, frame) {
-    const key = `Z${typeIdx}_${look}_${frame}`;
-    let s = this.sprites.get(key);
-    if (!s) {
-      const type = ZOMBIE_BY_ID[typeIdx] ?? 'walker', H = zombieHalf(ZOMBIES[type].radius);
-      s = { canvas: make(H * 2, H * 2, (g) => { g.translate(H, H); paintZombie(g, type, look, frame); }, CHAR_SS), w: H * 2, h: H * 2, ax: H, ay: H };
-      this.sprites.set(key, s);
-    }
-    return s;
-  }
-
-  /** A flat-colour silhouette of a sprite (hit flash, fuse blink, boss wind-up), cached per colour. */
-  tint(sprite, color) {
-    sprite.tints ??= new Map();
-    let c = sprite.tints.get(color);
+  /** A soft gradient in some colour. */
+  tint(name, color) {
+    const key = name + color;
+    let c = this.tints.get(key);
     if (!c) {
-      c = document.createElement('canvas');
-      c.width = sprite.canvas.width; c.height = sprite.canvas.height;
-      const g = c.getContext('2d');
-      g.drawImage(sprite.canvas, 0, 0);
-      g.globalCompositeOperation = 'source-in';
-      g.fillStyle = color; g.fillRect(0, 0, c.width, c.height);
-      sprite.tints.set(color, c);
+      const s = this.soft[name];
+      c = canvas(s.width, s.height, (g) => { g.drawImage(s, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = color; g.fillRect(0, 0, s.width, s.height); });
+      this.tints.set(key, c);
     }
     return c;
   }
 
-  /** Goo splat decal (48×48 world units, centred). */
-  splat(color, shape) {
-    const key = `S${color}_${shape}`;
-    let s = this.sprites.get(key);
-    if (!s) s = this._add(key, 48, 48, 24, 24, (g) => paintSplat(g, color, shape, 48));
-    return s;
+  /** A tracer: white-hot at the tip, `color` around it, fading out towards the tail (64×12, flying right). */
+  streak(color) {
+    const key = `streak${color}`;
+    let c = this.tints.get(key);
+    if (!c) {
+      const lay = (g, col, h) => { const gr = g.createLinearGradient(0, 0, 64, 0); gr.addColorStop(0, `${col}00`); gr.addColorStop(0.75, `${col}cc`); gr.addColorStop(1, col); g.fillStyle = gr; g.beginPath(); g.moveTo(0, 6); g.quadraticCurveTo(50, 6 - h, 61, 6 - h * 0.8); g.quadraticCurveTo(66, 6, 61, 6 + h * 0.8); g.quadraticCurveTo(50, 6 + h, 0, 6); g.fill(); };
+      c = canvas(64, 12, (g) => { lay(g, color, 5.6); lay(g, '#ffffff', 2.5); });
+      this.tints.set(key, c);
+    }
+    return c;
   }
 
-  /** @returns {{canvas:HTMLCanvasElement,w:number,h:number,ax:number,ay:number}} */
-  get(key) { return this.sprites.get(key); }
+  sheet(name, priority = 0) { return this.bank.get(name, priority); }
 
-  _add(key, w, h, ax, ay, draw) {
-    const s = { canvas: make(w, h, draw), w, h, ax, ay };
-    this.sprites.set(key, s);
-    return s;
+  /** The sheet of a creature. Until its own look is there, another look of the same kind (or a walker) stands in. */
+  creature(type, look) {
+    const sh = this.bank.get(`z_${type}_${look}`);
+    if (sh.img !== null) return sh;
+    for (let i = 0; i < (LOOKS[type]?.looks ?? 0); i++) { const o = this.bank.sheets.get(`z_${type}_${i}`); if (o?.img) return o; }
+    if (type !== 'boss') for (let i = 0; i < 4; i++) { const o = this.bank.sheets.get(`z_walker_${i}`); if (o?.img) return o; }
+    return sh;
+  }
+
+  /** Upper body holding a weapon (`armor`: with a vest over the shirt). Falls back to what is loaded. */
+  upper(weapon, armor) {
+    const plain = `p_u_${weapon}`;
+    if (armor) { const sh = this.bank.get(`${plain}_a`); if (sh.img !== null) return sh; }
+    return this.bank.get(plain);
+  }
+
+  /** Draw a UI icon (see ui/icons.js) at (x, y), centred. */
+  icon(ctx, name, x, y, size) {
+    const m = this.iconMap, i = m.names.indexOf(name), img = this.iconImg;
+    if (i < 0 || !img.complete || !img.naturalWidth) return;
+    const c = img.naturalWidth / m.cols;
+    ctx.drawImage(img, (i % m.cols) * c, Math.floor(i / m.cols) * c, c, c, x - size / 2, y - size / 2, size, size);
+  }
+
+  /** What every match needs, whatever happens in it. */
+  essentials(mode = 'coop') {
+    const l = [...ALWAYS, 'p_hats', 'p_u_pistol', 'p_u_bat'];
+    if (mode === 'bomb') l.push('w_fence', 'p_u_assault_rifle', 'w_big', 'w_house0', 'w_house1', 'w_house2');
+    else {
+      l.push('b_struct', 'z_walker_0', 'z_walker_1', 'z_walker_2', 'z_walker_3', 'z_runner_0', 'z_runner_1', 'z_runner_2');
+      l.push('b_walls', 'b_gates', 'b_head_basic_turret', 'w_big', 'w_house0', 'w_house1', 'w_house2');
+    }
+    return l;
+  }
+
+  /** Sheets for creatures that are on their way (type indices), so they are there when they show up. */
+  expect(typeIdx) {
+    const type = ZOMBIE_BY_ID[typeIdx];
+    if (!type || type === 'boss') return;
+    for (let i = 0; i < LOOKS[type].looks; i++) this.bank.get(`z_${type}_${i}`, 3);
+  }
+
+  expectBoss(variant) { this.bank.get(`z_boss_${variant}`, 2); }
+
+  /** Seldom-needed things, fetched when nothing else is waiting. */
+  extras() {
+    return ['b_head_machine_gun_turret', 'b_head_sniper_turret', 'b_head_flame_turret', 'fx_rubble', 'p_u_axe', 'p_u_pickaxe', 'p_u_shotgun', 'p_u_smg', 'p_u_assault_rifle', 'v_car', 'v_motorcycle'];
+  }
+
+  /** The sprite of a structure: [sheet, frame name]. */
+  building(type, lv, open = false, mask = 0, vertical = false) {
+    if (type.endsWith('_wall')) return ['b_walls', `${type}/${lv}/${(mask & 8 ? 1 : 0) | (mask & 2 ? 2 : 0)}`];
+    if (type.endsWith('_gate')) return ['b_gates', `${type}/${lv}/${vertical ? 'v' : 'h'}${open ? 1 : 0}`];
+    return ['b_struct', type === 'core' ? 'core/1' : `${type}/${lv}`];
   }
 
   /**
-   * Player-built structures, cached per (type, level, size, open, join mask). `ax`/`ay` are the
-   * offset of the footprint's top-left corner inside the sprite.
+   * A picture of a structure for the build menu, as a data URL (null while its sheets are loading).
+   * Turrets are shown with their head on, the core with its crystal.
    */
-  getBuilding(type, level, w, h, open, mask = 0) {
-    const key = `B_${type}_${level}_${w}x${h}_${open ? 1 : 0}_${mask}`;
-    let s = this.sprites.get(key);
-    if (!s) {
-      const W = w * TILE_SIZE, H = h * TILE_SIZE;
-      s = this._add(key, W + MARGIN * 2, H + MARGIN + BELOW, MARGIN, MARGIN, (g) => { g.translate(MARGIN, MARGIN); paintBuilding(g, type, level, W, H, open, mask); });
-    }
-    return s;
-  }
-
-  /** Rotating turret head (faces +x, centred). */
-  turretHead(type, level) {
-    const key = `TH_${type}_${level}`;
-    let s = this.sprites.get(key);
-    if (!s) s = this._add(key, 92, 92, 46, 46, (g) => { g.translate(46, 46); paintTurretHead(g, type, level); });
-    return s;
-  }
-
-  /** Floor+walls and roof sprites of one walk-in house (cached per house). ax/ay = house top-left inside the sprite. */
-  house(h, T) {
-    const key = `H_${h.id}`;
-    let s = this.sprites.get(key);
-    if (!s) {
-      const W = h.tw * T, H = h.th * T, M = 10;
-      s = {
-        base: this._add(`${key}_b`, W + M * 2, H + M * 2, M, M, (g) => { g.translate(M, M); paintHouseBase(g, h, T); }),
-        roof: this._add(`${key}_r`, W + M * 2, H + M * 2, M, M, (g) => { g.translate(M, M); paintHouseRoof(g, h, T); }),
-      };
-      this.sprites.set(key, s);
-    }
-    return s;
-  }
-
-  /** Lazily creates sprites that depend on dimensions (buildings, ruins). */
-  getSized(kind, variant, w, h) {
-    const key = `${kind}${variant}_${w}x${h}`;
-    let s = this.sprites.get(key);
-    if (!s) {
-      const draw = kind === 'house' ? paintHouse : kind === 'wreck' ? paintWreck : kind === 'fence' ? paintFence : paintRuin;
-      s = this._add(key, w + 14, h + 18, 7 + w / 2, 6 + h / 2, (g) => draw(g, 7, 6, w, h, variant));
-    }
-    return s;
-  }
-
-  _build() {
-    // A soft ground shadow, stretched under characters (cheaper than an ellipse path each frame).
-    this._add('shadow', 64, 40, 32, 20, (g) => {
-      g.setTransform(SS, 0, 0, SS * 0.625, 0, 0); // a circle squashed into an ellipse
-      const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-      gr.addColorStop(0, 'rgba(0,0,0,0.34)'); gr.addColorStop(0.62, 'rgba(0,0,0,0.26)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
-      g.fillStyle = gr; g.beginPath(); g.arc(32, 32, 32, 0, Math.PI * 2); g.fill();
+  thumb(type, size = 128) {
+    const [name, frame] = this.building(type, 1), sh = this.sheet(name), head = BUILDINGS[type].turret ? this.sheet(`b_head_${type}`) : null;
+    if (!sh.ready || (head && !head.ready)) return null;
+    const parts = [[sh, sh.id(frame), 0]];
+    if (head) parts.push([head, head.id('1/3'), -9]);
+    if (type === 'generator') parts.push([sh, sh.id('fan'), 0, -8, -23.8]);
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    const box = parts.map(([s, i, dy, ox = 0, oy = 0]) => {
+      const f = s.f, o = i * 6, w = f[o + 2] / s.s, h = f[o + 3] / s.s, x = ox - f[o + 4] / 8 / s.s, y = oy + dy - f[o + 5] / 8 / s.s;
+      x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + w); y1 = Math.max(y1, y + h);
+      return [s, o, x, y, w, h];
     });
-
-    this._add('crystal', 24, 30, 12, 16, (g) => { g.translate(12, 16); paintCrystal(g); });
-    this._add('fan', 28, 28, 14, 14, (g) => { // generator fan blades
-      g.translate(14, 14); g.fillStyle = '#9aa4b2'; g.strokeStyle = INK; g.lineWidth = 1.4;
-      for (let i = 0; i < 3; i++) { g.rotate((Math.PI * 2) / 3); g.beginPath(); g.ellipse(6, 0, 6.5, 3, 0.35, 0, Math.PI * 2); g.fill(); g.stroke(); }
-      blob(g, 0, 0, 3, '#5a6270', INK, 1.4);
+    const k = (size - 6) / Math.max(x1 - x0, y1 - y0);
+    const c = canvas(size, size, (g) => {
+      g.imageSmoothingQuality = 'high';
+      g.translate(size / 2 - ((x0 + x1) / 2) * k, size / 2 - ((y0 + y1) / 2) * k);
+      g.scale(k, k);
+      for (const [s, o, x, y, w, h] of box) g.drawImage(s.img, s.f[o], s.f[o + 1], s.f[o + 2], s.f[o + 3], x, y, w, h);
     });
-    // Soft additive glow, tinted per use by drawing it over a colour (used for lights at night and the core).
-    this._add('glow', 64, 64, 32, 32, (g) => {
-      const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-      gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,0.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-      g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
-    });
-
-    // Screen-edge vignette (stretched over the whole view) and a drifting cloud shadow.
-    this._add('vignette', 128, 128, 0, 0, (g) => {
-      const gr = g.createRadialGradient(64, 64, 30, 64, 64, 92);
-      gr.addColorStop(0, 'rgba(8,12,28,0)'); gr.addColorStop(0.65, 'rgba(8,12,28,0.28)'); gr.addColorStop(1, 'rgba(8,12,28,0.7)');
-      g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
-    });
-    this._add('cloud', 160, 100, 80, 50, (g) => {
-      g.fillStyle = 'rgba(0,0,0,1)';
-      for (const [x, y, r] of [[52, 52, 30], [84, 44, 36], [112, 56, 28], [72, 64, 26], [100, 66, 22]]) {
-        const gr = g.createRadialGradient(x, y, 0, x, y, r);
-        gr.addColorStop(0, 'rgba(0,0,0,0.55)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
-        g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
-      }
-    });
-
-    // Resource icons drawn next to floating numbers (instead of emoji, which render differently everywhere).
-    const ICON_SS = 3;
-    const icon = (name, draw) => { const sp = { canvas: make(16, 16, draw, ICON_SS), w: 16, h: 16, ax: 8, ay: 8 }; this.sprites.set(`icon_${name}`, sp); return sp; };
-    this.icons = {
-      gold: icon('gold', (g) => {
-        blob(g, 8, 8.6, 6.6, '#e0a526', INK, 1.6);
-        blob(g, 8, 8, 6.6, '#ffd34d', INK, 1.6);
-        g.strokeStyle = '#e0a526'; g.lineWidth = 1.4; g.beginPath(); g.arc(8, 8, 4, 0, Math.PI * 2); g.stroke();
-        g.fillStyle = '#fff6c4'; g.beginPath(); g.ellipse(6, 5.6, 1.6, 1, -0.6, 0, Math.PI * 2); g.fill();
-      }),
-      wood: icon('wood', (g) => {
-        g.fillStyle = '#a8703a'; g.strokeStyle = INK; g.lineWidth = 1.5;
-        g.beginPath(); g.roundRect(1.5, 5, 12, 7, 3); g.fill(); g.stroke();
-        blob(g, 12, 8.5, 3.6, '#e8c48a', INK, 1.4);
-        g.strokeStyle = '#a8703a'; g.lineWidth = 0.9; g.beginPath(); g.arc(12, 8.5, 1.8, 0, Math.PI * 2); g.stroke();
-        g.strokeStyle = '#7a4d26'; g.lineWidth = 1; g.beginPath(); g.moveTo(3.5, 7.4); g.lineTo(8, 7.4); g.moveTo(4.5, 10); g.lineTo(9, 10); g.stroke();
-      }),
-      stone: icon('stone', (g) => {
-        g.fillStyle = '#a3abb5'; g.strokeStyle = INK; g.lineWidth = 1.5;
-        g.beginPath(); g.moveTo(2, 12); g.lineTo(3.5, 6); g.lineTo(8, 2.8); g.lineTo(13, 5); g.lineTo(14.5, 11); g.lineTo(11, 13.6); g.lineTo(4.5, 13.6); g.closePath(); g.fill(); g.stroke();
-        g.fillStyle = '#d6dce2'; g.beginPath(); g.moveTo(5, 6.4); g.lineTo(8, 4.4); g.lineTo(11, 6); g.lineTo(8, 8.4); g.closePath(); g.fill();
-      }),
-      iron: icon('iron', (g) => {
-        g.fillStyle = '#5d6b86'; g.strokeStyle = INK; g.lineWidth = 1.5;
-        g.beginPath(); g.moveTo(2, 12); g.lineTo(3.5, 6); g.lineTo(8, 2.8); g.lineTo(13, 5); g.lineTo(14.5, 11); g.lineTo(11, 13.6); g.lineTo(4.5, 13.6); g.closePath(); g.fill(); g.stroke();
-        blob(g, 6.5, 8, 2, '#ff9d4d', INK, 1); blob(g, 10.5, 9.6, 1.6, '#ff9d4d', INK, 1); blob(g, 10, 5.8, 1.2, '#ffb87a', null);
-      }),
-    };
-
-    // ---- natural objects ---------------------------------------------------
-    // Trees are a trunk plus a separate canopy, so the canopy can sway and fade when you walk behind it.
-    this._add('trunk', 76, 44, 34, 34, (g) => paintTrunk(g, 34, 34));
-    for (const kind of Object.keys(TREE_LOOKS)) {
-      TREE_LOOKS[kind].forEach((_, look) => this._add(`canopy_${kind}${look}`, 64, 64, 32, 32, (g) => paintCanopy(g, 32, 32, kind, look)));
-    }
-    for (let v = 0; v < 3; v++) {
-      this._add(`rock${v}`, 60, 48, 28, 26, (g) => paintRock(g, 28, 24, v, false));
-      this._add(`iron${v}`, 60, 48, 28, 26, (g) => paintRock(g, 28, 24, v, true));
-      this._add(`gold${v}`, 60, 48, 28, 26, (g) => paintRock(g, 28, 24, v, 'gold'));
-      this._add(`crate${v}`, 34, 34, 17, 17, (g) => paintCrate(g, 17, 17, v));
-      this._add(`bush${v}`, 46, 38, 22, 20, (g) => paintBush(g, 22, 20, v));
-    }
-    this._add('nest', 100, 84, 50, 44, (g) => paintNest(g, 50, 44));
+    return c.toDataURL();
   }
 }
+
+let shared = null;
+/** The one AssetManager of the app. */
+export function getAssets() { return (shared ??= new AssetManager()); }

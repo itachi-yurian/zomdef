@@ -1,26 +1,55 @@
-import { paintChunk } from './art/terrain.js';
-import { LOOKS, gooColor, drawPlayer, drawVehicle } from './art/characters.js';
-import { TILE_SIZE, MAP_TILES, WORLD_SIZE, ZOMBIES, ZOMBIE_BY_ID, BUILDINGS, turretStats, WEAPON_ORDER } from '@zd/shared';
+import { TILE_SIZE, MAP_TILES, WORLD_SIZE, ZOMBIES, ZOMBIE_BY_ID, BUILDINGS, turretStats } from '@zd/shared';
+import { Pen, dir8, row8, flip8, dir16, row16, flip16, dir32, row32, flip32, angle32 } from './art/sheets.js';
+import { flatInk } from './art/dye.js';
+import { Ghosts } from './art/ghosts.js';
+import { LOOKS, LIFT, INK, SEEN_DEPTH, TURRET_PIVOT, tallness, gooColor, bodyPoint } from './art/looks.js';
+import { drawPerson, drawVehicle, seatOf } from './art/people.js';
+import { Ground } from './art/terrain.js';
 
 const TAU = Math.PI * 2;
-const INK = '#1d2b3a';
-const CHUNK = 8; // terrain chunk size in tiles (MAP_TILES is a multiple of it)
-const MAX_CHUNKS = 30; // at 2×: 1 MB each; at 1× the whole map (100 chunks) is only ~25 MB
-const DECAL_LIFE = 22; // seconds a goo splat stays on the ground (it fades out over the last 6)
+const T = TILE_SIZE;
+const DECAL_LIFE = 24; // seconds a goo splat or scorch mark stays on the ground (it fades out over the last 6)
 const SPLAT_LIFE = 7; // small splashes from hits
-const BULLET = { // tracer look per gun: streak length, core width, glow and core colours
-  def: { len: 17, w: 1.9, glow: 'rgba(255,168,60,0.55)', core: '#fff7d6' },
-  pistol: { len: 19, w: 2, glow: 'rgba(255,176,70,0.6)', core: '#fff7d6' },
-  smg: { len: 15, w: 1.6, glow: 'rgba(255,190,90,0.5)', core: '#fff3c4' },
-  assault_rifle: { len: 24, w: 1.9, glow: 'rgba(255,160,60,0.55)', core: '#fff7d6' },
-  shotgun: { len: 10, w: 2.5, glow: 'rgba(255,130,50,0.6)', core: '#ffe9b0' },
-  sniper_rifle: { len: 96, w: 2.6, glow: 'rgba(255,236,180,0.5)', core: '#ffffff' },
+const SHADE = 0.42; // darkness of shadows
+const CAPS = { // how much may lie around, by graphics quality
+  low: { decals: 10, splats: 0, corpses: 8 }, medium: { decals: 28, splats: 20, corpses: 20 }, high: { decals: 54, splats: 40, corpses: 40 },
 };
-const CORPSE_TIME = 0.5;
+const BULLET = { // tracer look per gun: streak length, thickness and glow colour
+  def: { len: 26, w: 5, glow: '#ff9c3a' },
+  pistol: { len: 26, w: 5, glow: '#ffae45' },
+  smg: { len: 22, w: 4.2, glow: '#ffbe5a' },
+  assault_rifle: { len: 34, w: 5, glow: '#ff9c3a' },
+  shotgun: { len: 16, w: 6, glow: '#ff7f32' },
+  sniper_rifle: { len: 120, w: 7, glow: '#ffe9ae' },
+};
 const NAME_FONT = '"Lilita One", "Trebuchet MS", system-ui, sans-serif';
 
+/** Something of the map that never moves: a sprite, where it stands and where it sorts. */
+class Prop {
+  constructor(o, sheet, frame, { x = o.x, y = o.y, sortY = y, ext = 60, kind = 0, open = null } = {}) {
+    this.o = o; this.sheet = sheet; this.frame = frame; this.open = open;
+    this.x = x; this.y = y; this.sortY = sortY; this.ext = ext; this._k = kind;
+    this.sh = null; this.i = -1; this.si = -1; this.oi = -1; this.osi = -1; // sprite, shadow; the same after it was searched
+    this.fade = 1;
+  }
+
+  /** Its sheet, or null while that is loading. */
+  art(assets) {
+    if (this.sh === null || this.sh.img === null) { this.sh = assets.sheet(this.sheet, 1); if (this.sh.img === null) return null; }
+    this.sh.used = assets.bank.now;
+    if (this.i < 0) {
+      this.i = this.sh.id(this.frame); this.si = this.sh.id(`${this.frame}#s`);
+      if (this.open) { this.oi = this.sh.id(this.open); this.osi = this.sh.id(`${this.open}#s`); }
+    }
+    return this.sh;
+  }
+}
+
 /**
- * Canvas 2D renderer. Everything is camera-culled: only visible tiles/objects are drawn.
+ * Canvas 2D renderer. The world is seen from an angle: things stand on the ground at their map position and are
+ * sorted by it, their sprites (see art/) reach up from there. Everything is camera-culled.
+ * Order: ground, marks on the ground, all shadows at once, bodies, everything that stands (back to front),
+ * shots, light and weather, build preview, effects.
  * Per-frame allocations are avoided (reused draw list, no closures in hot loops).
  */
 export class Renderer {
@@ -29,43 +58,76 @@ export class Renderer {
     this.ctx = canvas.getContext('2d', { alpha: false });
     this.assets = assets;
     this.map = map;
+    this.pen = new Pen();
+    this.ghosts = new Ghosts();
+    this.ground = new Ground(map, assets);
     this.dpr = 1;
     this.drawList = [];
     this.showNames = true;
     this.quality = 'high'; // 'low' | 'medium' | 'high' — cosmetic only, never affects gameplay
     this.shadows = true; // ground shadows under characters (Settings → Graphics)
     this.maxDpr = 2;
-    this.chunks = new Map(); // pre-drawn terrain chunks, most recently used last
-    this._chunkSS = 0;
+    this.autoTier = true; // pick the sprite resolution from the zoom (the menu leaves that to the match)
     this.lights = []; // light pools for the night, gathered while drawing
     this.flashes = []; // short-lived lights (explosions)
     this._lightN = 0;
     this.decals = []; // goo splats and scorch marks on the ground
     this.splats = []; // small, short-lived splashes where hits landed
-    this.corpses = []; // zombies falling over (half a second)
+    this.corpses = []; // zombies falling over and lying there
     this.now = 0;
-    this._k = 1; this._ox = 0; this._oy = 0; // world -> device transform, for fast setTransform
-
-    // Static draw items, built once.
+    this._night = 0;
+    this._shade = document.createElement('canvas'); // all shadows of a frame, at half resolution
+    this._shadeG = this._shade.getContext('2d');
+    this._shadePen = new Pen();
     this.houses = [];
-    this.staticItems = map.objects.filter((o) => o.kind !== 'hwall').map((o) => { // house walls are part of the house art
-      if (o.kind === 'house') { // floor + walls under everything; the roof is drawn in its own pass on top
-        const sp = assets.house(o, TILE_SIZE);
-        const it = { o, sprite: sp.base, roof: sp.roof, ext: Math.max(o.w, o.h) / 2 + 20, sortY: o.y - o.h / 2 - 40, _k: 5, fade: 1 };
-        this.houses.push(it);
-        return it;
-      }
-      if (o.kind === 'tree') { // trunk + canopy; a third are pines, a few are in autumn colours
+    this.props = [];
+    for (const o of map.objects) this._prop(o);
+  }
+
+  /** Static draw items, built once. */
+  _prop(o) {
+    const add = (sheet, frame, at) => { const p = new Prop(o, sheet, frame, at); this.props.push(p); return p; };
+    const v = (o.variant ?? 0) % 3, lying = o.w > o.h;
+    switch (o.kind) {
+      case 'hwall': break; // the walls are part of the house art
+      case 'tree': { // trunk + canopy; a third are pines, a few are in autumn colours
         const kind = o.id % 13 === 0 ? 'autumn' : o.id % 3 === 0 ? 'pine' : 'leafy';
-        const canopy = assets.get(`canopy_${kind}${(o.variant ?? 0) % (kind === 'leafy' ? 3 : 2)}`);
-        return { o, sprite: assets.get('trunk'), canopy, ext: 48, sortY: o.y, _k: 4 };
+        const p = add('w_nature', `canopy/${kind}${(o.variant ?? 0) % (kind === 'leafy' ? 3 : 2)}`, { ext: 80, kind: 4 });
+        p.trunk = `trunk/${kind === 'pine' ? 'pine' : 'leafy'}`;
+        break;
       }
-      let sprite;
-      if (o.w) sprite = assets.getSized(o.kind, o.variant ?? 0, o.w, o.h);
-      else sprite = assets.get(o.kind === 'nest' ? o.kind : `${o.kind}${o.variant ?? 0}`);
-      const ext = o.w ? Math.max(o.w, o.h) / 2 + 12 : Math.max(sprite.w, sprite.h) / 2;
-      return { o, sprite, ext, sortY: o.w ? o.y + o.h / 2 : o.y, _k: 0 };
-    });
+      case 'crate': add('w_nature', `crate/${v}`, { ext: 40, open: `crate/${v}o` }); break;
+      case 'wreck': add('w_big', `wreck/${v}${lying ? 'h' : 'v'}`, { ext: 80, open: `wreck/${v}${lying ? 'h' : 'v'}o` }); break;
+      case 'ruin': add('w_big', `ruin/${v}${lying ? 'h' : 'v'}`, { ext: 110 }); break;
+      case 'nest': add('w_big', 'nest', { ext: 100 }); break;
+      case 'fence': { // concrete barriers: one module per tile, so people can stand between them
+        const L = lying ? o.w : o.h, n = Math.max(1, Math.round(L / T)), step = L / n;
+        for (let i = 0; i < n; i++) {
+          const d = -L / 2 + (i + 0.5) * step;
+          add('w_fence', lying ? 'h' : 'v', { x: lying ? o.x + d : o.x, y: lying ? o.y : o.y + d, ext: 50 });
+        }
+        for (const e of [-1, 1]) add('w_fence', 'post', { x: lying ? o.x + (e * L) / 2 - e * 4 : o.x, y: lying ? o.y + 0.4 : o.y + (e * L) / 2 - e * 4, ext: 40 });
+        break;
+      }
+      case 'house': { // floor and back wall; side and front walls around the doors; the roof on top of it all
+        const S = `w_house${v}`, W = o.tw * T, H = o.th * T, top = o.y - H / 2, size = `${o.tw}x${o.th}`, ext = 170;
+        const base = new Prop(o, S, `base/${size}`, { ext });
+        this.houses.push(base);
+        add(S, `base/${size}`, { sortY: top + 16, ext, kind: 5 }); // its back wall again, for whoever stands behind it
+        for (const side of [-1, 1]) {
+          const x = o.x + side * (W / 2 - 16), door = o.doors?.includes(side < 0 ? 'w' : 'e');
+          const wall = (row, n) => { if (n > 0) add(S, `side/${n}`, { x, y: top + (row + n / 2) * T, sortY: top + row * T, ext }); };
+          if (!door) wall(1, o.th - 2);
+          else { const gap = 1 + Math.floor((o.th - 4) / 2); wall(1, gap - 1); wall(gap + 2, o.th - 1 - gap - 2); }
+        }
+        const left = Math.floor((o.tw - 2) / 2), right = o.tw - left - 2, y = o.y + H / 2 - 16;
+        add(S, `front/${left}l`, { x: o.x - W / 2 + left * 16, y, sortY: y - 15, ext });
+        add(S, `front/${right}r`, { x: o.x + W / 2 - right * 16, y, sortY: y - 15, ext });
+        base.roof = add(S, `roof/${size}`, { sortY: o.y + H / 2, ext, kind: 6 });
+        break;
+      }
+      default: add('w_nature', `${o.kind}/${v}`, { ext: 50 }); // rock, iron, gold, bush
+    }
   }
 
   resize(cssW, cssH) {
@@ -74,103 +136,170 @@ export class Renderer {
     this.canvas.height = Math.round(cssH * this.dpr);
   }
 
+  /** Is everything the camera sees painted and loaded? (For the loading screen.) */
+  settled(camera) { return this.ground.settled(camera); }
+
+  /** Sprite resolution: phones get by with the small sheets; zooming in far fetches the big ones. */
+  _tier(camera, dt) {
+    const bank = this.assets.bank, px = this.dpr * camera.scale;
+    const want = this.quality === 'low' || px < (bank.tier === 'h' ? 1.4 : 1.7) ? 'l' : 'h';
+    if (want === bank.tier) { this._tierT = 0; return; }
+    this._tierT = (this._tierT ?? 9) + dt;
+    if (this._tierT > 1.2) { bank.setTier(want); this._tierT = 0; }
+  }
+
   /**
    * @param camera Camera
    * @param scene {world, players, zombies, projectiles, effects, preview, selected, localId, time, showGrid}
    */
   render(camera, scene) {
-    const ctx = this.ctx, dpr = this.dpr, s = camera.scale;
+    const ctx = this.ctx, pen = this.pen, art = this.assets, s = camera.scale;
     const { world, players, zombies, projectiles, effects, preview, selected, localId, time } = scene;
+    const dt = Math.max(0, Math.min(0.1, time - this.now));
     this._world = world;
     this.now = time;
+    this._night = scene.night ?? 0;
+    art.bank.now = performance.now() / 1000;
+    if (this.autoTier) this._tier(camera, dt);
     this._lightN = 0;
+    this.ghosts.begin();
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#1d2b3a';
+    ctx.fillStyle = '#26352a';
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-    // world -> device pixels
-    this._k = dpr * s; this._ox = dpr * (camera.viewW / 2 - camera.x * s); this._oy = dpr * (camera.viewH / 2 - camera.y * s);
-    ctx.setTransform(this._k, 0, 0, this._k, this._ox, this._oy);
+    // world -> device pixels, on whole pixels so that nothing shimmers while the camera moves
+    pen.view(this.dpr * s, Math.round(this.dpr * (camera.viewW / 2 - camera.x * s)), Math.round(this.dpr * (camera.viewH / 2 - camera.y * s)));
 
-    this._terrain(ctx, camera);
+    const low = this.quality === 'low';
+    this.ground.draw(ctx, pen, camera, art.bank.tier === 'l' ? 1.25 : 2, !low, low ? 3 : 5);
+    for (const h of this.houses) if (camera.sees(h.x, h.y, h.ext)) { const sh = h.art(art); if (sh) pen.put(ctx, sh, h.i, h.x, h.y); }
     if (this.decals.length) this._decals(ctx, camera);
     if (this.splats.length) this._splats(ctx, camera);
-    if (scene.showGrid) this._grid(ctx, camera);
-    if (this.corpses.length) this._corpses(ctx, camera);
 
-    // --- depth-sorted entities --------------------------------------------
+    // --- what is in view, back to front -------------------------------------
     const list = this.drawList;
-    list.length = 0;
-    for (const it of this.staticItems) {
-      if (!camera.sees(it.o.x, it.o.y, it.ext)) continue;
-      if (world.isDead(it.o.id)) continue;
-      list.push(it);
-    }
-    if (scene.humans) for (const h of scene.humans) { if (!camera.sees(h.x, h.y, 60)) continue; h._k = 3; h.sortY = h.y; list.push(h); }
-    for (const b of world.buildings.values()) {
-      if (!camera.sees(b.x, b.y, 80)) continue;
-      b._k = 1; b.sortY = b.y + (b.h * TILE_SIZE) / 2 - (BUILDINGS[b.type].blocks ? 0 : 40);
-      list.push(b);
-    }
-    for (const z of zombies.values()) {
-      if (z.dead || !camera.sees(z.x, z.y, 60)) continue;
-      z._k = 2; z.sortY = z.y; list.push(z);
-    }
-    for (const p of players) { p._k = 3; p.sortY = p.y + (p.seated ? 30 : 0); list.push(p); } // passengers sit on top of the car
-    list.sort(bySortY);
     let me = null;
     for (const p of players) if (p.id === localId) me = p;
+    this._me = me;
+    this._gather(list, camera, scene, dt);
+    this._shadeAll(ctx, camera, list);
+    pen.world(ctx);
+    if (scene.showGrid) this._grid(ctx, camera);
     if (this.map.sites?.length) this._sites(ctx, camera, scene.mode, time);
+    effects.ground?.(ctx, pen, art, camera);
+    if (this.corpses.length) this._corpses(ctx, camera);
     for (let i = 0; i < list.length; i++) {
       const it = list[i];
       switch (it._k) {
-        case 0: {
-          const sp = it.sprite, o = it.o;
-          if (o.kind === 'nest' && this.quality !== 'low') this._nestGlow(ctx, o, time);
-          const searched = (o.kind === 'crate' || o.kind === 'wreck') && world.isSearched(o.id);
-          if (searched) ctx.globalAlpha = o.kind === 'wreck' ? 0.7 : 0.45;
-          ctx.drawImage(sp.canvas, o.x - sp.ax, o.y - sp.ay, sp.w, sp.h);
-          if (searched) ctx.globalAlpha = 1;
-          else if (o.kind === 'crate' || o.kind === 'wreck' || o.kind === 'iron' || o.kind === 'gold') this._glint(ctx, o, time);
-          const hp = world.nodeHp.get(o.id);
-          if (hp !== undefined && hp > 0) this._bar(ctx, o.x, o.y - 30, 26, hp / 100, '#7bd957');
-          break;
-        }
-        case 4: this._tree(ctx, it, me, time, world); break;
-        case 5: { const sp = it.sprite, o = it.o; ctx.drawImage(sp.canvas, o.x - o.w / 2 - sp.ax, o.y - o.h / 2 - sp.ay, sp.w, sp.h); break; }
-        case 1: this._building(ctx, it, selected === it, zombies, time, s); break;
+        case 0: this._thing(ctx, it, time, world); break;
+        case 1: this._building(ctx, it, selected === it, zombies, time, s, dt); break;
         case 2: this._zombie(ctx, it, time, s); break;
-        default: this._player(ctx, it, localId === it.id, time, s);
+        case 3: this._player(ctx, it, localId === it.id, time, s); break;
+        case 4: this._tree(ctx, it, me, time, world, dt); break;
+        case 5: { const sh = it.art(art); if (sh) pen.upper(ctx, sh, it.i, it.x, it.y, false, 34 - it.o.h / 2); break; } // the back wall
+        default: this._roof(ctx, it, dt);
       }
     }
 
-    this._roofs(ctx, camera, me, time);
     for (const pr of projectiles.values()) {
       if (pr.row[5] === 1 && pr.row[1] !== 4 && pr.row[1] !== 5) continue; // our own shots: we draw our own copies (tracers)
-      this._projectile(ctx, pr, time);
+      this._projectile(ctx, pr, time, effects);
     }
-    if (scene.tracers) for (const t of scene.tracers) if (camera.sees(t.x, t.y, 120)) this._projectile(ctx, t, time);
+    if (scene.tracers) for (const t of scene.tracers) if (camera.sees(t.x, t.y, 130)) this._projectile(ctx, t, time, effects);
+    for (let i = 0; i < list.length; i++) if (list[i]._k === 3) this._overhead(ctx, list[i], time, s); // names stay readable in a crowd
+    pen.world(ctx);
     this._sky(ctx, camera, scene, me); // clouds, night and lights: under the numbers and the build preview
     if (preview) this._preview(ctx, preview);
-    effects.draw(ctx, camera);
+    effects.draw(ctx, pen, art, camera);
     this._screen(ctx, scene);
   }
 
-  /** Roofs cover houses; the one you are standing in fades away so you can see inside. */
-  _roofs(ctx, camera, me, time) {
-    const dt = Math.min(0.1, time - (this._roofT ?? time));
-    this._roofT = time;
-    for (const it of this.houses) {
-      const o = it.o;
-      const inside = me && Math.abs(me.x - o.x) < o.w / 2 && Math.abs(me.y - o.y) < o.h / 2;
-      it.fade += ((inside ? 0 : 1) - it.fade) * Math.min(1, dt * 8);
-      if (it.fade < 0.03 || !camera.sees(o.x, o.y, it.ext)) continue;
-      const sp = it.roof;
-      if (it.fade < 0.99) ctx.globalAlpha = it.fade;
-      ctx.drawImage(sp.canvas, o.x - o.w / 2 - sp.ax, o.y - o.h / 2 - sp.ay, sp.w, sp.h);
-      ctx.globalAlpha = 1;
+  /** Everything visible that stands on the ground, sorted by where it stands. Animation frames are picked here. */
+  _gather(list, camera, scene, dt) {
+    const { world, players, zombies, humans, localId, time } = scene;
+    list.length = 0;
+    for (const it of this.props) if (camera.sees(it.x, it.y, it.ext) && !world.isDead(it.o.id)) list.push(it);
+    if (humans) for (const h of humans) { if (!camera.sees(h.x, h.y, 70)) continue; h._k = 3; h.sortY = h.y; this._poseHuman(h, false, time); list.push(h); }
+    for (const b of world.buildings.values()) {
+      if (!camera.sees(b.x, b.y, 90)) continue;
+      b._k = 1; b.sortY = BUILDINGS[b.type].blocks ? b.y : b.y - 40; // traps lie flat: always under your feet
+      const sh = this._buildingArt(b, world);
+      if (b.born === -1) b.born = time; // pops in when it first shows up
+      b._fl = b.hit > 0 && sh ? this.ghosts.frame(sh, b._i, '#ffffff') : null;
+      list.push(b);
     }
+    for (const z of zombies.values()) {
+      if (z.dead || !camera.sees(z.x, z.y, 90)) continue;
+      z._k = 2; z.sortY = z.y;
+      this._poseZombie(z, time, dt);
+      list.push(z);
+    }
+    for (const p of players) if (p.vehicle && !p.seated) { p._crew ??= [null, null, null, null]; p._crew[0] = p; p._crew[1] = p._crew[2] = p._crew[3] = null; }
+    for (const p of players) {
+      p._driver = null;
+      if (p.seated) { // find the vehicle we sit in: its driver is right next to us
+        let bd = 34 * 34;
+        for (const q of players) if (q._crew && q.vehicle && !q.seated) { const d = (q.x - p.x) ** 2 + (q.y - p.y) ** 2; if (d < bd) { bd = d; p._driver = q; } }
+        if (p._driver) p._driver._crew[seatOf(p._driver, p)] = p;
+      }
+    }
+    for (const p of players) {
+      p._k = 3; p.sortY = p.y + (p.seated ? 0.1 : 0);
+      if (p.state !== 2 && p.state !== 3) this._poseHuman(p, p.id === localId, time);
+      list.push(p);
+    }
+    list.sort(bySortY);
   }
 
+  // ---- shadows -----------------------------------------------------------------------------------------
+  /**
+   * All shadows go onto one half-size canvas at full strength and that is laid over the ground once, so two
+   * shadows on top of each other are no darker than one. Low graphics draws them straight onto the ground.
+   */
+  _shadeAll(ctx, camera, list) {
+    const layer = this.quality !== 'low', W = this.canvas.width, H = this.canvas.height;
+    let g = ctx, pen = this.pen;
+    if (layer) {
+      const w = Math.ceil(W / 2), h = Math.ceil(H / 2), c = this._shade;
+      g = this._shadeG; pen = this._shadePen;
+      if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } else { g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h); }
+      pen.view(this.pen.k / 2, this.pen.ox / 2, this.pen.oy / 2);
+    } else ctx.globalAlpha = SHADE * 0.85;
+    const art = this.assets, soft = this.shadows;
+    for (const c of this.corpses) if (camera.sees(c.x, c.y, 60)) { if (layer) g.globalAlpha = c.a ?? 1; this._blob(g, pen, c.x + (c.dx ?? 0), c.y + (c.dy ?? 0), c.r * 1.7, c.r * 1.5, 0); }
+    if (layer) g.globalAlpha = 1;
+    for (let i = 0; i < list.length; i++) {
+      const it = list[i];
+      switch (it._k) {
+        case 0: case 4: { const sh = it.art(art); if (sh) pen.put(g, sh, it.oi >= 0 && this._world.isSearched(it.o.id) ? it.osi : it.si, it.x, it.y, false, 2); break; }
+        case 6: { const sh = it.art(art); if (sh && layer) { g.globalAlpha = it.fade; pen.put(g, sh, it.si, it.x, it.y, false, 2); g.globalAlpha = 1; } break; }
+        case 1: { const sh = it._sh; if (sh?.img && it._si >= 0 && time0(it, this.now) > 0.1) pen.put(g, sh, it._si, it.x, it.y, false, 2); break; }
+        case 2: if (soft && !it._under) { const r = it._r; this._blob(g, pen, it.x + r * 0.12, it.y + r * 0.12, r * 1.3, r * 1.2, 0); } break;
+        case 3:
+          if (!soft || it.state === 2 || it.state === 3 || it._driver) break;
+          if (it.vehicle && it.state === 0) this._blob(g, pen, it.x, it.y, it.vehicle === 2 ? 52 : 38, it.vehicle === 2 ? 28 : 15, it.aim);
+          else this._blob(g, pen, it.x + 1.5, it.y + 1.5, 15.5, 14.5, 0);
+          break;
+        default:
+      }
+    }
+    if (layer) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = SHADE * (1 - this._night * 0.3);
+      ctx.drawImage(this._shade, 0, 0, this._shade.width * 2, this._shade.height * 2);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /** A soft round shadow on the ground: `rx` along the angle `a`, `ry` across. */
+  _blob(g, pen, x, y, rx, ry, a) {
+    const k = pen.k / 32; // the gradient is 64 px wide
+    if (a) { const c = Math.cos(a), n = Math.sin(a); g.setTransform(k * rx * c, k * rx * n, -k * ry * n * SEEN_DEPTH, k * ry * c * SEEN_DEPTH, pen.ox + pen.k * x, pen.oy + pen.k * y); } else g.setTransform(k * rx, 0, 0, k * ry * SEEN_DEPTH, pen.ox + pen.k * x, pen.oy + pen.k * y);
+    g.drawImage(this.assets.soft.shadow, -32, -32);
+  }
+
+  // ---- light -------------------------------------------------------------------------------------------
   /** A light pool for the night pass (no allocation: lights are reused). */
   _light(x, y, r, color, a = 1) {
     const L = this.lights[this._lightN] ?? (this.lights[this._lightN] = { x: 0, y: 0, r: 0, color: '', a: 0 });
@@ -184,46 +313,55 @@ export class Renderer {
     this.flashes.push({ x, y, r, color, t0: this.now, ttl });
   }
 
+  /** A soft additive glow. */
+  _glow(ctx, x, y, r, color, a) {
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = a;
+    ctx.drawImage(this.assets.tint('glow', color), x - r, y - r, r * 2, r * 2);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
   /**
    * Mood on top of the world: cloud shadows drifting by, and night falling while a wave attacks,
    * with light pools around players, the core, lamps, fire and explosions.
    */
   _sky(ctx, cam, scene, me) {
-    const W = this.canvas.width, H = this.canvas.height, time = scene.time, night = scene.night ?? 0;
-    if (this.quality === 'high') { // cloud shadows, parallax-free: they drift across the world
-      const cl = this.assets.get('cloud'), span = 1800;
-      ctx.globalAlpha = 0.11 * (1 - night * 0.7);
+    const time = scene.time, night = this._night;
+    if (this.quality === 'high') { // cloud shadows: they drift across the world
+      const cl = this.assets.soft.cloud, span = 1800;
+      ctx.globalAlpha = 0.3 * (1 - night * 0.8);
       for (let i = 0; i < 3; i++) {
         const wx = cam.x + wrap(i * 977 + time * 9 - cam.x, span) - span / 2, wy = cam.y + wrap(i * 613 + time * 4 - cam.y, span) - span / 2;
-        if (!cam.sees(wx, wy, 260)) continue;
-        ctx.drawImage(cl.canvas, wx - 240, wy - 150, 480, 300);
+        if (cam.sees(wx, wy, 270)) ctx.drawImage(cl, wx - 250, wy - 160, 500, 320);
       }
       ctx.globalAlpha = 1;
     }
     this._vgDone = false;
     if (night > 0.01) {
-      if (me && me.state !== 3) this._light(me.x, me.y, 180, '#fff1c9', 0.5);
+      if (me && me.state !== 3) this._light(me.x, me.y - 6, 190, '#ffe9bd', 0.8);
       for (let i = this.flashes.length - 1; i >= 0; i--) {
         const f = this.flashes[i], k = 1 - (time - f.t0) / f.ttl;
         if (k <= 0) { this.flashes.splice(i, 1); continue; }
         this._light(f.x, f.y, f.r, f.color, k);
       }
       this._nightPass(ctx, cam, night);
+      this.pen.world(ctx);
       if (this.quality === 'high') { // a touch of colour around the lights, and fireflies
         ctx.globalCompositeOperation = 'lighter';
-        const glow = this.assets.get('glow');
         for (let i = 0; i < this._lightN; i++) {
-          const L = this.lights[i], r = L.r * 0.7;
+          const L = this.lights[i], r = L.r * 0.62;
           if (!cam.sees(L.x, L.y, r)) continue;
-          ctx.globalAlpha = L.a * night * 0.22;
-          ctx.drawImage(this.assets.tint(glow, L.color), L.x - r, L.y - r, r * 2, r * 2);
+          ctx.globalAlpha = L.a * night * 0.16;
+          ctx.drawImage(this.assets.tint('glow', L.color), L.x - r, L.y - r, r * 2, r * 2);
         }
-        ctx.fillStyle = '#d8ff8a';
         for (let i = 0; i < 14; i++) {
           const fx = cam.x + wrap(i * 431 + Math.sin(time * 0.4 + i) * 60 - cam.x, cam.worldViewW + 80) - cam.worldViewW / 2 - 40;
           const fy = cam.y + wrap(i * 289 + Math.cos(time * 0.3 + i * 1.7) * 50 - cam.y, cam.worldViewH + 80) - cam.worldViewH / 2 - 40;
-          ctx.globalAlpha = night * (0.45 + 0.45 * Math.sin(time * 3 + i * 2.1));
-          ctx.beginPath(); ctx.arc(fx, fy, 1.8, 0, TAU); ctx.fill();
+          const a = night * (0.5 + 0.5 * Math.sin(time * 3 + i * 2.1));
+          ctx.globalAlpha = a;
+          ctx.drawImage(this.assets.tint('glow', '#c8ff6a'), fx - 7, fy - 7, 14, 14);
+          ctx.fillStyle = '#f4ffd0'; ctx.fillRect(fx - 0.8, fy - 0.8, 1.6, 1.6);
         }
         ctx.globalAlpha = 1;
         ctx.globalCompositeOperation = 'source-over';
@@ -232,127 +370,137 @@ export class Renderer {
   }
 
   /**
-   * Night: darkness (with the vignette) is painted into a tiny light map, about one pixel per 4×4 screen
-   * pixels, the lights are cut out of it, and it is stretched over the view in one draw. Darkness is soft,
-   * so the low resolution does not show, and lit areas keep their true daytime colours.
+   * Night: a tiny light map (one pixel per 4×4 screen pixels) starts as moonlight, every light adds its colour
+   * to it, and the scene is multiplied by it in one stretched draw. Light is soft, so the low resolution
+   * does not show. Low graphics uses plain darkness with holes in it instead, which costs less.
    */
   _nightPass(ctx, cam, night) {
-    const Q = 4, lw = Math.ceil(cam.viewW / Q) + 1, lh = Math.ceil(cam.viewH / Q) + 1;
+    const Q = 4, lw = Math.ceil(cam.viewW / Q) + 1, lh = Math.ceil(cam.viewH / Q) + 1, low = this.quality === 'low';
     let lm = this._lm;
     if (!lm) { lm = this._lm = document.createElement('canvas'); this._lmg = lm.getContext('2d'); }
     if (lm.width !== lw || lm.height !== lh) { lm.width = lw; lm.height = lh; }
     const g = this._lmg, sc = cam.scale, ox = cam.viewW / 2 - cam.x * sc, oy = cam.viewH / 2 - cam.y * sc;
     g.globalCompositeOperation = 'source-over';
     g.globalAlpha = 1;
-    g.clearRect(0, 0, lw, lh);
-    g.fillStyle = `rgba(8,14,42,${(0.58 * night).toFixed(3)})`;
-    g.fillRect(0, 0, lw, lh);
-    if (this.quality !== 'low') { g.globalAlpha = 0.55 + night * 0.35; g.drawImage(this.assets.get('vignette').canvas, 0, 0, lw, lh); this._vgDone = true; }
-    g.globalCompositeOperation = 'destination-out';
-    const glow = this.assets.get('glow').canvas;
+    if (low) { g.clearRect(0, 0, lw, lh); g.fillStyle = `rgba(10,16,52,${(0.55 * night).toFixed(3)})`; g.fillRect(0, 0, lw, lh); } else {
+      const m = (c) => Math.round(255 + (c - 255) * night);
+      g.fillStyle = `rgb(${m(76)},${m(92)},${m(158)})`; // moonlight
+      g.fillRect(0, 0, lw, lh);
+      g.globalAlpha = 0.25 + night * 0.45;
+      g.drawImage(this.assets.soft.vignette, 0, 0, lw, lh);
+      this._vgDone = true;
+    }
+    g.globalCompositeOperation = low ? 'destination-out' : 'lighter';
     for (let i = 0; i < this._lightN; i++) {
       const L = this.lights[i];
       if (!cam.sees(L.x, L.y, L.r)) continue;
       const r = (L.r * sc) / Q, x = (L.x * sc + ox) / Q, y = (L.y * sc + oy) / Q;
-      g.globalAlpha = Math.min(1, L.a * 1.7);
-      g.drawImage(glow, x - r, y - r, r * 2, r * 2);
+      g.globalAlpha = Math.min(1, L.a * (low ? 1.7 : 1.25)) * (low ? 1 : night);
+      g.drawImage(low ? this.assets.soft.glow : this.assets.tint('glow', L.color), x - r, y - r, r * 2, r * 2);
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (!low) ctx.globalCompositeOperation = 'multiply';
     ctx.drawImage(lm, 0, 0, lw * Q * this.dpr, lh * Q * this.dpr);
-    this._unplace(ctx);
+    ctx.globalCompositeOperation = 'source-over';
   }
 
   /** Screen-space finish: a soft vignette (unless the night pass drew it) and a red edge when you are hurt. */
   _screen(ctx, scene) {
-    const W = this.canvas.width, H = this.canvas.height, time = scene.time;
+    const W = this.canvas.width, H = this.canvas.height, time = scene.time, vg = this.assets.soft.vignette;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    const vg = this.assets.get('vignette').canvas;
-    if (this.quality === 'high' && !this._vgDone) { ctx.globalAlpha = 0.55; ctx.drawImage(vg, 0, 0, W, H); } // by day, High only: a full-screen blend
+    if (this.quality === 'high' && !this._vgDone) { ctx.globalAlpha = 0.5; ctx.drawImage(vg, 0, 0, W, H); } // by day, High only: a full-screen blend
     const hurt = Math.max(scene.hurt ?? 0, scene.lowHp ? 0.35 + 0.2 * Math.sin(time * 5) : 0);
-    if (hurt > 0.01) { ctx.globalAlpha = Math.min(1, hurt); ctx.drawImage(this.assets.tint(this.assets.get('vignette'), '#ff2a3a'), 0, 0, W, H); }
+    if (hurt > 0.01) { ctx.globalAlpha = Math.min(1, hurt * 1.2); ctx.drawImage(this.assets.tint('vignette', '#ff2a3a'), 0, 0, W, H); }
     ctx.globalAlpha = 1;
-    this._unplace(ctx);
+    this.pen.world(ctx);
   }
 
-  /** A dark scorch mark where something exploded or burned down. */
-  addScorch(x, y, r) {
-    const cap = this.quality === 'low' ? 10 : this.quality === 'medium' ? 30 : 48;
-    if (this.decals.length >= cap) this.decals.shift();
-    this.decals.push({ x, y, rot: Math.random() * TAU, size: r * 1.5, sp: this.assets.splat('#2c2622', 2 + ((Math.random() * 2) | 0)), t0: this.now });
+  // ---- marks on the ground -------------------------------------------------------------------------------
+  /** A dark scorch mark where something exploded or burned down (`crack`: broken ground, from a slam). */
+  addScorch(x, y, r, crack = false) {
+    this._decal({ x, y, sheet: 'fx_ground', anim: crack ? 'crack' : 'scorch', row: (Math.random() * (crack ? 2 : 3)) | 0, scale: crack ? (r * 2.6) / 104 : (r * 2.2) / 64, color: null, flip: Math.random() < 0.5, a: crack ? 0.9 : 0.85, t0: this.now });
   }
 
-  _grid(ctx, cam) {
-    const x0 = Math.max(0, Math.floor((cam.x - cam.worldViewW / 2) / TILE_SIZE)), x1 = Math.min(MAP_TILES, Math.ceil((cam.x + cam.worldViewW / 2) / TILE_SIZE));
-    const y0 = Math.max(0, Math.floor((cam.y - cam.worldViewH / 2) / TILE_SIZE)), y1 = Math.min(MAP_TILES, Math.ceil((cam.y + cam.worldViewH / 2) / TILE_SIZE));
-    ctx.strokeStyle = 'rgba(255,255,255,0.16)';
-    ctx.lineWidth = 1 / cam.scale;
-    ctx.beginPath();
-    for (let x = x0; x <= x1; x++) { ctx.moveTo(x * TILE_SIZE, y0 * TILE_SIZE); ctx.lineTo(x * TILE_SIZE, y1 * TILE_SIZE); }
-    for (let y = y0; y <= y1; y++) { ctx.moveTo(x0 * TILE_SIZE, y * TILE_SIZE); ctx.lineTo(x1 * TILE_SIZE, y * TILE_SIZE); }
-    ctx.stroke();
+  _decal(d) {
+    if (this.decals.length >= CAPS[this.quality].decals) this.decals.shift();
+    this.decals.push(d);
   }
 
-  _bar(ctx, x, y, w, frac, color) {
-    const h = 5, f = Math.max(0, Math.min(1, frac));
-    ctx.fillStyle = 'rgba(29,43,58,0.88)';
-    ctx.fillRect(x - w / 2 - 1.5, y - 1.5, w + 3, h + 3);
-    ctx.fillStyle = color;
-    ctx.fillRect(x - w / 2, y, w * f, h);
-    ctx.fillStyle = 'rgba(255,255,255,0.35)'; // glossy top half
-    ctx.fillRect(x - w / 2, y, w * f, 1.6);
+  /** What is left of a destroyed building. */
+  addRubble(x, y, big, material) {
+    this._decal({ x, y, sheet: 'fx_rubble', anim: material, row: big ? 1 : 0, scale: 1, color: null, flip: Math.random() < 0.5, a: 1, t0: this.now - DECAL_LIFE * 0.35 });
   }
 
-  _shadow(ctx, x, y, w, h) {
-    const sp = this.assets.get('shadow');
-    ctx.drawImage(sp.canvas, x - w / 2, y - h / 2, w, h);
-  }
-
-  /** Rotated/scaled placement without save()/restore() (those copy the whole state: slow on phones). */
-  _place(ctx, x, y, rot, sx, sy = sx) {
-    const k = this._k, c = Math.cos(rot) * k, s = Math.sin(rot) * k;
-    ctx.setTransform(c * sx, s * sx, -s * sy, c * sy, this._ox + k * x, this._oy + k * y);
-  }
-
-  _unplace(ctx) { ctx.setTransform(this._k, 0, 0, this._k, this._ox, this._oy); }
-
-  /** A zombie died: it falls over and leaves a goo splat. `z` is its last drawn state, if we had one. */
+  /** A zombie died: it is thrown back, falls over and lies there in its goo. `z` is its last drawn state, if we had one. */
   addRemains(x, y, typeIdx, z, fling = null) {
-    const type = ZOMBIE_BY_ID[typeIdx] ?? 'walker';
-    const look = z ? this._look(type, z.row) : 0;
+    const type = ZOMBIE_BY_ID[typeIdx] ?? 'walker', look = z ? this._look(type, z.row) : 0, color = gooColor(type, look), r = ZOMBIES[type].radius;
+    const heavy = type === 'boss' || type === 'brute';
     if (z) {
-      const r = ZOMBIES[type].radius, heavy = type === 'boss' || type === 'brute';
-      // thrown back along the killing blow (or falling backwards); big ones barely move
-      const fa = fling ? fling.a : z.aim + Math.PI, fd = fling ? (heavy ? 6 : fling.d ?? 22) : r * 0.5;
-      this.corpses.push({ x: z.x, y: z.y, aim: z.aim, fa, fd, spin: fling ? (z.row[0] % 2 ? 1 : -1) * (heavy ? 0.2 : 0.9) : 0.5, sp: this.assets.zombie(typeIdx, look, z._frame ?? 0), t0: this.now, r });
+      // thrown along the killing blow (or falling backwards); big ones barely move
+      const fa = fling ? fling.a : z.aim + Math.PI, fd = fling ? (heavy ? 8 : fling.d ?? 22) : r * 0.4;
+      if (type !== 'exploder') { // those burst
+        while (this.corpses.length >= CAPS[this.quality].corpses) this.corpses.shift();
+        const d = dir8(fa + Math.PI);
+        this.corpses.push({ x: z.x, y: z.y, fa, fd, type, look, row: row8(d), flip: flip8(d), r, t0: this.now, life: type === 'boss' ? 9 : 5, a: 1, dx: 0, dy: 0 });
+      }
       x = z.x + Math.cos(fa) * fd * 0.8; y = z.y + Math.sin(fa) * fd * 0.8;
     }
-    const cap = this.quality === 'low' ? 10 : this.quality === 'medium' ? 30 : 48;
-    if (this.decals.length >= cap) this.decals.shift();
-    const big = type === 'boss' ? 2.6 : type === 'brute' ? 1.45 : 1;
-    this.decals.push({ x, y, rot: Math.random() * Math.PI * 2, size: 40 * big, sp: this.assets.splat(gooColor(type, look), (Math.random() * 4) | 0), t0: this.now });
+    const big = type === 'boss' ? 2.6 : type === 'brute' ? 1.5 : type === 'crawler' ? 0.8 : 1;
+    this._decal({ x, y: y + 2, sheet: 'fx_goo', anim: 'splat', row: (Math.random() * 8) | 0, scale: big * (0.9 + Math.random() * 0.25), color, flip: Math.random() < 0.5, a: 0.92, t0: this.now + 0.12 });
   }
 
   /** A small splash on the ground where a hit landed, thrown the way the shot went. */
   addSplat(x, y, color, size, a) {
-    const cap = this.quality === 'low' ? 0 : this.quality === 'medium' ? 20 : 40;
+    const cap = CAPS[this.quality].splats;
     if (!cap) return;
     if (this.splats.length >= cap) this.splats.shift();
-    this.splats.push({ x: x + Math.cos(a) * size * 0.5, y: y + Math.sin(a) * size * 0.5, rot: a, size, sp: this.assets.splat(color, (Math.random() * 4) | 0), t0: this.now });
+    this.splats.push({ x: x + Math.cos(a) * size * 0.7, y: y + Math.sin(a) * size * 0.7 * SEEN_DEPTH, row: (Math.random() * 8) | 0, scale: size / 40, color, flip: Math.random() < 0.5, t0: this.now });
+  }
+
+  _decals(ctx, cam) {
+    const d = this.decals, now = this.now, art = this.assets, pen = this.pen;
+    while (d.length && now - d[0].t0 > DECAL_LIFE) d.shift();
+    for (let i = 0; i < d.length; i++) {
+      const e = d[i], age = now - e.t0;
+      if (age < 0 || !cam.sees(e.x, e.y, 60 * e.scale)) continue;
+      const sh = art.sheet(e.sheet), f = sh.at(e.anim, e.row, 0), grow = (age < 0.18 ? 0.35 + 0.65 * Math.sqrt(age / 0.18) : 1) * e.scale;
+      ctx.globalAlpha = Math.max(0, Math.min(1, (DECAL_LIFE - age) / 6)) * e.a;
+      if (e.color) pen.cell(ctx, art.dye.cell(sh, f, flatInk(e.color)), e.x, e.y, e.flip, 0, 0, 0, grow);
+      else pen.put(ctx, sh, f, e.x, e.y, e.flip, grow);
+    }
+    ctx.globalAlpha = 1;
   }
 
   _splats(ctx, cam) {
-    const d = this.splats, now = this.now;
+    const d = this.splats, now = this.now, art = this.assets, sh = art.sheet('fx_goo');
     while (d.length && now - d[0].t0 > SPLAT_LIFE) d.shift();
     for (let i = 0; i < d.length; i++) {
-      const e = d[i];
-      if (!cam.sees(e.x, e.y, e.size)) continue;
-      const age = now - e.t0, grow = age < 0.1 ? 0.5 + 5 * age : 1;
-      ctx.globalAlpha = Math.min(0.7, ((SPLAT_LIFE - age) / 2) * 0.7);
-      this._place(ctx, e.x, e.y, e.rot, (e.size / 48) * grow * 1.3, (e.size / 48) * grow * 0.75); // stretched along the shot
-      ctx.drawImage(e.sp.canvas, -24, -24, 48, 48);
+      const e = d[i], age = now - e.t0;
+      if (!cam.sees(e.x, e.y, 40)) continue;
+      ctx.globalAlpha = Math.min(0.85, ((SPLAT_LIFE - age) / 2) * 0.85);
+      this.pen.cell(ctx, art.dye.cell(sh, sh.at('splat', e.row, 0), flatInk(e.color)), e.x, e.y, e.flip, 0, 0, 0, (age < 0.1 ? 0.5 + 5 * age : 1) * e.scale);
     }
     ctx.globalAlpha = 1;
-    this._unplace(ctx);
+  }
+
+  _corpses(ctx, cam) {
+    const list = this.corpses, now = this.now, art = this.assets;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const c = list[i], age = now - c.t0;
+      if (age > c.life || age < 0) { list.splice(i, 1); continue; }
+      const t = Math.min(1, age / 0.3), slide = (1 - (1 - t) ** 3) * c.fd, hop = age < 0.24 ? Math.sin((age / 0.24) * Math.PI) * Math.min(9, c.fd * 0.35) : 0;
+      c.dx = Math.cos(c.fa) * slide; c.dy = Math.sin(c.fa) * slide;
+      c.a = Math.min(1, (c.life - age) / 1.4);
+      if (!cam.sees(c.x, c.y, 90)) continue;
+      const sh = art.creature(c.type, c.look), f = sh.at('dead', c.row, age < 0.13 ? 0 : 1);
+      ctx.globalAlpha = c.a;
+      this.pen.put(ctx, sh, f, c.x + c.dx, c.y + c.dy - hop, c.flip);
+      if (age < 0.09) { // the last hit still blinks
+        const gh = this.ghosts.frame(sh, f, '#ffffff');
+        if (gh) { ctx.globalAlpha = 0.85 * (1 - age / 0.09); this.pen.cell(ctx, gh, c.x + c.dx, c.y + c.dy - hop, c.flip); }
+      }
+    }
+    ctx.globalAlpha = 1;
   }
 
   /** Goo colour for a zombie row (for death particles). */
@@ -360,91 +508,154 @@ export class Renderer {
 
   _look(type, row) { return type === 'boss' ? (row[7] ?? 0) % LOOKS.boss.looks : row[0] % LOOKS[type].looks; }
 
-  _decals(ctx, cam) {
-    const d = this.decals, now = this.now;
-    while (d.length && now - d[0].t0 > DECAL_LIFE) d.shift();
-    for (let i = 0; i < d.length; i++) {
-      const e = d[i];
-      if (!cam.sees(e.x, e.y, e.size)) continue;
-      const age = now - e.t0, grow = age < 0.15 ? 0.4 + 0.6 * (age / 0.15) : 1;
-      ctx.globalAlpha = Math.min(0.85, (DECAL_LIFE - age) / 6 * 0.85);
-      this._place(ctx, e.x, e.y, e.rot, (e.size / 48) * grow);
-      ctx.drawImage(e.sp.canvas, -24, -24, 48, 48);
-    }
-    ctx.globalAlpha = 1;
-    this._unplace(ctx);
+  _grid(ctx, cam) {
+    const x0 = Math.max(0, Math.floor((cam.x - cam.worldViewW / 2) / T)), x1 = Math.min(MAP_TILES, Math.ceil((cam.x + cam.worldViewW / 2) / T));
+    const y0 = Math.max(0, Math.floor((cam.y - cam.worldViewH / 2) / T)), y1 = Math.min(MAP_TILES, Math.ceil((cam.y + cam.worldViewH / 2) / T));
+    ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+    ctx.lineWidth = 1 / cam.scale;
+    ctx.beginPath();
+    for (let x = x0; x <= x1; x++) { ctx.moveTo(x * T, y0 * T); ctx.lineTo(x * T, y1 * T); }
+    for (let y = y0; y <= y1; y++) { ctx.moveTo(x0 * T, y * T); ctx.lineTo(x1 * T, y * T); }
+    ctx.stroke();
   }
 
-  _corpses(ctx, cam) {
-    const list = this.corpses, now = this.now;
-    for (let i = list.length - 1; i >= 0; i--) {
-      const c = list[i], t = (now - c.t0) / CORPSE_TIME;
-      if (t >= 1 || t < 0) { list[i] = list[list.length - 1]; list.pop(); continue; }
-      if (!cam.sees(c.x, c.y, 60)) continue;
-      const sp = c.sp, ease = 1 - (1 - t) * (1 - t), back = ease * c.fd;
-      ctx.globalAlpha = 1 - t * t;
-      this._place(ctx, c.x + Math.cos(c.fa) * back, c.y + Math.sin(c.fa) * back, c.aim + ease * c.spin, 1 - t * 0.28, 1 + t * 0.14);
-      ctx.drawImage(sp.canvas, -sp.ax, -sp.ay, sp.w, sp.h);
-      if (t < 0.2) { ctx.globalAlpha = 0.9 * (1 - t / 0.2); ctx.drawImage(this.assets.tint(sp, '#ffffff'), -sp.ax, -sp.ay, sp.w, sp.h); }
-    }
-    ctx.globalAlpha = 1;
-    this._unplace(ctx);
+  _bar(ctx, x, y, w, frac, color) {
+    const h = 4.6, f = Math.max(0, Math.min(1, frac));
+    ctx.fillStyle = INK;
+    ctx.fillRect(x - w / 2 - 1.5, y - 1.5, w + 3, h + 3);
+    ctx.fillStyle = '#46566b';
+    ctx.fillRect(x - w / 2, y, w, h);
+    ctx.fillStyle = color;
+    ctx.fillRect(x - w / 2, y, w * f, h);
+    ctx.fillStyle = 'rgba(255,255,255,0.38)'; // glossy top
+    ctx.fillRect(x - w / 2, y, w * f, 1.5);
   }
 
-  _building(ctx, b, selected, zombies, time, scale) {
-    const def = BUILDINGS[b.type], W = b.w * TILE_SIZE, H = b.h * TILE_SIZE;
-    const mask = def.blocks ? this._world.joinMask(b) : 0;
-    const sp = this.assets.getBuilding(b.type, b.lv, b.w, b.h, b.open, mask);
-    const x = b.x - W / 2, y = b.y - H / 2;
-    if (b.born === -1) b.born = time; // pops in when it first shows up
-    const age = b.born >= 0 ? time - b.born : 9;
-    const sc = age < 0.3 ? (age < 0.18 ? 0.55 + (age / 0.18) * 0.55 : 1.1 - ((age - 0.18) / 0.12) * 0.1) : 1;
-    const dt = Math.min(0.1, time - (b._t ?? time)); b._t = time;
-    if (sc !== 1) { this._place(ctx, b.x, y + H, 0, sc); ctx.drawImage(sp.canvas, -W / 2 - sp.ax, -H - sp.ay, sp.w, sp.h); }
-    else ctx.drawImage(sp.canvas, x - sp.ax, y - sp.ay, sp.w, sp.h);
-    if (b.hit > 0) { ctx.globalAlpha = Math.min(1, b.hit / 0.15) * 0.65; ctx.drawImage(this.assets.tint(sp, '#ffffff'), sc !== 1 ? -W / 2 - sp.ax : x - sp.ax, sc !== 1 ? -H - sp.ay : y - sp.ay, sp.w, sp.h); ctx.globalAlpha = 1; }
-    if (sc !== 1) this._unplace(ctx);
+  // ---- things of the map -----------------------------------------------------------------------------------
+  _thing(ctx, it, time, world) {
+    const sh = it.art(this.assets), o = it.o;
+    if (!sh) return;
+    const searched = it.oi >= 0 && world.isSearched(o.id);
+    this.pen.put(ctx, sh, searched ? it.oi : it.i, it.x, it.y);
+    const k = o.kind, hp = world.nodeHp.get(o.id);
+    if (k === 'nest') { if (this.quality !== 'low') { this.pen.world(ctx); this._nestGlow(ctx, o, time); } } else if (!searched && (k === 'crate' || k === 'wreck' || k === 'iron' || k === 'gold')) this._glint(ctx, o, time);
+    if (hp !== undefined && hp > 0) { this.pen.world(ctx); this._bar(ctx, o.x, o.y - 38, 26, hp / 100, '#7bd957'); }
+  }
 
+  _tree(ctx, it, me, time, world, dt) {
+    const sh = it.art(this.assets), o = it.o, pen = this.pen;
+    if (!sh) return;
+    it.ti ??= sh.id(it.trunk);
+    pen.put(ctx, sh, it.ti, o.x, o.y);
+    // see-through when you walk behind it, so you never lose your character under the leaves
+    const behind = me && me.y < o.y + 4 && me.y > o.y - 66 && Math.abs(me.x - o.x) < 36;
+    it.fade += ((behind ? 0.42 : 1) - it.fade) * Math.min(1, dt * 10);
+    const sway = this.quality === 'low' ? 0 : Math.sin(time * 1.3 + o.id * 0.7) * 0.012 + Math.sin(time * 2.9 + o.id) * 0.004;
+    if (it.fade < 0.99) ctx.globalAlpha = it.fade;
+    pen.spin(ctx, sh, it.i, o.x, o.y, false, sway);
+    ctx.globalAlpha = 1;
+    const hp = world.nodeHp.get(o.id);
+    if (hp !== undefined && hp > 0) { pen.world(ctx); this._bar(ctx, o.x, o.y - 66, 26, hp / 100, '#7bd957'); }
+  }
+
+  /** Roofs cover houses; the one you are standing in fades away so you can see inside. */
+  _roof(ctx, it, dt) {
+    const o = it.o, me = this._me;
+    const inside = me && Math.abs(me.x - o.x) < o.w / 2 && Math.abs(me.y - o.y) < o.h / 2;
+    it.fade += ((inside ? 0 : 1) - it.fade) * Math.min(1, dt * 8);
+    const sh = it.art(this.assets);
+    if (!sh || it.fade < 0.02) return;
+    if (it.fade < 0.99) ctx.globalAlpha = it.fade;
+    this.pen.put(ctx, sh, it.i, it.x, it.y);
+    ctx.globalAlpha = 1;
+  }
+
+  /** A little star that twinkles on chests (and now and then on ore) so they catch the eye. */
+  _glint(ctx, o, time) {
+    if (this.quality === 'low') return;
+    const box = o.kind === 'crate' || o.kind === 'wreck';
+    const period = box ? 2.6 : o.kind === 'gold' ? 2 : 4.5, t = ((time + o.id * 0.37) % period) / 0.5;
+    if (t > 1) return;
+    this.pen.world(ctx);
+    const k = Math.sin(t * Math.PI), x = o.x + (box ? 9 : 6), y = o.y - (box ? 24 : 15), r = 7 * k, q = r * 0.2;
+    ctx.fillStyle = '#fffbe0';
+    ctx.beginPath(); ctx.moveTo(x, y - r); ctx.lineTo(x + q, y - q); ctx.lineTo(x + r, y); ctx.lineTo(x + q, y + q);
+    ctx.lineTo(x, y + r); ctx.lineTo(x - q, y + q); ctx.lineTo(x - r, y); ctx.lineTo(x - q, y - q); ctx.closePath(); ctx.fill();
+  }
+
+  _nestGlow(ctx, o, time) {
+    this._light(o.x, o.y - 8, 130, '#8eff5a', 0.6);
+    this._glow(ctx, o.x, o.y - 10, 58 + Math.sin(time * 2 + o.id) * 7, '#8eff5a', 0.24 + 0.06 * Math.sin(time * 2 + o.id));
+  }
+
+  // ---- buildings --------------------------------------------------------------------------------------------
+  /** Find a building's sprite again only when it changed (level, door, neighbours). Returns its sheet or null. */
+  _buildingArt(b, world) {
+    const mask = b.type.endsWith('_wall') ? world.joinMask(b) : 0;
+    if (b._i === undefined || b._alv !== b.lv || b._aop !== b.open || b._ams !== mask) {
+      const [sheet, frame] = this.assets.building(b.type, b.lv, b.open, mask, b.h > b.w);
+      b._alv = b.lv; b._aop = b.open; b._ams = mask;
+      b._sn = sheet; b._fr = frame; b._sh = null; b._i = -1; b._si = -1;
+    }
+    if (!b._sh?.img) { b._sh = this.assets.sheet(b._sn, 1); if (b._sh.img === null) return null; }
+    b._sh.used = this.assets.bank.now;
+    if (b._i < 0) { b._i = b._sh.id(b._fr); b._si = b._sh.id(`${b._sn === 'b_walls' ? `${b._fr.slice(0, -1)}0` : b._fr}#s`); }
+    return b._sh;
+  }
+
+  _building(ctx, b, selected, zombies, time, scale, dt) {
+    const def = BUILDINGS[b.type], W = b.w * T, H = b.h * T, x = b.x - W / 2, y = b.y - H / 2, pen = this.pen, sh = b._sh, low = this.quality === 'low';
+    const age = time0(b, time), top = y - (b.type === 'landmine' || b.type.endsWith('_trap') ? 4 : def.turret ? 24 : 18);
+    const sc = age < 0.3 ? (age < 0.18 ? 0.55 + (age / 0.18) * 0.57 : 1.12 - ((age - 0.18) / 0.12) * 0.12) : 1;
+    if (sh?.img) {
+      const by = b.y + (H / 2) * (1 - sc); // grows out of the ground
+      pen.put(ctx, sh, b._i, b.x, by, false, sc);
+      if (b._fl) { ctx.globalAlpha = Math.min(1, b.hit / 0.15) * 0.7; pen.cell(ctx, b._fl, b.x, by, false, 0, 0, 0, sc); ctx.globalAlpha = 1; }
+    }
     if (def.turret) this._turretHead(ctx, b, zombies, time, dt, sc);
-    else if (b.type === 'generator') { // spinning fan and a blinking lamp
-      const fan = this.assets.get('fan');
-      this._place(ctx, x + 23, y + 24, time * 9 + b.x, sc); ctx.drawImage(fan.canvas, -14, -14, 28, 28); this._unplace(ctx);
-      ctx.fillStyle = Math.sin(time * 5 + b.y) > 0 ? '#7bff5a' : '#2f6e2a';
-      ctx.beginPath(); ctx.arc(x + 49, y + 47.5, 2.2, 0, TAU); ctx.fill();
-      this._light(b.x, b.y, 70, '#ffd34d', 0.3);
+    else if (b.type === 'generator') { // spinning fan (lying in the plane of the ground) and light
+      if (sh?.img) {
+        const a = time * 9 + b.x, c = Math.cos(a), n = Math.sin(a), k = pen.k / sh.s, i = sh.id('fan') * 6, f = sh.f, q = SEEN_DEPTH;
+        // the sprite was baked as seen from above at an angle: undo that, spin it, and put it back
+        ctx.setTransform(k * c, k * n * q, (-k * n) / q, k * c, pen.ox + pen.k * (b.x - 8), pen.oy + pen.k * (b.y - 23.8));
+        ctx.drawImage(sh.img, f[i], f[i + 1], f[i + 2], f[i + 3], -f[i + 4] / 8, -f[i + 5] / 8, f[i + 2], f[i + 3]);
+      }
+      this._light(b.x + 20, b.y, 80, '#c8ff7a', 0.45);
     } else if (b.type === 'core') this._core(ctx, b, time);
-    else if (b.type === 'repair_station' && this.quality !== 'low') { // a pulse every couple of seconds
+    pen.world(ctx);
+    if (b.type === 'repair_station' && !low) { // a pulse every couple of seconds
       const t = ((time + b.x * 0.01) % 2.4) / 2.4;
-      ctx.globalAlpha = (1 - t) * 0.55; ctx.strokeStyle = '#8fe0a8'; ctx.lineWidth = 2.5 / scale;
-      ctx.beginPath(); ctx.arc(b.x, b.y, 24 + t * 34, 0, TAU); ctx.stroke(); ctx.globalAlpha = 1;
-    } else if (b.type === 'electric_trap' && this.quality !== 'low') this._zap(ctx, b, time);
+      ctx.globalAlpha = (1 - t) * 0.6; ctx.strokeStyle = '#8dffb0'; ctx.lineWidth = 3 * (1 - t) + 0.5;
+      ctx.beginPath(); ctx.arc(b.x, b.y, 24 + t * 38, 0, TAU); ctx.stroke(); ctx.globalAlpha = 1;
+      this._light(b.x, b.y - 12, 80, '#7dffa4', 0.4);
+    } else if (b.type === 'electric_trap' && !low) this._zap(ctx, b, time);
     else if (b.type === 'frost_tower') { // a cold glow and frost crystals drifting up
-      this._light(b.x, b.y, 90, '#9fe6ff', 0.35);
-      if (this.quality !== 'low') {
-        ctx.fillStyle = '#e8fbff';
-        for (let i = 0; i < 4; i++) {
-          const t = (time * 0.6 + i / 4 + b.x * 0.003) % 1;
-          ctx.globalAlpha = Math.sin(t * Math.PI) * 0.8;
-          ctx.beginPath(); ctx.arc(b.x + Math.sin(i * 2.1 + time) * 12, b.y - 6 - t * 26, 1.8, 0, TAU); ctx.fill();
+      this._light(b.x, b.y - 16, 110, '#8fdcff', 0.6);
+      if (!low) {
+        this._glow(ctx, b.x, b.y - 18, 40 + Math.sin(time * 2 + b.x) * 4, '#6fd2ff', 0.24);
+        ctx.fillStyle = '#f2fdff';
+        for (let i = 0; i < 5; i++) {
+          const t = (time * 0.5 + i / 5 + b.x * 0.003) % 1, q = 1.4 + (i % 3) * 0.6, fx = b.x + Math.sin(i * 2.1 + time) * 17, fy = b.y - 10 - t * 40;
+          ctx.globalAlpha = Math.sin(t * Math.PI) * 0.9;
+          ctx.beginPath(); ctx.moveTo(fx, fy - q); ctx.lineTo(fx + q, fy); ctx.lineTo(fx, fy + q); ctx.lineTo(fx - q, fy); ctx.fill();
         }
         ctx.globalAlpha = 1;
       }
-    } else if (b.type === 'landmine' && this.quality !== 'low' && Math.sin(time * 6 + b.x) > 0.6) { // blinking arm light
-      ctx.fillStyle = '#ff3b3b'; ctx.beginPath(); ctx.arc(b.x, b.y - 2, 2.4, 0, TAU); ctx.fill();
-      this._light(b.x, b.y, 22, '#ff3b3b', 0.35);
+    } else if (b.type === 'landmine' && !low && Math.sin(time * 6 + b.x) > 0.6) { // blinking arm light
+      this._glow(ctx, b.x, b.y - 3, 9, '#ff3b3b', 0.9);
+      this._light(b.x, b.y, 26, '#ff3b3b', 0.5);
     }
 
     const frac = b.hp / b.mx;
-    if (frac < 0.66 && def.blocks) this._damage(ctx, b, x, y, W, H, frac, time);
-    if (frac < 0.999 || b.type === 'core') this._bar(ctx, b.x, y - 10, Math.max(22, b.w * 20), frac, frac > 0.5 ? '#7bd957' : frac > 0.25 ? '#ffc233' : '#ff5a5f');
+    if (frac < 0.66 && def.blocks) this._damage(ctx, b, W, H, frac, time);
+    if (frac < 0.999 || b.type === 'core') this._bar(ctx, b.x, top - 8, Math.max(24, b.w * 20), frac, frac > 0.5 ? '#7bd957' : frac > 0.25 ? '#ffc233' : '#ff5a5f');
     if (selected) {
       ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3 / scale; ctx.setLineDash([6 / scale, 5 / scale]);
       ctx.strokeRect(x - 3, y - 3, W + 6, H + 6);
       ctx.setLineDash([]);
-      if (def.turret) { ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 2 / scale; ctx.beginPath(); ctx.arc(b.x, b.y, turretStats(b.type, b.lv).range, 0, TAU); ctx.stroke(); }
-      if (def.frost) { ctx.strokeStyle = 'rgba(159,230,255,0.6)'; ctx.lineWidth = 2 / scale; ctx.beginPath(); ctx.arc(b.x, b.y, def.frost.radius[b.lv - 1], 0, TAU); ctx.stroke(); }
-      if (def.mine) { ctx.strokeStyle = 'rgba(255,90,95,0.55)'; ctx.lineWidth = 2 / scale; ctx.beginPath(); ctx.arc(b.x, b.y, def.mine.radius[b.lv - 1], 0, TAU); ctx.stroke(); }
-      if (def.repairer) { ctx.strokeStyle = 'rgba(95,178,122,0.6)'; ctx.lineWidth = 2 / scale; ctx.beginPath(); ctx.arc(b.x, b.y, def.repairer.radius, 0, TAU); ctx.stroke(); }
+      const reach = def.turret ? [turretStats(b.type, b.lv).range, 'rgba(255,255,255,0.4)'] : def.frost ? [def.frost.radius[b.lv - 1], 'rgba(159,230,255,0.7)']
+        : def.mine ? [def.mine.radius[b.lv - 1], 'rgba(255,90,95,0.6)'] : def.repairer ? [def.repairer.radius, 'rgba(125,255,164,0.6)'] : null;
+      if (reach) { ctx.strokeStyle = reach[1]; ctx.lineWidth = 2 / scale; ctx.beginPath(); ctx.arc(b.x, b.y, reach[0], 0, TAU); ctx.stroke(); }
     }
   }
 
@@ -453,298 +664,235 @@ export class Renderer {
     const st = turretStats(b.type, b.lv);
     let best = null, bd = st.range * st.range;
     for (const z of zombies.values()) { if (z.dead) continue; const dx = z.x - b.x, dy = z.y - b.y, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = z; } }
-    b.aim ??= -Math.PI / 2;
+    b.aim ??= -Math.PI / 2 + ((b.x * 7 + b.y * 3) % 5) * 0.3 - 0.6;
     if (best) b.aimT = Math.atan2(best.y - b.y, best.x - b.x);
-    if (b.aimT !== undefined) {
-      let da = b.aimT - b.aim;
-      da -= Math.round(da / TAU) * TAU;
-      b.aim += da * Math.min(1, dt * 12);
-    }
-    const kick = b.fired !== undefined ? Math.max(0, 1 - (time - b.fired) / 0.12) : 0;
-    const hs = this.assets.turretHead(b.type, b.lv), back = kick * 4;
-    const c = Math.cos(b.aim), s = Math.sin(b.aim);
-    if (kick > 0) this._light(b.x + c * 30, b.y + s * 30, 80, '#ffc46b', 0.8 * kick);
-    this._place(ctx, b.x - c * back, b.y - 1 - s * back, b.aim, sc);
-    ctx.drawImage(hs.canvas, -hs.ax, -hs.ay, hs.w, hs.h);
-    this._unplace(ctx);
+    else if (b.aimT === undefined || time > (b._scan ?? 0)) { b._scan = time + 2.5 + ((b.x + time * 13) % 3); b.aimT = b.aim + Math.sin(time * 7 + b.x) * 0.9; } // nothing to shoot at: it looks around
+    b.aim += wrapA(b.aimT - b.aim) * Math.min(1, dt * (best ? 12 : 2.2));
+    const kick = b.fired !== undefined ? Math.max(0, 1 - (time - b.fired) / 0.14) : 0, back = kick * kick * 5;
+    const hs = this.assets.sheet(`b_head_${b.type}`, 1), c = Math.cos(b.aim), s = Math.sin(b.aim);
+    if (kick > 0) this._light(b.x + c * 30, b.y - TURRET_PIVOT + s * 30, 90, '#ffc46b', 0.9 * kick);
+    const d = dir32(b.aim);
+    if (hs.img) this.pen.spin(ctx, hs, hs.id(`${b.lv}/${row32(d)}`), b.x - c * back, b.y - TURRET_PIVOT * sc - s * back, flip32(d), wrapA(b.aim - angle32(d)), 0, -8, sc);
   }
 
   _core(ctx, b, time) {
-    const pulse = 0.5 + 0.5 * Math.sin(time * 3), bob = Math.sin(time * 2.2) * 1.6;
-    if (this.quality !== 'low') {
-      const glow = this.assets.tint(this.assets.get('glow'), '#3ea6ff');
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 0.35 + 0.25 * pulse;
-      const R = 34 + pulse * 6;
-      ctx.drawImage(glow, b.x - R, b.y - 4 - R, R * 2, R * 2);
-      ctx.globalAlpha = 1;
-      ctx.globalCompositeOperation = 'source-over';
-    }
-    this._light(b.x, b.y, 130, '#3ea6ff', 0.55 + 0.2 * pulse);
-    const cr = this.assets.get('crystal');
-    ctx.drawImage(cr.canvas, b.x - cr.ax, b.y - cr.ay - 3 + bob, cr.w, cr.h);
-    ctx.fillStyle = '#bfe6ff'; // three motes orbiting the crystal
-    for (let i = 0; i < 3; i++) { const a = time * 1.6 + (i * TAU) / 3; ctx.beginPath(); ctx.arc(b.x + Math.cos(a) * 19, b.y + Math.sin(a) * 19 * 0.55 - 3, 1.9, 0, TAU); ctx.fill(); }
-  }
-
-  _tree(ctx, it, me, time, world) {
-    const o = it.o, tr = it.sprite, cn = it.canopy;
-    ctx.drawImage(tr.canvas, o.x - tr.ax, o.y - tr.ay, tr.w, tr.h);
-    const cy = o.y - 30;
-    const sway = this.quality === 'low' ? 0 : Math.sin(time * 1.3 + o.id * 0.7) * 0.9;
-    // see-through when you walk behind it, so you never lose your character under the leaves
-    const behind = me && me.y < o.y + 6 && Math.abs(me.x - o.x) < 30 && me.y > cy - 34;
-    if (behind) ctx.globalAlpha = 0.45;
-    ctx.drawImage(cn.canvas, o.x - cn.ax + sway, cy - cn.ay, cn.w, cn.h);
-    if (behind) ctx.globalAlpha = 1;
-    const hp = world.nodeHp.get(o.id);
-    if (hp !== undefined && hp > 0) this._bar(ctx, o.x, cy - 34, 26, hp / 100, '#7bd957');
-  }
-
-  /** A little star that twinkles on chests (and now and then on iron ore) so they catch the eye. */
-  _glint(ctx, o, time) {
-    if (this.quality === 'low') return;
-    const box = o.kind === 'crate';
-    const period = box ? 2.6 : o.kind === 'gold' ? 2 : 4.5, t = ((time + o.id * 0.37) % period) / 0.5;
-    if (t > 1) return;
-    const k = Math.sin(t * Math.PI), x = o.x + (box ? 8 : 6), y = o.y - (box ? 12 : 8), r = 5.5 * k;
-    ctx.fillStyle = '#fffbe0';
-    ctx.beginPath(); ctx.moveTo(x, y - r); ctx.lineTo(x + r * 0.25, y - r * 0.25); ctx.lineTo(x + r, y); ctx.lineTo(x + r * 0.25, y + r * 0.25);
-    ctx.lineTo(x, y + r); ctx.lineTo(x - r * 0.25, y + r * 0.25); ctx.lineTo(x - r, y); ctx.lineTo(x - r * 0.25, y - r * 0.25); ctx.closePath(); ctx.fill();
-  }
-
-  _nestGlow(ctx, o, time) {
-    const glow = this.assets.tint(this.assets.get('glow'), '#8eff5a'), R = 46 + Math.sin(time * 2 + o.id) * 6;
-    this._light(o.x, o.y, 110, '#8eff5a', 0.45);
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = 0.28;
-    ctx.drawImage(glow, o.x - R, o.y - R, R * 2, R * 2);
-    ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'source-over';
+    const pulse = 0.5 + 0.5 * Math.sin(time * 3), bob = Math.sin(time * 2.2) * 1.8, sh = b._sh, pen = this.pen, y = b.y - 22;
+    this._light(b.x, y, 170, '#58b4ff', 0.75 + 0.2 * pulse);
+    pen.world(ctx);
+    if (this.quality !== 'low') this._glow(ctx, b.x, y, 46 + pulse * 7, '#3ea6ff', 0.34 + 0.2 * pulse);
+    const mote = (front) => { // sparks circling the crystal
+      ctx.fillStyle = '#d5f0ff';
+      for (let i = 0; i < 4; i++) {
+        const a = time * 1.6 + (i * TAU) / 4;
+        if (Math.sin(a) > 0 !== front) continue;
+        ctx.beginPath(); ctx.arc(b.x + Math.cos(a) * 25, y + Math.sin(a) * 25 * 0.5, 1.5 + 0.5 * Math.sin(a), 0, TAU); ctx.fill();
+      }
+    };
+    mote(false);
+    if (sh?.img) pen.put(ctx, sh, sh.id('crystal'), b.x, b.y - 5 + bob);
+    pen.world(ctx);
+    mote(true);
   }
 
   _zap(ctx, b, time) {
     b._seed ??= hashId(b.id);
-    const k = Math.floor(time * 9 + b._seed);
+    const k = Math.floor(time * 10 + b._seed), y = b.y - 5;
+    this._light(b.x, b.y, 34, '#7be8ff', 0.3);
     if ((k * 7 + b._seed) % 5 > 1) return; // a crackle now and then
-    const a = ((k * 2654435761) % 1000) / 1000 * TAU, r = 9 + ((k * 40503) % 7);
-    this._light(b.x, b.y, 40, '#7be8ff', 0.6);
-    ctx.strokeStyle = '#bff4ff'; ctx.lineWidth = 1.6; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(b.x, b.y);
-    ctx.lineTo(b.x + Math.cos(a + 0.5) * r * 0.5, b.y + Math.sin(a + 0.5) * r * 0.5);
-    ctx.lineTo(b.x + Math.cos(a) * r, b.y + Math.sin(a) * r);
-    ctx.stroke();
+    const a = (((k * 2654435761) % 1000) / 1000) * TAU, r = 10 + ((k * 40503) % 7);
+    this._light(b.x, b.y, 56, '#7be8ff', 0.8);
+    this._glow(ctx, b.x, y, 16, '#4fd0ff', 0.6);
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.moveTo(b.x, y - 3);
+    for (let i = 1; i <= 4; i++) { const d = (r * i) / 4, j = ((k * 97 * i) % 7) - 3; ctx.lineTo(b.x + Math.cos(a) * d - Math.sin(a) * j, y + (Math.sin(a) * d + Math.cos(a) * j) * SEEN_DEPTH); }
+    ctx.strokeStyle = 'rgba(79,208,255,0.7)'; ctx.lineWidth = 3.4; ctx.stroke();
+    ctx.strokeStyle = '#f2fdff'; ctx.lineWidth = 1.3; ctx.stroke();
   }
 
-  /** Cracks once a building is hurt, and smoke when it is close to falling. */
-  _damage(ctx, b, x, y, W, H, frac, time) {
-    ctx.strokeStyle = 'rgba(29,34,44,0.6)'; ctx.lineWidth = 1.5; ctx.lineCap = 'round';
-    const cx = b.x, cy = b.y, R = Math.min(W, H) * 0.4;
-    ctx.beginPath();
-    ctx.moveTo(cx - R, cy - R * 0.55); ctx.lineTo(cx - R * 0.35, cy - R * 0.1); ctx.lineTo(cx - R * 0.05, cy + R * 0.15); ctx.lineTo(cx + R * 0.55, cy - R * 0.95);
-    ctx.moveTo(cx - R * 0.35, cy - R * 0.1); ctx.lineTo(cx - R * 0.5, cy + R * 0.45);
-    if (frac < 0.33) { ctx.moveTo(cx + R, cy + R * 0.35); ctx.lineTo(cx + R * 0.3, cy + R * 0.1); ctx.lineTo(cx, cy + R * 0.9); ctx.moveTo(cx + R * 0.3, cy + R * 0.1); ctx.lineTo(cx + R * 0.45, cy - R * 0.3); }
-    ctx.stroke();
-    if (frac < 0.33 && this.quality !== 'low') { // smoke rising
-      for (let i = 0; i < 3; i++) {
-        const t = (time * 0.55 + i / 3 + (b.x % 7) * 0.1) % 1;
-        ctx.globalAlpha = (1 - t) * 0.42;
-        ctx.fillStyle = '#5a5f68';
-        ctx.beginPath(); ctx.arc(cx + Math.sin(t * 5 + i) * 4, cy - 6 - t * 26, 4 + t * 7, 0, TAU); ctx.fill();
-      }
-      ctx.globalAlpha = 1;
+  /** Cracks once a building is hurt, and smoke and flames when it is close to falling. */
+  _damage(ctx, b, W, H, frac, time) {
+    const cx = b.x, cy = b.y - 6, R = Math.min(W, H) * 0.42, bad = frac < 0.33;
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (const [o, col, w] of [[0.7, 'rgba(255,255,255,0.35)', 1], [0, 'rgba(24,26,38,0.85)', 1.6]]) {
+      ctx.strokeStyle = col; ctx.lineWidth = w;
+      ctx.beginPath();
+      ctx.moveTo(cx - R + o, cy - R * 0.55 + o); ctx.lineTo(cx - R * 0.45 + o, cy - R * 0.15 + o); ctx.lineTo(cx - R * 0.2 + o, cy - R * 0.3 + o); ctx.lineTo(cx + R * 0.1 + o, cy + R * 0.2 + o); ctx.lineTo(cx - R * 0.05 + o, cy + R * 0.7 + o);
+      ctx.moveTo(cx - R * 0.45 + o, cy - R * 0.15 + o); ctx.lineTo(cx - R * 0.6 + o, cy + R * 0.4 + o);
+      if (bad) { ctx.moveTo(cx + R + o, cy + R * 0.25 + o); ctx.lineTo(cx + R * 0.55 + o, cy - R * 0.05 + o); ctx.lineTo(cx + R * 0.1 + o, cy + R * 0.2 + o); ctx.moveTo(cx + R * 0.55 + o, cy - R * 0.05 + o); ctx.lineTo(cx + R * 0.35 + o, cy - R * 0.8 + o); }
+      ctx.stroke();
     }
+    if (!bad || this.quality === 'low') return;
+    const sh = this.assets.sheet('fx_small');
+    for (let i = 0; i < 2; i++) { // smoke rising
+      const t = (time * 0.6 + i / 2 + (b.x % 7) * 0.1) % 1;
+      ctx.globalAlpha = 0.75;
+      this.pen.put(ctx, sh, sh.at('smoke', i, Math.floor(t * 9)), cx + (i ? 6 : -5), cy - 8 - t * 30, false, 0.45 + t * 0.35);
+    }
+    ctx.globalAlpha = 1;
+    this.pen.put(ctx, sh, sh.at('fire', 0, Math.floor(time * 12 + b.x)), cx - R * 0.35, cy + 3, false, 0.42);
+    this._light(cx, cy, 70, '#ff9a3a', 0.5);
+    this.pen.world(ctx);
+  }
+
+  // ---- zombies ----------------------------------------------------------------------------------------------
+  /** Pick this frame's sprite: which way it faces, where it is in its walk, attack or special move, and any tint. */
+  _poseZombie(e, time, dt) {
+    const row = e.row, type = ZOMBIE_BY_ID[row[1]] ?? 'walker', st = row[5], L = LOOKS[type], look = this._look(type, row), hp = row[4];
+    if (e._hp !== undefined && hp < e._hp && time - (e._hitFx ?? -9) > 0.4) e._hit = time; // hit blink when the hp% drops (if no hit event did it already)
+    e._hp = hp;
+    if (e._st !== st) { e._was = e._st; e._st = st; e._stT = time; }
+    e._under = st === 6;
+    e._r = ZOMBIES[type].radius; e._type = type; e._boss = type === 'boss'; e._tall = tallness(type, look);
+    if (e._px === undefined) { e._px = e.x; e._py = e.y; e._g = (row[0] * 0.37) % 1; }
+    const moved = Math.hypot(e.x - e._px, e.y - e._py);
+    e._px = e.x; e._py = e.y;
+    e._g = (e._g + (moved < 60 ? moved / L.step : 0) + dt * 0.12) % 1;
+    e._d = dir16(e.aim, e._d ?? -1);
+    e._flip = flip16(e._d);
+    const sh = (e._sh = this.assets.creature(type, look)), dir = row16(e._d), since = time - e._stT;
+    let i;
+    if ((st === 3 || st === 7 || st === 5) && sh.has('cast')) i = sh.at('cast', dir, since < 0.28 ? 0 : 1); // winding up
+    else if (e._boss && (e._was === 3 || e._was === 7) && st !== 4 && since < 0.32 && sh.has('cast')) i = sh.at('cast', dir, 2); // and letting go
+    else if (st === 4 && sh.has('charge')) i = sh.at('charge', dir, Math.floor(e._g * 8));
+    else if (st === 1) { const t = (time * 1.5 + row[0] * 0.37) % 1; i = sh.at('attack', dir, t < 0.34 ? 0 : t < 0.54 ? 1 : t < 0.74 ? 2 : 3); } else i = sh.at('walk', dir, Math.floor(e._g * 8));
+    e._i = i;
+    // tints: white when hit, or the colour of what it is about to do
+    const hitT = time - (e._hit ?? -9);
+    let tint = null, ta = 0;
+    if (hitT < 0.1) { tint = '#ffffff'; ta = 0.88 * (1 - hitT / 0.1); } else if (st === 2 && Math.sin(time * 30) > 0) { tint = '#fff2a8'; ta = 0.75; } // exploder fuse blink
+    else if (st === 3) { tint = '#ff3b3b'; ta = 0.3 + 0.2 * Math.sin(time * 18); } // boss slam wind-up
+    else if (st === 7) { tint = '#7be8ff'; ta = 0.35 + 0.25 * Math.sin(time * 24); } // storm nova charging
+    e._ta = ta;
+    e._fl = tint && !e._under ? this.ghosts.frame(sh, i, tint) : null;
   }
 
   _zombie(ctx, e, time, scale) {
-    const row = e.row, ti = row[1], type = ZOMBIE_BY_ID[ti] ?? 'walker', T = ZOMBIES[type], r = T.radius, st = row[5];
-    const boss = type === 'boss', hp = row[4];
-    if (e._hp !== undefined && hp < e._hp && time - (e._hitFx ?? -9) > 0.4) e._hit = time; // hit blink when the hp% drops (if no hit event did it already)
-    e._hp = hp;
+    const st = e._st, r = e._r, pen = this.pen, sh = e._sh;
+    if (e._under) { this._mole(ctx, e, time, r); return; }
     const hitT = time - (e._hit ?? -9);
-    const frame = (e._frame = Math.floor(time * LOOKS[type].fps + row[0] * 0.37) & 3);
-    const sp = this.assets.zombie(ti, this._look(type, row), frame);
-    if (st === 6) { // a boss travelling underground: only a churning hole is left where it dug in
-      ctx.fillStyle = 'rgba(60,42,26,0.85)'; ctx.beginPath(); ctx.ellipse(e.x, e.y, r * 0.9, r * 0.6, 0, 0, TAU); ctx.fill();
-      ctx.fillStyle = '#7a5a38';
-      for (let i = 0; i < 6; i++) { const a = i + time * 2; ctx.beginPath(); ctx.arc(e.x + Math.cos(a) * r, e.y + Math.sin(a) * r * 0.7, 5, 0, TAU); ctx.fill(); }
-      return;
-    }
-    if (this.shadows) this._shadow(ctx, e.x + r * 0.12, e.y + r * 0.45, r * 2.4, r * 1.3);
-    let fwd = st === 1 ? (Math.sin(time * 22 + row[0]) * 0.5 + 0.5) * r * 0.35 : 0; // lunge at the target
-    if (st === 4) fwd += Math.sin(time * 40) * 1.5; // boss charge rumble
-    if (st === 5) fwd += Math.sin(time * 55) * 3; // digging in
-    const sc = hitT < 0.12 ? 1.1 - hitT * 0.8 : 1; // squash on hit
-    const c = Math.cos(e.aim), sn = Math.sin(e.aim);
-    let kx = 0, ky = 0, tilt = 0;
+    let x = e.x, y = e.y, tilt = 0;
+    if (st === 4 || st === 5) x += Math.sin(time * 50) * (st === 5 ? 2.4 : 1); // rumble
     if (e._ka !== undefined && hitT < 0.16) { // flinch: jolted the way the hit pushed, with a little twist
       const k = (1 - hitT / 0.16) ** 2 * (e._kick ?? 4);
-      kx = Math.cos(e._ka) * k; ky = Math.sin(e._ka) * k;
-      tilt = (e.row[0] % 2 ? 0.05 : -0.05) * k;
+      x += Math.cos(e._ka) * k; y += Math.sin(e._ka) * k;
+      tilt = Math.cos(e._ka) * 0.045 * k;
     }
-    this._place(ctx, e.x + c * fwd + kx, e.y + sn * fwd + ky, e.aim + tilt, sc);
-    ctx.drawImage(sp.canvas, -sp.ax, -sp.ay, sp.w, sp.h);
-    let tint = null, ta = 0;
-    if (hitT < 0.1) { tint = '#ffffff'; ta = 0.9 * (1 - hitT / 0.1); }
-    else if (st === 2 && Math.sin(time * 30) > 0) { tint = '#fff2a8'; ta = 0.8; } // exploder fuse blink
-    else if (st === 3) { tint = '#ff3b3b'; ta = 0.35 + 0.25 * Math.sin(time * 18); } // boss slam wind-up
-    else if (st === 7) { tint = '#7be8ff'; ta = 0.4 + 0.3 * Math.sin(time * 24); } // storm nova charging
-    else if (st === 5) { tint = '#7a5a38'; ta = 0.45; } // digging
-    if (tint) { ctx.globalAlpha = ta; ctx.drawImage(this.assets.tint(sp, tint), -sp.ax, -sp.ay, sp.w, sp.h); ctx.globalAlpha = 1; }
-    this._unplace(ctx);
-    if (st === 3) { // slam windup warning ring
-      ctx.strokeStyle = 'rgba(255,60,60,0.8)'; ctx.lineWidth = 3 / scale; ctx.beginPath(); ctx.arc(e.x, e.y, 120 * (0.4 + 0.6 * ((time * 1) % 1)), 0, TAU); ctx.stroke();
+    const sink = st === 5 ? Math.min(1, (time - e._stT) / 0.9) ** 2 * e._tall : e._was === 6 && time - e._stT < 0.22 ? (1 - (time - e._stT) / 0.22) * e._tall * 0.7 : 0;
+    if (sink > 1) { // half in the ground
+      pen.upper(ctx, sh, e._i, x, y, e._flip, r * 0.5, sink);
+      this._clods(ctx, e, time, r);
+    } else {
+      const sc = hitT < 0.12 ? 1.08 - hitT * 0.66 : 1; // jolt
+      pen.spin(ctx, sh, e._i, x, y, e._flip, tilt, 0, 0, sc);
+      if (e._fl) { ctx.globalAlpha = e._ta; pen.cell(ctx, e._fl, x, y, e._flip, tilt, 0, 0, sc); ctx.globalAlpha = 1; }
     }
-    if (st === 2) { ctx.strokeStyle = 'rgba(255,90,60,0.55)'; ctx.lineWidth = 2 / scale; ctx.beginPath(); ctx.arc(e.x, e.y, 75, 0, TAU); ctx.stroke(); }
-    if (hp < 100 || boss) this._bar(ctx, e.x, e.y - r - 12, boss ? 60 : 24, hp / 100, boss ? '#ff5a5f' : '#7bd957');
+    pen.world(ctx);
+    if (st === 3) { // slam wind-up: a ring closing in on the area it hits
+      const t = Math.min(1, time - e._stT);
+      ctx.strokeStyle = 'rgba(255,60,60,0.9)'; ctx.lineWidth = 3 / scale; ctx.beginPath(); ctx.arc(e.x, e.y, 120, 0, TAU); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,60,60,0.16)'; ctx.beginPath(); ctx.arc(e.x, e.y, 120 * t, 0, TAU); ctx.fill();
+    } else if (st === 2) { ctx.strokeStyle = 'rgba(255,90,60,0.7)'; ctx.lineWidth = 2.4 / scale; ctx.setLineDash([7, 6]); ctx.lineDashOffset = -time * 30; ctx.beginPath(); ctx.arc(e.x, e.y, 75, 0, TAU); ctx.stroke(); ctx.setLineDash([]); this._light(e.x, e.y, 70, '#ff8a3a', 0.6); } else if (st === 7) this._glow(ctx, e.x, e.y - 30, 60 + Math.sin(time * 20) * 8, '#6fd2ff', 0.5);
+    if (e._boss) this._light(e.x, e.y - 20, 120, '#ff9f8a', 0.35);
+    const hp = e.row[4];
+    if (hp < 100 || e._boss) this._bar(ctx, e.x, e.y - e._tall - 9, e._boss ? 64 : 24, hp / 100, e._boss ? '#ff5a5f' : '#7bd957');
   }
 
-  _projectile(ctx, pr, time) {
-    const kind = pr.row[1];
-    if (kind === 6) { // boss fireball: a steady ball of fire with a glow
-      const r = 9 + Math.sin(time * 30 + pr.row[0]) * 1.5;
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 0.8;
-      ctx.drawImage(this.assets.tint(this.assets.get('glow'), '#ff6a1a'), pr.x - r * 2, pr.y - r * 2, r * 4, r * 4);
-      ctx.globalAlpha = 1;
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.fillStyle = '#ff8a2a'; ctx.beginPath(); ctx.arc(pr.x, pr.y, r * 0.75, 0, TAU); ctx.fill();
-      ctx.fillStyle = '#fff0a0'; ctx.beginPath(); ctx.arc(pr.x, pr.y, r * 0.4, 0, TAU); ctx.fill();
-      this._light(pr.x, pr.y, 60, '#ff8a3a', 0.55);
+  /** Loose soil around something digging in or coming out. */
+  _clods(ctx, e, time, r) {
+    const sh = this.assets.sheet('fx_obj'), k = Math.floor(time * 14);
+    for (let i = 0; i < 9; i++) {
+      const a = i * 0.7 + 0.2, hop = Math.abs(Math.sin(time * 9 + i * 1.9)) * (i % 3) * 5;
+      this.pen.put(ctx, sh, sh.at(`dirt${i & 1}`, 0, k + i), e.x + Math.cos(a) * r * 1.05, e.y + r * 0.3 + Math.sin(a) * r * 0.6 - hop, false, 1.5 + (i % 3) * 0.3);
+    }
+  }
+
+  /** A boss travelling underground: a moving heap of soil. */
+  _mole(ctx, e, time, r) {
+    const pen = this.pen;
+    pen.world(ctx);
+    ctx.fillStyle = 'rgba(54,34,20,0.75)'; ctx.beginPath(); ctx.ellipse(e.x, e.y, r * 1.05, r * 0.72, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#7a5532'; ctx.beginPath(); ctx.ellipse(e.x, e.y - 4, r * 0.8, r * 0.5, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#93693f'; ctx.beginPath(); ctx.ellipse(e.x - 2, e.y - 8, r * 0.52, r * 0.28, 0, 0, TAU); ctx.fill();
+    const sh = this.assets.sheet('fx_small'), t = (time * 2.2) % 1;
+    this._clods(ctx, e, time, r * 0.9);
+    pen.put(ctx, sh, sh.at('dust', 0, Math.floor(t * 9)), e.x - Math.cos(e.aim) * r * (0.6 + t), e.y - Math.sin(e.aim) * r * (0.6 + t), false, 1.1);
+  }
+
+  // ---- shots --------------------------------------------------------------------------------------------------
+  /** Shots fly at gun height, so they are drawn above the point of the map they are over. */
+  _projectile(ctx, pr, time, effects) {
+    const kind = pr.row[1], x = pr.x, y = pr.y - LIFT, pen = this.pen, art = this.assets, c = Math.cos(pr.aim), s = Math.sin(pr.aim);
+    pr.t0 ??= time;
+    const age = time - pr.t0, n = Number(pr.row[0]) || 0;
+    const out = pr.x0 === undefined ? 1e9 : (pr.x - pr.x0) * c + (pr.y - pr.y0) * s; // how far it is out of the barrel
+    if (out < 0) return;
+    if (kind === 0) { // bullet: a hot tracer streak (styled per gun)
+      const st = BULLET[pr.w] ?? BULLET.def, len = Math.min(st.len, out) * (pr.dead ? Math.max(0, 1 - pr.fade / 0.06) : 1);
+      if (len < 1) return;
+      const k = pen.k, sx = (len + 4) / 64, sy = st.w / 12;
+      ctx.setTransform(k * c * sx, k * s * sx, -k * s * sy, k * c * sy, pen.ox + k * (x + c * 3), pen.oy + k * (y + s * 3));
+      ctx.drawImage(art.streak(st.glow), -64, -6);
+      if (this._night > 0.05) this._light(x, y, pr.w === 'sniper_rifle' ? 70 : 34, st.glow, 0.5);
       return;
     }
-    if (kind === 1) { // flame: a fireball that swells and fades
-      pr.t0 ??= time;
-      const age = Math.min(0.45, time - pr.t0), r = 7 + age * 30;
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 0.85 - age;
-      ctx.drawImage(this.assets.tint(this.assets.get('glow'), '#ff7a2a'), pr.x - r, pr.y - r, r * 2, r * 2);
-      ctx.globalAlpha = 1;
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.fillStyle = 'rgba(255,236,150,0.9)'; ctx.beginPath(); ctx.arc(pr.x, pr.y, Math.max(1.5, 4.5 - age * 8), 0, TAU); ctx.fill();
-      this._light(pr.x, pr.y, 46, '#ff9a3a', 0.5);
-      return;
+    const sh = art.sheet(kind === 3 || kind === 4 || kind === 5 ? 'fx_obj' : 'fx_small'), d = dir32(pr.aim), turn = wrapA(pr.aim - angle32(d));
+    switch (kind) {
+      case 1: { // flame: a puff that swells and burns out
+        const f = Math.min(8, Math.floor((age / 0.42) * 9));
+        pen.spin(ctx, sh, sh.at('flame', n & 1, f), x, y, (n & 2) > 0, (n % 7) * 0.5);
+        if (f < 6) this._light(x, y, 64, '#ff9a3a', 0.6);
+        break;
+      }
+      case 2: { // acid spit with a dripping trail
+        for (let i = 3; i >= 1; i--) pen.put(ctx, sh, sh.at('acid', 0, Math.floor(time * 14) + i), x - c * i * 8, y - s * i * 8 + i * 1.6, false, 0.72 - i * 0.16);
+        pen.put(ctx, sh, sh.at('acid', 0, Math.floor(time * 14)), x, y, false, 1.05);
+        this._light(x, y, 48, '#7bff5a', 0.6);
+        break;
+      }
+      case 3: pen.spin(ctx, sh, sh.at('bolt', row32(d), 0), x, y, flip32(d), turn); break;
+      case 4: { // grenade: tumbling through the air in an arc
+        const hop = Math.sin(Math.min(1, age / 0.75) * Math.PI) * 16, land = age > 0.75 ? 0.4 : 1;
+        ctx.globalAlpha = SHADE; this._blob(ctx, pen, pr.x, pr.y, 8, 7, 0); ctx.globalAlpha = 1;
+        const gy = pr.y - 3 - (age < 0.75 ? LIFT * (1 - age / 0.75) : 0) - hop;
+        pen.put(ctx, sh, sh.at('grenade', 0, Math.floor(age * 18 * land)), x, gy);
+        if ((time * 8) % 1 > 0.5) { pen.world(ctx); this._glow(ctx, x, gy - 3, 8, '#ff5a3a', 0.9); }
+        break;
+      }
+      case 5: { // rocket on a tail of fire, leaving smoke behind
+        const fx = art.sheet('fx_small'), q = 0.62 + 0.14 * Math.sin(time * 70);
+        pen.spin(ctx, fx, fx.at('muzzle_long', 0, 0), x - c * 9, y - s * 9, false, pr.aim + Math.PI, 0, 0, q);
+        pen.spin(ctx, sh, sh.at('rocket', row32(d), 0), x, y, flip32(d), turn);
+        if (time - (pr._sm ?? 0) > 0.03) { pr._sm = time; effects.add('puff', pr.x - c * 16, pr.y - s * 16, 0.55, { kind: 'smoke', size: 0.42, up: 6, lift: LIFT }); }
+        this._light(x, y, 90, '#ff9a3a', 0.8);
+        break;
+      }
+      default: { // boss fireball
+        pen.world(ctx);
+        this._glow(ctx, x, y, 34, '#ff6a1a', 0.75);
+        pen.spin(ctx, sh, sh.at('fireball', 0, Math.floor(time * 14 + n)), x, y, false, 0, 0, 0, 0.72);
+        this._light(x, y, 100, '#ff8a3a', 0.8);
+      }
     }
-    const c = Math.cos(pr.aim), s = Math.sin(pr.aim);
-    ctx.lineCap = 'round';
-    if (kind === 3) { // crossbow bolt: shaft, steel tip and red fletching
-      ctx.strokeStyle = INK; ctx.lineWidth = 3.4;
-      ctx.beginPath(); ctx.moveTo(pr.x - c * 14, pr.y - s * 14); ctx.lineTo(pr.x + c * 4, pr.y + s * 4); ctx.stroke();
-      ctx.strokeStyle = '#a5784a'; ctx.lineWidth = 1.8; ctx.stroke();
-      ctx.fillStyle = '#e04848'; ctx.strokeStyle = INK; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(pr.x - c * 14, pr.y - s * 14); ctx.lineTo(pr.x - c * 9 - s * 3.6, pr.y - s * 9 + c * 3.6); ctx.lineTo(pr.x - c * 9 + s * 3.6, pr.y - s * 9 - c * 3.6); ctx.closePath(); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#dfe6ee';
-      ctx.beginPath(); ctx.moveTo(pr.x + c * 8, pr.y + s * 8); ctx.lineTo(pr.x + c * 3 - s * 2.6, pr.y + s * 3 + c * 2.6); ctx.lineTo(pr.x + c * 3 + s * 2.6, pr.y + s * 3 - c * 2.6); ctx.closePath(); ctx.fill(); ctx.stroke();
-      return;
-    }
-    if (kind === 4) { // grenade: a spinning green ball with a shadow below it
-      pr.t0 ??= time;
-      const age = time - pr.t0, lift = Math.sin(Math.min(1, age / 0.75) * Math.PI) * 10, spin = age * 14;
-      ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(pr.x, pr.y + 3, 5, 3, 0, 0, TAU); ctx.fill();
-      const gy = pr.y - lift;
-      ctx.fillStyle = '#4e7a3a'; ctx.strokeStyle = INK; ctx.lineWidth = 1.6;
-      ctx.beginPath(); ctx.arc(pr.x, gy, 5, 0, TAU); ctx.fill(); ctx.stroke();
-      ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(pr.x - Math.cos(spin) * 4.4, gy - Math.sin(spin) * 4.4); ctx.lineTo(pr.x + Math.cos(spin) * 4.4, gy + Math.sin(spin) * 4.4); ctx.stroke();
-      ctx.fillStyle = (time * 8) % 1 > 0.5 ? '#ff5a3a' : '#ffd34d'; ctx.beginPath(); ctx.arc(pr.x + Math.cos(spin + 1.6) * 3, gy + Math.sin(spin + 1.6) * 3, 1.3, 0, TAU); ctx.fill();
-      return;
-    }
-    if (kind === 5) { // rocket: body with fins and a flame trail
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.drawImage(this.assets.tint(this.assets.get('glow'), '#ff8a2a'), pr.x - c * 14 - 12, pr.y - s * 14 - 12, 24, 24);
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.strokeStyle = 'rgba(200,200,200,0.35)'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(pr.x - c * 34, pr.y - s * 34); ctx.lineTo(pr.x - c * 12, pr.y - s * 12); ctx.stroke();
-      ctx.strokeStyle = INK; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(pr.x - c * 9, pr.y - s * 9); ctx.lineTo(pr.x + c * 7, pr.y + s * 7); ctx.stroke();
-      ctx.strokeStyle = '#5a7a3a'; ctx.lineWidth = 3.6; ctx.stroke();
-      ctx.fillStyle = '#d23b2e'; ctx.beginPath(); ctx.arc(pr.x + c * 7, pr.y + s * 7, 2.6, 0, TAU); ctx.fill();
-      this._light(pr.x, pr.y, 60, '#ff9a3a', 0.6);
-      return;
-    }
-    if (kind === 2) { // acid spit with a dripping trail
-      ctx.fillStyle = 'rgba(123,255,90,0.35)';
-      ctx.beginPath(); ctx.arc(pr.x - c * 9, pr.y - s * 9, 3.4, 0, TAU); ctx.arc(pr.x - c * 16, pr.y - s * 16, 2.2, 0, TAU); ctx.fill();
-      ctx.fillStyle = '#7bff5a'; ctx.strokeStyle = INK; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(pr.x, pr.y, 5.5, 0, TAU); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#e6ffd0'; ctx.beginPath(); ctx.arc(pr.x - 1.6, pr.y - 1.6, 1.6, 0, TAU); ctx.fill();
-      this._light(pr.x, pr.y, 40, '#7bff5a', 0.5);
-      return;
-    }
-    // bullet: a hot tracer streak (our own: styled per gun, starting at the muzzle)
-    const st = BULLET[pr.w] ?? BULLET.def;
-    let len = st.len;
-    if (pr.x0 !== undefined) {
-      len = Math.min(len, Math.hypot(pr.x - pr.x0, pr.y - pr.y0));
-      if (pr.dead) len *= Math.max(0, 1 - pr.fade / 0.06);
-      if (len < 0.5) return;
-    }
-    ctx.strokeStyle = st.glow; ctx.lineWidth = st.w * 2.2;
-    ctx.beginPath(); ctx.moveTo(pr.x - c * len, pr.y - s * len); ctx.lineTo(pr.x + c * 2, pr.y + s * 2); ctx.stroke();
-    ctx.strokeStyle = st.core; ctx.lineWidth = st.w;
-    ctx.beginPath(); ctx.moveTo(pr.x - c * len * 0.6, pr.y - s * len * 0.6); ctx.lineTo(pr.x + c * 2.5, pr.y + s * 2.5); ctx.stroke();
-    if (pr.w === 'sniper_rifle') this._light(pr.x, pr.y, 50, '#fff1c9', 0.5);
+    pen.world(ctx);
   }
 
   _preview(ctx, pv) {
-    const x = pv.tx * TILE_SIZE, y = pv.ty * TILE_SIZE, W = pv.w * TILE_SIZE, H = pv.h * TILE_SIZE;
-    const sp = this.assets.getBuilding(pv.type, 1, pv.w, pv.h, false);
-    ctx.globalAlpha = 0.6;
-    ctx.drawImage(sp.canvas, x - sp.ax, y - sp.ay, sp.w, sp.h);
-    ctx.globalAlpha = 0.45;
+    const x = pv.tx * T, y = pv.ty * T, W = pv.w * T, H = pv.h * T, cx = x + W / 2, cy = y + H / 2, pen = this.pen, art = this.assets, def = BUILDINGS[pv.type];
+    ctx.globalAlpha = 0.4;
     ctx.fillStyle = pv.ok ? '#3ddc5a' : '#ff3b3b';
     ctx.fillRect(x, y, W, H);
     ctx.globalAlpha = 1;
-    ctx.strokeStyle = pv.ok ? '#b8ffc6' : '#ffc0c0'; ctx.lineWidth = 2;
+    ctx.strokeStyle = pv.ok ? '#c8ffd2' : '#ffc0c0'; ctx.lineWidth = 2;
     ctx.strokeRect(x, y, W, H);
-    const def = BUILDINGS[pv.type];
     const reach = def.turret ? turretStats(pv.type, 1).range : def.frost ? def.frost.radius[0] : def.mine ? def.mine.radius[0] : 0;
-    if (reach) { ctx.strokeStyle = 'rgba(255,255,255,0.4)'; ctx.beginPath(); ctx.arc(x + W / 2, y + H / 2, reach, 0, TAU); ctx.stroke(); }
-  }
-
-  /**
-   * The ground is drawn from pre-rendered 8×8-tile chunks: about 6–15 drawImage calls per frame
-   * instead of 400+ single tiles (a big saving on phones). Chunks are built on first sight and the
-   * least recently used are dropped, so memory stays bounded.
-   */
-  _terrain(ctx, cam) {
-    const CW = CHUNK * TILE_SIZE, N = MAP_TILES / CHUNK;
-    const x0 = Math.max(0, Math.floor((cam.x - cam.worldViewW / 2) / CW)), x1 = Math.min(N - 1, Math.floor((cam.x + cam.worldViewW / 2) / CW));
-    const y0 = Math.max(0, Math.floor((cam.y - cam.worldViewH / 2) / CW)), y1 = Math.min(N - 1, Math.floor((cam.y + cam.worldViewH / 2) / CW));
-    // Chunk resolution follows the screen: phones show < 1 device pixel per world unit, so 1× is plenty.
-    const ss = this.quality === 'low' || this.dpr * cam.scale <= 1.2 ? 1 : 2;
-    const ck = ss * 2 + (this.quality === 'low' ? 1 : 0); // Low paints fewer ground details
-    if (ck !== this._chunkSS) { this.chunks.clear(); this._chunkSS = ck; }
-    // keep every visible chunk plus a margin, so zooming out never rebuilds chunks every frame
-    this._maxChunks = ss === 1 ? N * N : Math.max(MAX_CHUNKS, (x1 - x0 + 1) * (y1 - y0 + 1) + 12);
-    for (let cy = y0; cy <= y1; cy++)
-      for (let cx = x0; cx <= x1; cx++)
-        // +0.5 overdraw hides hairline seams between chunks at fractional zoom
-        ctx.drawImage(this._chunk(cx, cy, ss), cx * CW, cy * CW, CW + 0.5, CW + 0.5);
-    // Paint one more chunk per frame around the view, so walking never waits for a new chunk.
-    if (ss === 1 && this.chunks.size < N * N && (this._warm = (this._warm ?? 0) + 1) % 3 === 0) {
-      const mx = Math.floor(cam.x / CW), my = Math.floor(cam.y / CW);
-      for (let ring = 1; ring < N; ring++) {
-        let done = false;
-        for (let cy = my - ring; cy <= my + ring && !done; cy++)
-          for (let cx = mx - ring; cx <= mx + ring && !done; cx++) {
-            if (cx < 0 || cy < 0 || cx >= N || cy >= N || this.chunks.has(cy * 64 + cx)) continue;
-            this._chunk(cx, cy, ss); done = true;
-          }
-        if (done) break;
-      }
-    }
-  }
-
-  _chunk(cx, cy, ss) {
-    const key = cy * 64 + cx;
-    let c = this.chunks.get(key);
-    if (c) { this.chunks.delete(key); this.chunks.set(key, c); return c; }
-    const CW = CHUNK * TILE_SIZE;
-    c = document.createElement('canvas');
-    c.width = c.height = CW * ss;
-    const g = c.getContext('2d', { alpha: false });
-    g.scale(ss, ss);
-    paintChunk(g, this.map, cx * CHUNK, cy * CHUNK, CHUNK, { detail: this.quality !== 'low' });
-    this.chunks.set(key, c);
-    while (this.chunks.size > (this._maxChunks ?? MAX_CHUNKS)) this.chunks.delete(this.chunks.keys().next().value);
-    return c;
+    if (reach) { ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.setLineDash([10, 8]); ctx.beginPath(); ctx.arc(cx, cy, reach, 0, TAU); ctx.stroke(); ctx.setLineDash([]); }
+    const [name, frame] = art.building(pv.type, 1, false, 0, pv.h > pv.w), sh = art.sheet(name), i = sh.id(frame);
+    ctx.globalAlpha = 0.82;
+    pen.put(ctx, sh, i, cx, cy);
+    if (def.turret) { const hs = art.sheet(`b_head_${pv.type}`); pen.put(ctx, hs, hs.id('1/5'), cx, cy - TURRET_PIVOT); }
+    if (!pv.ok) { const gh = this.ghosts.frame(sh, i, '#ff3b3b'); if (gh) { ctx.globalAlpha = 0.5; pen.cell(ctx, gh, cx, cy); } }
+    ctx.globalAlpha = 1;
+    pen.world(ctx);
   }
 
   /** Bomb mode: the two plant sites painted on the ground, and the dropped or planted bomb. */
@@ -759,64 +907,85 @@ export class Renderer {
       ctx.fillStyle = hot ? 'rgba(255,90,95,0.6)' : 'rgba(255,211,77,0.45)'; ctx.fillText(st.name, st.x, st.y);
       ctx.textBaseline = 'alphabetic';
     }
+    this._nameFont = null;
     if (m?.bx !== null && m?.bx !== undefined && (m.b === 'planted' || m.b === 'dropped')) {
-      const x = m.bx, y = m.by, blink = m.b === 'planted' && (time * (m.t < 10 ? 4 : 1.5)) % 1 < 0.5;
-      if (m.b === 'planted') this._light(x, y, 90, '#ff5a5f', blink ? 0.8 : 0.3);
-      ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(x + 2, y + 6, 14, 5, 0, 0, TAU); ctx.fill();
-      ctx.fillStyle = '#5a4632'; ctx.strokeStyle = '#1d2b3a'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.roundRect(x - 12, y - 8, 24, 16, 3); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#c0392b'; ctx.fillRect(x - 9, y - 5, 5, 10); ctx.fillRect(x - 2, y - 5, 5, 10);
-      ctx.fillStyle = blink ? '#ff5a5f' : '#2b1010'; ctx.beginPath(); ctx.arc(x + 7, y, 2.6, 0, TAU); ctx.fill();
+      const x = m.bx, y = m.by, blink = m.b === 'planted' && (time * (m.t < 10 ? 4 : 1.5)) % 1 < 0.5, sh = this.assets.sheet('fx_obj');
+      if (m.b === 'planted') this._light(x, y, 90, '#ff5a5f', blink ? 0.9 : 0.35);
+      ctx.globalAlpha = SHADE; this._blob(ctx, this.pen, x + 1, y + 3, 17, 13, 0); ctx.globalAlpha = 1;
+      this.pen.put(ctx, sh, sh.at('c4', 0, 0), x, y);
+      this.pen.world(ctx);
+      if (blink) this._glow(ctx, x, y - 8, 18, '#ff3b3b', 0.95);
+    }
+  }
+
+  // ---- people --------------------------------------------------------------------------------------------------
+  /** Hit blinks and dash afterimages need a tinted copy, made before the scene is drawn. */
+  _poseHuman(p, isLocal, time) {
+    p._gh = null;
+    if (p._driver) return;
+    const riding = p.vehicle && p.state === 0, flash = p.hurt > 0 && ((p.hurt * 28) | 0) % 2 === 0;
+    if (p.dashing && !riding && p.state === 0) p._gh = this.ghosts.shot((pen, g) => drawPerson(pen, g, this.assets, p, p.x, p.y), p.x, p.y, 34, 62, 26, Math.min(2, this.pen.k), 'rgba(96,214,255,0.62)');
+    else if (flash && !p._crew?.[1]) {
+      const big = riding ? 60 : 38;
+      p._gh = this.ghosts.shot((pen, g) => (riding ? drawVehicle(pen, g, this.assets, p.vehicle, p._crew, p.x, p.y, time) : drawPerson(pen, g, this.assets, p, p.x, p.y, { pose: p.state === 1 ? 'down' : 'stand' })), p.x, p.y, big, 66, riding ? 50 : 26, Math.min(2, this.pen.k), '#ffffff');
     }
   }
 
   _player(ctx, p, isLocal, time, scale) {
     if (p.state === 3 || p.state === 2) return; // eliminated, or dead and waiting to respawn
-    const downed = p.state === 1;
+    if (p._driver) return; // drawn with the vehicle
+    const downed = p.state === 1, pen = this.pen, art = this.assets;
+    pen.world(ctx);
     if (isLocal) { // a ring on the ground so you can always find yourself (a blue arc while the dash recharges)
-      ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.ellipse(p.x, p.y + 3, 18 + Math.sin(time * 4) * 0.8, 14, 0, 0, TAU); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 2;
+      const R = p.vehicle && !downed ? (p.vehicle === 2 ? 46 : 34) : 17 + Math.sin(time * 4) * 0.7;
+      ctx.beginPath(); ctx.ellipse(p.x, p.y + 1, R, R * SEEN_DEPTH, 0, 0, TAU); ctx.stroke();
       if (p.dashCharge < 1 && !downed) {
-        ctx.strokeStyle = 'rgba(123,232,255,0.6)'; ctx.lineWidth = 2.5; // dash recharging
-        ctx.beginPath(); ctx.ellipse(p.x, p.y + 3, 18, 14, 0, -Math.PI / 2, -Math.PI / 2 + TAU * p.dashCharge); ctx.stroke();
+        ctx.strokeStyle = 'rgba(123,232,255,0.8)'; ctx.lineWidth = 3; // dash recharging
+        ctx.beginPath(); ctx.ellipse(p.x, p.y + 1, R, R * SEEN_DEPTH, 0, -Math.PI / 2, -Math.PI / 2 + TAU * p.dashCharge); ctx.stroke();
       }
     }
-    if (this.shadows && !p.seated) this._shadow(ctx, p.x + 1.5, p.y + 6, p.vehicle === 2 ? 58 : p.vehicle ? 46 : 30, p.vehicle ? 26 : 17);
-    if (p.zombie) { ctx.fillStyle = 'rgba(110,190,60,0.22)'; ctx.beginPath(); ctx.arc(p.x, p.y, 26, 0, TAU); ctx.fill(); }
-    const flash = p.hurt > 0 && ((p.hurt * 28) | 0) % 2 === 0;
-    if (p.kick > 0.3) this._light(p.x + Math.cos(p.aim) * 22, p.y + Math.sin(p.aim) * 22, 70, '#ffc46b', p.kick * 0.7);
-    else if (!isLocal) this._light(p.x, p.y, 70, '#fff1c9', 0.22);
-    if (p.dashing && !p.vehicle && !downed) { // dash: fading cyan-tinted afterimages trail behind
+    if (downed) { // pulsing red ring and revive progress
+      ctx.strokeStyle = `rgba(255,70,70,${0.65 + Math.sin(time * 6) * 0.3})`; ctx.lineWidth = 3 / scale;
+      ctx.beginPath(); ctx.ellipse(p.x, p.y, 23, 23 * SEEN_DEPTH, 0, 0, TAU); ctx.stroke();
+      if (p.revive > 0) { ctx.strokeStyle = '#7bd957'; ctx.lineWidth = 5 / scale; ctx.beginPath(); ctx.ellipse(p.x, p.y, 28, 28 * SEEN_DEPTH, 0, -Math.PI / 2, -Math.PI / 2 + TAU * p.revive); ctx.stroke(); }
+    }
+    if (p.zombie) { ctx.fillStyle = 'rgba(120,220,70,0.26)'; ctx.beginPath(); ctx.ellipse(p.x, p.y, 25, 25 * SEEN_DEPTH, 0, 0, TAU); ctx.fill(); }
+    if (p.kick > 0.3) this._light(p.x + Math.cos(p.aim) * 26, p.y - LIFT + Math.sin(p.aim) * 26, 90, '#ffc46b', p.kick * 0.9);
+    else if (!isLocal) this._light(p.x, p.y - 6, 90, '#ffe9bd', 0.4);
+    if (p.dashing && p._gh) { // dash: cyan afterimages trail behind
       const ca = Math.cos(p.dashA), sa = Math.sin(p.dashA);
-      for (let i = 3; i >= 1; i--) {
-        const gx = p.x - ca * i * 15, gy = p.y - sa * i * 15;
-        ctx.globalAlpha = 0.3 / i;
-        ctx.fillStyle = '#7be8ff';
-        ctx.beginPath(); ctx.arc(gx, gy, 15, 0, TAU); ctx.fill();
-        ctx.globalAlpha = 0.42 / i;
-        this._place(ctx, gx, gy, p.aim, 1);
-        this._body(ctx, p, false, false, time);
-        this._unplace(ctx);
-      }
+      for (let i = 3; i >= 1; i--) { ctx.globalAlpha = 0.62 - i * 0.15; pen.cell(ctx, p._gh, p.x - ca * i * 15, p.y - sa * i * 15); }
       ctx.globalAlpha = 1;
     }
-    this._place(ctx, p.x, p.y, p.aim, 1);
-    if (downed) ctx.globalAlpha = 0.85;
-    if (p.vehicle && !downed) drawVehicle(ctx, p.vehicle, flash, p.moving, time);
-    this._body(ctx, p, flash, downed, time);
-    ctx.globalAlpha = 1;
-    this._unplace(ctx);
+    if (p.vehicle && !downed) {
+      if (p._crew) drawVehicle(pen, ctx, art, p.vehicle, p._crew, p.x, p.y, time);
+      const c = Math.cos(p.aim), s = Math.sin(p.aim);
+      this._light(p.x + c * 90, p.y + s * 90, 130, '#fff1c9', 0.75); // headlights
+    } else {
+      const d = dir16(p.aim, p._d ?? -1), back = row16(d) > 4; // the bomb is on their back: in front of them when they face away
+      if (p.bomb && !back) this._pack(ctx, p, d, time);
+      drawPerson(pen, ctx, art, p, p.x, p.y, { pose: downed ? 'down' : 'stand', time });
+      if (p.bomb && back) this._pack(ctx, p, d, time);
+    }
+    if (!p.dashing && p._gh) { ctx.globalAlpha = 0.75; pen.cell(ctx, p._gh, p.x, p.y); ctx.globalAlpha = 1; }
     if (p.infected && !p.zombie) { // green bubbles rising over an infected player
-      ctx.fillStyle = 'rgba(130,210,80,0.85)';
-      for (let i = 0; i < 3; i++) { const k = (time * 0.8 + i / 3) % 1; ctx.beginPath(); ctx.arc(p.x - 8 + i * 8, p.y - 22 - k * 16, 2.5 * (1 - k) + 1, 0, TAU); ctx.fill(); }
+      const sh = art.sheet('fx_small');
+      for (let i = 0; i < 3; i++) { const k = (time * 0.8 + i / 3) % 1; pen.put(ctx, sh, sh.at('acid', 0, Math.floor(time * 10) + i), p.x - 9 + i * 9, p.y - 26 - k * 20, false, 0.5 * (1 - k) + 0.12); }
     }
-    if (p.bomb) { // the bomb carrier wears it on their back
-      const bx = p.x - Math.cos(p.aim) * 12, by = p.y - Math.sin(p.aim) * 12;
-      ctx.fillStyle = '#c0392b'; ctx.strokeStyle = '#1d2b3a'; ctx.lineWidth = 1.6;
-      ctx.beginPath(); ctx.roundRect(bx - 6, by - 4, 12, 8, 2); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = (time * 2) % 1 < 0.5 ? '#ff5a5f' : '#4a1010'; ctx.beginPath(); ctx.arc(bx, by, 1.8, 0, TAU); ctx.fill();
-    }
+  }
 
+  _pack(ctx, p, d, time) {
+    const sh = this.assets.sheet('fx_obj'), q = bodyPoint((d * Math.PI) / 8, 0, -9.5, 15), x = p.x + q.x, y = p.y + q.y;
+    this.pen.put(ctx, sh, sh.at('pack', row16(d), 0), x, y, flip16(d));
+    if ((time * 2) % 1 < 0.5) { this.pen.world(ctx); this._glow(ctx, x, y - 2, 9, '#ff3b3b', 0.9); }
+  }
+
+  /** Names, health of survivors, speech bubbles and dizzy stars: over everybody's heads, also in a crowd. */
+  _overhead(ctx, p, time, scale) {
+    if (p.state === 3 || p.state === 2) return;
+    const downed = p.state === 1, head = p.y - (p.vehicle || p._driver ? 48 : downed ? 34 : p.hat && p.hat !== 'none' && !p.zombie ? 47 : 41);
+    this.pen.world(ctx);
     if (this.showNames && !p.seated) { // a passenger's name would sit on the driver's
       const fs = 13 / scale; // constant on-screen size regardless of zoom
       const f = `${Math.round(fs * 4) / 4}px ${NAME_FONT}`;
@@ -825,67 +994,44 @@ export class Renderer {
       ctx.lineWidth = 3.5 / scale; ctx.strokeStyle = 'rgba(29,43,58,0.9)'; ctx.lineJoin = 'round';
       const who = p.tag ? `${p.champ ? '👑' : ''}[${p.tag}] ${p.name}` : p.name;
       const base = p.human ? p.name : p.lv ? `Lv ${p.lv} · ${who}` : who;
-      const label = p.connected ? base : `${base} (offline)`, ny = p.y - 24 - 2 / scale;
+      const label = p.connected ? base : `${base} (offline)`, ny = head - (p.human && p.hpPct < 100 ? 9 : 2) / scale;
       ctx.strokeText(label, p.x, ny);
       ctx.fillStyle = p.human ? (p.state === 0 && p.stranded ? '#ffd34d' : '#9be8ff') : p.connected ? '#fff' : '#ff9a9a';
       ctx.fillText(label, p.x, ny);
     }
-    if (p.human && p.hpPct < 100) this._bar(ctx, p.x, p.y - 20, 26, p.hpPct / 100, '#7be8ff');
-    if (p.chat && p.chat.until > time) this._bubble(ctx, p, time, scale);
-    if (downed) { // pulsing red ring, revive progress and dizzy stars
-      const R = 12;
-      ctx.strokeStyle = `rgba(255,70,70,${0.6 + Math.sin(time * 6) * 0.3})`; ctx.lineWidth = 3 / scale;
-      ctx.beginPath(); ctx.arc(p.x, p.y, R + 8, 0, TAU); ctx.stroke();
-      if (p.revive > 0) { ctx.strokeStyle = '#7bd957'; ctx.lineWidth = 5 / scale; ctx.beginPath(); ctx.arc(p.x, p.y, R + 13, -Math.PI / 2, -Math.PI / 2 + TAU * p.revive); ctx.stroke(); }
-      ctx.fillStyle = '#ffd34d'; ctx.strokeStyle = '#1d2b3a'; ctx.lineWidth = 1;
-      for (let i = 0; i < 3; i++) {
-        const a = time * 3 + (i * TAU) / 3, sx = p.x + Math.cos(a) * 11, sy = p.y - 12 + Math.sin(a) * 4;
-        star(ctx, sx, sy, 3.2);
-      }
-    }
+    if (p.human && p.hpPct < 100) this._bar(ctx, p.x, head - 1, 26, p.hpPct / 100, '#7be8ff');
+    if (downed) for (let i = 0; i < 3; i++) { const a = time * 3 + (i * TAU) / 3; this.assets.icon(ctx, 'star', p.x + Math.cos(a) * 13, p.y - 28 + Math.sin(a) * 5, 9); }
+    if (p.chat && p.chat.until > time) this._bubble(ctx, p, time, scale, head);
   }
-}
 
-/** A player's body and weapon at the current transform. A turned player is drawn as a zombie with claws. */
-Renderer.prototype._body = function body(ctx, p, flash, downed, time) {
-  if (p.zombie) { // turned: green skin, torn look, bare claws
-    const { skin, hat, hair, color } = p;
-    p.skin = '#8fbf6a'; p.hat = 'none'; p.hair = '#4f6b35'; p.color = '#7d8a6c'; // grey-green rags, rotten skin
-    drawPlayer(ctx, p, 'claws', flash, downed, time);
-    p.skin = skin; p.hat = hat; p.hair = hair; p.color = color;
-  } else drawPlayer(ctx, p, WEAPON_ORDER[p.wi] ?? 'pistol', flash, downed, time);
-};
-
-/** Quick-chat speech bubble above a player (screen-sized text; emojis are drawn bigger). */
-Renderer.prototype._bubble = function bubble(ctx, p, time, scale) {
-  const { until, emoji } = p.chat, dur = p.chat.dur ?? 3.2;
-  const text = p.chat.text.length > 36 ? `${p.chat.text.slice(0, 34)}…` : p.chat.text;
-  const left = until - time, pop = Math.min(1, (dur - left) * 8), fade = Math.min(1, left * 3);
-  const fs = (emoji ? 22 : 13) / scale * (0.7 + 0.3 * pop);
-  ctx.font = `${Math.round(fs * 4) / 4}px ${NAME_FONT}`;
-  ctx.textAlign = 'center';
-  const w = ctx.measureText(text).width + 14 / scale, h = fs + 10 / scale;
-  const bx = p.x, by = p.y - 26 - (this.showNames ? 20 / scale : 2 / scale) - 6 / scale - h / 2; // the tail ends just above the name tag
-  ctx.globalAlpha = fade;
-  ctx.fillStyle = '#ffffff'; ctx.strokeStyle = INK; ctx.lineWidth = 2 / scale;
-  ctx.beginPath(); ctx.roundRect(bx - w / 2, by - h / 2, w, h, 7 / scale); ctx.fill(); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(bx - 4 / scale, by + h / 2 - 0.5 / scale); ctx.lineTo(bx, by + h / 2 + 6 / scale); ctx.lineTo(bx + 4 / scale, by + h / 2 - 0.5 / scale); ctx.fill();
-  ctx.beginPath(); ctx.moveTo(bx - 4 / scale, by + h / 2); ctx.lineTo(bx, by + h / 2 + 6 / scale); ctx.lineTo(bx + 4 / scale, by + h / 2); ctx.stroke();
-  ctx.fillStyle = INK; ctx.textBaseline = 'middle';
-  ctx.fillText(text, bx, by + 1 / scale);
-  ctx.textBaseline = 'alphabetic';
-  ctx.globalAlpha = 1;
-  this._nameFont = null; // font changed
-};
-
-function star(ctx, x, y, r) {
-  ctx.beginPath();
-  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, d = i % 2 ? r * 0.45 : r; ctx.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d); }
-  ctx.closePath(); ctx.fill(); ctx.stroke();
+  /** Quick-chat speech bubble above a player (screen-sized text; emojis are drawn bigger). */
+  _bubble(ctx, p, time, scale, head) {
+    const { until, emoji } = p.chat, dur = p.chat.dur ?? 3.2;
+    const text = p.chat.text.length > 36 ? `${p.chat.text.slice(0, 34)}…` : p.chat.text;
+    const left = until - time, pop = Math.min(1, (dur - left) * 8), fade = Math.min(1, left * 3);
+    const fs = (emoji ? 22 : 13) / scale * (0.7 + 0.3 * pop);
+    ctx.font = `${Math.round(fs * 4) / 4}px ${NAME_FONT}`;
+    ctx.textAlign = 'center';
+    const w = ctx.measureText(text).width + 14 / scale, h = fs + 10 / scale;
+    const bx = p.x, by = head - (this.showNames ? 20 / scale : 2 / scale) - 6 / scale - h / 2; // the tail ends just above the name tag
+    ctx.globalAlpha = fade;
+    ctx.fillStyle = '#ffffff'; ctx.strokeStyle = INK; ctx.lineWidth = 2 / scale;
+    ctx.beginPath(); ctx.roundRect(bx - w / 2, by - h / 2, w, h, 7 / scale); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(bx - 4 / scale, by + h / 2 - 0.5 / scale); ctx.lineTo(bx, by + h / 2 + 6 / scale); ctx.lineTo(bx + 4 / scale, by + h / 2 - 0.5 / scale); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(bx - 4 / scale, by + h / 2); ctx.lineTo(bx, by + h / 2 + 6 / scale); ctx.lineTo(bx + 4 / scale, by + h / 2); ctx.stroke();
+    ctx.fillStyle = INK; ctx.textBaseline = 'middle';
+    ctx.fillText(text, bx, by + 1 / scale);
+    ctx.textBaseline = 'alphabetic';
+    ctx.globalAlpha = 1;
+    this._nameFont = null; // font changed
+  }
 }
 
 function bySortY(a, b) { return a.sortY - b.sortY; }
 function wrap(v, m) { return ((v % m) + m) % m; }
+function wrapA(a) { return a - Math.round(a / TAU) * TAU; }
+/** Seconds since a building appeared (long ago for those that were already there). */
+function time0(b, time) { return b.born >= 0 ? time - b.born : 9; }
 function hashId(id) { let h = 7; const t = String(id); for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) % 9973; return h; }
 
 export { WORLD_SIZE };

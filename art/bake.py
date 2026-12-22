@@ -145,7 +145,7 @@ def lying(name, C, k=1.0):
     if name == 'leaper':
         return [T(0, 0, 13) @ R('Y', 80) @ T(0, 0, -7), R('Y', 180) @ T(0, 0, -17)]
     back = {'brute': 9, 'exploder': 10, 'splitter': 10, 'boss': 17}.get(name, 6)
-    half = {'brute': 17, 'boss': 34}.get(name, 15)
+    half = {'brute': 17, 'boss': 45}.get(name, 15)
     return [T(0, -half * 0.55, back * 0.9) @ R('X', -48), T(0, -half, back) @ R('X', -84)]
 
 
@@ -158,7 +158,7 @@ def creature(name, look):
         import zombies as mod
     fn = mod.TYPES[name][0]
     C = SIZE[name]
-    base = C * 0.25
+    base = C * (0.38 if name == 'boss' else 0.25)  # a boss flat on the ground needs more room below
     cells = []
 
     def add(key, anim, t, deg, pre=None):
@@ -207,8 +207,21 @@ if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)
     S = sheets()
     for n in sys.argv[1:]:
+        merge = '!' in n  # sheet!key,key bakes those cells again and puts them into the finished sheet
+        n, _, only = n.replace('!', ':').partition(':')  # sheet:key,key bakes just those cells (for a quick look)
         names = [k for k in S if k == n or (n.endswith('*') and k.startswith(n[:-1]))]
         if not names:
             print('no such sheet:', n)
         for k in names:
-            bake(S[k]())
+            s = S[k]()
+            if only:
+                s['cells'] = [c for c in s['cells'] if c[0].split('/')[0] in only.split(',')]
+                s['name'] += '_part'
+            bake(s)
+            if merge:
+                part, whole = (os.path.join(OUT, x + '.npz') for x in (s['name'], k))
+                old, new = dict(np.load(whole)), np.load(part)
+                old.update({x: new[x] for x in new.files if '|' in x})
+                np.savez_compressed(whole[:-4] + '.part.npz', **old)
+                os.replace(whole[:-4] + '.part.npz', whole)
+                os.remove(part)

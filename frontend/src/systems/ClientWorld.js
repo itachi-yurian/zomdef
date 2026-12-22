@@ -162,6 +162,15 @@ export class ClientWorld {
     if (!b) return;
     this._dropBuilding(b);
     this.buildings.delete(id);
+    this.gone = b;
+  }
+
+  /** What a building at (x, y) is or was made of, for its rubble: wood, stone or metal. */
+  madeOf(x, y) {
+    const b = this.buildingAt(x, y) ?? (this.gone && Math.hypot(this.gone.x - x, this.gone.y - y) < 4 ? this.gone : null);
+    if (!b) return 'metal'; // a vehicle
+    return b.type.startsWith('wood') || b.type === 'storage' || b.type === 'crafting_station' || (b.type === 'spike_trap' && b.lv === 1) ? 'wood'
+      : b.type.startsWith('stone') || b.type === 'core' || b.type === 'frost_tower' ? 'stone' : 'metal';
   }
 
   buildingAt(wx, wy) {
