@@ -4,6 +4,8 @@ import { mixOf, VOICES, TRACK_VOL, SECTIONS } from './mix.js';
 const NEAR = 150; // world units around the listener at full loudness
 const FAR = 1000; // nothing is heard beyond this (times the sound's reach)
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+/** The music slider (0..1) as loudness: at its usual 60 % the music is clearly there between fights and still under the guns in one. */
+export const musicGain = (v = 0.6) => 1.45 * clamp(v, 0, 1) ** 1.1;
 
 /**
  * The game's sound: one engine for the menu, the lobby and the match.
@@ -107,7 +109,7 @@ export class AudioEngine {
   applySettings() {
     const s = this.settings;
     if (!this.ctx) return;
-    const v = this.on ? clamp(s.volume ?? 1, 0, 1) ** 1.6 : 0, m = this.musicOn ? 1.15 * clamp(s.musicVolume ?? 0.6, 0, 1) ** 1.4 : 0, t = this.now;
+    const v = this.on ? clamp(s.volume ?? 1, 0, 1) ** 1.6 : 0, m = this.musicOn ? musicGain(s.musicVolume) : 0, t = this.now;
     this.out.gain.setTargetAtTime(v, t, 0.03);
     this.music_.gain.setTargetAtTime(m, t, 0.05);
     if (!this.on) { if (this.ctx.state === 'running') this._quiet ??= setTimeout(() => { this._quiet = null; if (!this.on) this.ctx?.suspend?.(); }, 400); } else this._resume();

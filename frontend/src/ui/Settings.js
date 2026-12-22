@@ -1,6 +1,6 @@
 import { el, modal, toast } from './dom.js';
 import { icon } from './icons.js';
-import { getInstallState, onInstallChange, promptInstall, iosSteps, manualSteps } from '../pwa/install.js';
+import { detectPlatform, getInstallState, onInstallChange, promptInstall, iosSteps, manualSteps } from '../pwa/install.js';
 import { accountsConfigured } from '../auth/AccountClient.js';
 
 const KEY = 'zd.settings';
@@ -103,7 +103,8 @@ export function openSettings(settings, { tab = 'audio' } = {}) {
         toggle('sound', 'Sound', 'Everything you hear: effects, ambience and music'),
         toggle('music', 'Music', 'Follows the match: calm while you build, harder the worse the fight gets'),
         el('label', { class: 'setting slider', for: 'set-volume' }, el('span', {}, el('b', { text: 'Volume' }), out), range),
-        slider('musicVolume', 'Music volume', { min: 0, max: 1, step: 0.05, fmt: (v) => `${Math.round(v * 100)}%` }))];
+        slider('musicVolume', 'Music volume', { min: 0, max: 1, step: 0.05, fmt: (v) => `${Math.round(v * 100)}%` }),
+        detectPlatform().os === 'ios' ? el('p', { class: 'muted', style: 'font-size:12px', text: 'Hear nothing? Silent mode on your iPhone or iPad mutes the game too: switch it off.' }) : null)];
     },
     graphics() {
       return [group('Graphics', 'monitor',
