@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto';
-import { GAME_MODES, MODE_RULES, ROOM_STATUS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, colorValue, levelForXp, STAGE_MODES, stageCap, clampStage, eventAt } from '@zd/shared';
+import { GAME_MODES, MODE_RULES, ROOM_STATUS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, colorValue, levelForXp, STAGE_MODES, stageCap, clampStage, eventAt, botRoster, BOT_FILL, BOT_SKILLS, DEFAULT_BOT_SKILL } from '@zd/shared';
 import { GameRoom } from '../game/GameRoom.js';
+import { botMembers } from '../game/bots/roster.js';
 
 const fail = (error) => ({ ok: false, error });
 
@@ -43,6 +44,12 @@ export class RoomManager {
     return stageCap(this.sessions.get(room.leaderId)?.stage);
   }
 
+  /** How many bots play along: they fill the room up to `botFill`, and make way for people. Never in ranked. */
+  _botCount(room) {
+    if (room.ranked || !room.botFill) return 0;
+    return Math.max(0, Math.min(MODE_RULES[room.mode].max, room.botFill) - room.members.size);
+  }
+
   lobbyState(room) {
     const rules = MODE_RULES[room.mode];
     return {
@@ -56,6 +63,8 @@ export class RoomManager {
       capacity: rules.max,
       minPlayers: rules.min,
       leaderId: room.leaderId,
+      bots: room.ranked ? undefined : botRoster(room.code, this._botCount(room)),
+      botSkill: room.botSkill,
       members: [...room.members.entries()].map(([id, m]) => {
         const s = this.sessions.get(id);
         return { id, name: s?.username ?? '?', ready: id === room.leaderId ? true : m.ready, connected: !!s?.connected, lv: levelForXp(s?.xp ?? 0), rp: room.ranked ? s?.rp ?? 0 : undefined };
@@ -66,7 +75,7 @@ export class RoomManager {
   _broadcast(room) { this.net.toRoom(room.code, 'room:state', this.lobbyState(room)); }
 
   // ---- lobby actions -----------------------------------------------------
-  createRoom(session, { mode, isPrivate, ranked = false, stage = 1 }) {
+  createRoom(session, { mode, isPrivate, ranked = false, stage = 1, bots = false }) {
     if (this._room(session)) return fail('already_in_room');
     if (ranked && (isPrivate || !session.accountId)) return fail(isPrivate ? 'ranked_is_public' : 'sign_in_for_ranked');
     if (this.rooms.size >= this.config.maxRooms) return fail('server_busy');
@@ -74,6 +83,7 @@ export class RoomManager {
       code: this._newCode(), mode, isPrivate, ranked: !!ranked, status: ROOM_STATUS.LOBBY,
       leaderId: session.id, members: new Map(), game: null, createdAt: Date.now(),
       stage: clampStage(stage, session.stage), // start wave, from the waves the creator has cleared
+      botFill: bots && !ranked ? BOT_FILL[mode] : 0, botSkill: DEFAULT_BOT_SKILL, // people + bots; 0: no bots
     };
     this.rooms.set(room.code, room);
     this._addMember(room, session);
@@ -99,8 +109,8 @@ export class RoomManager {
     return { ok: true, room: this.lobbyState(room) };
   }
 
-  /** Join the fullest compatible public lobby, or open a new public one. */
-  quickMatch(session, mode, ranked = false, stage = 1) {
+  /** Join the fullest compatible public lobby, or open a new public one. Who doesn't want bots never lands in a room with bots. */
+  quickMatch(session, mode, ranked = false, stage = 1, bots = false) {
     if (this._room(session)) return fail('already_in_room');
     if (ranked && !session.accountId) return fail('sign_in_for_ranked');
     stage = STAGE_MODES.has(mode) ? clampStage(stage, session.stage) : 1;
@@ -109,9 +119,10 @@ export class RoomManager {
       if (r.isPrivate || r.mode !== mode || r.status !== ROOM_STATUS.LOBBY || !!r.ranked !== ranked) continue;
       if ((r.stage ?? 1) !== stage) continue; // only rooms starting at the same wave
       if (r.members.size >= MODE_RULES[r.mode].max) continue;
+      if (!bots && this._botCount(r)) continue;
       if (!best || r.members.size > best.members.size) best = r;
     }
-    return best ? this.joinRoom(session, best.code) : this.createRoom(session, { mode, isPrivate: false, ranked, stage });
+    return best ? this.joinRoom(session, best.code) : this.createRoom(session, { mode, isPrivate: false, ranked, stage, bots });
   }
 
   /** Public listing. Deliberately minimal: no player ids, tokens or private rooms. */
@@ -125,6 +136,7 @@ export class RoomManager {
         mode: r.mode,
         ranked: !!r.ranked,
         players: r.members.size,
+        bots: this._botCount(r),
         capacity: MODE_RULES[r.mode].max,
         stage: STAGE_MODES.has(r.mode) ? r.stage ?? 1 : null,
         leader: this.sessions.get(r.leaderId)?.username ?? '?',
@@ -147,6 +159,7 @@ export class RoomManager {
     if (room.leaderId !== session.id) return fail('not_leader');
     if (room.members.size > MODE_RULES[mode].max) return fail('room_full');
     room.mode = mode;
+    if (room.botFill) room.botFill = Math.max(BOT_FILL[mode], room.members.size + 1);
     for (const m of room.members.values()) m.ready = false;
     this._broadcast(room);
     return { ok: true };
@@ -165,6 +178,18 @@ export class RoomManager {
     return { ok: true, stage };
   }
 
+  /** Leader picks how many bots play along (0: none) and how good they are. */
+  setBots(session, n, skill = null) {
+    const room = this._room(session);
+    if (!room || room.status !== ROOM_STATUS.LOBBY) return fail('not_in_lobby');
+    if (room.leaderId !== session.id) return fail('not_leader');
+    if (room.ranked) return fail('no_bots_in_ranked');
+    room.botFill = n > 0 ? Math.min(MODE_RULES[room.mode].max, room.members.size + n) : 0;
+    if (skill && BOT_SKILLS[skill]) room.botSkill = skill;
+    this._broadcast(room);
+    return { ok: true, bots: this._botCount(room) };
+  }
+
   startMatch(session) {
     const room = this._room(session);
     if (!room || room.status !== ROOM_STATUS.LOBBY) return fail('not_in_lobby');
@@ -173,7 +198,8 @@ export class RoomManager {
     // Players who are offline right now are dropped from the lobby instead of blocking it.
     for (const id of [...room.members.keys()]) if (!this.sessions.get(id)?.connected) this._removeMember(room, this.sessions.get(id) ?? { id }, false);
     const rules = MODE_RULES[room.mode];
-    if (room.members.size < rules.min) return fail('not_enough_players');
+    const bots = this._botCount(room);
+    if (room.members.size + bots < rules.min) return fail('not_enough_players');
     for (const [id, m] of room.members) if (id !== room.leaderId && !m.ready) return fail('players_not_ready');
 
     const seed = randomInt(1, 2 ** 31);
@@ -181,8 +207,14 @@ export class RoomManager {
       const s = this.sessions.get(id);
       return { id, name: s.username, accountId: s.accountId, color: colorValue(s.look?.color) ?? s.color ?? null, look: s.look ?? null, xp: s.xp ?? 0, tag: s.accountId ? s.clanTag ?? null : null, champ: !!(s.accountId && s.champ) };
     });
+    if (bots) {
+      const extra = botMembers(room.code, bots, seed, members);
+      // teams are dealt out in turn: a bot in the first seat now and then, so people don't always end up on the same side
+      if (room.mode === GAME_MODES.BOMB && randomInt(2)) members.unshift(extra.pop());
+      members.push(...extra);
+    }
     const game = new GameRoom({
-      code: room.code, mode: room.mode, ranked: !!room.ranked, seed, members, special: this.config.events === false ? null : eventAt(Date.now()),
+      code: room.code, mode: room.mode, ranked: !!room.ranked, seed, members, botSkill: room.botSkill, special: this.config.events === false ? null : eventAt(Date.now()),
       stage: Math.min(room.stage ?? 1, this._stageMax(room)), // checked again: the leader or the players may have changed
       emit: (event, payload) => this.net.toRoom(room.code, event, payload),
       emitTo: (pid, event, payload) => { const s = this.sessions.get(pid); if (s) this.net.toSession(s, event, payload); },

@@ -1,7 +1,7 @@
 import { el, toast } from './dom.js';
 import { sound } from '../core/audio/bus.js';
 import { rankBadge } from './AccountUI.js';
-import { MODE_RULES, STAGE_MODES } from '@zd/shared';
+import { MODE_RULES, STAGE_MODES, BOT_SKILLS } from '@zd/shared';
 import { stagePicker } from './StagePicker.js';
 import { icon } from './icons.js';
 import { Portrait, faceOf } from './portrait.js';
@@ -9,9 +9,9 @@ import { loadLook } from './Customize.js';
 
 /** Lobby screen: renders the authoritative room state sent by the server (re-rendered on every change). */
 export class Lobby {
-  constructor(root, { onReady, onStart, onLeave, onMode, onStage }) {
+  constructor(root, api) {
     this.root = root;
-    this.api = { onReady, onStart, onLeave, onMode, onStage };
+    this.api = api; // {onReady, onStart, onLeave, onMode, onStage, onBots, onFriends}
     this.bg = el('div', { class: 'menu-bg lobby-bg' });
     this.main = el('div', { class: 'menu-wrap' });
     root.replaceChildren(this.bg, this.main);
@@ -36,13 +36,32 @@ export class Lobby {
     else if ([...now].some(([id, ready]) => ready && !was.get(id) && (id !== myId || now.size > 1))) sound.play('ready');
   }
 
+  /** Bots fill the empty spots, if the leader wants them: how many, and how good. Never in ranked. */
+  _bots(st, isLeader) {
+    const n = st.bots.length, most = st.capacity - st.members.length, skill = BOT_SKILLS[st.botSkill] ? st.botSkill : 'normal';
+    const set = (k, s = skill) => this.api.onBots?.(Math.max(0, Math.min(most, k)), s);
+    return el('div', { class: `bots-box${n ? ' on' : ''}`, id: 'lobby-bots' },
+      icon('bot', 'lg'),
+      el('span', { class: 'col' }, el('b', { text: 'Bots' }), el('small', { class: 'muted', text: n ? 'Make way when people join' : isLeader ? 'Fill the empty spots' : 'None' })),
+      isLeader
+        ? el('div', { class: 'stepper', role: 'group', 'aria-label': 'Number of bots' },
+          el('button', { class: 'btn small icon', id: 'btn-bots-less', 'aria-label': 'Fewer bots', disabled: n <= 0, onClick: () => set(n - 1) }, icon('minus')),
+          el('b', { id: 'bots-n', 'aria-live': 'polite', text: String(n) }),
+          el('button', { class: 'btn small icon', id: 'btn-bots-more', 'aria-label': 'More bots', disabled: n >= most, onClick: () => set(n + 1) }, icon('plus')))
+        : el('span', { class: 'pill', text: n ? `${n} · ${BOT_SKILLS[skill].name}` : '0' }),
+      isLeader && n ? el('div', { class: 'segmented skill', role: 'group', 'aria-label': 'How good the bots are' }, ...Object.entries(BOT_SKILLS).map(([id, k]) => el('button', {
+        class: `seg${id === skill ? ' on' : ''}`, 'data-skill': id, 'aria-pressed': String(id === skill), onClick: () => id !== skill && set(n, id), text: k.name,
+      }))) : null);
+  }
+
   render(st, myId) {
     this._listen(st, myId);
+    const bots = st.bots ?? [];
     const me = st.members.find((m) => m.id === myId);
     const isLeader = st.leaderId === myId;
     const allReady = st.members.every((m) => m.ready && m.connected);
     const connected = st.members.filter((m) => m.connected).length;
-    const enoughPlayers = connected >= st.minPlayers;
+    const enoughPlayers = connected + bots.length >= st.minPlayers;
     const readyCount = st.members.filter((m) => m.ready && m.connected).length;
 
     const copy = async (text, msg) => {
@@ -67,10 +86,11 @@ export class Lobby {
         m.rp !== undefined && m.rp !== null ? rankBadge(m.rp, 'small') : null,
         m.id === myId ? el('em', { class: 'you', text: '(you)' }) : null),
       el('span', { class: `pill ${m.connected ? (m.ready ? 'good' : '') : 'bad'}`, text: !m.connected ? 'Offline' : m.ready ? 'Ready' : 'Not ready' })));
-    for (let i = st.members.length; i < st.capacity; i++) members.push(el('li', { class: 'member empty' }, el('span', { class: 'avatar', text: '+' }), el('span', { class: 'mname muted', text: 'Open seat' })));
+    bots.forEach((b, i) => members.push(el('li', { class: 'member bot' }, this._face(b, st.members.length + i, false), el('span', { class: 'mname' }, el('span', { text: b.name })), icon('bot'))));
+    for (let i = st.members.length + bots.length; i < st.capacity; i++) members.push(el('li', { class: 'member empty' }, el('span', { class: 'avatar', text: '+' }), el('span', { class: 'mname muted', text: 'Open seat' })));
 
     let startHint = '';
-    if (isLeader) startHint = !enoughPlayers ? `Need at least ${st.minPlayers} players` : !allReady ? 'Waiting for everyone to be ready' : 'Everyone is ready!';
+    if (isLeader) startHint = !enoughPlayers ? (st.bots ? 'Invite someone or add bots' : `Need at least ${st.minPlayers} players`) : !allReady ? 'Waiting for everyone to be ready' : 'Everyone is ready!';
 
     this.main.replaceChildren(
       el('section', { class: 'menu-card panel lobby-card lobby', 'aria-label': 'Lobby' },
@@ -81,7 +101,7 @@ export class Lobby {
             el('div', { class: 'row', style: 'gap:6px' },
               el('span', { class: 'pill info' }, icon(MODE_RULES[st.mode]?.icon ?? 'shield'), MODE_RULES[st.mode].label),
               st.ranked ? el('span', { class: 'pill ranked', id: 'lobby-ranked' }, icon('trophy'), 'Ranked') : null,
-              el('span', { class: 'pill cap', text: `${st.members.length}/${st.capacity} players` }))),
+              el('span', { class: 'pill cap', text: `${st.members.length}/${st.capacity} players${bots.length ? ` + ${bots.length} bot${bots.length > 1 ? 's' : ''}` : ''}` }))),
           el('div', { class: 'code-box sunk' },
             el('div', {}, el('span', { class: 'label', text: 'Room code' }),
               el('div', { class: 'room-code', id: 'room-code', role: 'button', tabindex: '0', title: 'Copy room code', onClick: () => copy(st.code, 'Room code copied'), text: st.code })),
@@ -90,7 +110,8 @@ export class Lobby {
         STAGE_MODES.has(st.mode) ? el('div', { class: 'stage-box', id: 'lobby-stage' },
           el('div', { class: 'stage-head' }, el('span', { class: 'label', text: `Start at wave ${st.stage}` }),
             el('small', { class: 'muted', text: isLeader ? (st.stageMax > 1 ? (st.ranked ? 'Ranked: waves everyone has cleared' : 'Waves you have cleared') : 'Clear waves to unlock later starts') : 'The leader picks' })),
-          isLeader && st.stageMax > 1 ? stagePicker({ stage: st.stage, max: st.stageMax, onPick: (n) => n !== st.stage && this.api.onStage?.(n) }) : null) : null),
+          isLeader && st.stageMax > 1 ? stagePicker({ stage: st.stage, max: st.stageMax, onPick: (n) => n !== st.stage && this.api.onStage?.(n) }) : null) : null,
+        st.bots ? this._bots(st, isLeader) : null),
         el('div', { class: 'lobby-side' },
         el('div', { class: 'row crew-head', style: 'justify-content:space-between' },
           el('span', { class: 'label', text: 'Players' }), el('span', { class: 'label', text: `${readyCount}/${connected} ready` })),

@@ -1077,12 +1077,12 @@ export class Renderer {
       ctx.textAlign = 'center';
       ctx.lineWidth = 3.5 / scale; ctx.strokeStyle = 'rgba(29,43,58,0.9)'; ctx.lineJoin = 'round';
       const who = p.tag ? `[${p.tag}] ${p.name}` : p.name;
-      const base = p.human ? p.name : p.lv ? `Lv ${p.lv} · ${who}` : who;
+      const base = p.human || p.bot ? p.name : p.lv ? `Lv ${p.lv} · ${who}` : who;
       const label = p.connected ? base : `${base} (offline)`, ny = head - (p.human && p.hpPct < 100 ? 9 : 2) / scale;
       ctx.strokeText(label, p.x, ny);
       ctx.fillStyle = p.human ? (p.state === 0 && p.stranded ? '#ffd34d' : '#9be8ff') : p.connected ? '#fff' : '#ff9a9a';
       ctx.fillText(label, p.x, ny);
-      if (p.champ) { const s = 17 / scale; this.assets.icon(ctx, 'crown', p.x - ctx.measureText(label).width / 2 - s * 0.62, ny - fs * 0.34, s); }
+      if (p.champ || p.bot) { const s = 17 / scale; this.assets.icon(ctx, p.bot ? 'bot' : 'crown', p.x - ctx.measureText(label).width / 2 - s * 0.62, ny - fs * 0.34, s); }
     }
     if (p.human && p.hpPct < 100) this._bar(ctx, p.x, head - 1, 26, p.hpPct / 100, '#7be8ff');
     if (downed) for (let i = 0; i < 3; i++) { const a = time * 3 + (i * TAU) / 3; this.assets.icon(ctx, 'star', p.x + Math.cos(a) * 13, p.y - 28 + Math.sin(a) * 5, 9); }

@@ -76,6 +76,7 @@ const ERRORS = {
   match_in_progress: 'That match has already started.',
   already_in_room: 'You are already in a room.',
   not_leader: 'Only the room leader can do that.',
+  no_bots_in_ranked: 'Ranked is for people only.',
   not_enough_players: 'Not enough players to start this mode.',
   players_not_ready: 'Everyone must be ready first.',
   rate_limited: 'Slow down a little!',

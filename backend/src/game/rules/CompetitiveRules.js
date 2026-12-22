@@ -65,7 +65,7 @@ export class CompetitiveRules extends GameRules {
     p.queue.length = 0;
     p.dirty = true;
     const killer = killerId ? room.players.get(killerId) : null;
-    if (killer && killer !== p) { killer.kills++; room.addXp(killer, 60); }
+    if (killer && killer !== p) { killer.kills++; room.addXp(killer, room.prize(p, 60)); }
     this.placement.push(p.id); // earlier elimination = worse placement
     room.fx('die', p.x, p.y, { p: p.id });
     room.event({ k: 'elim', id: p.id, by: killerId ?? null });
@@ -80,7 +80,13 @@ export class CompetitiveRules extends GameRules {
   _checkEnd() {
     const room = this.room;
     const alive = [...room.players.values()].filter((p) => p.state !== PSTATE.ELIMINATED);
-    if (alive.length <= 1 && !room.over) room.finish({ reason: 'last_standing', winnerId: alive[0]?.id ?? null });
+    if (room.over) return;
+    if (alive.length <= 1) { room.finish({ reason: 'last_standing', winnerId: alive[0]?.id ?? null }); return; }
+    // only bots are left: no need to watch them fight it out, the one doing best takes it
+    if (alive.every((p) => p.bot) && [...room.players.values(), ...room.departed].some((p) => !p.bot)) {
+      const best = [...alive].sort((a, b) => b.kills - a.kills || b.level - a.level)[0];
+      room.finish({ reason: 'last_standing', winnerId: best.id });
+    }
   }
 
   update() {}

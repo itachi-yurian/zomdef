@@ -130,7 +130,7 @@ export class BombRules extends GameRules {
       killer.kills++;
       killer.money = Math.min(BOMB.maxMoney, killer.money + BOMB.killMoney);
       killer.dirty = true;
-      room.addXp(killer, 40);
+      room.addXp(killer, room.prize(p, 40));
     }
     room.fx('die', p.x, p.y, { p: p.id });
     room.event({ k: 'elim', id: p.id, by: killer?.id ?? null, soft: 1 });

@@ -7,7 +7,7 @@ import { loadConfig } from './config/index.js';
 import { SessionStore } from './auth/SessionStore.js';
 import { createAuthMiddleware } from './auth/authMiddleware.js';
 import { ProgressTokens } from './auth/ProgressTokens.js';
-import { rewardFor } from './services/rewards.js';
+import { rewardFor, wonFairly } from './services/rewards.js';
 import { applyXpBonus } from './services/bonus.js';
 import { levelForXp, unlocksAt, waveUnlocks, STAGE_MODES, applyChallenges, challengeView } from '@zd/shared';
 import { AccountService, createAccountRepo } from './services/AccountService.js';
@@ -48,7 +48,7 @@ export function createGameServer(overrides = {}) {
       const before = levelForXp(s.xp ?? 0), stageBefore = s.stage ?? 0;
       s.xp = (s.xp ?? 0) + rewardFor(p).xp;
       // coins follow the same rule as accounts (apply_match_result): waves cleared, a win, kills
-      const coins = rewardFor({ ...p, wave: STAGE_MODES.has(results.mode) ? results.cleared ?? 0 : 0 }).coins;
+      const coins = rewardFor({ ...p, won: wonFairly(results, p), wave: STAGE_MODES.has(results.mode) ? results.cleared ?? 0 : 0 }).coins;
       s.coins = (s.coins ?? 0) + coins;
       if (STAGE_MODES.has(results.mode)) s.stage = Math.max(s.stage ?? 0, results.cleared ?? 0);
       const level = levelForXp(s.xp);

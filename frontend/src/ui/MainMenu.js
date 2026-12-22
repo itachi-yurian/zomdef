@@ -22,9 +22,9 @@ export class MainMenu {
     this.api = { onQuick, onCreate, onJoin, onBrowse, onAccount, onFriends, onLeaderboard, onStats, onSettings, onCustomize, onChallenges, onClan };
     this.settings = settings;
     this.mode = MODES[localStorage.getItem('zd.mode')] ? localStorage.getItem('zd.mode') : 'coop';
-    this.ranked = localStorage.getItem('zd.queue') === 'ranked';
-    this.queueBtns = [['classic', 'Classic', 'Just for fun'], ['ranked', 'Ranked', 'Climb the ranks']].map(([q, t, sub]) => el('button', {
-      class: `seg queue-${q}`, id: `btn-${q}`, 'data-queue': q, onClick: () => this.setQueue(q === 'ranked'),
+    // who you play with: people only, people and bots, or people on the ladder
+    this.queueBtns = [['classic', 'Classic', 'Just for fun'], ['bots', 'With bots', 'Fill empty spots'], ['ranked', 'Ranked', 'Climb the ranks']].map(([q, t, sub]) => el('button', {
+      class: `seg queue-${q}`, id: `btn-${q}`, 'data-queue': q, onClick: () => this.setQueue(q),
     }, el('b', { text: t }), el('small', { text: sub })));
     this.rankEl = el('div', { class: 'menu-rank', id: 'menu-rank', hidden: true });
 
@@ -66,7 +66,7 @@ export class MainMenu {
       el('h2', { class: 'sign', text: 'Game mode' }),
       el('div', { class: 'mode-cards', role: 'group', 'aria-label': 'Game mode' }, this.modeBtns),
       this.modeDesc,
-      el('div', { class: 'queue-row' }, el('div', { class: 'segmented queue', role: 'group', 'aria-label': 'Classic or ranked' }, this.queueBtns), this.rankEl),
+      el('div', { class: 'queue-row' }, el('div', { class: 'segmented queue', role: 'group', 'aria-label': 'Classic, with bots or ranked' }, this.queueBtns), this.rankEl),
       this.stageBox);
     this.go = el('section', { class: 'menu-go', 'aria-label': 'Play' },
       el('div', { class: 'name-row' }, this.faceBtn, el('label', { class: 'sr-only', for: 'player-name', text: 'Player name' }), this.nameInput),
@@ -81,7 +81,7 @@ export class MainMenu {
         el('div', { class: 'menu-side' },
           el('section', { class: 'menu-card panel friends-panel', 'aria-label': 'Play with friends' },
             el('h2', { class: 'sign', text: 'With friends' }),
-            el('button', { class: 'btn accent block col', id: 'btn-create', onClick: () => this.api.onCreate(this.mode, true, this._name(), this.startStage()) },
+            el('button', { class: 'btn accent block col', id: 'btn-create', onClick: () => this.api.onCreate(this.mode, true, this._name(), this.startStage(), this.queue === 'bots') },
               el('span', { class: 'row', style: 'gap:8px;flex-wrap:nowrap' }, icon('lock'), 'Create Private Room'), this.createSub),
             el('div', { class: 'divider', text: 'OR JOIN WITH A CODE' }),
             el('div', { class: 'join-row' }, this.codeInput, el('button', { class: 'btn info', id: 'btn-join', onClick: () => this._join(), text: 'Join' })),
@@ -97,7 +97,7 @@ export class MainMenu {
           nav('btn-settings', 'gear', 'Settings', () => (this.api.onSettings ? this.api.onSettings() : openSettings(this.settings))),
           this.accountBtn)));
     this.setMode(this.mode);
-    this.setQueue(this.ranked);
+    this.setQueue(localStorage.getItem('zd.queue'));
     this.renderEvent();
     setInterval(() => this.renderEvent(), 60000);
     this.scene = null;
@@ -139,7 +139,6 @@ export class MainMenu {
     this.mode = m;
     localStorage.setItem('zd.mode', m);
     for (const b of this.modeBtns) { const on = b.dataset.mode === m; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
-    this.createSub.textContent = `${MODE_RULES[m].label} · invite only`;
     this.modeDesc.textContent = MODE_RULES[m].desc;
     this._playLabel();
     this._renderStage();
@@ -167,19 +166,21 @@ export class MainMenu {
       ...(max > 1 ? [stagePicker({ stage, max, onPick: (n) => { this.stage = n; localStorage.setItem('zd.stage', String(n)); this._renderStage(); } })] : []));
   }
 
-  setQueue(ranked) {
-    this.ranked = ranked;
-    localStorage.setItem('zd.queue', ranked ? 'ranked' : 'classic');
-    for (const b of this.queueBtns) { const on = (b.dataset.queue === 'ranked') === ranked; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
+  setQueue(q) {
+    this.queue = ['bots', 'ranked'].includes(q) ? q : 'classic';
+    localStorage.setItem('zd.queue', this.queue);
+    const ranked = this.queue === 'ranked';
+    for (const b of this.queueBtns) { const on = b.dataset.queue === this.queue; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
     this.playText.textContent = ranked ? 'PLAY RANKED' : 'PLAY';
     this.playBtn.classList.toggle('ranked', ranked);
     this._playLabel();
   }
 
   _playLabel() {
-    const l = MODE_RULES[this.mode].label;
-    this.playSub.textContent = l;
+    const l = MODE_RULES[this.mode].label, bots = this.queue === 'bots';
+    this.playSub.textContent = bots ? `${l} · with bots` : l;
     this.playBtn.title = `Quick match: ${l}`;
+    this.createSub.textContent = `${l} · ${bots ? 'friends + bots' : 'invite only'}`;
   }
 
   /** Your survivor's face next to your name. */
@@ -201,7 +202,7 @@ export class MainMenu {
   }
 
   _name() { return this.nameInput.value.trim(); }
-  _play() { this.api.onQuick(this.mode, this._name(), this.ranked, this.startStage()); }
+  _play() { this.api.onQuick(this.mode, this._name(), this.queue === 'ranked', this.startStage(), this.queue === 'bots'); }
 
   /** Reflect the signed-in account: the name comes from the account and can't be edited. */
   setAccount(acc) {
@@ -242,7 +243,7 @@ export function openBrowser({ fetchRooms, join }) {
     list.replaceChildren(...res.rooms.map((r) => el('div', { class: 'room-item' },
       icon(MODE_RULES[r.mode]?.icon ?? 'swords', 'lg'),
       el('div', {}, el('b', { text: `${r.ranked ? 'Ranked · ' : ''}${MODE_RULES[r.mode].label}` }), el('small', { text: `Host: ${r.leader}${r.stage > 1 ? ` · starts at wave ${r.stage}` : ''}` })),
-      el('span', { class: 'pill', text: `${r.players}/${r.capacity}` }),
+      el('span', { class: 'pill', title: r.bots ? `${r.players} players, ${r.bots} bots` : '' }, `${r.players}/${r.capacity}`, r.bots ? icon('bot') : null, r.bots ? `+${r.bots}` : null),
       el('button', { class: 'btn small primary', disabled: r.players >= r.capacity, onClick: () => { m.close(); join(r.code); }, text: 'Join' }))));
   }
   refresh();

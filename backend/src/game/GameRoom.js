@@ -1,7 +1,7 @@
 import {
   generateMap, mapChecksum, CollisionWorld, stepPlayer, TICK_DT, PLAYER_COLORS, GAME_MODES, WORLD_SIZE, SOLID_KINDS, RULES,
   ZOMBIES, WEAPONS, AMMO, createRng, BUILDINGS, canAfford, MODE_RULES, PLAYER, PERKS, rollPerkOffer, QUICK_CHAT, QUICK_CHAT_COOLDOWN,
-  sanitizeLook, DECOR_KINDS, BAG, bagSlots, STAGE_MODES, stageKit, MAX_STAGE, VEHICLES, VEHICLE_ABSORB, VEHICLE_REGEN, filterChat, RES_NAMES, GEAR, BOMB, ZOMBIE_MODES,
+  sanitizeLook, DECOR_KINDS, BOT_XP, BAG, bagSlots, STAGE_MODES, stageKit, MAX_STAGE, VEHICLES, VEHICLE_ABSORB, VEHICLE_REGEN, filterChat, RES_NAMES, GEAR, BOMB, ZOMBIE_MODES,
   tickDash, DASH, COMBO, comboXp,
 } from '@zd/shared';
 import { GamePlayer, PSTATE } from './Player.js';
@@ -202,6 +202,9 @@ export class GameRoom {
     return { ok: true, lv: p.bagLv };
   }
 
+  /** XP for beating a player: a bot is worth a little less than a person. */
+  prize(victim, n) { return victim.bot ? Math.round(n * BOT_XP) : n; }
+
   addXp(p, n) {
     if (p.state === PSTATE.ELIMINATED) return;
     if (p.grantXp(n)) this.fx('level', p.x, p.y, { p: p.id, l: p.level });
@@ -277,7 +280,7 @@ export class GameRoom {
     const killer = sourceId ? this.players.get(sourceId) : null;
     this.event({ k: 'cured', id: p.id, by: killer?.id ?? null });
     if (this.rules.turnedDown) { this.rules.turnedDown(p, sourceId); return; }
-    if (killer && killer !== p) { killer.kills++; this.addXp(killer, 25); }
+    if (killer && killer !== p) { killer.kills++; this.addXp(killer, this.prize(p, 25)); }
     this.fx('die', p.x, p.y, { p: p.id });
     p.state = PSTATE.DEAD;
     p.deaths++;
@@ -801,7 +804,7 @@ export class GameRoom {
     const rows = [];
     for (const p of this.players.values()) rows.push(p.toNet());
     const acks = {};
-    for (const p of this.players.values()) acks[p.id] = p.lastProcessedSeq;
+    for (const p of this.players.values()) if (!p.bot) acks[p.id] = p.lastProcessedSeq;
 
     for (const p of this.players.values()) {
       if (p.bot) continue; // nobody is watching
@@ -832,6 +835,7 @@ export class GameRoom {
     }
 
     for (const p of this.players.values()) {
+      if (p.bot) continue;
       const pool = this.poolOf(p);
       if (p.dirty || pool?.dirty) this.emitTo(p.id, 'match:you', p.toYou(pool ?? { res: {} }, pool?.slots ?? 0));
     }
@@ -849,12 +853,15 @@ export class GameRoom {
     }));
   }
 
+  /** How many people took part (bots don't count: beating only them is not a win for the records). */
+  _people() { return [...this.players.values(), ...this.departed].filter((p) => !p.bot).length; }
+
   _waveReached() { return Math.max(this.maxWave, ...[...this.waves.values()].map((w) => w.wave), 0); }
 
   /** Results for just these players (someone leaving mid-match). */
   _resultsFor(list, reason, winnerId) {
     const players = this._rows(list, winnerId).map((r) => ({ ...r, left: false, place: 0 }));
-    return { mode: this.mode, ranked: this.ranked, size: this.players.size + this.departed.length, reason, winnerId, wave: this._waveReached(), durationSec: Math.round(this.time), players, outcome: 'left', stage: this.stage, cleared: this.cleared, special: this.special?.id ?? null, xpMult: this.special?.xp ?? 1 };
+    return { mode: this.mode, ranked: this.ranked, size: this.players.size + this.departed.length, people: this._people(), reason, winnerId, wave: this._waveReached(), durationSec: Math.round(this.time), players, outcome: 'left', stage: this.stage, cleared: this.cleared, special: this.special?.id ?? null, xpMult: this.special?.xp ?? 1 };
   }
 
   finish({ reason, winnerId }) {
@@ -867,12 +874,12 @@ export class GameRoom {
     if (this.rules.order) order = this.rules.order(rows, winnerId);
     else if (this.mode === GAME_MODES.COMPETITIVE) {
       const elim = this.rules.placement; // first eliminated ... last eliminated
-      const rank = (id) => (id === winnerId ? 0 : elim.length - elim.indexOf(id));
+      const rank = (id) => (id === winnerId ? 0 : elim.includes(id) ? elim.length - elim.indexOf(id) : 0.5); // (0.5: still standing)
       order = [...rows].sort((a, b) => rank(a.id) - rank(b.id));
     } else order = [...rows].sort((a, b) => b.kills - a.kills);
     order.forEach((r, i) => { r.place = i + 1; });
     const results = {
-      mode: this.mode, ranked: this.ranked, size: all.length, reason, winnerId, wave: this._waveReached(),
+      mode: this.mode, ranked: this.ranked, size: all.length, people: this._people(), reason, winnerId, wave: this._waveReached(),
       durationSec: Math.round(this.time), players: order, stage: this.stage, cleared: this.cleared,
       special: this.special?.id ?? null, xpMult: this.special?.xp ?? 1,
       outcome: this.rules.outcome ?? (this.mode === GAME_MODES.COMPETITIVE ? 'versus' : 'defeat'),

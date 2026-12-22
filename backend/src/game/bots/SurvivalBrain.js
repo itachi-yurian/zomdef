@@ -1,6 +1,7 @@
-import { WEAPONS, AMMO, BAG, GEAR, RULES, bagRoom, insideHouse } from '@zd/shared';
+import { WEAPONS, AMMO, BAG, GEAR, RULES, VEHICLES, bagRoom, insideHouse } from '@zd/shared';
 import { PSTATE } from '../Player.js';
 import { Brain, dist } from './Brain.js';
+import { GUNS } from './Architect.js';
 
 const TOOL = { wood: 'axe', stone: 'pickaxe', iron: 'pickaxe', gold: 'pickaxe' };
 const NODE = { wood: 'tree', stone: 'rock', iron: 'iron', gold: 'gold' };
@@ -16,7 +17,9 @@ export class SurvivalBrain extends Brain {
     this.order = null; // {type: 'follow'|'defend'|'build', q, x, y, until}: somebody asked for something
     // in a shared base every other bot stays with a person, the rest look after the base
     this.buddy = sys.shared && index % 2 === 1;
-    this.raidAt = 0;
+    this.raids = sys.room.mode === 'competitive';
+    this.raid = null; // {core, until}: on the way to somebody else's base
+    this.raidAt = 150 + rng() * 150;
   }
 
   get pool() { return this.room.poolOf(this.p); }
@@ -68,10 +71,11 @@ export class SurvivalBrain extends Brain {
     const home = this.home(), lead = this._lead(now), anchor = lead ?? home;
     this.tether = anchor ? { x: anchor.x, y: anchor.y, r: lead ? 240 : 300 } : null;
 
+    if (this._ride(lead, now)) return undefined;
     const down = this._fallen();
     if (down && (this.crowd.near > 60 || this.crowd.n < 4)) return this._helpUp(down);
     if (this.foe && this._engage(active, anchor)) { this.mode = 'fight'; this.job = null; return undefined; }
-    if (this.raid && this._raid(now, active, wm, home)) return undefined;
+    if (this.raids && home && this._raid(now, home)) return undefined;
 
     const threat = active && home ? this._nearHome(home) : null;
     if (threat) { // zombies at the walls and nobody in sight yet: go and look
@@ -114,6 +118,43 @@ export class SurvivalBrain extends Brain {
     let best = null, bd = 330;
     this.room.zhash.forEachNear(home.x, home.y, 330, (z) => { if (z.dead || !this.mine(z)) return; const d = dist(z, home); if (d < bd) { bd = d; best = z; } });
     return best;
+  }
+
+  /** Whoever we go with is driving: hop in (passengers can shoot), and stay in until they get out. */
+  _ride(lead, now) {
+    const p = this.p;
+    if (p.seatOf) { this.stay(); this.tether = null; if (this.foe) this.mode = 'fight'; return true; }
+    if (!lead?.riding || lead.passengers.length + 1 >= VEHICLES[lead.riding].seats || dist(p, lead) > 300) return false;
+    if (dist(p, lead) > 55) this.goTo(lead.x, lead.y, 45, 'car');
+    else { this.stay(); if (now > (this.useAt ?? 0)) { this.useFor = 0.1; this.useAt = now + 0.8; } }
+    return true;
+  }
+
+  /** Versus: with a good gun and nothing to do at home, now and then visit somebody else's base. */
+  _raid(now, home) {
+    const p = this.p, room = this.room, calm = this.arch.calm();
+    let r = this.raid;
+    if (!r) {
+      if (now < this.raidAt) return false;
+      this.raidAt = now + 60 + this.rng() * 90;
+      const armed = p.owned.some((id) => WEAPONS[id].cost && WEAPONS[id].type === 'ranged' && this.ammoFor(id) > WEAPONS[id].magazine * 1.5);
+      if (!armed || p.health < p.maxHealth * 0.8 || this.rng() > this.k.dodge) return false;
+      let best = null, bs = Infinity;
+      for (const c of room.buildings.core.values()) { if (c.team === p.team) continue; const s = dist(c, p) * (0.7 + this.rng() * 0.7); if (s < bs) { bs = s; best = c; } }
+      if (!best || calm < dist(best, p) / 82 + 8) return false; // there and back before the zombies come
+      r = this.raid = { core: best, until: now + dist(best, p) / 165 + 24 };
+    }
+    if (!room.buildings.list.has(r.core.id) || now > r.until || p.health < p.maxHealth * 0.45 || calm < dist(p, home) / 165 + 2 || this.avoided('raid')) { this.raid = null; this.goal = null; return false; }
+    this.tether = null;
+    if (dist(p, r.core) > 350) { this.goTo(r.core.x, r.core.y, 310, 'raid'); return true; }
+    let best = null, bs = Infinity; // guns first, then whatever stands closest
+    for (const b of room.buildings.list.values()) {
+      if (b.team !== r.core.team) continue;
+      const s = dist(b, p) * (GUNS.has(b.type) ? 0.6 : b.type === 'core' ? 0.8 : 1);
+      if (s < bs) { bs = s; best = b; }
+    }
+    if (best && dist(best, p) < p.weapon.range - 20) { this.stay(); this.work = { x: best.x, y: best.y, r: Math.max(best.w, best.h) * 14 }; } else this.goTo(r.core.x, r.core.y, 140, 'raid!');
+    return true;
   }
 
   // ---- jobs ---------------------------------------------------------------------------------------

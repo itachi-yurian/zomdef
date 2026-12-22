@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { levelForXp, unlocksAt, waveUnlocks, rankDelta, rankFor, STAGE_MODES, isNameAllowed } from '@zd/shared';
 import { SupabaseRepo } from './SupabaseRepo.js';
+import { wonFairly } from './rewards.js';
 
 /**
  * Glue between the game server and an account repository: turns a finished match into
@@ -27,7 +28,7 @@ export class AccountService {
       try {
         const reward = await this.repo.applyMatchResult(p.accountId, key, {
           // the stored "best wave" is the best wave CLEARED: it unlocks the stages you can start from
-          mode: results.mode, wave: STAGE_MODES.has(results.mode) ? results.cleared ?? 0 : 0, duration: results.durationSec, won: p.won, place: p.place,
+          mode: results.mode, wave: STAGE_MODES.has(results.mode) ? results.cleared ?? 0 : 0, duration: results.durationSec, won: wonFairly(results, p), place: p.place,
           kills: p.kills, deaths: p.deaths, built: p.built, gathered: p.gathered, revives: p.revives, bossKills: p.bossKills, xp: p.xp,
         });
         const s = this.sessions.get(p.id);
