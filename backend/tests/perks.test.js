@@ -80,7 +80,7 @@ describe('clan week, chat and friend invites', () => {
     expect(svc.champion).toBe('NC');
   });
 
-  it('clan chat reaches online clanmates only; invites reach online friends only', async () => {
+  it('clan chat reaches online clanmates only; invites are for friends only', async () => {
     const repo = new MemoryRepo();
     const a = repo.register('Alice'), b = repo.register('Bobby'), c = repo.register('Cindy');
     const sent = [];
@@ -102,7 +102,7 @@ describe('clan week, chat and friend invites', () => {
     expect((await svc.invite(sa, { username: 'bobby' }, room)).ok).toBe(true);
     expect(sent.find(([, ev]) => ev === 'friends:invited')).toEqual(['Bobby', 'friends:invited', { from: 'Alice', code: 'ABCD', mode: 'coop' }]);
     sb.connected = false;
-    expect((await svc.invite(sa, { username: 'Bobby' }, room)).error).toBe('friend_offline');
+    expect(await svc.invite(sa, { username: 'Bobby' }, room)).toEqual({ ok: true, online: false }); // it waits for them (see invites.test.js)
   });
 });
 

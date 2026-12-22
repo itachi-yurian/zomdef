@@ -28,6 +28,11 @@ export class SessionStore {
     return session;
   }
 
+  /** A guest signs in: the same session (and place in a lobby), but with everything that is the account's, not the guest's. */
+  signIn(session, username, accountId) {
+    return Object.assign(session, { username, accountId, xp: 0, stage: 0, coins: 0, owned: [], season: null, look: null, friends: null });
+  }
+
   getByToken(token) { return this.byToken.get(token) ?? null; }
   get(id) { return this.byId.get(id) ?? null; }
 

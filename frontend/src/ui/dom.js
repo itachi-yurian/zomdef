@@ -79,6 +79,7 @@ export function modal(title, body, { onClose, wide = false, head = null, bodyCla
         el('button', { class: 'btn small icon ghost', 'aria-label': 'Close', onClick: close }, icon('close'))),
       head,
       el('div', { class: `dialog-body ${bodyClass}` }, body)));
+  overlay.shut = close;
   document.body.append(overlay);
   sound.play('open');
   openModals.push(overlay);
@@ -86,6 +87,9 @@ export function modal(title, body, { onClose, wide = false, head = null, bodyCla
   overlay.querySelector('.dialog-head .btn').focus({ preventScroll: true });
   return { close, overlay };
 }
+
+/** Close whatever is open (a match begins). */
+export const closeModals = () => { for (const o of [...openModals]) o.shut(); };
 
 const ERRORS = {
   name_not_allowed: 'Please pick a different name.',
@@ -123,6 +127,13 @@ const ERRORS = {
   shop_unavailable: 'The shop is being set up on the server — try again soon.',
   not_friends: 'You can only invite friends.',
   friend_offline: 'Your friend is offline right now.',
+  already_here: 'They are already in your lobby.',
+  user_not_found: 'No player with that name.',
+  already_requested: 'Already requested.',
+  cannot_friend_self: "That's you!",
+  no_request: 'No pending request from that player.',
+  not_unlocked: 'Not unlocked yet.',
+  accounts_unavailable: 'Accounts are not enabled on this server.',
   not_in_room: 'Make or join a room first, then invite.',
   empty: 'Type a message first.',
 };

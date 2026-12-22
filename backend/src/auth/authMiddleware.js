@@ -8,19 +8,17 @@ import { isNameAllowed } from '@zd/shared';
  *  - Supabase access tokens are verified by `verifyAccessToken` once phase 7 wires it in;
  *    until then, presenting one is rejected rather than silently trusted.
  */
-export function createAuthMiddleware(sessions, { verifyAccessToken = null, onSignIn = null, progress = null } = {}) {
+export function createAuthMiddleware(sessions, { verifyAccessToken = null, onSignIn = null, progress = null, rooms = () => null } = {}) {
   return (socket, next) => {
     const parsed = handshakeAuthSchema.safeParse(socket.handshake.auth ?? {});
     if (!parsed.success) return next(new Error('invalid_auth'));
     const { username, reconnectToken, accessToken, progress: progressToken } = parsed.data;
 
-    if (reconnectToken) {
-      const s = sessions.getByToken(reconnectToken);
-      if (s) {
-        socket.data.session = s;
-        return next();
-      }
-      // Unknown/expired token: fall through and make a fresh guest session.
+    const known = reconnectToken ? sessions.getByToken(reconnectToken) : null; // (null: unknown or expired, so a fresh session)
+    // Somebody who signs in never goes on as the guest they were: friends, xp and rank belong to the account.
+    if (known && (known.accountId || !accessToken)) {
+      socket.data.session = known;
+      return next();
     }
     if (accessToken) {
       if (!verifyAccessToken) return next(new Error('auth_unavailable'));
@@ -28,7 +26,8 @@ export function createAuthMiddleware(sessions, { verifyAccessToken = null, onSig
         .then((user) => {
           // Account names are set outside the game, so they get the same filter; a blocked one plays under a neutral name.
           const name = isNameAllowed(user.username) ? user.username : `Player ${String(user.id).slice(0, 4)}`;
-          const session = sessions.create(name, { accountId: user.id });
+          // The app was closed in the middle of something? Back to it. Signed in while waiting in a lobby? They keep their place.
+          const session = rooms()?.seatOf(user.id) ?? (known && rooms()?.inLobby(known) ? sessions.signIn(known, name, user.id) : sessions.create(name, { accountId: user.id }));
           socket.data.session = session;
           return Promise.resolve(onSignIn?.(session)).catch(() => {}).then(() => next());
         })

@@ -39,7 +39,7 @@ export function createGameServer(overrides = {}) {
   const accounts = repo ? new AccountService({ repo, sessions, seasons }) : null;
   const progress = new ProgressTokens(config.progressSecret);
   const auth = accounts ? { verifyAccessToken: accounts.verifyAccessToken, onSignIn: (s) => accounts.signIn(s) } : (overrides.auth ?? {});
-  io.use(createAuthMiddleware(sessions, { ...auth, progress }));
+  io.use(createAuthMiddleware(sessions, { ...auth, progress, rooms: () => rooms }));
   let net = null;
   /** Guests: add the match xp (computed by the server, never sent by a client) to their signed progress token. */
   const guestProgress = (results) => {

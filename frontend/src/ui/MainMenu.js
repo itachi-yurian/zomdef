@@ -93,7 +93,7 @@ export class MainMenu {
         el('div', { class: 'menu-side' },
           el('section', { class: 'menu-card panel friends-panel', 'aria-label': 'Play with friends' },
             el('h2', { class: 'sign', text: 'With friends' }),
-            el('button', { class: 'btn accent block col', id: 'btn-create', onClick: () => this.api.onCreate(this.mode, true, this._name(), this.startStage(), this.queue === 'bots', this.map) },
+            el('button', { class: 'btn accent block col', id: 'btn-create', onClick: () => this.create() },
               el('span', { class: 'row', style: 'gap:8px;flex-wrap:nowrap' }, icon('lock'), 'Create Private Room'), this.createSub),
             el('div', { class: 'divider', text: 'OR JOIN WITH A CODE' }),
             el('div', { class: 'join-row' }, this.codeInput, el('button', { class: 'btn info', id: 'btn-join', onClick: () => this._join(), text: 'Join' })),
@@ -102,7 +102,7 @@ export class MainMenu {
           this.eventEl),
         el('nav', { class: 'menu-nav panel glass', 'aria-label': 'More' },
           this.customizeBtn = nav('btn-customize', 'shirt', 'Customize', () => this.api.onCustomize?.()),
-          nav('btn-friends', 'users', 'Friends', () => this.api.onFriends?.()),
+          this.friendsBtn = nav('btn-friends', 'users', 'Friends', () => this.api.onFriends?.()),
           nav('btn-clan', 'shield', 'Clan', () => this.api.onClan?.()),
           nav('btn-leaderboard', 'trophy', 'Ranks', () => this.api.onLeaderboard?.()),
           nav('btn-stats', 'chart', 'Profile', () => this.api.onStats?.()),
@@ -232,6 +232,18 @@ export class MainMenu {
     if (host === this.bg) this._aim(); else this.scene.setFocus(window.innerWidth >= 1000 ? 0.32 : 0.5, 0.5, 1.3);
     this.scene.start();
   }
+
+  /** Players who want to be your friend: a number on the Friends button. */
+  setFriendAsks(n) {
+    let b = this.friendsBtn.querySelector('.ask-pip');
+    if (!n) { b?.remove(); return; }
+    if (!b) { b = el('b', { class: 'ask-pip' }); this.friendsBtn.append(b); }
+    b.textContent = String(n);
+    b.title = `${n} friend request${n > 1 ? 's' : ''}`;
+  }
+
+  /** A private room, with what is picked in the menu. */
+  create() { return this.api.onCreate(this.mode, true, this._name(), this.startStage(), this.queue === 'bots', this.map); }
 
   _name() { return this.nameInput.value.trim(); }
   _play() { this.api.onQuick(this.mode, this._name(), this.queue === 'ranked', this.startStage(), this.queue === 'bots', this.map); }

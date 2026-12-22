@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { levelForXp, sanitizeLook, normalizeChallenges, challengeView, shopItem, filterChat, seasonAt } from '@zd/shared';
 import {
-  chatSchema, saySchema, lookSchema, leaderboardSchema, friendNameSchema, clanCreateSchema, clanJoinSchema, clanBoardSchema, clanChatSchema, shopBuySchema, friendInviteSchema, equipSchema, createRoomSchema, joinRoomSchema, actionSchema, quickMatchSchema, listRoomsSchema, readySchema, setModeSchema, setStageSchema, setThemeSchema, setBotsSchema, inputSchema,
+  chatSchema, saySchema, lookSchema, leaderboardSchema, friendNameSchema, clanCreateSchema, clanJoinSchema, clanBoardSchema, clanChatSchema, shopBuySchema, friendInviteSchema, friendDeclineSchema, equipSchema, createRoomSchema, joinRoomSchema, actionSchema, quickMatchSchema, listRoomsSchema, readySchema, setModeSchema, setStageSchema, setThemeSchema, setBotsSchema, inputSchema,
 } from '@zd/shared/schemas';
 import { RateLimiter, SOCKET_RATE_RULES } from './RateLimiter.js';
 import { RoomManager } from './RoomManager.js';
@@ -19,7 +19,7 @@ export function createNet(io) {
 export function registerSocketHandlers(io, { sessions, config, hooks, accounts = null, progress = null, seasons = null }) {
   const net = createNet(io);
   const rooms = new RoomManager({ net, config, sessions, hooks });
-  if (accounts) accounts.net = net;
+  if (accounts) { accounts.net = net; accounts.rooms = rooms; }
 
   io.on('connection', (socket) => {
     const session = socket.data.session;
@@ -41,10 +41,12 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
     const xp = session.xp ?? 0;
     if (!session.accountId) seasons?.guest(session); // a new month starts a new track
     socket.emit('session', {
-      id: session.id, token: session.token, username: session.username, signedIn: !!session.accountId,
+      id: session.id, token: session.token, username: session.username, signedIn: !!session.accountId, room: session.roomCode ?? null,
       xp, level: levelForXp(xp), rp: session.accountId ? session.rp ?? 0 : null, stage: session.stage ?? 0, progress: !session.accountId && progress ? progress.signSession(session) : null,
       coins: session.coins ?? 0, owned: session.owned ?? [], season: seasons?.view(session) ?? null,
     });
+
+    if (session.accountId) accounts?.welcome(session);
 
     const limiter = new RateLimiter(SOCKET_RATE_RULES);
     const ack = (cb, res) => typeof cb === 'function' && cb(res);
@@ -66,7 +68,11 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
     };
 
     on('lobby:create', createRoomSchema, (d) => rooms.createRoom(session, d));
-    on('lobby:join', joinRoomSchema, (d) => rooms.joinRoom(session, d.code));
+    on('lobby:join', joinRoomSchema, (d) => {
+      const r = rooms.joinRoom(session, d.code, !!d.move);
+      if (r.ok && session.accountId) accounts?.came(session, d.code);
+      return r;
+    });
     on('lobby:quick', quickMatchSchema, (d) => rooms.quickMatch(session, d.mode, !!d.ranked, d.stage ?? 1, !!d.bots, d.theme));
     on('lobby:list', listRoomsSchema, (d) => ({ ok: true, rooms: rooms.listPublic(d?.mode) }));
     on('lobby:leave', z.any(), () => rooms.leave(session));
@@ -122,6 +128,7 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
     on('clan:week', z.any(), acct(() => accounts.clanWeek()));
     on('clan:chat', clanChatSchema, acct((d) => { const text = filterChat(d.text); return text ? accounts.clanChat(session, text) : { ok: false, error: 'empty' }; }));
     on('friends:invite', friendInviteSchema, acct((d) => accounts.invite(session, d, rooms._room(session))));
+    on('friends:decline', friendDeclineSchema, acct((d) => accounts.decline(session, d)));
     on('friends:request', friendNameSchema, acct((d) => accounts.request(session, d)));
     on('friends:accept', friendNameSchema, acct((d) => accounts.accept(session, d)));
     on('friends:remove', friendNameSchema, acct((d) => accounts.remove(session, d)));

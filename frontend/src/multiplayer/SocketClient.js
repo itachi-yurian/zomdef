@@ -1,6 +1,8 @@
 import { io } from 'socket.io-client';
+import { isStandalone } from '../pwa/install.js';
 
 const STORE_KEY = 'zd.session';
+const KEEP_MS = 10 * 60e3; // the server keeps a place in a lobby that long
 
 /** Backend URL: explicit build-time setting, else same host on port 3001 (handy for LAN testing). */
 export function backendUrl() {
@@ -9,7 +11,8 @@ export function backendUrl() {
 
 /**
  * Thin wrapper around socket.io-client:
- *  - persists the private reconnect token (sessionStorage => survives refresh, not shared across tabs)
+ *  - persists the private reconnect token (sessionStorage => survives refresh, not shared across tabs; the
+ *    installed app has one window and phones close it at will, so there it is kept a little longer)
  *  - promise based requests with timeouts
  *  - tiny event emitter for the UI
  *  - connection status + round-trip time
@@ -23,11 +26,27 @@ export class SocketClient {
     this.handlers = new Map();
     this.username = '';
     this._pingTimer = null;
+    this._pending = null; // {key, promise} while connecting
   }
 
+  /** Who we were a moment ago: {username, as, token, acc (signed in)}. */
   static stored() {
-    try { return JSON.parse(sessionStorage.getItem(STORE_KEY)); } catch { return null; }
+    try {
+      const s = JSON.parse(sessionStorage.getItem(STORE_KEY));
+      if (s || !isStandalone()) return s;
+      const last = JSON.parse(localStorage.getItem(STORE_KEY));
+      return last && Date.now() - last.at < KEEP_MS ? last : null;
+    } catch { return null; }
   }
+
+  _store(s) {
+    const rec = JSON.stringify({ username: s.username, as: this.username, token: s.token, acc: s.signedIn || undefined, at: Date.now() });
+    try { sessionStorage.setItem(STORE_KEY, rec); if (isStandalone()) localStorage.setItem(STORE_KEY, rec); } catch { /* full or forbidden: then a refresh starts anew */ }
+  }
+
+  static forget() { try { sessionStorage.removeItem(STORE_KEY); if (isStandalone()) localStorage.removeItem(STORE_KEY); } catch { /* nothing kept */ } }
+
+  get online() { return !!this.socket?.connected && !!this.session; }
 
   on(event, fn) {
     if (!this.handlers.has(event)) this.handlers.set(event, new Set());
@@ -43,18 +62,30 @@ export class SocketClient {
     this._emit('status', s);
   }
 
-  /** Connect (or reuse the live connection). Resolves with the session. */
+  /** Connect (or reuse the live connection, or the attempt that is under way). Resolves with the session. */
   connect(username, accessToken = null) {
-    if (this.socket && this.session && this.username === username && this.accessToken === accessToken && this.socket.connected) return Promise.resolve(this.session);
+    if (this.online && this.username === username && !!this.accessToken === !!accessToken) {
+      this.accessToken = accessToken; // (they are renewed every hour: the newest one is for the next reconnect)
+      return Promise.resolve(this.session);
+    }
+    const key = `${username}|${accessToken ?? ''}`;
+    if (this._pending?.key === key) return this._pending.promise;
     // Read the stored token BEFORE tearing anything down: a page refresh must be able to
-    // resume the previous session. Only a *different* name starts a fresh identity.
+    // resume the previous session. Only a *different* player starts a fresh identity.
     const stored = SocketClient.stored();
-    const sameUser = !!stored && stored.username === username;
+    const sameUser = !!stored && (stored.username === username || stored.as === username || (!!accessToken && !stored.acc)); // (a guest who signs in keeps the place in a lobby)
     this.disconnect(!sameUser);
     this.username = username;
     this.accessToken = accessToken;
     this._token = sameUser ? stored.token : undefined;
+    const promise = this._open(), mine = { key, promise };
+    this._pending = mine;
+    const done = () => { if (this._pending === mine) this._pending = null; };
+    promise.then(done, done);
+    return promise;
+  }
 
+  _open() {
     return new Promise((resolve, reject) => {
       this._setStatus('connecting');
       const socket = io(backendUrl(), {
@@ -69,7 +100,7 @@ export class SocketClient {
       socket.on('session', (s) => {
         this.session = s;
         this._token = s.token;
-        sessionStorage.setItem(STORE_KEY, JSON.stringify({ username: s.username, token: s.token }));
+        this._store(s);
         this._setStatus('connected');
         this._emit('session', s);
         if (!settled) { settled = true; resolve(s); }
@@ -95,20 +126,36 @@ export class SocketClient {
     });
   }
 
+  /**
+   * Back from the background: a phone may have cut the line without telling anybody. No answer within a moment
+   * means connecting again right away instead of finding out later.
+   */
+  check() {
+    const s = this.socket;
+    if (!s?.connected) return;
+    s.timeout(2500).emit('ping:check', 0, (gone) => {
+      if (!gone || this.socket !== s) return;
+      s.disconnect();
+      this._setStatus('reconnecting');
+      s.connect();
+    });
+  }
+
   _ping() {
-    if (!this.socket?.connected) return;
+    if (!this.socket?.connected || !document.body.classList.contains('in-game')) return; // (only a match shows it)
     const t = performance.now();
     this.socket.emit('ping:check', t, () => { this.rtt = Math.round(performance.now() - t); });
   }
 
   disconnect(forgetSession = true) {
     clearInterval(this._pingTimer);
+    this._pending = null;
     this.socket?.removeAllListeners();
     this.socket?.offAny();
     this.socket?.io?.removeAllListeners?.();
     this.socket?.disconnect();
     this.socket = null;
-    if (forgetSession) { sessionStorage.removeItem(STORE_KEY); this.session = null; }
+    if (forgetSession) { SocketClient.forget(); this.session = null; }
     this._setStatus('offline');
   }
 

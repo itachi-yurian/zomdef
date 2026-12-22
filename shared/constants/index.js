@@ -41,6 +41,8 @@ export const NET = Object.freeze({
   maxInputQueue: 6,
   // Seconds a disconnected player may come back before being removed.
   reconnectGraceMs: 30000,
+  // ...and in a lobby among friends: long enough to send the invite link from another app and wait for them.
+  lobbyGraceMs: 10 * 60e3,
   // Client renders remote entities this far in the past (interpolation buffer).
   interpDelayMs: 100,
 });

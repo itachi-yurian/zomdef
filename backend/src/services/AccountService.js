@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { levelForXp, unlocksAt, waveUnlocks, rankDelta, rankFor, STAGE_MODES, isNameAllowed, ownable } from '@zd/shared';
+import { levelForXp, unlocksAt, waveUnlocks, rankDelta, rankFor, STAGE_MODES, ROOM_STATUS, isNameAllowed, ownable } from '@zd/shared';
 import { SupabaseRepo } from './SupabaseRepo.js';
 import { wonFairly } from './rewards.js';
+
+const INVITE_WAITS = 15 * 60e3; // so long an invite waits for a friend who isn't there
 
 /**
  * Glue between the game server and an account repository: turns a finished match into
@@ -14,6 +16,8 @@ export class AccountService {
     this.sessions = sessions;
     this.seasons = seasons;
     this.net = net; // {toSession(session, event, payload)} — set once the socket layer exists
+    this.rooms = null; // the RoomManager, set together with it
+    this.invites = new Map(); // account id -> [{from, code, mode, at}] (memory only)
     this.champion = null; // last week's top clan tag (bonus xp + a crown), refreshed every few minutes
     this._champAt = 0;
     this.chat = new Map(); // clan tag -> last messages (memory only)
@@ -153,7 +157,7 @@ export class AccountService {
     return this._need(session, async (id) => {
       const r = await this.repo.getClan(id);
       if (!r.ok) return r;
-      const online = new Set([...this.sessions.byId.values()].filter((s) => s.connected && s.accountId).map((s) => s.accountId));
+      const online = this._online();
       await this.refreshChampion();
       return { ok: true, chat: r.clan ? this.chat.get(r.clan.tag) ?? [] : [], champion: this.champion, clan: r.clan && { ...r.clan, members: r.clan.members.map(({ id: mid, ...m }) => ({ ...m, online: online.has(mid), me: mid === id })) } };
     });
@@ -192,30 +196,107 @@ export class AccountService {
     return { ok: true, sort, rows: await this.repo.leaderboard(sort, 20) };
   }
 
+  // ---- friends ----
+  /** Everybody with an account who is connected right now: account id -> their devices (sessions). */
+  _online() {
+    const on = new Map();
+    for (const s of this.sessions.byId.values()) if (s.connected && s.accountId) on.set(s.accountId, [...(on.get(s.accountId) ?? []), s]);
+    return on;
+  }
+
+  /** The friends list: from the database at most twice a minute (the window that shows it asks often, to see who comes and goes). */
+  async _friendsOf(session, fresh = false) {
+    if (fresh || !session.friends || Date.now() - session.friends.at > 30e3) session.friends = { at: Date.now(), list: await this.repo.listFriends(session.accountId) };
+    return session.friends.list;
+  }
+
+  /** Something changed between two players: the other one hears about it at once (`event`), on every device. */
+  _tell(username, event, payload) {
+    const name = username.toLowerCase();
+    for (const s of this.sessions.byId.values()) {
+      if (!s.accountId || s.username.toLowerCase() !== name) continue;
+      s.friends = null;
+      if (event && s.connected) this.net?.toSession(s, event, payload);
+    }
+  }
+
+  /** What a friend is doing: in the menu, in a lobby (with its code, if anybody may come in) or in a match. */
+  _where(devices) {
+    for (const s of devices) {
+      const r = this.rooms?._room(s);
+      if (r) return r.status === ROOM_STATUS.LOBBY ? { at: 'lobby', ...(r.isPrivate ? {} : { code: r.code }) } : { at: 'match' };
+    }
+    return { at: 'menu' };
+  }
+
   friends(session) {
-    return this._need(session, async (id) => {
-      const list = await this.repo.listFriends(id);
-      const online = new Set([...this.sessions.byId.values()].filter((s) => s.connected && s.accountId).map((s) => s.accountId));
-      return { ok: true, friends: list.map((f) => ({ username: f.username, status: f.status, online: online.has(f.id) })) };
+    return this._need(session, async () => {
+      const list = await this._friendsOf(session), online = this._online();
+      return { ok: true, friends: list.map((f) => ({ username: f.username, status: f.status, online: online.has(f.id), ...(f.status === 'friend' && online.has(f.id) ? this._where(online.get(f.id)) : {}) })) };
     });
   }
 
-  /** Invite an online friend into the room you are in: they get a message with a Join button. */
+  /**
+   * Invite a friend into the lobby you are in. They see it at once if they have the game open; if not, or if they
+   * are busy in a match, it waits for them for a while.
+   */
   invite(session, { username }, room) {
-    return this._need(session, async (id) => {
-      if (!room) return { ok: false, error: 'not_in_room' };
-      const list = await this.repo.listFriends(id);
-      const f = list.find((x) => x.status === 'friend' && x.username.toLowerCase() === username.toLowerCase());
+    return this._need(session, async () => {
+      if (!room || room.tutorial) return { ok: false, error: 'not_in_room' };
+      if (room.status && room.status !== ROOM_STATUS.LOBBY) return { ok: false, error: 'match_in_progress' };
+      const is = (x) => x.status === 'friend' && x.username?.toLowerCase() === username.toLowerCase();
+      const f = (await this._friendsOf(session)).find(is) ?? (await this._friendsOf(session, true)).find(is); // (friends since a moment ago?)
       if (!f) return { ok: false, error: 'not_friends' };
-      const target = [...this.sessions.byId.values()].find((s) => s.connected && s.accountId === f.id);
-      if (!target) return { ok: false, error: 'friend_offline' };
-      this.net?.toSession(target, 'friends:invited', { from: session.username, code: room.code, mode: room.mode });
-      return { ok: true };
+      const devices = this._online().get(f.id) ?? [], now = Date.now();
+      if (devices.some((s) => s.roomCode === room.code)) return { ok: false, error: 'already_here' };
+      for (const [k, l] of this.invites) if (now - l[l.length - 1].at > INVITE_WAITS) this.invites.delete(k);
+      const inv = { from: session.username, code: room.code, mode: room.mode };
+      this.invites.set(f.id, [...(this.invites.get(f.id) ?? []).filter((x) => x.code !== inv.code), { ...inv, at: now }].slice(-5));
+      for (const s of devices) this.net?.toSession(s, 'friends:invited', inv);
+      return { ok: true, online: devices.length > 0 };
     });
   }
-  request(session, { username }) { return this._need(session, (id) => this.repo.requestFriend(id, username)); }
-  accept(session, { username }) { return this._need(session, (id) => this.repo.acceptFriend(id, username)); }
-  remove(session, { username }) { return this._need(session, (id) => this.repo.removeFriend(id, username)); }
+
+  /** Somebody signed in is here (again): the invites that waited for them, if those lobbies still have a place. */
+  welcome(session) {
+    for (const { from, code, mode, at } of this.invites.get(session.accountId) ?? []) {
+      if (Date.now() - at < INVITE_WAITS && session.roomCode !== code && !this.rooms?.whyNot(session, code)) this.net?.toSession(session, 'friends:invited', { from, code, mode });
+    }
+  }
+
+  /** An invite is answered: they came... */
+  came(session, code) {
+    const left = (this.invites.get(session.accountId) ?? []).filter((x) => x.code !== code);
+    if (left.length) this.invites.set(session.accountId, left); else this.invites.delete(session.accountId);
+  }
+
+  /** ...or can't, and whoever asked is told. */
+  decline(session, { code }) {
+    const inv = (this.invites.get(session.accountId) ?? []).find((x) => x.code === code);
+    this.came(session, code);
+    if (inv) this._tell(inv.from, 'friends:declined', { from: session.username });
+    return { ok: true };
+  }
+
+  request(session, { username }) {
+    return this._need(session, async (id) => {
+      const r = await this.repo.requestFriend(id, username);
+      session.friends = null;
+      if (r.ok) this._tell(username, r.status === 'friend' ? 'friends:new' : 'friends:asked', { from: session.username });
+      return r;
+    });
+  }
+  accept(session, { username }) {
+    return this._need(session, async (id) => {
+      const r = await this.repo.acceptFriend(id, username);
+      session.friends = null;
+      if (r.ok) this._tell(username, 'friends:new', { from: session.username });
+      return r;
+    });
+  }
+  remove(session, { username }) {
+    return this._need(session, async (id) => { const r = await this.repo.removeFriend(id, username); session.friends = null; this._tell(username); return r; });
+  }
 
   async _need(session, fn) {
     if (!session.accountId) return { ok: false, error: 'not_signed_in' };

@@ -73,7 +73,7 @@ export class RoomManager {
       forestOnly: !this._knowsMaps(room) || undefined,
       members: [...room.members.entries()].map(([id, m]) => {
         const s = this.sessions.get(id);
-        return { id, name: s?.username ?? '?', ready: id === room.leaderId ? true : m.ready, connected: !!s?.connected, lv: levelForXp(s?.xp ?? 0), rp: room.ranked ? s?.rp ?? 0 : undefined };
+        return { id, name: s?.username ?? '?', ready: id === room.leaderId ? true : m.ready, connected: !!s?.connected, lv: levelForXp(s?.xp ?? 0), rp: room.ranked ? s?.rp ?? 0 : undefined, acc: s?.accountId ? true : undefined };
       }),
     };
   }
@@ -87,7 +87,8 @@ export class RoomManager {
     if (this.rooms.size >= this.config.maxRooms) return fail('server_busy');
     const room = {
       code: this._newCode(), mode, isPrivate, ranked: !!ranked, status: ROOM_STATUS.LOBBY,
-      leaderId: session.id, members: new Map(), game: null, createdAt: Date.now(), tutorial,
+      leaderId: session.id, hostId: session.id, // the host gets the lead back when their connection returns
+      members: new Map(), game: null, createdAt: Date.now(), tutorial,
       stage: clampStage(stage, session.stage), // start wave, from the waves the creator has cleared
       theme, // the world to play in, or 'random'
       botFill: bots && !ranked ? BOT_FILL[mode] : 0, botSkill: DEFAULT_BOT_SKILL, // people + bots; 0: no bots
@@ -108,16 +109,47 @@ export class RoomManager {
     session.roomCode = room.code;
     this.net.join(session, room.code);
     this._broadcast(room);
+    // The host is away (sending the link, perhaps)? After a minute somebody who is here may start without them.
+    if (this._away(room.leaderId)) {
+      clearTimeout(room.standIn);
+      room.standIn = setTimeout(() => {
+        if (room.status !== ROOM_STATUS.LOBBY || !this._away(room.leaderId)) return;
+        this._electLeader(room);
+        this._broadcast(room);
+      }, this.config.standInMs ?? 60e3);
+      room.standIn.unref?.();
+    }
   }
 
-  joinRoom(session, code) {
-    const existing = this._room(session);
-    if (existing) return existing.code === code ? { ok: true, room: this.lobbyState(existing) } : fail('already_in_room');
+  _away(id) { return !this.sessions.get(id)?.connected; }
+
+  /** The place somebody with an account left behind without a goodbye (phones close apps): they get it back. */
+  seatOf(accountId) {
+    for (const s of this.sessions.byId.values()) if (s.accountId === accountId && !s.connected && this._room(s)) return s;
+    return null;
+  }
+
+  /** Waiting in a lobby (not playing)? */
+  inLobby(session) { return this._room(session)?.status === ROOM_STATUS.LOBBY; }
+
+  /** Why this player can't come into that room right now (null: they can). */
+  whyNot(session, code) {
     const room = this.rooms.get(code);
-    if (!room) return fail('room_not_found');
-    if (room.status !== ROOM_STATUS.LOBBY) return fail('match_in_progress');
-    if (room.members.size >= MODE_RULES[room.mode].max) return fail('room_full');
-    if (room.ranked && !session.accountId) return fail('sign_in_for_ranked'); // rank points live on accounts
+    if (!room || room.tutorial) return 'room_not_found';
+    if (room.status !== ROOM_STATUS.LOBBY) return 'match_in_progress';
+    if (room.members.size >= MODE_RULES[room.mode].max) return 'room_full';
+    return room.ranked && !session.accountId ? 'sign_in_for_ranked' : null; // rank points live on accounts
+  }
+
+  /** `move`: leave the room you are in for it (a friend's invite), but only if the other one has a place. */
+  joinRoom(session, code, move = false) {
+    const existing = this._room(session);
+    if (existing?.code === code) return { ok: true, room: this.lobbyState(existing) };
+    if (existing && !move) return fail('already_in_room');
+    const no = this.whyNot(session, code);
+    if (no) return fail(no);
+    if (existing) this._removeMember(existing, session, false);
+    const room = this.rooms.get(code);
     this._addMember(room, session);
     return { ok: true, room: this.lobbyState(room) };
   }
@@ -134,7 +166,7 @@ export class RoomManager {
     for (const r of this.rooms.values()) {
       if (r.isPrivate || r.mode !== mode || r.status !== ROOM_STATUS.LOBBY || !!r.ranked !== ranked) continue;
       if ((r.stage ?? 1) !== stage) continue; // only rooms starting at the same wave
-      if (r.members.size >= MODE_RULES[r.mode].max) continue;
+      if (r.members.size >= MODE_RULES[r.mode].max || this._away(r.leaderId)) continue;
       if (!bots && this._botCount(r)) continue;
       if (theme !== 'random' && r.theme !== theme) continue;
       if (!best || r.members.size > best.members.size) best = r;
@@ -146,7 +178,7 @@ export class RoomManager {
   listPublic(mode) {
     const out = [];
     for (const r of this.rooms.values()) {
-      if (r.isPrivate || r.status !== ROOM_STATUS.LOBBY) continue;
+      if (r.isPrivate || r.status !== ROOM_STATUS.LOBBY || this._away(r.leaderId)) continue;
       if (mode && r.mode !== mode) continue;
       out.push({
         code: r.code,
@@ -320,6 +352,7 @@ export class RoomManager {
     }
     if (room.members.size === 0) return this._destroy(room);
     if (room.leaderId === session.id) this._electLeader(room);
+    if (room.hostId === session.id) room.hostId = room.leaderId;
     this._broadcast(room);
   }
 
@@ -330,6 +363,7 @@ export class RoomManager {
 
   _destroy(room) {
     clearTimeout(room.lingerTimer);
+    clearTimeout(room.standIn);
     room.game?.stop();
     this.rooms.delete(room.code);
   }
@@ -345,13 +379,15 @@ export class RoomManager {
       this._broadcast(room);
     }
     clearTimeout(this.timers.get(session.id));
+    // A lobby among friends, or one where nobody else waits, can wait for them: sending an invite takes a while.
+    const patient = room?.status === ROOM_STATUS.LOBBY && (room.isPrivate || room.members.size === 1);
     const t = setTimeout(() => {
       this.timers.delete(session.id);
       if (session.connected) return;
       const r = this._room(session);
       if (r) this._removeMember(r, session, false);
       this.sessions.delete(session);
-    }, this.config.reconnectGraceMs);
+    }, patient ? this.config.lobbyGraceMs : this.config.reconnectGraceMs);
     t.unref?.();
     this.timers.set(session.id, t);
   }
@@ -366,6 +402,7 @@ export class RoomManager {
     if (!room) return;
     this.net.join(session, room.code);
     room.game?.setConnected(session.id, true);
+    if (room.hostId === session.id && room.status === ROOM_STATUS.LOBBY) room.leaderId = session.id;
     this._broadcast(room);
     if (room.game) this.net.toSession(session, 'match:init', room.game.initPayload(session.id));
   }

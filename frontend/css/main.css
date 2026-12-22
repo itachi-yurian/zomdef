@@ -261,7 +261,7 @@ input[type="range"]:focus-visible { outline: 3px solid var(--accent); outline-of
 @keyframes sheet-up { from { transform: translateY(40px); opacity: 0; } }
 
 /* ---------- toasts ---------- */
-#toasts { position: fixed; left: 0; right: 0; top: calc(12px + var(--safe-t)); z-index: 100; display: flex; flex-direction: column; align-items: center; gap: var(--s2); pointer-events: none; padding: 0 12px; }
+#toasts { position: fixed; left: 0; right: 0; top: calc(12px + var(--safe-t) + var(--cards, 0px)); z-index: 100; display: flex; flex-direction: column; align-items: center; gap: var(--s2); pointer-events: none; padding: 0 12px; }
 .toast {
   display: flex; align-items: center; gap: var(--s2); max-width: min(92vw, 440px);
   padding: 10px 15px; border: 2px solid transparent; border-radius: 14px; background: #293752 padding-box; border-image: var(--ui-card) 48 fill / 14px; color: var(--text);
@@ -374,6 +374,11 @@ input[type="range"]:focus-visible { outline: 3px solid var(--accent); outline-of
 .member em.crown { color: var(--accent); display: inline-flex; align-items: center; gap: 2px; }
 .member .portrait { width: 42px; height: 42px; }
 .avatar { width: 38px; height: 38px; border-radius: 50%; border: var(--bw) solid var(--ink); background: var(--accent); color: var(--text-dark); display: grid; place-items: center; font: 400 var(--fs-lg) var(--font-display); flex: 0 0 auto; box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.2); }
+.member.empty { padding: 0; } .member .seat { flex: 1; align-self: stretch; display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 0; padding: 6px 12px; border: 0; border-radius: 11px; background: none; color: var(--text-2); font: inherit; text-align: left; cursor: pointer; }
+@media (hover: hover) { .member .seat:hover { background: var(--line); color: var(--text); } } .member .seat:active { background: var(--line); }
+.member .add-friend { position: relative; flex: 0 0 auto; display: block; padding: 0; border: 0; background: none; cursor: pointer; } .member .add-friend::before { content: ""; position: absolute; inset: -5px; }
+.member .add-friend > .i { position: absolute; right: -6px; bottom: -4px; width: 21px; height: 21px; padding: 2px; border: 2px solid var(--ink); border-radius: 50%; background: var(--primary); } .member .add-friend:disabled > .i { background: var(--muted); }
+@media (min-width: 1000px) { .lobby-card { width: min(620px, 100%); } .member { gap: 10px; } .member > .pill { padding-left: 8px; padding-right: 8px; font-size: 11px; letter-spacing: 0; } }
 .member.empty .avatar { background: transparent; border-style: dashed; border-color: var(--line-2); color: var(--muted); box-shadow: none; }
 
 /* room browser, lists */
@@ -418,6 +423,19 @@ input[type="range"]:focus-visible { outline: 3px solid var(--accent); outline-of
 .friend-list { display: flex; flex-direction: column; gap: var(--s2); }
 .friend-row { display: flex; align-items: center; gap: var(--s2); padding: 8px 12px; }
 .friend-row small { flex: 1; color: var(--muted); }
+/* friends: the window, the cards of who invites you, the number on the menu button */
+.friends .grow, .friend-card .grow { flex: 1; display: flex; flex-direction: column; min-width: 0; } .friends .grow b, .friends .grow small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.friends .friend-row { padding: 6px 6px 6px 12px; min-height: 54px; } .friends .friend-row .btn { flex: 0 0 auto; } .friends .dot { margin-right: 2px; }
+.friends .btn.ghost .i { opacity: 0.6; width: 18px; height: 18px; }
+.invite-link { display: flex; align-items: center; gap: var(--s3); padding: 8px 8px 8px 14px; } .invite-link .btn { flex: 0 0 auto; }
+.friend-add { flex-wrap: nowrap; } .friend-add .btn { flex: 0 0 auto; } .friend-add .field { min-width: 0; }
+#friend-cards { position: fixed; z-index: 95; top: calc(12px + var(--safe-t)); right: calc(12px + var(--safe-r)); width: min(380px, calc(100vw - 24px)); display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+.in-game #friend-cards { display: none; }
+.friend-card { display: flex; align-items: center; gap: 10px; padding: 9px 7px 11px 13px; pointer-events: auto; animation: card-in var(--t-slow) var(--ease-pop); }
+.friend-card > .i { width: 34px; height: 34px; flex: 0 0 auto; } .friend-card .btn { flex: 0 0 auto; } .friend-card .no { width: 34px; } .friend-card .no .i { opacity: 0.6; width: 18px; height: 18px; }
+.friend-card .who { font: 800 var(--fs-md)/1.2 var(--font); overflow: hidden; text-overflow: ellipsis; } .friend-card .who b { color: var(--accent); }
+@keyframes card-in { from { opacity: 0; transform: translateY(-16px) scale(0.96); } }
+.ask-pip { position: absolute; top: 0; right: calc(50% - 26px); min-width: 20px; height: 20px; padding: 0 5px; border: 2px solid var(--ink); border-radius: var(--r-pill); background: var(--danger); color: #fff; font: 900 11px/16px var(--font); text-align: center; }
 table.lb { width: 100%; border-collapse: collapse; font: 800 var(--fs-sm) var(--font); }
 table.lb th, table.lb td { padding: 8px 6px; border-bottom: 1px solid var(--line); text-align: left; }
 table.lb th { color: var(--muted); font-size: var(--fs-xs); letter-spacing: 0.08em; text-transform: uppercase; }
@@ -465,7 +483,7 @@ table.lb tr:nth-child(2) td:first-child { color: var(--res-gold); } table.lb tr:
   .lobby-head { flex-direction: column; align-items: stretch; } .code-box { justify-content: space-between; }
   .members { grid-template-columns: repeat(2, minmax(0, 1fr)); } .member:not(.empty) { grid-column: 1 / -1; }
   .member.bot:not(.empty) { grid-column: auto; min-height: 44px; padding: 3px 8px; gap: 8px; font-size: 13px; } .member.bot .portrait { width: 28px; height: 28px; } .member.bot .mname { font-size: 13px; }
-  .member.empty { min-height: 44px; padding: 4px 8px; gap: 8px; } .member.empty .avatar { width: 28px; height: 28px; font-size: 15px; } .member.empty .mname { font-size: 12px; }
+  .member.empty { min-height: 44px; } .member .seat { padding: 4px 8px; gap: 8px; } .member.empty .avatar { width: 28px; height: 28px; font-size: 15px; } .member.empty .mname { font-size: 12px; }
 }
 @media (max-width: 374px) {
   .segmented.queue .seg small { display: none; }

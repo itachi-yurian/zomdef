@@ -5,7 +5,7 @@ import { isNameAllowed, xpForLevel, levelForXp, rankFor } from '@zd/shared';
 import { progress } from './Customize.js';
 
 const pct = (a, b) => `${Math.max(0, Math.min(100, Math.round((a / b) * 100)))}%`;
-const err = (e) => ({ not_signed_in: 'Sign in to use this.', accounts_unavailable: 'Accounts are not enabled on this server.', user_not_found: 'No player with that name.', already_requested: 'Already requested.', cannot_friend_self: "That's you!", no_request: 'No pending request from that player.', not_unlocked: 'Not unlocked yet.' }[e] ?? `Something went wrong (${e}).`);
+const err = errorText;
 
 /** Sign in / register dialog. Honest when Supabase isn't configured for this deployment. */
 export function openAccount(app) {
@@ -141,42 +141,5 @@ export async function openLeaderboard(app) {
     if (!r.rows.length) body.append(el('p', { class: 'muted', text: 'No players yet — finish a match while signed in!' }));
   };
   load();
-  return m;
-}
-
-export async function openFriends(app) {
-  const body = el('div', { class: 'stack' });
-  const m = modal('Friends', body);
-  const name = el('input', { class: 'field', id: 'friend-name', placeholder: 'Add by username', maxlength: 16 });
-  const refresh = async () => {
-    const r = await app.accountRequest('friends:list');
-    if (r.error === 'not_signed_in') {
-      body.replaceChildren(
-        el('p', { text: 'Add players by name, see who is online and invite them into your room.' }),
-        el('p', { class: 'muted', text: 'Friends are saved on your account. Sign in to use this.' }),
-        el('button', { class: 'btn primary block', id: 'friends-signin', onClick: () => { m.close(); openAccount(app); } }, icon('user'), 'Sign in'));
-      return;
-    }
-    if (!r.ok) { body.replaceChildren(el('p', { text: err(r.error) })); return; }
-    const act = async (ev, u) => { const x = await app.accountRequest(ev, { username: u }); if (!x.ok) toast(err(x.error), 'bad'); refresh(); };
-    const inRoom = !!app.room && !app.game;
-    const invite = async (u, btn) => {
-      const x = await app.accountRequest('friends:invite', { username: u });
-      if (!x.ok) { toast(err(x.error), 'bad'); return; }
-      toast(`Invite sent to ${u}`, 'good');
-      btn.disabled = true; btn.textContent = 'Sent';
-    };
-    const rows = r.friends.map((f) => el('div', { class: 'friend-row' },
-      el('span', { class: `dot ${f.online ? 'connected' : 'offline'}` }), el('b', { text: f.username }),
-      el('small', { class: 'muted', text: f.status === 'friend' ? (f.online ? 'online' : 'offline') : f.status === 'incoming' ? 'wants to be friends' : 'request sent' }),
-      f.status === 'incoming' ? el('button', { class: 'btn small primary', onClick: () => act('friends:accept', f.username), text: 'Accept' }) : null,
-      f.status === 'friend' && f.online && inRoom ? el('button', { class: 'btn small accent', 'data-invite': f.username, onClick: (e) => invite(f.username, e.currentTarget), text: 'Invite' }) : null,
-      el('button', { class: 'btn small icon ghost', 'aria-label': 'Remove', onClick: () => act('friends:remove', f.username) }, icon('close'))));
-    body.replaceChildren(
-      el('div', { class: 'row' }, name, el('button', { class: 'btn primary', id: 'friend-add', onClick: async () => { const x = await app.accountRequest('friends:request', { username: name.value.trim() }); if (!x.ok) toast(err(x.error), 'bad'); else toast('Request sent', 'good'); refresh(); }, text: 'Add' })),
-      rows.length ? el('div', { class: 'friend-list' }, rows) : el('p', { class: 'muted', text: 'No friends yet. Add someone by their exact username.' }),
-      rows.length && !inRoom ? el('p', { class: 'muted', style: 'font-size:13px', text: 'Make or join a room to invite online friends into it.' }) : null);
-  };
-  refresh();
   return m;
 }

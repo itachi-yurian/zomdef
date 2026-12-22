@@ -1,4 +1,4 @@
-import { el, toast } from './dom.js';
+import { el } from './dom.js';
 import { sound } from '../core/audio/bus.js';
 import { rankBadge } from './AccountUI.js';
 import { MODE_RULES, STAGE_MODES, BOT_SKILLS } from '@zd/shared';
@@ -12,7 +12,7 @@ import { loadLook } from './Customize.js';
 export class Lobby {
   constructor(root, api) {
     this.root = root;
-    this.api = api; // {onReady, onStart, onLeave, onMode, onStage, onMap, onBots, onFriends}
+    this.api = api; // {onReady, onStart, onLeave, onMode, onStage, onMap, onBots, onInvite, onCopy, isFriend, canFriend, onAddFriend}
     this.bg = el('div', { class: 'menu-bg lobby-bg' });
     this.main = el('div', { class: 'menu-wrap' });
     root.replaceChildren(this.bg, this.main);
@@ -60,35 +60,35 @@ export class Lobby {
     const bots = st.bots ?? [];
     const me = st.members.find((m) => m.id === myId);
     const isLeader = st.leaderId === myId;
-    const allReady = st.members.every((m) => m.ready && m.connected);
+    const allReady = st.members.every((m) => m.ready || !m.connected); // (who is away doesn't hold up the others)
     const connected = st.members.filter((m) => m.connected).length;
     const enoughPlayers = connected + bots.length >= st.minPlayers;
     const readyCount = st.members.filter((m) => m.ready && m.connected).length;
 
-    const copy = async (text, msg) => {
-      try { await navigator.clipboard.writeText(text); toast(msg, 'good'); } catch { toast(`Copy this: ${text}`, 'warn', 6000); }
-    };
-    const link = `${location.origin}${location.pathname}?join=${st.code}`;
-    const invite = async () => {
-      if (navigator.share && matchMedia('(pointer: coarse)').matches) {
-        try { await navigator.share({ title: 'Zombie Defense', text: `Join my Zombie Defense room: ${st.code}`, url: link }); return; } catch (e) { if (e?.name === 'AbortError') return; }
-      }
-      copy(link, 'Invite link copied');
-    };
+    const copy = () => this.api.onCopy?.(st.code, 'Room code copied'), invite = () => this.api.onInvite?.();
 
     const modeSel = el('div', { class: 'segmented', role: 'group', 'aria-label': 'Game mode' }, ...Object.entries(MODE_RULES).map(([m, r]) => el('button', {
       class: `seg ${st.mode === m ? 'on' : ''}`, disabled: !isLeader, 'aria-pressed': String(st.mode === m), onClick: () => this.api.onMode(m), text: r.short, title: `${r.label} — ${r.desc}`,
     })));
 
+    // the face of somebody you could be friends with has a + on it
+    const face = (m, i) => {
+      const pic = this._face(m, i, m.id === myId);
+      if (!m.acc || m.id === myId || !this.api.canFriend?.() || this.api.isFriend?.(m.name)) return pic;
+      return el('button', { class: 'add-friend', 'data-add': m.name, title: `Be friends with ${m.name}`, 'aria-label': `Be friends with ${m.name}`, onClick: (e) => { e.currentTarget.disabled = true; this.api.onAddFriend?.(m.name); } }, pic, icon('plus'));
+    };
     const members = st.members.map((m, i) => el('li', { class: `member ${m.connected ? '' : 'offline'}` },
-      this._face(m, i, m.id === myId),
-      el('span', { class: 'mname' }, el('span', { text: m.lv ? `Lv ${m.lv} · ${m.name}` : m.name }),
+      face(m, i),
+      el('span', { class: 'mname' }, el('span', { text: m.name }),
+        m.lv ? el('em', { text: `Lv ${m.lv}` }) : null,
         m.id === st.leaderId ? el('em', { class: 'crown', title: 'Room leader' }, icon('crown'), 'Leader') : null,
         m.rp !== undefined && m.rp !== null ? rankBadge(m.rp, 'small') : null,
         m.id === myId ? el('em', { class: 'you', text: '(you)' }) : null),
       el('span', { class: `pill ${m.connected ? (m.ready ? 'good' : '') : 'bad'}`, text: !m.connected ? 'Offline' : m.ready ? 'Ready' : 'Not ready' })));
     bots.forEach((b, i) => members.push(el('li', { class: 'member bot' }, this._face(b, st.members.length + i, false), el('span', { class: 'mname' }, el('span', { text: b.name })), icon('bot'))));
-    for (let i = st.members.length + bots.length; i < st.capacity; i++) members.push(el('li', { class: 'member empty' }, el('span', { class: 'avatar', text: '+' }), el('span', { class: 'mname muted', text: 'Open seat' })));
+    for (let i = st.members.length + bots.length, first = i; i < st.capacity; i++) {
+      members.push(el('li', { class: 'member empty' }, el('button', { class: 'seat', onClick: invite }, el('span', { class: 'avatar', text: '+' }), el('span', { class: 'mname', text: i === first ? 'Invite a friend' : 'Open seat' }))));
+    }
 
     let startHint = '';
     if (isLeader) startHint = !enoughPlayers ? (st.bots ? 'Invite someone or add bots' : `Need at least ${st.minPlayers} players`) : !allReady ? 'Waiting for everyone to be ready' : 'Everyone is ready!';
@@ -105,8 +105,8 @@ export class Lobby {
               el('span', { class: 'pill cap', text: `${st.members.length}/${st.capacity} players${bots.length ? ` + ${bots.length} bot${bots.length > 1 ? 's' : ''}` : ''}` }))),
           el('div', { class: 'code-box sunk' },
             el('div', {}, el('span', { class: 'label', text: 'Room code' }),
-              el('div', { class: 'room-code', id: 'room-code', role: 'button', tabindex: '0', title: 'Copy room code', onClick: () => copy(st.code, 'Room code copied'), text: st.code })),
-            el('button', { class: 'btn small icon', 'aria-label': 'Copy room code', onClick: () => copy(st.code, 'Room code copied') }, icon('copy')))),
+              el('div', { class: 'room-code', id: 'room-code', role: 'button', tabindex: '0', title: 'Copy room code', onClick: copy, text: st.code })),
+            el('button', { class: 'btn small icon', 'aria-label': 'Copy room code', onClick: copy }, icon('copy')))),
         el('div', { class: 'stack mode-pick', style: 'gap:6px' }, el('span', { class: 'label', text: isLeader ? 'Mode (you lead)' : 'Mode (leader picks)' }), modeSel),
         st.theme ? mapButton({ id: 'lobby-map', theme: st.theme, onPick: isLeader ? (m) => this.api.onMap?.(m) : null, hint: st.forestOnly && st.theme !== 'forest' ? 'Somebody has an old version: this match is in the Green Forest' : '' }) : null,
         STAGE_MODES.has(st.mode) ? el('div', { class: 'stage-box', id: 'lobby-stage' },
@@ -119,8 +119,7 @@ export class Lobby {
           el('span', { class: 'label', text: 'Players' }), el('span', { class: 'label', text: `${readyCount}/${connected} ready` })),
         el('ul', { class: 'members', id: 'members' }, members),
         el('div', { class: 'row lobby-acts' },
-          el('button', { class: 'btn info', id: 'btn-invite', onClick: invite }, icon('link'), 'Invite'),
-          el('button', { class: 'btn', id: 'btn-invite-friends', onClick: () => this.api.onFriends?.() }, icon('users'), 'Friends'),
+          el('button', { class: 'btn accent', id: 'btn-invite', onClick: invite }, icon('users'), 'Invite friends'),
           el('button', { class: 'btn danger', id: 'btn-leave', onClick: () => this.api.onLeave() }, icon('logout'), 'Leave'))),
         el('div', { class: 'lobby-go' }, isLeader
           ? el('button', { class: 'btn primary big block col', id: 'btn-start', disabled: !(enoughPlayers && allReady), onClick: () => this.api.onStart() }, el('span', { text: 'START MATCH' }), el('small', { text: startHint }))

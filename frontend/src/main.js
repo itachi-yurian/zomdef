@@ -16,9 +16,10 @@ import { Lobby } from './ui/Lobby.js';
 import { graphicsLevel, loadSettings, openSettings, setSettingsContext } from './ui/Settings.js';
 import { initInstall } from './pwa/install.js';
 import { registerServiceWorker } from './pwa/sw-register.js';
-import { toast, modal, el, errorText } from './ui/dom.js';
+import { toast, modal, el, errorText, closeModals } from './ui/dom.js';
 import { AccountClient } from './auth/AccountClient.js';
-import { openAccount, openProfile, openLeaderboard, openFriends } from './ui/AccountUI.js';
+import { openAccount, openProfile, openLeaderboard } from './ui/AccountUI.js';
+import { openFriends, askName, copyText, FriendCards } from './ui/Friends.js';
 import { openCustomize, loadLook, progress } from './ui/Customize.js';
 import { faceOf } from './ui/portrait.js';
 import { openChallenges, challengeStore } from './ui/Challenges.js';
@@ -41,6 +42,9 @@ class App {
     this.room = null;
     this.myId = null;
     this.account = new AccountClient();
+    this.friends = []; // the last list from the server
+    this.invited = new Set(); // 'CODE|name': called a moment ago
+    this.cards = new FriendCards();
     initInstall();
     setSettingsContext(this);
 
@@ -55,7 +59,7 @@ class App {
       },
       onTraining: (name) => this.startTraining(name),
       onCreate: (mode, isPrivate, name, stage = 1, bots = false, map = 'random') => this.act(name, () => this.socket.request('lobby:create', { mode, isPrivate, stage, ...(bots ? { bots: true } : {}), ...(map !== 'random' ? { theme: map } : {}) })),
-      onJoin: (code, name) => this.act(name, () => this.socket.request('lobby:join', { code })),
+      onJoin: (code, name) => this.joinRoom(code, name),
       onBrowse: (name) => this.browse(name),
       onAccount: () => openAccount(this),
       onFriends: () => openFriends(this),
@@ -77,7 +81,11 @@ class App {
       onMap: (theme) => this.socket.request('lobby:setTheme', { theme }).then((r) => this.check(r)),
       onBots: (n, skill) => this.socket.request('lobby:setBots', { n, skill }).then((r) => this.check(r)),
       onLeave: () => this.leave(),
-      onFriends: () => openFriends(this),
+      onInvite: () => openFriends(this),
+      onCopy: copyText,
+      isFriend: (name) => this.friends.some((f) => f.username.toLowerCase() === name.toLowerCase()), // (or asked)
+      canFriend: () => this.account.signedIn,
+      onAddFriend: (name) => this.addFriend(name),
     });
 
     const s = this.socket;
@@ -87,24 +95,24 @@ class App {
     // wake the (free, sleeping) server right away, and say so if it takes a while
     this.waker = new ServerWake();
     this.waker.on((st) => {
-      if (this.socket.session || !navigator.onLine) return;
+      if (this.socket.online || !navigator.onLine) return;
       if (st === 'waking') this.menu.setStatus('Waking up the server… the first game after a quiet spell takes up to a minute', 'connecting');
       else if (st === 'ready') this.menu.setStatus('Server ready', 'connected');
       else if (st === 'failed') this.menu.setStatus('Cannot reach the game server right now', 'offline');
     });
     if (navigator.onLine) this.waker.wake();
-    const net = () => { if (!navigator.onLine) this.menu.setStatus('You are offline — online multiplayer needs an internet connection', 'offline'); else if (!this.socket.session) this.menu.setStatus(''); };
+    const net = () => { if (!navigator.onLine) this.menu.setStatus('You are offline — online multiplayer needs an internet connection', 'offline'); else if (!this.socket.online) this.menu.setStatus(''); };
     window.addEventListener('offline', net);
-    window.addEventListener('online', () => { net(); toast('Back online', 'good'); });
+    window.addEventListener('online', () => { net(); toast('Back online', 'good'); this.goOnline(); });
     net();
     s.on('session', (sess) => {
-      // A different id after a reconnect means the server dropped us (grace period expired).
-      if (this.myId && this.myId !== sess.id && (this.room || this.game)) {
-        toast('You were disconnected for too long and removed from the room.', 'warn');
+      // A different id after a reconnect means the server dropped us (grace period expired); no room, that it went on without us.
+      if ((this.room || this.game) && ((this.myId && this.myId !== sess.id) || sess.room === null)) {
+        toast(this.game ? 'You were away for too long, so the match went on without you.' : 'You were away for a while, and the lobby went on without you.', 'warn', 5000);
         this.toMenu();
       }
       this.myId = sess.id;
-      if (sess.signedIn) { progress.setAccountXp(sess.xp ?? 0); this.menu.setRank(sess.rp ?? 0); this.rp = sess.rp ?? 0; }
+      if (sess.signedIn) { progress.setAccountXp(sess.xp ?? 0); this.menu.setRank(sess.rp ?? 0); this.rp = sess.rp ?? 0; this.loadFriends(); }
       else { progress.setAccountXp(undefined); progress.save(sess.progress, sess.xp ?? 0); this.menu.setRank(null); this.rp = null; }
       this.menu.setLevel(progress.shownLevel());
       this.menu.setBestStage(sess.stage ?? 0);
@@ -125,13 +133,13 @@ class App {
     });
     s.on('clan:msg', (m) => { if (!clanMessage(m) && !this.game) toast(`[${m.tag}] ${m.name}: ${m.text}`, 'info', 5000, { label: 'Reply', onClick: () => openClan(this) }); });
     s.on('friends:invited', (inv) => {
-      if (this.game || this.room?.code === inv.code) return;
-      toast(`${inv.from} invited you to their room`, 'info', 12000, { label: 'Join', onClick: async () => {
-        if (this.room) await this.socket.request('lobby:leave');
-        const r = await this.socket.request('lobby:join', { code: inv.code });
-        if (this.check(r) && r.room) this.onRoomState(r.room);
-      } });
+      if (this.room?.code === inv.code) return;
+      this.cards.invite(inv, () => this.joinRoom(inv.code), () => this.socket.request('friends:decline', { code: inv.code }));
+      if (this.game) toast(`🤝 ${inv.from} invites you. Answer after the match`, 'info', 4500);
     });
+    s.on('friends:declined', (f) => { if (!this.game) toast(`${f.from} can't come right now`, 'info', 4000); });
+    s.on('friends:asked', (f) => { this.cards.ask(f.from, () => this.accountRequest('friends:accept', { username: f.from }).then((r) => { if (this.check(r)) toast(`🤝 ${f.from} is your friend now`, 'good'); this.loadFriends(); })); this.loadFriends(); });
+    s.on('friends:new', (f) => { if (!this.game) toast(`🤝 ${f.from} is your friend now`, 'good', 4000); this.loadFriends(); });
     s.on('match:rewards', (r) => { // left a ranked match early: say what it cost
       if (!this.game && r?.rank) toast(`Ranked: ${r.rank.delta >= 0 ? '+' : ''}${r.rank.delta} RP · ${r.rank.name}`, r.rank.delta >= 0 ? 'good' : 'bad', 4500);
     });
@@ -144,19 +152,54 @@ class App {
       modal('Session moved', el('p', { text: 'This game was opened in another tab or window, so this one was disconnected.' }));
     });
 
-    this.account.init().then(() => this.onAccountChange()).catch((e) => console.warn('[account] init failed', e.message));
+    this._presence();
+    this._arrive();
+  }
 
-    // Refresh during a match/lobby: resume with the stored token.
-    const stored = SocketClient.stored();
-    if (stored) this.socket.connect(stored.username, null).catch(() => this.socket.disconnect(true));
+  /**
+   * The page has just opened: back to the lobby or match we were in (a refresh, or a phone that closed the app),
+   * and into the lobby of an invite link. Whoever is signed in comes back as that, never as a guest.
+   */
+  async _arrive() {
+    const invite = new URLSearchParams(location.search).get('join')?.toUpperCase().slice(0, 6);
+    if (invite) { this.menu.prefillCode(invite); history.replaceState(null, '', location.pathname); }
+    const resume = () => {
+      const last = SocketClient.stored();
+      return this.account.signedIn ? this.goOnline() : last && this.socket.connect(last.username, null).catch(() => this.socket.disconnect(true));
+    };
+    const signed = this.account.remembered;
+    const account = this.account.init().catch((e) => console.warn('[account] init failed', e.message)).then(() => { this.account.onChange(() => this.onAccountChange()); this.onAccountChange(); });
+    if (signed) await account;
+    const back = resume();
+    if (!invite) return;
+    await back;
+    if (this.menu._name()) this.menu._join(); else askName(this, invite);
+  }
 
-    const invite = new URLSearchParams(location.search).get('join');
-    if (invite) {
-      this.menu.prefillCode(invite.toUpperCase().slice(0, 6));
-      history.replaceState(null, '', location.pathname);
-      if (this.menu._name()) this.menu._join();
-      else toast('Enter your name, then press "Join with Code".', 'info', 5000);
-    }
+  /**
+   * Friends see you online, and can call you into their lobby, while the app is in front of you. In the menu, put
+   * away or left alone for a while, it hangs up: the free server may sleep then. The next touch brings it back.
+   */
+  _presence() {
+    let touched = Date.now(), hid = 0;
+    const here = () => { touched = Date.now(); if (!this.socket.online) this.goOnline(); };
+    for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, here, { capture: true, passive: true });
+    document.addEventListener('visibilitychange', () => {
+      hid = document.hidden ? Date.now() : 0;
+      if (!hid) { this.socket.check(); here(); }
+    });
+    setInterval(() => {
+      if (this.room || this.game || !this.socket.socket) return;
+      if ((hid && Date.now() - hid > 60e3) || Date.now() - touched > 10 * 60e3) { this.socket.disconnect(false); this.waker.reset(); }
+    }, 10e3);
+  }
+
+  /** Signed in and here: connect without a word (if it doesn't work, the next tap on Play says why). */
+  async goOnline() {
+    if (!this.account.signedIn || !this.account.token || this.socket.socket || document.hidden || !navigator.onLine || Date.now() - (this._tried ?? 0) < 5000) return;
+    this._tried = Date.now();
+    if (!(await this.waker.wake()) || this.socket.socket || !this.account.signedIn) return;
+    try { await this.socket.connect(this.account.username || this.menu._name(), this.account.token); } catch { this.socket.disconnect(false); this.waker.reset(); }
   }
 
   /** One sound engine for the menu, the lobby and the matches. Files are fetched in the order they are needed. */
@@ -236,7 +279,10 @@ class App {
     for (const [k, node] of Object.entries(this.screens)) node.hidden = k !== name;
     this.menu.setVisible(name !== 'game', name === 'lobby' ? this.lobby.bg : undefined);
     document.body.classList.toggle('in-game', name === 'game');
-    if (name !== 'game') this.audio.music('menu', { fade: 1.6 });
+    this.cards.place();
+    if (name === 'game') return;
+    this.audio.music('menu', { fade: 1.6 });
+    if (this._ident !== undefined && (name === 'menu' || this.room?.status === 'lobby')) this.onAccountChange(); // (signed in or out during the match)
   }
 
   // used by Settings → Account
@@ -263,6 +309,48 @@ class App {
     this.menu.setMode('coop');
     this.menu.setQueue('bots');
     this.menu._play();
+  }
+
+  /** Into a lobby by its code: from the menu, or out of the lobby we are in (a friend's invite, an invite link). */
+  async joinRoom(code, name = this.menu._name()) {
+    if (!(await this.connectAs(name))) return;
+    let r = await this.socket.request('lobby:join', { code });
+    if (r.error === 'already_in_room') r = await this.socket.request('lobby:join', { code, move: true });
+    if (this.check(r) && r.room) this.onRoomState(r.room);
+  }
+
+  /** Call a friend into your lobby. From the menu, a private one opens first. True if the invite is on its way. */
+  async inviteFriend({ username }) {
+    if (!this.room) await this.menu.create();
+    if (!this.room || this.game) return false;
+    const r = await this.accountRequest('friends:invite', { username });
+    if (!this.check(r)) return false;
+    const key = `${this.room.code}|${username}`;
+    this.invited.add(key);
+    setTimeout(() => this.invited.delete(key), 9000); // then you may call them again
+    toast(r.online === false ? `${username} is offline: the invite waits for them` : `Invite sent to ${username}`, 'good');
+    return true;
+  }
+
+  async addFriend(username) {
+    const r = await this.accountRequest('friends:request', { username });
+    if (this.check(r)) toast(r.status === 'friend' ? `🤝 ${username} is your friend now` : `Asked ${username} to be your friend`, 'good');
+    await this.loadFriends();
+  }
+
+  /** The friends list, for the friends window, the lobby and the number on the menu's Friends button. */
+  async loadFriends() {
+    const r = await this.accountRequest('friends:list');
+    if (!r.ok) return r;
+    this.friends = r.friends.filter((f) => f.username);
+    this._friendsChanged();
+    return r;
+  }
+
+  _friendsChanged() {
+    this.menu.setFriendAsks(this.friends.filter((f) => f.status === 'incoming').length);
+    this.friendsWindow?.draw();
+    if (this.room?.status === 'lobby' && !this.game) this.lobby.render(this.room, this.myId);
   }
 
   /** Connect with the entered name (validated server-side), run `fn`, handle the result. */
@@ -306,11 +394,23 @@ class App {
     return ok;
   }
 
+  /** Signed in or out: the connection follows. Signing in keeps your place in a lobby; a running match is played to its end first. */
   onAccountChange() {
     this.menu.setAccount(this.account);
-    const ident = this.account.signedIn ? this.account.username : '';
-    if (this._ident !== undefined && this._ident !== ident) this.socket.disconnect(true); // identity changed (guest <-> account): drop the old session
+    const ident = this.account.signedIn ? this.account.username || '?' : '', was = this._ident;
+    if (was === ident) { if (ident && this.socket.accessToken) this.socket.accessToken = this.account.token; return; } // (renewed every hour: the next reconnect uses it)
+    if (this.game) { if (was !== undefined && ident) toast('Signed in: it counts from the next match on', 'info', 4500); return; } // (see show)
     this._ident = ident;
+    this.friends = [];
+    this.cards.clear();
+    this.menu.setFriendAsks(0);
+    if (was !== undefined) {
+      const enters = !was && ident;
+      this.socket.disconnect(!enters);
+      if (this.room && !enters) this.toMenu();
+    }
+    this._tried = 0;
+    this.goOnline();
   }
 
   async openChallenges() {
@@ -326,7 +426,7 @@ class App {
   /** Request for account features (profile, friends, leaderboard). Connects first if needed. */
   async accountRequest(event, payload, { needSignIn = true } = {}) {
     if (needSignIn && !this.account.signedIn) return { ok: false, error: 'not_signed_in' };
-    if (!this.socket.session) {
+    if (!this.socket.online) {
       const name = this.menu._name();
       if (!needSignIn && !this.account.signedIn && !/^[A-Za-z0-9 _-]{2,16}$/.test(name)) { // viewing the leaderboard needs no name
         if (!(await this.serverAwake())) return { ok: false, error: 'offline' };
@@ -340,7 +440,7 @@ class App {
     if (!(await this.connectAs(name))) return;
     openBrowser({
       fetchRooms: (mode) => this.socket.request('lobby:list', mode ? { mode } : undefined),
-      join: (code) => this.act(name, () => this.socket.request('lobby:join', { code })),
+      join: (code) => this.joinRoom(code, name),
     });
   }
 
@@ -358,6 +458,7 @@ class App {
   onMatchInit(init) {
     if (this.game && this.game.code === init.code) return this.game.resync(init);
     this.stopGame();
+    closeModals();
     this.show('game');
     this.game = new Game({ root: this.screens.game, socket: this.socket, init, settings: this.settings, audio: this.audio, onLeave: () => this.leave(), onContinue: () => this.afterResults(), onTrained: (play) => this.afterTraining(play) });
     this.game.start();
@@ -382,6 +483,7 @@ class App {
 
   toMenu() {
     this.stopGame();
+    if (this.room) this.friendsWindow?.close();
     this.room = null;
     this.show('menu');
   }

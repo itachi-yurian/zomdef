@@ -18,6 +18,10 @@ export class AccountClient {
   onChange(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
   _emit() { this.listeners.forEach((fn) => fn(this)); }
 
+  /** Signed in on this device last time? (Known at once; the account itself takes a moment to load.) */
+  get remembered() {
+    try { return accountsConfigured && Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k)); } catch { return false; }
+  }
   get signedIn() { return !!this.session; }
   get token() { return this.session?.access_token ?? null; }
   get email() { return this.session?.user?.email ?? ''; }

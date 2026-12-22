@@ -34,7 +34,8 @@ export const SOCKET_RATE_RULES = {
   'game:chat': { rate: 1, burst: 3 },
   'game:say': { rate: 0.5, burst: 2 },
   'clan:chat': { rate: 0.5, burst: 3 },
-  'friends:invite': { rate: 0.5, burst: 3 },
+  'friends:invite': { rate: 1, burst: 8 }, // a whole squad, one after the other
+  'friends:request': { rate: 0.5, burst: 6 },
   'shop:buy': { rate: 1, burst: 5 },
   default: { rate: 5, burst: 10 },
 };

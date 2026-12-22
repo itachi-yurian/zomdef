@@ -14,6 +14,7 @@ export function loadConfig(overrides = {}) {
     corsOrigins: (env.CORS_ORIGINS || 'http://localhost:5173,http://127.0.0.1:5173').split(',').map((s) => s.trim()).filter(Boolean),
     tickRate: num(env.TICK_RATE, TICK_RATE),
     reconnectGraceMs: num(env.RECONNECT_GRACE_MS, NET.reconnectGraceMs),
+    lobbyGraceMs: num(env.LOBBY_GRACE_MS, NET.lobbyGraceMs),
     maxRooms: num(env.MAX_ROOMS, 200),
     maxZombiesPerMatch: num(env.MAX_ZOMBIES_PER_MATCH, 150), // used from the zombie phase on
     resultsLingerMs: num(env.RESULTS_LINGER_MS, 15000),

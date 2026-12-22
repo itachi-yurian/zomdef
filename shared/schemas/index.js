@@ -25,7 +25,7 @@ export const handshakeAuthSchema = z.object({
 const stageSchema = z.number().int().min(1).max(200);
 const themeSchema = z.enum(THEME_CHOICES);
 export const createRoomSchema = z.object({ mode: modeSchema, isPrivate: z.boolean(), stage: stageSchema.optional(), bots: z.boolean().optional(), theme: themeSchema.optional() }).strict();
-export const joinRoomSchema = z.object({ code: roomCodeSchema }).strict();
+export const joinRoomSchema = z.object({ code: roomCodeSchema, move: z.boolean().optional() }).strict(); // `move`: out of the lobby you are in, if the other one has a place
 export const quickMatchSchema = z.object({ mode: modeSchema, ranked: z.boolean().optional(), stage: stageSchema.optional(), bots: z.boolean().optional(), theme: themeSchema.optional() }).strict();
 export const listRoomsSchema = z.object({ mode: modeSchema.optional() }).strict().nullish(); // socket.io turns `undefined` into `null`
 export const readySchema = z.object({ ready: z.boolean() }).strict();
@@ -78,6 +78,7 @@ export const clanBoardSchema = z.object({ sort: z.enum(['highest_wave', 'kills',
 export const leaderboardSchema = z.object({ sort: z.enum(['kills', 'wins', 'highest_wave', 'level', 'rank_points']).default('kills') }).strict().nullish().transform((v) => v ?? { sort: 'kills' });
 export const friendNameSchema = z.object({ username: usernameSchema }).strict();
 export const friendInviteSchema = friendNameSchema;
+export const friendDeclineSchema = z.object({ code: roomCodeSchema }).strict();
 export const clanChatSchema = z.object({ text: z.string().trim().min(1).max(100) }).strict();
 export const shopBuySchema = z.object({ id: lookId }).strict();
 export const equipSchema = z.object({ id: z.string().regex(/^[a-z_]{2,40}$/), equipped: z.boolean() }).strict();
