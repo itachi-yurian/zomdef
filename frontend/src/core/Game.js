@@ -24,6 +24,7 @@ import { showResults } from '../ui/ResultsScreen.js';
 import { seasonGain } from '../ui/Season.js';
 import { showTrained } from '../ui/Tutorial.js';
 import { toast } from '../ui/dom.js';
+import { MAP_SIGNS } from '../ui/icons.js';
 import { graphicsLevel, lowerAutoQuality } from '../ui/Settings.js';
 import { LIFT } from './art/looks.js';
 
@@ -241,6 +242,7 @@ export class Game {
     while (this.running && performance.now() - t0 < 30000 && !(this.prediction && this.renderer.settled(this.camera))) await new Promise((r) => { setTimeout(r, 40); });
     curtain.classList.add('open');
     setTimeout(() => curtain.remove(), 450);
+    if (this.running && !this.init.tutorial) this.hud.flash(`${MAP_SIGNS[world.id]} ${world.name}`, 'good', 2600);
     if (this.running) for (const n of this.assets.extras()) bank.get(n, 5);
   }
 

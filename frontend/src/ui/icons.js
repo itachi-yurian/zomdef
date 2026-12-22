@@ -53,7 +53,10 @@ export function icon(name, cls = '') {
 const EMOJI = {
   '🧟': 'zombie', '🦠': 'zombie', '😱': 'screamer', '⚠': 'boss', '⚡': 'boss2', '🔫': 'raider', '🆘': 'survivor', '🤝': 'survivor', '🧍': 'survivor', '🎯': 'crosshair', '💣': 'bomb', '💔': 'home', '💥': 'car',
   '🎒': 'bag', '🛡': 'shield', '💉': 'antidote', '🩹': 'medkit', '🎁': 'gift', '⭐': 'star', '✅': 'star', '🪙': 'coin', '🏁': 'crown', '🏆': 'trophy',
+  '🌲': 'forest', '❄': 'snow', '🌵': 'desert', '🏙': 'city',
 };
+/** The sign of each map, for a message that starts with it. */
+export const MAP_SIGNS = { forest: '🌲', snow: '❄', desert: '🌵', city: '🏙' };
 export function pictured(msg) {
   const m = /^(\p{Extended_Pictographic})\uFE0F?\s*(.*)$/su.exec(msg), name = m && EMOJI[m[1]], text = document.createElement('span');
   text.textContent = name ? m[2] : msg;
