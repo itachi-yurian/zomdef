@@ -69,7 +69,7 @@ build a turret, survive a small wave); it can be skipped, and the button next to
 ## Tests
 
 ```bash
-npm test            # unit + Socket.IO integration + SQL tests   (380+ tests)
+npm test            # unit + Socket.IO integration + SQL tests   (400+ tests)
 npm run test:e2e    # real Chromium (Playwright) against the real server
 npm run build       # production frontend build
 ```
@@ -84,7 +84,7 @@ npm run build       # production frontend build
   (users can't write rewards/stats/inventory, can't read others' data, friend-request rules), the reward RPC
   (idempotent, capped, service-role only) and parity of the Node reward rules with the SQL.
 * `frontend`: prediction/interpolation, client world mirror + placement preview parity, a sound and an effect for every
-  message the server sends, and what pets do on the screen.
+  message the server sends, what pets do on the screen, and pictures and sounds that come in over a line that breaks off.
 * e2e: menu (no console errors/broken assets/overflow), two browsers lobby→match→movement sync→refresh-resume,
   public matchmaking, **desktop gameplay** (HUD from server state, build via UI, inspect+upgrade, zombies, shooting
   and kills, weapon switch, inventory), **mobile** (iPhone viewport: buttons on screen, HUD fits, tap-to-place),

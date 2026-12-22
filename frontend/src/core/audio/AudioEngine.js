@@ -118,7 +118,7 @@ export class AudioEngine {
   }
 
   /** Fetch files ahead of time. */
-  async preload(names, priority = 5) { if (this.on) await Promise.all(names.map((n) => this.bank.load(n, priority))); }
+  async preload(names, priority = 5) { if (this.on) await Promise.all(names.map((n) => this.bank.load(n, priority, true))); }
 
   // ---- short sounds ---------------------------------------------------------------------------------------------
   listen(x, y) { this.trace?.('listen', x, y); this.lx = x; this.ly = y; }

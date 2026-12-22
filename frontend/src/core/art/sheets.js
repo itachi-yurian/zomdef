@@ -42,8 +42,12 @@ export class Sheet {
     this.regions = 0; // bit set of the regions that occur
     this._names = null;
     this._anims = null;
-    this.loaded = new Promise((ok) => { this._ok = ok; });
+    this._wait();
   }
+
+  /** `loaded` resolves when the sheet is there, or with false when it can't be had for now. Whoever asks again waits again. */
+  _wait() { this.over = false; this.loaded = new Promise((ok) => { this._ok = ok; }); }
+  _end(there) { this.over = true; this._ok(there); }
 
   get ready() { return this.img !== null; }
 
@@ -82,9 +86,13 @@ export class SheetBank {
     this.bytes = 0;
     this.now = 0; // seconds, set by the renderer every frame
     this.budget = 420e6; // decoded pixels to keep before sheets nobody draws are let go
-    this.parked = new Set(); // could not be loaded without a connection
-    globalThis.addEventListener?.('online', () => { const l = [...this.parked]; this.parked.clear(); for (const sh of l) { sh.waited = false; sh.retryAt = 0; if (!sh.img && !sh.want) this._ask(sh, 1); } });
+    this.missing = new Set(); // could not be loaded so far
+    globalThis.addEventListener?.('online', () => this._again());
+    globalThis.document?.addEventListener?.('visibilitychange', () => { if (!document.hidden) this._again(); }); // (phones cut off the downloads of an app you leave)
   }
+
+  /** The connection works (again): ask at once for everything that is missing. */
+  _again() { for (const sh of [...this.missing]) { sh.waited = false; if (!sh.img && !sh.want) this._ask(sh, 1); } }
 
   /** Switch resolution: sheets keep drawing what they have until the other one is there. */
   setTier(tier) {
@@ -106,14 +114,19 @@ export class SheetBank {
   /** Load a list of sheets; resolves when all are ready (or have failed). `onStep(done, total)`. */
   async load(names, priority = 1, onStep = null) {
     let n = 0;
-    await Promise.all(names.map((name) => this.get(name, priority).loaded.then(() => { n++; onStep?.(n, names.length); })));
+    await Promise.all(names.map((name) => {
+      const sh = this.get(name, priority);
+      if (!sh.img && !sh.want) this._ask(sh, priority); // it failed a moment ago: needed now, so worth another try
+      return sh.loaded.then(() => { n++; onStep?.(n, names.length); });
+    }));
   }
 
   exists(name) { return !!url('l', name) || !!url('h', name); }
 
   _ask(sh, priority) {
     if (sh.want === this.tier || sh.tier === this.tier) return;
-    if (!url(this.tier, sh.name)) { sh._ok(false); sh.retryAt = Infinity; return; }
+    if (!url(this.tier, sh.name)) { sh._end(false); sh.retryAt = Infinity; return; }
+    if (sh.over && !sh.img) sh._wait();
     sh.want = this.tier;
     let i = this.queue.length;
     while (i > 0 && this.queue[i - 1][0] > priority) i--;
@@ -140,7 +153,7 @@ export class SheetBank {
       const m = sh.name.startsWith('t_') ? TEXTURE : (await this._manifest(tier))[sh.name]; // ground textures have no frames
       if (!m) throw new Error(`no manifest entry: ${sh.name}`);
       if (navigator.onLine === false && !sh.waited && !(await stored(url(tier, sh.name)))) { // wait for the connection (or, as browsers can be wrong about it, 10 s)
-        sh.want = ''; sh.waited = true; sh.retryAt = performance.now() + 10000; this.parked.add(sh); sh._ok(false);
+        sh.want = ''; sh.waited = true; sh.retryAt = performance.now() + 10000; this.missing.add(sh); sh._end(false);
         return;
       }
       const [img, mask] = await Promise.all([decode(url(tier, sh.name)), m.m ? decode(url(tier, `${sh.name}.m`)) : null]);
@@ -153,14 +166,16 @@ export class SheetBank {
       this.bytes += img.width * img.height * 4 - sh.bytes;
       sh.bytes = img.width * img.height * 4;
       old?.close?.();
-      sh.waited = false; this.parked.delete(sh);
-      sh._ok(true);
+      sh.waited = false; sh.tries = 0; this.missing.delete(sh);
+      sh._end(true);
+      if (this.missing.size && navigator.onLine !== false) this._again();
       if (this.bytes > this.budget) this._trim();
     } catch (e) {
       sh.want = '';
       sh.tries = (sh.tries ?? 0) + 1;
       sh.retryAt = performance.now() + Math.min(30000, 1500 * 2 ** sh.tries); // offline? asked for again later
-      if (sh.tries >= 3) sh._ok(false);
+      this.missing.add(sh);
+      if (sh.tries >= 3) sh._end(false);
       else setTimeout(() => { if (!sh.img && !sh.want) { sh.retryAt = 0; this._ask(sh, 1); } }, 800 * sh.tries);
       if (sh.tries === 1) console.warn('[art]', sh.name, e.message);
     }

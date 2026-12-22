@@ -21,7 +21,13 @@ export class SoundBank {
     this.queue = []; // [priority, name, done]
     this.busy = 0;
     this.last = Promise.resolve(); // one decode at a time: they need a lot of memory
+    this.missing = new Set(); // could not be loaded so far (without the music: the engine keeps asking for what it wants to play)
+    globalThis.addEventListener?.('online', () => this._again());
+    globalThis.document?.addEventListener?.('visibilitychange', () => { if (!document.hidden) this._again(); }); // (phones cut off the downloads of an app you leave)
   }
+
+  /** The connection works (again): ask at once for everything that is missing. */
+  _again() { for (const n of [...this.missing]) this.load(n, 4, true); }
 
   /** The decoded file if it is there. */
   get(name) { return this.files.get(name)?.buf ?? null; }
@@ -29,12 +35,12 @@ export class SoundBank {
   /** Seconds between a time in the list and that sound in the decoded file. */
   offset(name) { return this.files.get(name)?.shift ?? this.shift; }
 
-  /** Load a file (0 = most urgent). Resolves to its buffer, or null if it could not be loaded this time. */
-  load(name, priority = 5) {
+  /** Load a file (0 = most urgent). Resolves to its buffer, or null if it could not be loaded this time. `now`: even if it failed a moment ago. */
+  load(name, priority = 5, now = false) {
     let f = this.files.get(name);
     if (f?.buf) return Promise.resolve(f.buf);
     if (f?.wait) return f.wait;
-    if (f && f.retryAt > performance.now()) return Promise.resolve(null);
+    if (f && !now && f.retryAt > performance.now()) return Promise.resolve(null);
     f ??= { buf: null, shift: null, wait: null, tries: 0, retryAt: 0 };
     this.files.set(name, f);
     f.wait = new Promise((done) => {
@@ -73,11 +79,14 @@ export class SoundBank {
       f.buf = await turn;
       if (MAN.packs[name]) f.shift = this.shift = mark(f.buf);
       f.wait = null; f.tries = 0;
+      this.missing.delete(name);
+      if (this.missing.size && navigator.onLine !== false) this._again();
       return f.buf;
     } catch (e) {
       f.wait = null;
       f.retryAt = performance.now() + Math.min(30000, 1500 * 2 ** ++f.tries); // offline? asked for again later
       if (f.tries === 1) console.warn('[sound]', name, e.message);
+      if (!name.startsWith('mus_')) this.missing.add(name);
       return null;
     }
   }

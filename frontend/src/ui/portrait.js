@@ -29,7 +29,7 @@ export class Portrait {
   _paint(tries) {
     clearTimeout(this._t);
     const art = getAssets(), w = this.who;
-    if (!art.sheet('p_hero', 1).ready) { if (tries > 0) this._t = setTimeout(() => this._paint(tries - 1), 300); return; }
+    if (!art.sheet('p_hero', 1).ready) { if (tries > 0) this._t = setTimeout(() => this._paint(tries - 1), tries > 30 ? 300 : 2500); return; }
     const g = this.node.getContext('2d'), n = this.node.width, k = n / 33;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, n, n);
