@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { CollisionWorld, TICK_MS, TICK_DT, PLAYER, WORLD_SIZE, stepPlayer, tickDash, DASH } from '@zd/shared';
 import { Camera } from '../src/core/Camera.js';
-import { Interpolation } from '../src/multiplayer/Interpolation.js';
+import { Interpolation, rideAlong } from '../src/multiplayer/Interpolation.js';
 import { Prediction } from '../src/multiplayer/Prediction.js';
 
 describe('Camera', () => {
@@ -39,6 +39,20 @@ describe('Camera', () => {
     c.follow(1280, 1280, 0.016);
     expect(c.sees(1280, 1280, 10)).toBe(true);
     expect(c.sees(200, 200, 10)).toBe(false);
+  });
+});
+
+describe('Passengers of the car you drive', () => {
+  const was = { x: 100, y: 100, aim: 0 }, now = { x: 160, y: 100, aim: Math.PI / 2 };
+  it('stay in their seat although the server shows them a moment behind', () => {
+    const p = { x: 100 - 12, y: 100 + 7 }; // back right
+    expect(rideAlong(p, was, now)).toBe(true);
+    expect(p.x).toBeCloseTo(160 - 7); expect(p.y).toBeCloseTo(100 - 12); // turned with the car
+  });
+  it('are left alone when they sit in another car', () => {
+    const p = { x: 300, y: 120 };
+    expect(rideAlong(p, was, now)).toBe(false);
+    expect(p).toEqual({ x: 300, y: 120 });
   });
 });
 

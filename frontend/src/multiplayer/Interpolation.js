@@ -1,6 +1,20 @@
 import { TICK_MS, NET } from '@zd/shared';
 
 const BUFFER = 24;
+const SEAT = 30; // nobody sits further than this from the driver
+
+/**
+ * You see yourself where you are now but everyone else a moment ago, so at speed your passengers would
+ * trail behind the car you drive. Moves `ent`, a passenger, from the car as it `was` to the car as it is `now`.
+ */
+export function rideAlong(ent, was, now) {
+  const dx = ent.x - was.x, dy = ent.y - was.y;
+  if (dx * dx + dy * dy > SEAT * SEAT) return false; // sits in somebody else's
+  const turn = now.aim - was.aim, c = Math.cos(turn), s = Math.sin(turn);
+  ent.x = now.x + dx * c - dy * s;
+  ent.y = now.y + dx * s + dy * c;
+  return true;
+}
 
 /**
  * Snapshot interpolation for remote entities. We render the world slightly in the past

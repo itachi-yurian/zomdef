@@ -11,7 +11,7 @@ import { InputManager } from './InputManager.js';
 import { Effects } from './Effects.js';
 import { AudioManager, SHOT_SOUND } from './AudioManager.js';
 import { LocalCombat } from '../systems/LocalCombat.js';
-import { Interpolation } from '../multiplayer/Interpolation.js';
+import { Interpolation, rideAlong } from '../multiplayer/Interpolation.js';
 import { Prediction } from '../multiplayer/Prediction.js';
 import { ClientPlayer } from '../entities/Player.js';
 import { ClientWorld, REASON_TEXT } from '../systems/ClientWorld.js';
@@ -830,7 +830,7 @@ export class Game {
       case 'zshot':
         if (near) { if (!e.k) fx.add('flash', e.x, e.y, 0.08, { a: e.a, w: 'smg' }); a.play(e.k ? 'swing' : 'shot'); }
         break;
-      case 'scream': fx.add('ring', e.x, e.y, 0.9, { color: '#f4f0e6', r: e.r }); fx.add('ring', e.x, e.y, 0.6, { color: '#ff9a9a', r: e.r * 0.6 }); if (near) { this.hud.flash('😱 A screamer is speeding the horde up!', 'warn', 1800); a.play('boss'); } break;
+      case 'scream': fx.add('ring', e.x, e.y, 0.9, { color: '#f4f0e6', r: e.r }); fx.add('ring', e.x, e.y, 0.6, { color: '#ff9a9a', r: e.r * 0.6 }); if (near) { if (!(this.time < this._screamT)) { this._screamT = this.time + 12; this.hud.flash('😱 A screamer is speeding the horde up!', 'warn', 1800); } a.play('boss'); } break; // several screamers: say it once
       case 'leap': if (near) fx.add('dust', e.x, e.y, 0.6, { r: 26, seed: e.z }); break;
       case 'ram': if (near) { fx.add('spark', e.x, e.y, 0.3, { seed: e.z, color: '#ffffff', n: 6 }); this._shakeAt(e.x, e.y, 0.25); a.play('hit'); } break;
       case 'zport': if (near) fx.add('dust', e.x, e.y, 0.6, { r: 30, seed: e.z }); break;
@@ -1374,6 +1374,8 @@ export class Game {
       ent.animate(dt);
       list.push(ent);
     }
+    const mine = this.entities.get(this.me), was = this.sampled.get(this.me);
+    if (mine?.vehicle && !mine.seated && was) for (const p of list) if (p.seated && p !== mine) rideAlong(p, was, mine);
     // passengers are drawn after (on top of) the vehicle they sit in
     list.sort((a, b) => (a.seated ? 1 : 0) - (b.seated ? 1 : 0));
   }
