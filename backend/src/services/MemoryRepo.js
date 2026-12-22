@@ -209,6 +209,7 @@ export class MemoryRepo {
     u.items.add(id);
     return { ok: true, coins: u.prog.coins };
   }
+  async addCoins(userId, n) { const u = this.users.get(userId); u.prog.coins += n; return u.prog.coins; }
 }
 
 /** Monday 00:00 UTC of this week and of last week, in ms. */

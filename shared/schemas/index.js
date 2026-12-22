@@ -16,7 +16,7 @@ export const handshakeAuthSchema = z.object({
   username: usernameSchema.optional(),
   reconnectToken: z.string().length(48).regex(/^[0-9a-f]+$/).optional(),
   accessToken: z.string().max(4096).optional(), // Supabase JWT (phase 7)
-  progress: z.string().max(400).optional(), // server-signed guest progress token (opaque to the client)
+  progress: z.string().max(1600).optional(), // server-signed guest progress token (opaque to the client)
   challenges: z.string().max(400).optional(), // server-signed challenge progress (opaque to the client)
 });
 

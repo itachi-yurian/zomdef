@@ -20,6 +20,7 @@ import { HUD } from '../ui/HUD.js';
 import { BuildMenu, InspectPanel } from '../ui/BuildingMenu.js';
 import { InventoryUI } from '../ui/InventoryUI.js';
 import { showResults } from '../ui/ResultsScreen.js';
+import { showTrained } from '../ui/Tutorial.js';
 import { toast } from '../ui/dom.js';
 import { graphicsLevel, lowerAutoQuality } from '../ui/Settings.js';
 import { LIFT } from './art/looks.js';
@@ -34,7 +35,7 @@ const CHAT_LOG_SECONDS = 300; // chat lines stay on the side of the screen for 5
  * this class only displays state and sends intent. How events look and sound is up to MatchFx and MatchAudio.
  */
 export class Game {
-  constructor({ root, socket, init, settings, audio, onLeave, onContinue }) {
+  constructor({ root, socket, init, settings, audio, onLeave, onContinue, onTrained }) {
     this.root = root;
     this.socket = socket;
     this.settings = settings;
@@ -44,6 +45,7 @@ export class Game {
     this.me = init.you;
     this.onLeave = onLeave;
     this.onContinue = onContinue;
+    this.onTrained = onTrained;
     this.myTeam = init.players.find((p) => p.id === this.me)?.team;
 
     // The world is rebuilt locally from the seed; the checksum proves it matches the server's.
@@ -86,6 +88,7 @@ export class Game {
     this.btn = { fire: false, use: false };
     this.hud = new HUD(root, { map: this.map, settings, onLeave, init, actions: this.actions, audio: this.audio });
     this.buildMenu = new BuildMenu(this.hud.layer, { onPick: (t) => this.startBuild(t), assets });
+    if (init.tutorial) this.buildMenu.cat = 'offense'; // where the turrets are
     this.inspect = new InspectPanel(this.hud.layer, { onAction: (kind, id) => this.manage(kind, id), assets });
     this.inventory = new InventoryUI(this.hud.layer, {
       onEquip: (id) => this.setWeapon(id), onBuy: (what, item) => this.buy(what, item),
@@ -158,7 +161,7 @@ export class Game {
       socket.on('match:notice', (n) => this.onNotice(n)),
       socket.on('match:end', (r) => this.onEnd(r)),
       socket.on('match:rewards', (r) => this.onRewards(r)),
-      socket.on('match:playerLeft', ({ id }) => { this.entities.delete(id); this.sampled.delete(id); }),
+      socket.on('match:playerLeft', ({ id }) => { if (id === this.me) return; this.entities.delete(id); this.sampled.delete(id); }),
       socket.on('room:state', (st) => this.hud.setRoom(st)),
     ];
     this._onResize = () => this.resize();
@@ -275,7 +278,7 @@ export class Game {
     if (window.innerHeight > window.innerWidth * 1.2) {
       sessionStorage.setItem('zd.tip.landscape', '1');
       // only while this match is still on screen (a match can end within the delay)
-      setTimeout(() => { if (this.running && !this.ended) toast('Tip: turn your phone sideways for a wider view.', 'info', 4000); }, 1200);
+      setTimeout(() => { if (this.running && !this.ended && !this.init.tutorial) toast('Tip: turn your phone sideways for a wider view.', 'info', 4000); }, 1200);
     }
   }
 
@@ -358,6 +361,7 @@ export class Game {
         }
         case 'chat': this.onChat(e); break;
         case 'fx': this.onFx(e); break;
+        case 'tut': this.hud.coach?.cheer(e.s); break;
         case 'turned': {
           const mine = e.id === this.me, name = this.entities.get(e.id)?.name ?? 'A player';
           if (mine) { this.hud.flash('🧟 YOU TURNED! Hunt the survivors', 'bad', 4000); this.cancelBuild(); this.buildMenu.hide(); }
@@ -426,7 +430,8 @@ export class Game {
   }
 
   onNotice(n) {
-    if (n.k === 'bag_full') toast(`🎒 Bag full — no room for more ${n.res}. Upgrade your bag in the inventory.`, 'warn', 3000);
+    if (n.k === 'tut_up') this.hud.flash('That was close! Keep your distance and shoot', 'warn', 3000);
+    else if (n.k === 'bag_full') toast(`🎒 Bag full — no room for more ${n.res}. Upgrade your bag in the inventory.`, 'warn', 3000);
     else if (n.k === 'infected') {
       this.hud.flash('🦠 You got bitten! You are infected!', 'bad', 3000);
       toast(n.have ? `Use an antidote within ${n.t}s or you turn!` : `Find an antidote within ${n.t}s (houses, car wrecks) or you turn!`, 'bad', 5000, null, null);
@@ -525,6 +530,11 @@ export class Game {
     this.btn.fire = this.btn.use = false;
     this.cancelBuild();
     this.buildMenu.hide(); this.inventory.hide(); this.deselect();
+    if (results.tutorial) {
+      this.trained = showTrained(this.root, { face: this.hud.face.who, gift: this.rewards?.gift, onPlay: () => this.onTrained?.(true), onMenu: () => this.onTrained?.(false) });
+      this.fx.over(true);
+      return;
+    }
     const won = showResults(this.root, results, {
       me: this.me, face: this.hud.face.who,
       onContinue: () => { this.resultsOpen = false; this.onContinue?.(); },
@@ -537,7 +547,7 @@ export class Game {
   /** Server-computed account rewards (signed-in players only), shown on the scoreboard. */
   onRewards(r) {
     this.rewards = r;
-    this._showRewards();
+    if (r?.gift) this.trained?.show(r.gift); else this._showRewards();
   }
 
   _showRewards() {

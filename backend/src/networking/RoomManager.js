@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { GAME_MODES, MODE_RULES, ROOM_STATUS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, colorValue, levelForXp, STAGE_MODES, stageCap, clampStage, eventAt, botRoster, BOT_FILL, BOT_SKILLS, DEFAULT_BOT_SKILL } from '@zd/shared';
+import { GAME_MODES, MODE_RULES, ROOM_STATUS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, colorValue, levelForXp, STAGE_MODES, stageCap, clampStage, eventAt, botRoster, BOT_FILL, BOT_SKILLS, DEFAULT_BOT_SKILL, TUTORIAL } from '@zd/shared';
 import { GameRoom } from '../game/GameRoom.js';
 import { botMembers } from '../game/bots/roster.js';
 
@@ -56,6 +56,7 @@ export class RoomManager {
       code: room.code,
       mode: room.mode,
       isPrivate: room.isPrivate,
+      tutorial: room.tutorial || undefined,
       ranked: !!room.ranked,
       stage: STAGE_MODES.has(room.mode) ? Math.min(room.stage ?? 1, this._stageMax(room)) : 1,
       stageMax: this._stageMax(room),
@@ -75,19 +76,25 @@ export class RoomManager {
   _broadcast(room) { this.net.toRoom(room.code, 'room:state', this.lobbyState(room)); }
 
   // ---- lobby actions -----------------------------------------------------
-  createRoom(session, { mode, isPrivate, ranked = false, stage = 1, bots = false }) {
+  createRoom(session, { mode, isPrivate, ranked = false, stage = 1, bots = false, tutorial = false }) {
     if (this._room(session)) return fail('already_in_room');
     if (ranked && (isPrivate || !session.accountId)) return fail(isPrivate ? 'ranked_is_public' : 'sign_in_for_ranked');
     if (this.rooms.size >= this.config.maxRooms) return fail('server_busy');
     const room = {
       code: this._newCode(), mode, isPrivate, ranked: !!ranked, status: ROOM_STATUS.LOBBY,
-      leaderId: session.id, members: new Map(), game: null, createdAt: Date.now(),
+      leaderId: session.id, members: new Map(), game: null, createdAt: Date.now(), tutorial,
       stage: clampStage(stage, session.stage), // start wave, from the waves the creator has cleared
       botFill: bots && !ranked ? BOT_FILL[mode] : 0, botSkill: DEFAULT_BOT_SKILL, // people + bots; 0: no bots
     };
     this.rooms.set(room.code, room);
     this._addMember(room, session);
     return { ok: true, room: this.lobbyState(room) };
+  }
+
+  /** The training match: a room for one that starts right away. */
+  startTutorial(session) {
+    const r = this.createRoom(session, { mode: GAME_MODES.COOP, isPrivate: true, tutorial: true });
+    return r.ok ? this.startMatch(session) : r;
   }
 
   _addMember(room, session) {
@@ -202,7 +209,7 @@ export class RoomManager {
     if (room.members.size + bots < rules.min) return fail('not_enough_players');
     for (const [id, m] of room.members) if (id !== room.leaderId && !m.ready) return fail('players_not_ready');
 
-    const seed = randomInt(1, 2 ** 31);
+    const seed = room.tutorial ? TUTORIAL.seed : randomInt(1, 2 ** 31);
     const members = [...room.members.keys()].map((id) => {
       const s = this.sessions.get(id);
       return { id, name: s.username, accountId: s.accountId, color: colorValue(s.look?.color) ?? s.color ?? null, look: s.look ?? null, xp: s.xp ?? 0, tag: s.accountId ? s.clanTag ?? null : null, champ: !!(s.accountId && s.champ) };
@@ -214,7 +221,7 @@ export class RoomManager {
       members.push(...extra);
     }
     const game = new GameRoom({
-      code: room.code, mode: room.mode, ranked: !!room.ranked, seed, members, botSkill: room.botSkill, special: this.config.events === false ? null : eventAt(Date.now()),
+      code: room.code, mode: room.mode, ranked: !!room.ranked, seed, members, botSkill: room.botSkill, tutorial: room.tutorial, special: this.config.events === false || room.tutorial ? null : eventAt(Date.now()),
       stage: Math.min(room.stage ?? 1, this._stageMax(room)), // checked again: the leader or the players may have changed
       emit: (event, payload) => this.net.toRoom(room.code, event, payload),
       emitTo: (pid, event, payload) => { const s = this.sessions.get(pid); if (s) this.net.toSession(s, event, payload); },
@@ -239,6 +246,7 @@ export class RoomManager {
     const t = setTimeout(() => {
       if (!this.rooms.has(room.code)) return;
       room.game?.stop();
+      if (room.tutorial) return; // no lobby to go back to: the player leaves with a button
       room.game = null;
       room.status = ROOM_STATUS.LOBBY;
       for (const [id, m] of room.members) { m.ready = false; if (!this.sessions.get(id)?.connected) this._removeMember(room, this.sessions.get(id) ?? { id }, false); }

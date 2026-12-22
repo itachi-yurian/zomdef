@@ -17,9 +17,9 @@ const MODES = Object.fromEntries(['coop', 'homes', 'competitive', 'brawl', 'bomb
  * behind them (MenuScene); the title and PLAY share the open middle with it.
  */
 export class MainMenu {
-  constructor(root, { onQuick, onCreate, onJoin, onBrowse, onAccount, onFriends, onLeaderboard, onStats, onSettings, onCustomize, onChallenges, onClan, settings, name }) {
+  constructor(root, { onQuick, onCreate, onJoin, onBrowse, onAccount, onFriends, onLeaderboard, onStats, onSettings, onCustomize, onChallenges, onClan, onTraining, settings, name }) {
     this.root = root;
-    this.api = { onQuick, onCreate, onJoin, onBrowse, onAccount, onFriends, onLeaderboard, onStats, onSettings, onCustomize, onChallenges, onClan };
+    this.api = { onQuick, onCreate, onJoin, onBrowse, onAccount, onFriends, onLeaderboard, onStats, onSettings, onCustomize, onChallenges, onClan, onTraining };
     this.settings = settings;
     this.mode = MODES[localStorage.getItem('zd.mode')] ? localStorage.getItem('zd.mode') : 'coop';
     // who you play with: people only, people and bots, or people on the ladder
@@ -69,7 +69,8 @@ export class MainMenu {
       el('div', { class: 'queue-row' }, el('div', { class: 'segmented queue', role: 'group', 'aria-label': 'Classic, with bots or ranked' }, this.queueBtns), this.rankEl),
       this.stageBox);
     this.go = el('section', { class: 'menu-go', 'aria-label': 'Play' },
-      el('div', { class: 'name-row' }, this.faceBtn, el('label', { class: 'sr-only', for: 'player-name', text: 'Player name' }), this.nameInput),
+      el('div', { class: 'name-row' }, this.faceBtn, el('label', { class: 'sr-only', for: 'player-name', text: 'Player name' }), this.nameInput,
+        el('button', { class: 'btn icon how-btn', id: 'btn-training', title: 'Training: learn to play in two minutes', 'aria-label': 'How to play: start the training', onClick: () => this.api.onTraining?.(this._name()), text: '?' })),
       this.playBtn,
       this.status);
     this.root.replaceChildren(

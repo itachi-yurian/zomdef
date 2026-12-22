@@ -141,3 +141,13 @@
   .touch .chat-phrases .btn { min-height: 34px; padding: 4px 6px; font-size: 12px; }
   .touch .chat-emojis .emoji { font-size: 18px; padding: 4px 0; }
 }
+
+/* ---- training: the coach's card sits between the panels at the top and your character ---- */
+.touch .coach { top: calc(232px + var(--safe-t)); padding: 7px 8px 8px; gap: 9px; }
+.touch .coach-pic { width: 42px; height: 42px; } .touch .coach-pic .i { width: 34px; height: 34px; }
+.touch .coach-body > span { font-size: 13.5px; } .touch .coach-top b { font-size: 17px; }
+@media (orientation: portrait) { .touch #hud.training .countdown { top: 43%; } }
+@media (orientation: landscape) and (max-height: 540px) {
+  .touch .coach { top: calc(62px + var(--safe-t)); width: min(390px, calc(100vw - 330px - var(--safe-l) - var(--safe-r))); }
+}
+@media (min-width: 900px) and (min-height: 600px) { .touch .coach { top: calc(120px + var(--safe-t)); } }

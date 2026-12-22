@@ -4,6 +4,7 @@ import { openSettings } from './Settings.js';
 import { icon, iconHtml, pictured, ZOMBIE_ICONS, PERK_ICONS } from './icons.js';
 import { Portrait } from './portrait.js';
 import { RES_NAME } from './format.js';
+import { Coach } from './Tutorial.js';
 
 const ROOF_COLORS = ['#6f97cf', '#d9694a', '#d9b063']; // the three houses, as their roofs look
 const WRECK_COLORS = ['#d9d2bd', '#d86250', '#5b8fcb'];
@@ -74,14 +75,14 @@ export class HUD {
     this.waveComp = el('div', { class: 'w-comp' });
     this.waveIntel = el('div', { class: 'w-intel', hidden: true }); // build phase: where the next horde / raiders come from
     this.codeEl = el('b', { class: 'code', text: init.code });
-    this.modeEl = el('span', { class: 'mode-label', text: `${init.ranked ? 'Ranked ' : ''}${MODE_RULES[init.mode]?.short ?? init.mode}${init.stage > 1 ? ` · W${init.stage}+` : ''}` });
+    this.modeEl = el('span', { class: 'mode-label', text: init.tutorial ? 'Training' : `${init.ranked ? 'Ranked ' : ''}${MODE_RULES[init.mode]?.short ?? init.mode}${init.stage > 1 ? ` · W${init.stage}+` : ''}` });
     this.mode = init.mode;
     this.wavePanel = el('div', { class: 'hud-wave panel glass', id: 'hud-wave', role: 'status' },
       el('div', { class: 'w-row' }, icon({ bomb: 'bomb', brawl: 'skull' }[init.mode] ?? 'zombie'), this.waveTitle, this.waveSub),
       el('div', { class: 'bar thin' }, this.waveBar),
       this.waveComp,
       this.waveIntel);
-    this.roomTag = el('div', { class: 'hud-tc', title: MODE_RULES[init.mode]?.label }, this.modeEl, el('span', { class: 'sep', text: '·' }), el('span', { text: 'Room ' }), this.codeEl);
+    this.roomTag = el('div', { class: 'hud-tc', title: MODE_RULES[init.mode]?.label }, this.modeEl, ...(init.tutorial ? [] : [el('span', { class: 'sep', text: '·' }), el('span', { text: 'Room ' }), this.codeEl]));
     this.top = el('div', { class: 'hud-top' }, this.wavePanel, this.roomTag);
 
     // ---- top-right: minimap, status, menu -------------------------------------------------
@@ -197,6 +198,8 @@ export class HUD {
           el('button', { class: 'btn block', onClick: () => openSettings(this.settings) }, icon('gear'), 'Settings'),
           el('button', { class: 'btn danger block', onClick: () => { this.togglePause(false); this.onLeave(); } }, icon('logout'), 'Leave Match'))));
     this.layer.append(this.pause);
+    this.layer.classList.toggle('training', !!init.tutorial);
+    this.coach = init.tutorial ? new Coach(root, this.layer, { onSkip: onLeave }) : null;
     this._mt = 0;
     this._applied = false;
     this._slotKey = '';
@@ -276,7 +279,7 @@ export class HUD {
     return el('button', { class: 'abtn', id, 'aria-label': label, title: key ? `${label} [${key}]` : label, onClick: fn }, icon(ic), el('small', { text: label }));
   }
 
-  destroy() { this._endAlert(); this.layer.replaceChildren(); document.body.classList.remove('touch-portrait'); }
+  destroy() { this.coach?.destroy(); this._endAlert(); this.layer.replaceChildren(); document.body.classList.remove('touch-portrait'); }
 
   toggleChat(force) {
     const open = force === undefined ? this.chatPanel.hidden : force;
@@ -420,7 +423,7 @@ export class HUD {
     }
     if (me) this.face.set({ color: me.color, hat: me.hat, hair: me.hair, skin: me.skin, style: me.style, zombie: me.zombie, mood: !me.zombie && (me.state === 1 || me.hp < me.maxHp * 0.3) ? 'dizzy' : 'brave' });
     if (you) this._you(you, game);
-    if (game.modeInfo) this._modePanel(game.modeInfo, game); else this._wave(game.wave);
+    if (this.coach) { this._wave(game.wave); if (game.modeInfo) this.coach.update(game.modeInfo, game); } else if (game.modeInfo) this._modePanel(game.modeInfo, game); else this._wave(game.wave);
 
     const s = game.socket;
     this.connDot.className = `dot ${s.status}`;

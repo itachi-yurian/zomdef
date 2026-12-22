@@ -25,6 +25,8 @@ export const HATS = [
   { id: 'chef_hat', name: 'Chef Hat', level: 1, price: 250 },
   { id: 'pirate_hat', name: 'Pirate Hat', level: 1, price: 400 },
   { id: 'wizard_hat', name: 'Wizard Hat', level: 1, price: 600 },
+  // gifts: given by the server, once
+  { id: 'cadet', name: 'Cadet Cap', level: 1, gift: 'Finish the training', short: 'Training' },
 ];
 export const COLORS = [
   { id: 'auto', name: 'Auto', level: 1, value: null },
@@ -56,7 +58,7 @@ export const DEFAULT_LOOK = Object.freeze({ hat: 'none', color: 'auto', skin: 'n
 /** Every level item unlocked at exactly `level` (used for "new unlock" messages). */
 export function unlocksAt(level) {
   const out = [];
-  for (const [kind, list] of Object.entries(LOOK_KINDS)) for (const it of list) if (it.level === level && !it.wave) out.push({ kind, id: it.id, name: it.name });
+  for (const [kind, list] of Object.entries(LOOK_KINDS)) for (const it of list) if (it.level === level && !it.wave && !it.gift) out.push({ kind, id: it.id, name: it.name });
   return out;
 }
 
@@ -65,15 +67,20 @@ export const WAVE_REWARDS = Object.entries(LOOK_KINDS).flatMap(([kind, list]) =>
 /** Milestone items unlocked by going from `before` to `after` waves cleared. */
 export const waveUnlocks = (before, after) => WAVE_REWARDS.filter((r) => r.wave > before && r.wave <= after);
 /**
- * Is this item unlocked for someone at `level` who has cleared `cleared` waves and bought `owned`
- * (shop item ids, or true for "anything": the match re-checks looks the lobby already checked)?
+ * Is this item unlocked for someone at `level` who has cleared `cleared` waves and owns `owned`: looks bought with
+ * coins or given as a gift (their ids, or true for "anything": the match re-checks looks the lobby already checked)?
  */
 export const lookUnlocked = (it, level, cleared = 0, owned = []) =>
-  it.price ? owned === true || (Array.isArray(owned) && owned.includes(it.id)) : it.level <= level && (it.wave ?? 0) <= cleared;
+  it.price || it.gift ? owned === true || (Array.isArray(owned) && owned.includes(it.id)) : it.level <= level && (it.wave ?? 0) <= cleared;
 
 /** Everything sold in the coin shop. */
 export const SHOP_ITEMS = Object.entries(LOOK_KINDS).flatMap(([kind, list]) => list.filter((it) => it.price).map((it) => ({ kind, id: it.id, name: it.name, price: it.price })));
 export const shopItem = (id) => SHOP_ITEMS.find((it) => it.id === id) ?? null;
+/** Every look by its id: {kind, id, name, …}. */
+const BY_ID = new Map(Object.entries(LOOK_KINDS).flatMap(([kind, list]) => list.map((it) => [it.id, { kind, ...it }])));
+export const lookItem = (id) => BY_ID.get(id) ?? null;
+/** Can this be on somebody's list of owned looks (bought or given)? */
+export const ownable = (id) => !!(BY_ID.get(id)?.price || BY_ID.get(id)?.gift);
 
 /** Keeps only items that exist and are unlocked; anything else falls back to the default. */
 export function sanitizeLook(look, level, cleared = 0, owned = []) {

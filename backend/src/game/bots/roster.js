@@ -1,6 +1,6 @@
 import { botRoster, createRng, hashString, HATS, COLORS, SKINS, colorValue, levelForXp, xpForLevel } from '@zd/shared';
 
-const pickFrom = (list, rng, level) => { const ok = list.filter((it) => !it.price && !it.wave && !it.season && it.level <= level); return ok[Math.floor(rng() * ok.length)].id; };
+const pickFrom = (list, rng, level) => { const ok = list.filter((it) => !it.price && !it.wave && !it.gift && it.level <= level); return ok[Math.floor(rng() * ok.length)].id; };
 
 /**
  * The bots of a room as match members. They dress up like people of about the same level as `people`

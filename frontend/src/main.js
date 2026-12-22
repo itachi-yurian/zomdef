@@ -23,6 +23,7 @@ import { openCustomize, loadLook, progress } from './ui/Customize.js';
 import { faceOf } from './ui/portrait.js';
 import { openChallenges, challengeStore } from './ui/Challenges.js';
 import { openClan, clanMessage } from './ui/Clan.js';
+import { trainingSeen, markTrainingSeen, offerTraining } from './ui/Tutorial.js';
 import { isNameAllowed, sanitizeLook, WAVE_REWARDS } from '@zd/shared';
 
 /**
@@ -47,8 +48,11 @@ class App {
       name: localStorage.getItem('zd.name') || '',
       onQuick: (mode, name, ranked, stage = 1, bots = false) => {
         if (ranked && !this.account.signedIn) { toast('Sign in to play Ranked — your rank is saved on your account.', 'info', 3500); openAccount(this); return; }
-        this.act(name, () => this.socket.request('lobby:quick', { mode, ranked: !!ranked, stage, ...(bots && !ranked ? { bots: true } : {}) }));
+        const play = () => this.act(name, () => this.socket.request('lobby:quick', { mode, ranked: !!ranked, stage, ...(bots && !ranked ? { bots: true } : {}) }));
+        // somebody new? offer the training first, once
+        if (!trainingSeen() && !progress.xp && !this.account.signedIn && this.validName(name)) offerTraining({ onStart: () => this.startTraining(name), onPlay: play }); else play();
       },
+      onTraining: (name) => this.startTraining(name),
       onCreate: (mode, isPrivate, name, stage = 1, bots = false) => this.act(name, () => this.socket.request('lobby:create', { mode, isPrivate, stage, ...(bots ? { bots: true } : {}) })),
       onJoin: (code, name) => this.act(name, () => this.socket.request('lobby:join', { code })),
       onBrowse: (name) => this.browse(name),
@@ -214,6 +218,23 @@ class App {
     return res.ok;
   }
 
+  validName(name) { return /^[A-Za-z0-9 _-]{2,16}$/.test(name) && isNameAllowed(name); }
+
+  /** The training match: starts right away (the server sends match:init). */
+  startTraining(name) {
+    markTrainingSeen();
+    return this.act(name, () => this.socket.request('lobby:tutorial'));
+  }
+
+  /** After the training: a real match with bots, or the menu. */
+  async afterTraining(play) {
+    await this.leave();
+    if (!play) return;
+    this.menu.setMode('coop');
+    this.menu.setQueue('bots');
+    this.menu._play();
+  }
+
   /** Connect with the entered name (validated server-side), run `fn`, handle the result. */
   async act(name, fn) {
     if (!(await this.connectAs(name))) return;
@@ -296,6 +317,7 @@ class App {
   onRoomState(st) {
     this.room = st;
     if (st.status === 'lobby') {
+      if (st.tutorial) return; // the training starts by itself and has no lobby
       if (this.game?.resultsOpen) return; // the scoreboard stays up until the player continues
       this.stopGame();
       this.show('lobby');
@@ -307,7 +329,7 @@ class App {
     if (this.game && this.game.code === init.code) return this.game.resync(init);
     this.stopGame();
     this.show('game');
-    this.game = new Game({ root: this.screens.game, socket: this.socket, init, settings: this.settings, audio: this.audio, onLeave: () => this.leave(), onContinue: () => this.afterResults() });
+    this.game = new Game({ root: this.screens.game, socket: this.socket, init, settings: this.settings, audio: this.audio, onLeave: () => this.leave(), onContinue: () => this.afterResults(), onTrained: (play) => this.afterTraining(play) });
     this.game.start();
   }
 

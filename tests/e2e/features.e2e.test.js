@@ -11,6 +11,7 @@ const SHOTS = process.env.E2E_SHOTS || '/tmp/claude-0/s/155799717771/scratchpad/
 let backend, vite, browser, url;
 const problems = [];
 function watch(page, label) {
+  page.addInitScript(() => localStorage.setItem('zd.tut', '1')); // (no offer to start the training)
   page.on('console', (m) => m.type() === 'error' && problems.push(`[${label}] console: ${m.text()}`));
   page.on('pageerror', (e) => problems.push(`[${label}] pageerror: ${e.message}`));
 }
@@ -38,6 +39,38 @@ async function soloCoop(page, name) {
 }
 
 describe('new features in the browser', () => {
+  it('somebody new is offered the training once, and is taught step by step', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.stack.split('\n').slice(0, 5).join(' | ')));
+    await page.goto(url);
+    await page.fill('#player-name', 'Newbie');
+    await page.click('#btn-play');
+    await page.click('#btn-offer-training');
+    await page.waitForSelector('#coach');
+    await page.waitForFunction(() => /Walk to the arrow/.test(document.querySelector('#coach').textContent));
+    const room = [...backend.rooms.rooms.values()].find((r) => r.tutorial).game, p = [...room.players.values()][0];
+    const { mark } = room.rules;
+    p.x = mark.x; p.y = mark.y;
+    await page.waitForFunction(() => /Chop wood/.test(document.querySelector('#coach').textContent));
+    expect(await page.evaluate(() => document.querySelector('[data-w="axe"]').classList.contains('coach-hi'))).toBe(true);
+    await page.keyboard.press('Digit3');
+    await page.waitForFunction(() => /hold the left mouse button/.test(document.querySelector('#coach').textContent));
+    room.finish({ reason: 'trained', winnerId: p.id });
+    await page.waitForFunction(() => /100 coins/.test(document.querySelector('#trained-gift')?.textContent ?? ''));
+    await page.click('#btn-trained-menu');
+    await page.waitForSelector('#btn-play:visible');
+    // not asked again, and the cap is there
+    await page.click('#btn-customize');
+    expect(await page.locator('[data-look="hat:cadet"]').isEnabled()).toBe(true);
+    await page.keyboard.press('Escape');
+    await page.click('#btn-play');
+    await page.waitForSelector('#room-code');
+    expect(errors).toEqual([]);
+    await ctx.close();
+  });
+
   it('rude names are refused before connecting', async () => {
     const page = await browser.newPage();
     await page.goto(url);

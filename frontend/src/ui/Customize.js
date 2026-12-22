@@ -141,7 +141,7 @@ export function openCustomize({ onChange, onBuy }) {
     el('div', { class: 'look-tiles', role: 'radiogroup', 'aria-label': title }, list.map((it) => {
       const locked = !lookUnlocked(it, level, best, progress.owned);
       const forSale = locked && !!it.price; // a shop item you can try on and buy
-      const need = it.wave ? `Clear wave ${it.wave}` : `Unlocks at level ${it.level}`;
+      const need = it.gift ?? (it.wave ? `Clear wave ${it.wave}` : `Unlocks at level ${it.level}`);
       const on = trying ? trying.it === it : look[kind] === it.id;
       const tile = el('button', {
         class: `look-tile${on ? ' on' : ''}${locked ? ' locked' : ''}${it.price ? ' shop' : ''}`, role: 'radio', 'aria-checked': String(on),
@@ -156,8 +156,8 @@ export function openCustomize({ onChange, onBuy }) {
         : kind === 'hat' && it.id === 'none' ? el('i', { class: 'look-pic none' }) : lookPicture(kind, it.id, look),
       el('b', { text: it.name }),
       forSale ? el('small', { class: 'price' }, icon('coin'), String(it.price))
-        : locked ? el('small', {}, icon('lock'), it.wave ? `Wave ${it.wave}` : `Lv ${it.level}`)
-          : it.wave ? el('small', { class: 'wave-reward' }, icon('trophy'), `W${it.wave}`) : it.price ? el('small', { class: 'owned', text: 'Owned' }) : null);
+        : locked ? el('small', {}, icon('lock'), it.gift ? it.short : it.wave ? `Wave ${it.wave}` : `Lv ${it.level}`)
+          : it.wave ? el('small', { class: 'wave-reward' }, icon('trophy'), `W${it.wave}`) : it.gift ? el('small', { class: 'wave-reward' }, icon('star'), it.short) : it.price ? el('small', { class: 'owned', text: 'Owned' }) : null);
       return tile;
     })));
   const body = el('div', { class: 'customize' });

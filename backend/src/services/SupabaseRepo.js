@@ -207,6 +207,17 @@ export class SupabaseRepo {
     return { ok: true, coins: Number(data) || 0 };
   }
 
+  /** Adds coins (a gift from the server). Written only if the balance hasn't changed since it was read. */
+  async addCoins(userId, n) {
+    for (let i = 0; i < 6; i++) {
+      const { data: g, error } = await this.db.from('player_progression').select('coins').eq('user_id', userId).maybeSingle();
+      if (error || !g) throw new Error(error?.message ?? 'no progression');
+      const { data } = await this.db.from('player_progression').update({ coins: g.coins + n }).eq('user_id', userId).eq('coins', g.coins).select('coins');
+      if (data?.length) return data[0].coins;
+    }
+    throw new Error('could not add coins');
+  }
+
   async clanLeaderboard(sort = 'highest_wave', limit = 20) {
     const col = ['highest_wave', 'kills', 'wins', 'members'].includes(sort) ? sort : 'highest_wave';
     const { data, error } = await this.db.from('clan_leaderboard').select('*').order(col, { ascending: false }).limit(limit);

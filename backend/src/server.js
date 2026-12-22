@@ -9,7 +9,7 @@ import { createAuthMiddleware } from './auth/authMiddleware.js';
 import { ProgressTokens } from './auth/ProgressTokens.js';
 import { rewardFor, wonFairly } from './services/rewards.js';
 import { applyXpBonus } from './services/bonus.js';
-import { levelForXp, unlocksAt, waveUnlocks, STAGE_MODES, applyChallenges, challengeView } from '@zd/shared';
+import { levelForXp, unlocksAt, waveUnlocks, STAGE_MODES, applyChallenges, challengeView, TUTORIAL } from '@zd/shared';
 import { AccountService, createAccountRepo } from './services/AccountService.js';
 import { registerSocketHandlers } from './networking/socketHandlers.js';
 
@@ -79,9 +79,27 @@ export function createGameServer(overrides = {}) {
   const xpBonus = (results) => {
     for (const [s, bonus] of applyXpBonus(results, (id) => sessions.get(id), accounts?.champion ?? null)) net?.toSession(s, 'xp:bonus', bonus);
   };
+  /** The training match counts for nothing, but finishing it is worth a look and some coins: once. */
+  const trained = async (results) => {
+    const s = results.outcome === 'trained' && sessions.get(results.players[0]?.id);
+    if (!s) return;
+    const { item, coins } = TUTORIAL.reward;
+    let given = false;
+    if (s.accountId) given = !!(await accounts?.gift(s, { item, coins }))?.ok;
+    else if (!(s.owned ?? []).includes(item)) {
+      s.owned = [...(s.owned ?? []), item];
+      s.coins = (s.coins ?? 0) + coins;
+      given = true;
+    }
+    if (!given) return;
+    const xp = s.xp ?? 0;
+    net?.toSession(s, 'progress', { ...(s.accountId ? { account: true, rp: s.rp ?? 0 } : { token: progress.signSession(s) }), xp, level: levelForXp(xp), gained: 0, unlocked: [], stage: s.stage ?? 0, coins: s.coins, coinsGained: 0, owned: s.owned });
+    net?.toSession(s, 'match:rewards', { gift: { item, coins } });
+  };
   const hooks = {
     ...overrides.hooks,
     onMatchEnd: (results, room) => {
+      if (results.tutorial) { trained(results).catch((e) => console.error('[progress] could not give the training reward', e)); return; }
       try { xpBonus(results); } catch (e) { console.error('[bonus] could not add bonus xp', e); }
       try { challengeProgress(results); } catch (e) { console.error('[challenges] could not update challenges', e); }
       try { guestProgress(results); } catch (e) { console.error('[progress] could not update guest progress', e); }

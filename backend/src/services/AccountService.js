@@ -102,6 +102,17 @@ export class AccountService {
     });
   }
 
+  /** A gift from the server: a look and coins, once (the look is what tells whether it was given already). */
+  gift(session, { item, coins }) {
+    return this._need(session, async (id) => {
+      const r = await this.repo.buyItem(id, item, 0);
+      if (!r.ok) return r;
+      session.owned = [...new Set([...(session.owned ?? []), item])];
+      session.coins = coins ? await this.repo.addCoins(id, coins) : r.coins;
+      return { ok: true };
+    });
+  }
+
   /** The clan tag shown next to the player's name in matches (none if clans aren't set up yet). */
   async refreshClan(session) {
     if (!session.accountId || !this.repo.getClan) return;

@@ -83,6 +83,7 @@ export class ResourceManager {
     gain *= player.mods?.yield ?? 1;
     const got = this.give(player, res, gain);
     player.gathered += got;
+    room.rules.onGather?.(player, res, got);
     if (got > 0) room.addXp(player, res === 'gold' ? 4 : res === 'iron' ? 2 : 1);
     room.fx('gather', node.o.x, node.o.y, { res, n: got });
     return got;

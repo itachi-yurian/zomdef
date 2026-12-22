@@ -73,6 +73,7 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
     on('lobby:setStage', setStageSchema, (d) => rooms.setStage(session, d.stage));
     on('lobby:setBots', setBotsSchema, (d) => rooms.setBots(session, d.n, d.skill));
     on('lobby:start', z.any(), () => rooms.startMatch(session));
+    on('lobby:tutorial', z.any(), () => rooms.startTutorial(session));
     on('game:action', actionSchema, (d) => rooms.handleAction(session, d));
     on('game:chat', chatSchema, (d) => rooms.chat(session, d.i));
     on('game:say', saySchema, (d) => rooms.say(session, d.text));

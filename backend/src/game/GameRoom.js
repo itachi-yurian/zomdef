@@ -18,6 +18,7 @@ import { CompetitiveRules } from './rules/CompetitiveRules.js';
 import { HomesRules } from './rules/HomesRules.js';
 import { BrawlRules } from './rules/BrawlRules.js';
 import { BombRules } from './rules/BombRules.js';
+import { TutorialRules } from './rules/TutorialRules.js';
 
 const RULE_CLASSES = { coop: CoopRules, competitive: CompetitiveRules, homes: HomesRules, brawl: BrawlRules, bomb: BombRules };
 // passenger seats in the vehicle's frame (+x = forward); seat 0 is the driver
@@ -40,9 +41,10 @@ const fail = (error) => ({ ok: false, error });
  * Mode specific behaviour lives in `rules` (CoopRules / CompetitiveRules).
  */
 export class GameRoom {
-  constructor({ code, mode, seed, members, emit, emitTo = () => {}, tickRate = 20, config = {}, onEnd = null, onLeave = null, ranked = false, stage = 1, special = null, botSkill = 'normal' }) {
+  constructor({ code, mode, seed, members, emit, emitTo = () => {}, tickRate = 20, config = {}, onEnd = null, onLeave = null, ranked = false, stage = 1, special = null, botSkill = 'normal', tutorial = false }) {
     this.code = code;
     this.mode = mode;
+    this.tutorial = !!tutorial; // the training match: nothing in it counts
     // this week's event (boss rush, night hunt, double xp...); only the wave modes get boss rush / night
     this.special = special && (STAGE_MODES.has(mode) || !(special.bossEvery || special.night)) ? special : null;
     this.ranked = !!ranked; // ranked matches move rank points; classic ones don't
@@ -87,7 +89,7 @@ export class GameRoom {
     this.rv = new Map();
     this._fx = 0;
 
-    this.rules = new (RULE_CLASSES[mode] ?? CoopRules)(this);
+    this.rules = new (this.tutorial ? TutorialRules : RULE_CLASSES[mode] ?? CoopRules)(this);
     this.buildings = new BuildingSystem(this);
     this.combat = new Combat(this);
     this.resources = new ResourceManager(this);
@@ -206,7 +208,7 @@ export class GameRoom {
   prize(victim, n) { return victim.bot ? Math.round(n * BOT_XP) : n; }
 
   addXp(p, n) {
-    if (p.state === PSTATE.ELIMINATED) return;
+    if (p.state === PSTATE.ELIMINATED || this.tutorial) return;
     if (p.grantXp(n)) this.fx('level', p.x, p.y, { p: p.id, l: p.level });
   }
 
@@ -557,7 +559,7 @@ export class GameRoom {
     // leaving can end the match), and not again at the end.
     this.setRide(p, null);
     this.unseat(p);
-    if (!this.over && !p.saved) {
+    if (!this.over && !p.saved && !this.tutorial) {
       p.saved = true;
       const results = this._resultsFor([p], 'left', null);
       try { this.onLeave?.(results); } catch (e) { console.error('[game] onLeave failed', e); }
@@ -665,6 +667,7 @@ export class GameRoom {
     const me = this.players.get(forPlayerId);
     return {
       ranked: this.ranked,
+      tutorial: this.tutorial || undefined,
       stage: this.stage,
       special: this.special && { id: this.special.id, name: this.special.name, night: !!this.special.night },
       teams: this.rules.teamNames?.() ?? null,
@@ -884,6 +887,7 @@ export class GameRoom {
       special: this.special?.id ?? null, xpMult: this.special?.xp ?? 1,
       outcome: this.rules.outcome ?? (this.mode === GAME_MODES.COMPETITIVE ? 'versus' : 'defeat'),
       winnerTeam: this.rules.winnerTeam ?? null,
+      tutorial: this.tutorial || undefined,
       teams: this.rules.teamNames?.() ?? null,
     };
     this.finalResults = results;

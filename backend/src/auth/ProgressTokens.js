@@ -1,12 +1,12 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { shopItem } from '@zd/shared';
+import { ownable } from '@zd/shared';
 
 /**
  * Guest progress (total xp) lives on the player's device as a token the SERVER signed, so a
  * guest keeps their level and unlocked looks without an account, and cannot raise it by
  * editing the token. Format: base64url(JSON {v, xp, st, iat}) + "." + base64url(HMAC-SHA256).
  * `st` is the best wave they have cleared (the stages they may start from), `c` their coins and
- * `o` the shop looks they bought.
+ * `o` the looks they own (bought, or given by the server).
  */
 export class ProgressTokens {
   constructor(secret) {
@@ -21,7 +21,7 @@ export class ProgressTokens {
 
   sign(xp, stage = 0, coins = 0, owned = []) {
     const body = Buffer.from(JSON.stringify({
-      v: 1, xp: Math.max(0, Math.floor(xp)), st: Math.max(0, Math.floor(stage) || 0), c: Math.max(0, Math.floor(coins) || 0), o: owned.filter((id) => shopItem(id)),
+      v: 1, xp: Math.max(0, Math.floor(xp)), st: Math.max(0, Math.floor(stage) || 0), c: Math.max(0, Math.floor(coins) || 0), o: owned.filter((id) => ownable(id)),
       iat: Math.floor(Date.now() / 1000),
     })).toString('base64url');
     return `${body}.${this._sig(body)}`;
@@ -64,7 +64,7 @@ export class ProgressTokens {
     try {
       const d = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
       if (d?.v !== 1 || !Number.isSafeInteger(d.xp) || d.xp < 0) return null;
-      const owned = Array.isArray(d.o) ? [...new Set(d.o.filter((id) => typeof id === 'string' && shopItem(id)))] : [];
+      const owned = Array.isArray(d.o) ? [...new Set(d.o.filter((id) => typeof id === 'string' && ownable(id)))] : [];
       return { xp: d.xp, stage: Number.isSafeInteger(d.st) && d.st > 0 ? d.st : 0, coins: Number.isSafeInteger(d.c) && d.c > 0 ? d.c : 0, owned };
     } catch { return null; }
   }
