@@ -461,7 +461,7 @@ table.lb tr:nth-child(2) td:first-child { color: var(--res-gold); } table.lb tr:
   .dialog-body { padding: 14px 12px calc(16px + var(--safe-b)); }
   .stats-grid { grid-template-columns: repeat(2, 1fr); }
   .room-code { font-size: 32px; }
-  .lobby-card { margin-top: 24px; padding: 0 14px 14px; } .lobby-card > .btn.big { position: sticky; bottom: calc(8px + var(--safe-b)); z-index: 2; } /* START stays in reach however long the list is */
+  .lobby-card { margin-top: 24px; padding: 0 14px 8px; } .lobby-head .pill { font-size: 11px; letter-spacing: 0; padding-left: 8px; padding-right: 8px; } .lobby-go { position: sticky; bottom: 0; z-index: 2; margin: -8px -4px 0; padding: 14px 4px calc(6px + var(--safe-b)); background: linear-gradient(rgba(35, 44, 68, 0), #232c44 14px); } /* START stays in reach however long the list is */
   .lobby-head { flex-direction: column; align-items: stretch; } .code-box { justify-content: space-between; }
   .members { grid-template-columns: repeat(2, minmax(0, 1fr)); } .member:not(.empty) { grid-column: 1 / -1; }
   .member.bot:not(.empty) { grid-column: auto; min-height: 44px; padding: 3px 8px; gap: 8px; font-size: 13px; } .member.bot .portrait { width: 28px; height: 28px; } .member.bot .mname { font-size: 13px; }
@@ -498,7 +498,7 @@ table.lb tr:nth-child(2) td:first-child { color: var(--res-gold); } table.lb tr:
   .dialog, .dialog.wide { width: min(620px, 100%); max-height: calc(100dvh - 40px); margin-top: 22px; border-radius: 20px; border-image: var(--ui-panel) 66 fill / 20px; padding-bottom: 7px; }
   .dialog-head h2 { min-height: 44px; font-size: 20px; } .dialog-head .btn.icon { top: 1px; }
   .lobby-card { width: min(880px, 100%); height: calc(100dvh - 14px - var(--safe-t) - var(--safe-b)); margin-top: 0; padding: 12px 14px 12px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; gap: 8px 16px; }
-  .lobby-side { display: flex; flex-direction: column; gap: 9px; min-height: 0; } .lobby-side:nth-of-type(1) { grid-row: 1 / -1; } .lobby-card > .btn.big { grid-column: 2; }
+  .lobby-side { display: flex; flex-direction: column; gap: 9px; min-height: 0; } .lobby-side:nth-of-type(1) { grid-row: 1 / -1; } .lobby-go { grid-column: 2; }
   .lobby-head { flex-direction: column; align-items: stretch; gap: 8px; } .code-box { justify-content: space-between; } .room-code { font-size: 30px; } .lobby .mode-pick .seg { font-size: 13px; }
   .crew-head { padding: 2px 12px 0 6px; } .lobby-side:nth-of-type(1) { overflow-y: auto; overscroll-behavior: contain; } .bots-box { padding: 4px 8px 6px; gap: 4px 8px; } .member.bot { min-height: 40px; } .member.bot .portrait { width: 30px; height: 30px; }
   .members { grid-template-columns: minmax(0, 1fr); align-content: start; flex: 1 1 0; min-height: 0; overflow-y: auto; } .member { min-height: 48px; } .member .portrait { width: 36px; height: 36px; }

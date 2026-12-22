@@ -82,7 +82,7 @@ export class Coach {
       this.bar.hidden = !counts;
       this.fill.style.width = `${Math.round((m.ok ? 1 : m.v / m.of) * 100)}%`;
       this.card.classList.toggle('ok', !!m.ok);
-      this.box = this.card.getBoundingClientRect();
+      this.boxesAt = 0; // (the card may have another size now)
       this.dots.forEach((d, k) => { d.className = k < m.s || (k === m.s && m.ok) ? 'done' : k === m.s ? 'on' : ''; });
     }
     this._light(m.ok ? [] : s.hi ?? []);
@@ -97,13 +97,23 @@ export class Coach {
     this.lit = want;
   }
 
+  /** The panels and buttons on the screen: an arrow on one of them would seem to mean it. */
+  _covers() {
+    const now = performance.now();
+    if (!this.boxesAt || now - this.boxesAt > 600) {
+      this.boxesAt = now;
+      this.boxes = [...this.root.querySelectorAll('.panel, button, #joystick')].map((n) => n.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+    }
+    return this.boxes;
+  }
+
   /** The arrow over the place to go to; while that is out of sight, one next to you that points there. */
   _point(m, game) {
     const cam = game.camera, me = game.entities.get(game.me), has = m.x !== undefined && me && !game.build;
     let far = false;
     if (has) {
       const x = cam.worldToScreenX(m.x), y = cam.worldToScreenY(m.y);
-      const c = this.box, under = x > c.left - 20 && x < c.right + 20 && y > c.top && y < c.bottom + 30; // the card is in front of it
+      const under = this._covers().some((c) => x > c.left - 18 && x < c.right + 18 && y > c.top && y < c.bottom + 38);
       far = under || !(x > 24 && y > 70 && x < cam.viewW - 24 && y < cam.viewH - 40);
       if (!far) this.mark.style.transform = `translate(${x}px, ${y}px)`;
       else {

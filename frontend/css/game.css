@@ -308,6 +308,7 @@
 
 /* ---------- training: the coach's card, the arrow to the next place, the button to press ---------- */
 .coach { position: absolute; z-index: 5; left: 50%; top: calc(128px + var(--safe-t)); transform: translateX(-50%); width: min(430px, calc(100vw - 24px)); display: flex; align-items: center; gap: 11px; padding: 9px 12px 10px 10px; pointer-events: none; }
+.coach.up { top: calc(14px + var(--safe-t)); } /* (no wave panel at the top yet) */
 .coach-pic { flex: 0 0 auto; width: 48px; height: 48px; display: grid; place-items: center; border-radius: 12px; background: rgba(255, 211, 77, 0.18); }
 .coach-pic .i { width: 40px; height: 40px; }
 .coach-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
@@ -339,7 +340,7 @@
 .card.coach-hi { outline-offset: -3px; }
 @keyframes coach-glow { from { outline-color: rgba(255, 211, 77, 0.35); } to { outline-color: #ffe07a; filter: brightness(1.28); } }
 
-#hud.training .cd-label { display: none; } #hud.training .alert { top: 57%; } /* (the card is where these normally are) */
+#hud.training .cd-label, #hud.training .hud-tc { display: none; } #hud.training .alert { top: 57%; } /* (the card is where these normally are) */
 
 /* after the training, and the offer to start it */
 .trained { width: min(500px, 100%); }

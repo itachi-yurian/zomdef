@@ -43,7 +43,7 @@ export class Lobby {
     const set = (k, s = skill) => this.api.onBots?.(Math.max(0, Math.min(most, k)), s);
     return el('div', { class: `bots-box${n ? ' on' : ''}`, id: 'lobby-bots' },
       icon('bot', 'lg'),
-      el('span', { class: 'col' }, el('b', { text: 'Bots' }), el('small', { class: 'muted', text: n ? 'Make way when people join' : isLeader ? 'Fill the empty spots' : 'None' })),
+      el('span', { class: 'col' }, el('b', { text: 'Bots' }), el('small', { class: 'muted', text: n ? 'Leave when people join' : isLeader ? 'Fill the empty spots' : 'None' })),
       isLeader
         ? el('div', { class: 'stepper', role: 'group', 'aria-label': 'Number of bots' },
           el('button', { class: 'btn small icon', id: 'btn-bots-less', 'aria-label': 'Fewer bots', disabled: n <= 0, onClick: () => set(n - 1) }, icon('minus')),
@@ -122,9 +122,9 @@ export class Lobby {
           el('button', { class: 'btn info', id: 'btn-invite', onClick: invite }, icon('link'), 'Invite'),
           el('button', { class: 'btn', id: 'btn-invite-friends', onClick: () => this.api.onFriends?.() }, icon('users'), 'Friends'),
           el('button', { class: 'btn danger', id: 'btn-leave', onClick: () => this.api.onLeave() }, icon('logout'), 'Leave'))),
-        isLeader
+        el('div', { class: 'lobby-go' }, isLeader
           ? el('button', { class: 'btn primary big block col', id: 'btn-start', disabled: !(enoughPlayers && allReady), onClick: () => this.api.onStart() }, el('span', { text: 'START MATCH' }), el('small', { text: startHint }))
           : el('button', { class: `btn big block col ${me?.ready ? '' : 'primary'}`, id: 'btn-ready', 'aria-pressed': String(!!me?.ready), onClick: () => this.api.onReady(!me?.ready) },
-            el('span', { text: me?.ready ? 'Not Ready' : 'Ready!' }), el('small', { text: me?.ready ? 'Waiting for the leader to start' : 'Tap when you are set' }))));
+            el('span', { text: me?.ready ? 'Not Ready' : 'Ready!' }), el('small', { text: me?.ready ? 'Waiting for the leader to start' : 'Tap when you are set' })))));
   }
 }
