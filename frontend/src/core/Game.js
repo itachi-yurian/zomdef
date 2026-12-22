@@ -2,7 +2,7 @@ import { rankBadge } from '../ui/AccountUI.js';
 import logoUrl from '../assets/art/logo.webp';
 import {
   BOSS_VARIANTS, EVENTS, isBossWave, isBigBossWave, generateMap, mapChecksum, TICK_MS, WORLD_SIZE, TILE_SIZE, MAP_TILES, BUILDINGS, buildingSize, RULES, WEAPON_ORDER, WEAPONS, RES, QUICK_CHAT, isEmojiChat, PERKS,
-  VEHICLES, VEHICLE_ORDER, BOMB, DASH, ZOMBIE_BY_ID, COMPASS, WAVE_ORDER, bossVariantFor, CHILL, THEMES,
+  VEHICLES, VEHICLE_ORDER, BOMB, DASH, ZOMBIE_BY_ID, COMPASS, COMPASS_SHORT, WAVE_ORDER, bossVariantFor, CHILL, THEMES,
 } from '@zd/shared';
 import { getAssets } from './AssetManager.js';
 import { Camera } from './Camera.js';
@@ -242,7 +242,7 @@ export class Game {
     while (this.running && performance.now() - t0 < 30000 && !(this.prediction && this.renderer.settled(this.camera))) await new Promise((r) => { setTimeout(r, 40); });
     curtain.classList.add('open');
     setTimeout(() => curtain.remove(), 450);
-    if (this.running && !this.init.tutorial) this.hud.flash(`${MAP_SIGNS[world.id]} ${world.name}`, 'good', 2600);
+    if (this.running && !this.init.tutorial) toast(`${MAP_SIGNS[world.id]} ${world.name}`, 'info', 2600, null, null);
     if (this.running) for (const n of this.assets.extras()) bank.get(n, 5);
   }
 
@@ -330,37 +330,38 @@ export class Game {
         case 'n': { const o = cw.objects.get(e.id); if (o) this.fx.node(o, e.hp); cw.setNode(e.id, e.hp); break; }
         case 'wave':
           if (e.team === this.myTeam) {
-            this.hud.flash(e.boss ? `⚠ BOSS WAVE ${e.n}!` : `Wave ${e.n} incoming!`, e.boss ? 'bad' : 'warn');
+            const side = (o) => COMPASS_SHORT[COMPASS.indexOf(o.dir)] ?? o.dir;
+            const from = [e.horde && `horde from ${side(e.horde)}`, e.raid && `${e.raid.n} raiders from ${side(e.raid)}`].filter(Boolean);
+            this.hud.flash(`${e.boss ? '⚠ Boss wave' : '🧟 Wave'} ${e.n}${from.length ? `: ${from.join(', ')}` : ' is here!'}`, e.boss || from.length ? 'bad' : 'warn', from.length ? 5000 : 3000);
             this.fx.waveStarts(!!e.boss, !!e.boss && isBigBossWave(e.n));
             const mk = [];
-            if (e.horde) { mk.push({ x: e.horde.x, y: e.horde.y, kind: 'horde', until: this.time + 45 }); setTimeout(() => this.running && toast(`🧟 A horde of ${e.horde.n} is coming from the ${e.horde.dir}!`, 'bad', 5000), 1600); }
-            if (e.raid) { mk.push({ x: e.raid.x, y: e.raid.y, kind: 'raid', until: this.time + 45 }); setTimeout(() => this.running && toast(`🔫 Raiders attack from the ${e.raid.dir}! ${e.raid.n} armed humans`, 'bad', 5000), e.horde ? 3400 : 1600); }
+            if (e.horde) mk.push({ x: e.horde.x, y: e.horde.y, kind: 'horde', until: this.time + 45 });
+            if (e.raid) mk.push({ x: e.raid.x, y: e.raid.y, kind: 'raid', until: this.time + 45 });
             this.hud.markers = [...(this.hud.markers ?? []).filter((m) => m.kind === 'surv'), ...mk];
           }
           break;
         case 'clear':
           if (e.team === this.myTeam) {
-            this.hud.flash(`Wave ${e.n} cleared!`, 'good');
+            this.hud.flash(e.ability ? `⭐ Wave ${e.n} cleared! Pick an ability` : `✅ Wave ${e.n} cleared! Loot and build`, 'good', 3500);
             this.fx.waveCleared(isBossWave(e.n, EVENTS[this.init.special?.id]?.bossEvery));
-            if (e.ability) setTimeout(() => this.running && toast('⭐ Boss down! Pick a wave ability', 'good', 3500), 900);
           }
           break;
         case 'surv':
           if (e.team === this.myTeam) {
             this.hud.markers = [...(this.hud.markers ?? []), { x: e.x, y: e.y, kind: 'surv', id: e.id, until: this.time + 600 }];
-            toast('🆘 A survivor is fighting for their life! Find them on the map.', 'warn', 5500, null, 'found');
+            toast('🆘 A survivor needs help! Look at the map', 'warn', 5000, null, 'found');
           }
           break;
         case 'hjoin': {
           const who = e.by === this.me ? 'You' : this.entities.get(e.by)?.name ?? 'A teammate';
-          toast(`🤝 ${who} rescued a survivor — they fight with you now!`, 'good', 3500);
+          toast(`🤝 ${who} rescued a survivor!`, 'good', 3000);
           this.hud.markers = (this.hud.markers ?? []).filter((m) => m.id !== e.id);
           break;
         }
         case 'hx': toast('A survivor was killed', 'bad', 2200); this.hud.markers = (this.hud.markers ?? []).filter((m) => m.id !== e.id); break;
         case 'say': this.onSay(e); break;
         case 'strag':
-          if (e.team === this.myTeam) toast(`🎯 ${e.n === 1 ? 'The last zombie is' : `The last ${e.n} zombies are`} hunting you — follow the red arrow or the map.`, 'warn', 4000);
+          if (e.team === this.myTeam) toast(`🎯 ${e.n === 1 ? 'Last zombie' : `Last ${e.n} zombies`}: follow the red arrow`, 'warn', 3500);
           break;
         case 'elim': {
           const name = this.entities.get(e.id)?.name ?? 'A player';
@@ -375,13 +376,13 @@ export class Game {
         case 'tut': this.hud.coach?.cheer(e.s); break;
         case 'turned': {
           const mine = e.id === this.me, name = this.entities.get(e.id)?.name ?? 'A player';
-          if (mine) { this.hud.flash('🧟 YOU TURNED! Hunt the survivors', 'bad', 4000); this.cancelBuild(); this.buildMenu.hide(); }
-          else toast(`🧟 ${name} turned into a zombie — watch out!`, 'bad', 3500);
+          if (mine) { this.hud.flash('🧟 You turned! Hunt the survivors', 'bad', 4000); this.cancelBuild(); this.buildMenu.hide(); }
+          else toast(`🧟 ${name} turned into a zombie!`, 'bad', 3500);
           break;
         }
         case 'cured': {
           const name = this.entities.get(e.id)?.name ?? 'A player';
-          if (e.id === this.me) toast(e.by ? '🧍 You were put down — you are human again' : '🧍 The infection wore off — you are human again', 'good', 3000);
+          if (e.id === this.me) toast('🧍 You are human again', 'good', 3000);
           else toast(`🧍 ${name} is human again`, 'info', 2500);
           break;
         }
@@ -442,19 +443,18 @@ export class Game {
 
   onNotice(n) {
     if (n.k === 'tut_up') this.hud.flash('That was close! Keep your distance and shoot', 'warn', 3000);
-    else if (n.k === 'bag_full') toast(`🎒 Bag full — no room for more ${n.res}. Upgrade your bag in the inventory.`, 'warn', 3000);
+    else if (n.k === 'bag_full') toast(`🎒 Bag full: no room for more ${n.res}`, 'warn', 3000);
     else if (n.k === 'infected') {
-      this.hud.flash('🦠 You got bitten! You are infected!', 'bad', 3000);
-      toast(n.have ? `Use an antidote within ${n.t}s or you turn!` : `Find an antidote within ${n.t}s (houses, car wrecks) or you turn!`, 'bad', 5000, null, null);
+      this.hud.flash(n.have ? `🦠 Infected! Use an antidote within ${n.t}s` : `🦠 Infected! Find an antidote in ${n.t}s (houses, wrecks)`, 'bad', 5000);
       this.audio.play('bitten');
-    } else if (n.k === 'vehicle_broken') { toast('💥 Your vehicle broke down! It repairs slowly while parked.', 'bad', 3000, null, null); this.audio.play('car_break'); }
+    } else if (n.k === 'vehicle_broken') { toast('💥 Vehicle broken! Park it and it repairs itself', 'bad', 3500, null, null); this.audio.play('car_break'); }
   }
 
   /** Get on / off your vehicle. */
   ride() {
     if (!this.alive) return;
     const v = this.you?.veh;
-    if (!v?.seat && !v?.ride && !(v && Object.keys(v.own).length) && !this._driverNear()) { toast('Build a motorcycle or car at a Crafting Station first — or hop in a friend\'s', 'info', 2400); return; }
+    if (!v?.seat && !v?.ride && !(v && Object.keys(v.own).length) && !this._driverNear()) { toast('Build a motorcycle or car at a Crafting Station first', 'info', 2400); return; }
     this.cancelBuild();
     this.act({ t: 'vehicle', what: 'ride' });
   }
@@ -502,9 +502,9 @@ export class Game {
     if (w.ph !== 0 || (!w.hd && !w.rd) || this._intelFor === w.n) return;
     this._intelFor = w.n;
     const parts = [];
-    if (w.hd) parts.push(`a horde from the ${COMPASS[w.hd[2]]}`);
-    if (w.rd) parts.push(`${w.rd[3]} raiders from the ${COMPASS[w.rd[2]]}`);
-    setTimeout(() => this.running && toast(`🛡 Wave ${w.n} brings ${parts.join(' and ')} — build up that side!`, 'warn', 6000), 2600);
+    if (w.hd) parts.push(`horde from ${COMPASS_SHORT[w.hd[2]]}`);
+    if (w.rd) parts.push(`${w.rd[3]} raiders from ${COMPASS_SHORT[w.rd[2]]}`);
+    setTimeout(() => this.running && toast(`🛡 Next wave: ${parts.join(', ')}`, 'info', 5000), 3800);
   }
 
   /** Something happened in the world. MatchFx makes it seen and heard; what has to be put in words is said here. */
@@ -517,18 +517,18 @@ export class Game {
         this.hud.flash(v?.big ? `⚠ ${v.name}: ${v.attack.toLowerCase()}` : `⚠ ${v?.name ?? 'A boss'} approaches!`, 'bad', v?.big ? 5500 : 4000);
         break;
       }
-      case 'novawarn': if (this.fx.near(e.x, e.y)) this.hud.flash('⚡ Shock nova! Get close to it or far away', 'warn', 1600); break;
+      case 'novawarn': if (this.fx.near(e.x, e.y)) this.hud.flash('⚡ Shock nova: get close or far away!', 'warn', 2200); break;
       case 'scream': // several screamers: say it once
         if (!this.fx.near(e.x, e.y) || this.time < this._screamT) break;
         this._screamT = this.time + 12;
-        this.hud.flash(this.zombies.get(e.z)?.row[1] === 4 ? '🐺 Its howl calls a pack of runners!' : '😱 A screamer is speeding the horde up!', 'warn', 1800);
+        this.hud.flash(this.zombies.get(e.z)?.row[1] === 4 ? '🐺 Its howl calls runners!' : '😱 A screamer makes the horde faster!', 'warn', 2400);
         break;
       case 'loot':
         if (e.p !== this.me) break; // what someone else found is their business
         if (e.item === 'antidote') toast('💉 Found an antidote!', 'good', 2400, null, null);
         else if (e.item === 'medkit') toast('🩹 Found a medkit: +35 HP', 'good', 2000, null, null);
         else if (e.item) toast(`🎁 Found a ${WEAPONS[e.item]?.name ?? e.item}!`, 'good', 2600, null, null);
-        else if (!(e.found ?? []).length) toast('Nothing useful in here (or your bag is full)', 'info', 1800, null, null);
+        else if (!(e.found ?? []).length) toast('Nothing useful (or your bag is full)', 'info', 1800, null, null);
         break;
       default: break;
     }

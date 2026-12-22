@@ -7,7 +7,7 @@
 #hud { position: absolute; inset: 0; pointer-events: none; }
 #hud > * { pointer-events: auto; }
 /* purely visual layers never swallow canvas input */
-#hud > .alert, #hud > .place-info, #hud > .state-overlay, #hud > .countdown, #hud > .vignette, #hud > .hud-top { pointer-events: none; }
+#hud > .place-info, #hud > .state-overlay, #hud > .vignette, #hud > .hud-top { pointer-events: none; }
 #hud > .hud-top > * { pointer-events: auto; }
 
 .hud-left { position: absolute; left: calc(12px + var(--safe-l)); top: calc(12px + var(--safe-t)); display: flex; flex-direction: column; gap: var(--s2); width: 236px; }
@@ -72,18 +72,14 @@
 .dot.reconnecting, .dot.connecting { background: var(--accent); animation: blink 1s infinite; }
 .dot.offline, .dot.disconnected { background: var(--danger); }
 @keyframes blink { 50% { opacity: 0.35; } }
-.banner { position: absolute; left: 50%; top: calc(108px + var(--safe-t)); transform: translateX(-50%); display: flex; align-items: center; gap: 8px; border: 2px solid transparent; border-radius: 13px; background: var(--lip), var(--fill-red); background-clip: padding-box; border-image: var(--ui-red) 57 54 54 fill / 16px 15px 15px; color: #fff; text-shadow: var(--lined-thin); padding: 9px 18px 13px; font: 800 var(--fs-sm)/1.25 var(--font); max-width: 92vw; text-align: center; }
+.banner { position: absolute; right: var(--notes-right, 12px); top: var(--notes-top, 212px); padding: 4px 10px; border-radius: 9px; background: rgba(142, 30, 42, 0.92); color: #fff; font: 900 12.5px/1.25 var(--font); pointer-events: none; }
 
-/* centre messages */
-.alert { position: absolute; left: 50%; top: 24%; transform: translateX(-50%); padding: 11px 28px 17px; border: 2px solid transparent; border-radius: 15px; background: var(--lip), var(--fill, var(--fill-gold)); background-clip: padding-box; border-image: var(--ui-gold) 57 54 54 fill / 19px 18px 18px; color: #fff; text-shadow: var(--lined); font: 400 26px/1.1 var(--font-display); letter-spacing: 0.02em; text-align: center; width: max-content; max-width: 92vw; text-wrap: balance; animation: pop var(--t-slow) var(--ease-pop); }
-.alert.bad { --fill: var(--fill-red); border-image-source: var(--ui-red); } .alert.good { --fill: var(--fill-green); border-image-source: var(--ui-green); }
-.countdown { position: absolute; left: 50%; top: 33%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; color: #fff; }
-.cd-label { font: 900 var(--fs-sm) var(--font); letter-spacing: 0.2em; padding: 4px 12px; border-radius: var(--r-pill); background: rgba(18, 26, 38, 0.78); }
-.cd-num { font: 400 96px/1 var(--font-display); color: var(--info-hi); text-shadow: 0 5px 0 var(--ink), 0 -2px 0 var(--ink), 3px 0 0 var(--ink), -3px 0 0 var(--ink), 0 10px 28px rgba(0, 0, 0, 0.45); font-variant-numeric: tabular-nums; }
-.countdown.final .cd-num { color: var(--accent); font-size: 124px; }
-.countdown.boss .cd-num { color: var(--boss); } .countdown.boss .cd-label { background: var(--boss); color: #fff; }
-.cd-num.beat { animation: beat 0.5s var(--ease-pop); }
-@keyframes beat { 0% { transform: scale(1.6); opacity: 0.2; } 60% { transform: scale(0.96); opacity: 1; } }
+/* the last seconds before a wave count down in the wave panel */
+.w-count { margin-left: auto; display: inline-flex; align-items: baseline; gap: 5px; font: 900 var(--fs-sm)/1 var(--font); color: var(--accent); }
+.cd-num { min-width: 1.15em; text-align: right; font: 400 26px/0.8 var(--font-display); font-variant-numeric: tabular-nums; }
+.w-count.final, .hud-wave.boss .w-count { color: var(--danger-hi); }
+.cd-num.beat { animation: beat 0.4s var(--ease-pop); }
+@keyframes beat { 0% { transform: scale(1.4); } 60% { transform: scale(0.96); } }
 .vignette { position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 55%, rgba(220, 30, 40, 0.42)); animation: vig 1.1s ease-in-out infinite; }
 @keyframes vig { 50% { opacity: 0.55; } }
 
@@ -143,10 +139,12 @@
 .place-info.bad { --fill: var(--fill-red); border-image-source: var(--ui-red); }
 #hud.building.touch .place-info { bottom: calc(176px + var(--safe-b)); }
 
-.state-overlay { position: absolute; inset: 0; display: grid; place-content: center; gap: 8px; text-align: center; background: radial-gradient(ellipse, rgba(120, 20, 30, 0.15), rgba(120, 20, 30, 0.45)); color: #fff; padding: 20px; }
+/* down or dead: everything stays at the bottom, so the player you are watching can be seen */
+.state-overlay { --low: 14px; position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; text-align: center; background: radial-gradient(ellipse, rgba(120, 20, 30, 0.15), rgba(120, 20, 30, 0.45)); color: #fff; padding: 0 14px calc(var(--low) + var(--safe-b)); }
 .state-overlay[data-state="3"] { background: rgba(18, 26, 38, 0.35); }
-.state-overlay h2 { font-size: 46px; text-shadow: 0 4px 0 var(--ink), 0 -2px 0 var(--ink), 2px 0 0 var(--ink), -2px 0 0 var(--ink); }
-.state-overlay p { font: 800 var(--fs-md) var(--font); padding: 6px 14px; border-radius: var(--r-pill); background: rgba(18, 26, 38, 0.78); }
+.state-overlay h2 { font-size: 28px; line-height: 1; text-shadow: 0 3px 0 var(--ink), 0 -2px 0 var(--ink), 2px 0 0 var(--ink), -2px 0 0 var(--ink); }
+.state-overlay p { font: 800 13px/1.25 var(--font); padding: 4px 12px; border-radius: 12px; background: rgba(18, 26, 38, 0.72); text-wrap: balance; }
+#hud.dead .hud-bottom, #hud.dead .use-hint { visibility: hidden; }
 
 /* ---------- bottom sheets: build menu, inventory, inspect ---------- */
 .panel.sheet, .panel.inspect { border-radius: 20px; border-image: var(--ui-panel) 66 fill / 22px; background: #222d42; background-clip: padding-box; box-shadow: 0 8px 22px rgba(8, 14, 26, 0.45); } /* solid, unlike the rest of the HUD */
@@ -227,7 +225,7 @@
 .chat-emojis .emoji:active { transform: scale(0.9); }
 
 /* perk choice */
-.perk-box { position: absolute; z-index: 5; left: 50%; top: calc(50% + 34px); transform: translateX(-50%); width: min(580px, calc(100vw - 24px)); padding: 13px; display: flex; flex-direction: column; gap: 10px; animation: perk-in 0.25s ease-out; }
+.perk-box { position: absolute; z-index: 5; left: 50%; bottom: calc(112px + var(--safe-b)); transform: translateX(-50%); width: min(520px, calc(100vw - 24px)); padding: 11px; display: flex; flex-direction: column; gap: 10px; animation: perk-in 0.25s ease-out; }
 .perk-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font: 400 var(--fs-lg, 18px) var(--font-display); color: var(--accent-hi, #ffd34d); }
 .perk-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .perk-card { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 13px 9px 12px; cursor: pointer; text-align: center; transition: transform var(--t-fast); }
@@ -246,9 +244,11 @@
   .perk-card { padding: 8px 4px; }
   .perk-card small { font-size: 11px; }
 }
-@media (max-height: 430px) {
-  .perk-box { top: 46%; transform: translate(-50%, -50%); padding: 8px; }
-  .perk-card { padding: 7px 5px; } .perk-card .i { width: 36px; height: 36px; }
+.touch .perk-box { bottom: calc(var(--hotbar-bottom) - 40px + var(--safe-b)); }
+@media (max-height: 430px) { /* a phone held sideways: between the two thumbs */
+  .touch .perk-box { bottom: calc(8px + var(--safe-b)); width: min(480px, calc(100vw - 350px - var(--safe-l) - var(--safe-r))); padding: 7px; gap: 5px; }
+  .perk-head { font-size: 15px; }
+  .perk-card { padding: 5px 4px 7px; gap: 2px; } .perk-card .i { width: 32px; height: 32px; } .perk-card b { font-size: 14px; }
 }
 
 /* typed chat + side chat log */
@@ -279,9 +279,6 @@
 .z-arrow i::after { inset: 5.5px 6px 5.5px 5px; background: linear-gradient(#ff8a80, #ef3a44); }
 .z-arrow i { animation: zpulse 0.9s ease-in-out infinite alternate; }
 .z-arrow b { position: absolute; left: -24px; top: 18px; width: 48px; text-align: center; font-size: 12px; color: #fff; text-shadow: 0 1px 2px #000; }
-.z-arrow.intel i { animation: none; opacity: 0.95; }
-.z-arrow.intel.raid i::after { background: linear-gradient(#ffc27a, #f27a22); }
-.z-arrow.intel b { font: 900 11px var(--font); text-transform: uppercase; letter-spacing: 0.04em; }
 @keyframes zpulse { from { opacity: 0.65; } to { opacity: 1; } }
 
 /* infection / zombie pill, bomb-mode money, gear emoji icons */
@@ -292,7 +289,7 @@
 .chip.money b { color: #8fe862; }
 
 /* watching a teammate while dead */
-.state-overlay .spec-bar { pointer-events: auto; justify-self: center; display: flex; align-items: center; gap: 10px; margin-top: 6px; padding: 8px 10px; }
+.state-overlay .spec-bar { pointer-events: auto; display: flex; align-items: center; gap: 10px; margin-top: 2px; padding: 6px 9px; }
 .state-overlay .spec-bar.one .btn { display: none; }
 .spec-label { display: flex; flex-direction: column; align-items: center; min-width: 120px; max-width: 52vw; }
 .spec-label small { font: 900 10px/1 var(--font); letter-spacing: 0.14em; color: var(--text-2); }
@@ -340,7 +337,7 @@
 .card.coach-hi { outline-offset: -3px; }
 @keyframes coach-glow { from { outline-color: rgba(255, 211, 77, 0.35); } to { outline-color: #ffe07a; filter: brightness(1.28); } }
 
-#hud.training .cd-label, #hud.training .hud-tc { display: none; } #hud.training .alert { top: 57%; } /* (the card is where these normally are) */
+#hud.training .hud-tc { display: none; } /* (the card is where it normally is) */
 
 /* after the training, and the offer to start it */
 .trained { width: min(500px, 100%); }

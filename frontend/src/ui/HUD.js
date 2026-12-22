@@ -1,8 +1,8 @@
-import { WORLD_SIZE, TILE_SIZE, MAP_TILES, TERRAIN, MODE_RULES, BOMB, RES, WEAPONS, AMMO, ZOMBIES, WAVE_ORDER, QUICK_CHAT, isEmojiChat, PERKS, slotsUsed, bagRoom } from '@zd/shared';
+import { WORLD_SIZE, TILE_SIZE, MAP_TILES, TERRAIN, MODE_RULES, BOMB, RES, WEAPONS, AMMO, ZOMBIES, WAVE_ORDER, QUICK_CHAT, isEmojiChat, PERKS, COMPASS_SHORT, slotsUsed, bagRoom } from '@zd/shared';
 import { worldOf } from '../core/art/worlds.js';
-import { el, setOpen } from './dom.js';
+import { el, note, setOpen } from './dom.js';
 import { openSettings } from './Settings.js';
-import { icon, iconHtml, pictured, ZOMBIE_ICONS, PERK_ICONS } from './icons.js';
+import { icon, iconHtml, ZOMBIE_ICONS, PERK_ICONS } from './icons.js';
 import { Portrait } from './portrait.js';
 import { RES_NAME } from './format.js';
 import { Coach } from './Tutorial.js';
@@ -10,13 +10,12 @@ import { Coach } from './Tutorial.js';
 const ROOF_COLORS = ['#6f97cf', '#d9694a', '#d9b063']; // the three houses, as their roofs look
 const WRECK_COLORS = ['#d9d2bd', '#d86250', '#5b8fcb'];
 const MARK_COLORS = { horde: '#ff3b3b', raid: '#ff8a3c', surv: '#7be8ff' };
-const COMPASS_SHORT = ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE']; // same order as the shared COMPASS
 const Z_ORDER = WAVE_ORDER.map((t, i) => [t, i]).sort((a, b) => (a[0] === 'boss') - (b[0] === 'boss')); // [type, place in the server's wave counts], bosses last
 export const slotKey = (i) => String((i + 1) % 10); // hotbar keys 1-9, then 0
 const MINI = 288; // minimap backing resolution (CSS scales it per layout)
 const MINI_VIEW = 2400; // the minimap shows this much of the world around you (the full map is twice as wide)
 const TERRAIN_RES = 864; // pixels of the whole-world minimap image
-const COUNTDOWN_FROM = 10; // big centre-screen countdown for the last N seconds before a wave
+const COUNTDOWN_FROM = 10; // the wave panel counts the last N seconds before a wave out loud
 const fmtTime = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 /**
@@ -72,6 +71,9 @@ export class HUD {
     // ---- top-centre: wave status -------------------------------------------------------------
     this.waveTitle = el('b', { class: 'w-title', text: 'Wave 1' });
     this.waveSub = el('span', { class: 'w-sub' });
+    this.cdNum = el('b', { class: 'cd-num' }); // the last seconds before a wave, in the panel itself: nothing pops up over the game
+    this.countdown = el('span', { class: 'w-count', id: 'wave-countdown', hidden: true }, el('span', { class: 'w-in', text: 'in' }), this.cdNum);
+    this._cdShown = -1;
     this.waveBar = el('i');
     this.waveComp = el('div', { class: 'w-comp' });
     this.waveIntel = el('div', { class: 'w-intel', hidden: true }); // build phase: where the next horde / raiders come from
@@ -79,7 +81,7 @@ export class HUD {
     this.modeEl = el('span', { class: 'mode-label', text: init.tutorial ? 'Training' : `${init.ranked ? 'Ranked ' : ''}${MODE_RULES[init.mode]?.short ?? init.mode}${init.stage > 1 ? ` · W${init.stage}+` : ''}` });
     this.mode = init.mode;
     this.wavePanel = el('div', { class: 'hud-wave panel glass', id: 'hud-wave', role: 'status' },
-      el('div', { class: 'w-row' }, icon({ bomb: 'bomb', brawl: 'skull' }[init.mode] ?? 'zombie'), this.waveTitle, this.waveSub),
+      el('div', { class: 'w-row' }, icon({ bomb: 'bomb', brawl: 'skull' }[init.mode] ?? 'zombie'), this.waveTitle, this.waveSub, this.countdown),
       el('div', { class: 'bar thin' }, this.waveBar),
       this.waveComp,
       this.waveIntel);
@@ -117,16 +119,9 @@ export class HUD {
     this.chatPanel.prepend(form);
     this.chatLogEl = el('div', { class: 'chat-log', id: 'chat-log', 'aria-live': 'polite' });
     this._log = null;
-    const tr = el('div', { class: 'hud-tr' }, this.chatBtn, this.menuBtn, this.miniWrap);
+    this.tr = el('div', { class: 'hud-tr' }, this.chatBtn, this.menuBtn, this.miniWrap);
 
-    this.banner = el('div', { class: 'banner', hidden: true });
-    this.alert = el('div', { class: 'alert', hidden: true, role: 'alert' });
-
-    // big pre-wave countdown
-    this.cdNum = el('b', { class: 'cd-num' });
-    this.cdLabel = el('span', { class: 'cd-label' });
-    this.countdown = el('div', { class: 'countdown', id: 'wave-countdown', hidden: true, 'aria-live': 'assertive' }, this.cdLabel, this.cdNum);
-    this._cdShown = -1;
+    this.banner = el('div', { class: 'banner', hidden: true, role: 'alert' });
 
     // ---- bottom: weapon hotbar + ammo --------------------------------------------------------
     this.slots = new Map();
@@ -162,10 +157,6 @@ export class HUD {
     this.placeInfo = el('div', { class: 'place-info', hidden: true });
     this.useHint = el('div', { class: 'use-hint', id: 'use-hint', hidden: true });
     this.zArrow = el('div', { class: 'z-arrow', id: 'z-arrow', hidden: true, 'aria-hidden': 'true' }, el('i'), el('b'));
-    this.intelArrows = { // build phase: screen-edge arrows towards where the next horde / raiders will come in
-      hd: el('div', { class: 'z-arrow intel horde', hidden: true, 'aria-hidden': 'true' }, el('i'), el('b', { text: 'Horde' })),
-      rd: el('div', { class: 'z-arrow intel raid', hidden: true, 'aria-hidden': 'true' }, el('i'), el('b', { text: 'Raid' })),
-    };
 
     // ---- full-screen state overlays ------------------------------------------------------------
     this.vignette = el('div', { class: 'vignette', hidden: true });
@@ -186,7 +177,7 @@ export class HUD {
     this._perkKey = '';
     this._perkLater = false;
 
-    this.layer.append(this.vignette, this.left, this.top, tr, this.chatPanel, this.chatLogEl, this.banner, this.alert, this.countdown, this.placeInfo, this.useHint, this.zArrow, this.intelArrows.hd, this.intelArrows.rd, this.perkBox, this.perkPill, this.bottom, this.btns, this.placeBar, this.stateOverlay);
+    this.layer.append(this.vignette, this.left, this.top, this.tr, this.chatPanel, this.chatLogEl, this.banner, this.placeInfo, this.useHint, this.zArrow, this.perkBox, this.perkPill, this.bottom, this.btns, this.placeBar, this.stateOverlay);
 
     this.pause = el('div', { class: 'overlay', hidden: true, onClick: (e) => e.target === this.pause && this.togglePause(false) },
       el('div', { class: 'dialog panel pause', role: 'dialog', 'aria-label': 'Paused' },
@@ -204,9 +195,10 @@ export class HUD {
     this._mt = 0;
     this._applied = false;
     this._slotKey = '';
-    this._alertT = 0;
     this._lastWaveKey = '';
     this._last = {};
+    this._sizes = new ResizeObserver(() => this._placeNotes());
+    for (const n of [this.tr, this.chatPanel, this.coach?.card]) if (n) this._sizes.observe(n);
     this.layout();
   }
 
@@ -217,6 +209,16 @@ export class HUD {
     document.body.classList.toggle('touch-portrait', narrow);
     if (narrow) { if (this.left.lastChild !== this.wavePanel) this.left.append(this.wavePanel); }
     else if (this.top.firstChild !== this.wavePanel) this.top.prepend(this.wavePanel);
+    this._placeNotes();
+  }
+
+  /** The small messages have their place at the right, below the map (or the chat, or the training card, when those are there). */
+  _placeNotes() {
+    const card = document.body.classList.contains('touch-portrait') ? this.coach?.card : null;
+    const y = Math.max(...[this.tr, this.chatPanel, card].map((n) => (n?.offsetHeight ? n.offsetTop + n.offsetHeight : 0)));
+    const { style } = document.body;
+    style.setProperty('--notes-top', `${y + 8}px`);
+    style.setProperty('--notes-right', `${this.layer.offsetWidth - this.tr.offsetLeft - this.tr.offsetWidth}px`);
   }
 
   /** Attack doubles as an aim stick: drag from it to aim+fire in that direction; just hold it to fire (with aim assist). */
@@ -280,7 +282,13 @@ export class HUD {
     return el('button', { class: 'abtn', id, 'aria-label': label, title: key ? `${label} [${key}]` : label, onClick: fn }, icon(ic), el('small', { text: label }));
   }
 
-  destroy() { this.coach?.destroy(); this._endAlert(); this.layer.replaceChildren(); document.body.classList.remove('touch-portrait'); }
+  destroy() {
+    this.coach?.destroy();
+    this._sizes.disconnect();
+    this.layer.replaceChildren();
+    document.body.classList.remove('touch-portrait', 'line-down');
+    for (const v of ['--notes-top', '--notes-right']) document.body.style.removeProperty(v);
+  }
 
   toggleChat(force) {
     const open = force === undefined ? this.chatPanel.hidden : force;
@@ -366,19 +374,8 @@ export class HUD {
     this.playersEl.textContent = `${st.members.filter((m) => m.connected).length}/${st.capacity}`;
   }
 
-  flash(text, kind = 'warn', ms = 2600) {
-    this.alert.replaceChildren(...pictured(text));
-    this.alert.className = `alert ${kind}`;
-    this.alert.hidden = false;
-    this._alertT = ms / 1000;
-    document.body.style.setProperty('--below-alert', `${this.alert.offsetTop + this.alert.offsetHeight + 8}px`); // the small messages (toasts) make room
-  }
-
-  _endAlert() {
-    this._alertT = 0;
-    this.alert.hidden = true;
-    document.body.style.removeProperty('--below-alert');
-  }
+  /** Something important: the same small message at the right as all the others, in colour (its sound comes with the event). */
+  flash(text, kind = 'warn', ms = 3200) { note(text, { kind, ms, strong: true }); }
 
   /** The whole world as a little cartoon map, painted once: roads, round trees, roofs, everything with a dark rim. */
   _terrainImage() {
@@ -431,16 +428,20 @@ export class HUD {
     const s = game.socket;
     this.connDot.className = `dot ${s.status}`;
     const rtt = s.rtt || 0;
-    this._set('ping', this.pingEl, 'text', s.status === 'connected' ? `${rtt || '…'} ms` : s.status);
+    this._set('ping', this.pingEl, 'text', s.status === 'connected' ? `${rtt || '…'} ms` : '…');
     this.pingEl.className = rtt > 180 ? 'ping bad' : rtt > 100 ? 'ping warn' : 'ping';
     this._set('fps', this.fpsEl, 'text', this.settings.showFps ? ` · ${game.fps} fps` : '');
     this._set('mini', this.miniWrap, 'hidden', !this.settings.showMinimap);
-    this.banner.hidden = s.status === 'connected';
-    if (!this.banner.hidden) this.banner.textContent = s.status === 'reconnecting' ? 'Connection lost — reconnecting…' : navigator.onLine === false ? 'You are offline — check your internet connection' : 'Disconnected from the server';
+    const down = s.status === 'connected' ? '' : s.status === 'reconnecting' ? 'Reconnecting…' : navigator.onLine === false ? 'You are offline' : 'Disconnected';
+    if (this._last.down !== down) {
+      this._last.down = down;
+      this.banner.hidden = !down;
+      this.banner.textContent = down;
+      document.body.classList.toggle('line-down', !!down);
+    }
 
     this._logT = (this._logT ?? 0) + dt;
     if (this._logT > 1) { this._logT = 0; this._fadeLog(game.time); }
-    if (this._alertT > 0) { this._alertT -= dt; if (this._alertT <= 0) this._endAlert(); }
 
     const charge = Math.round((me?.dashCharge ?? 1) * 20) / 20; // dash recharge, in 5% steps
     if (this._last.dash !== charge) {
@@ -452,7 +453,6 @@ export class HUD {
     if (this._last.noDash !== noDash) { this._last.noDash = noDash; this.dashBtn.classList.toggle('off', noDash); }
 
     this._straggler(game);
-    this._intelArrows(game);
     this._mt += dt;
     if (this._mt > 0.1 && this.settings.showMinimap) { this._mt = 0; this._minimap(game); }
   }
@@ -477,7 +477,6 @@ export class HUD {
   /** Brawl and Bomb have no waves: the top panel shows the score and timers instead. */
   _modePanel(m, game) {
     this.wavePanel.hidden = false;
-    this.countdown.hidden = true;
     let title, sub, frac = 0, cls = '';
     if (m.k === 'bomb') {
       const mine = game.myTeam === 'ct' ? 1 : 0, names = game.teams ?? { t: 'Attackers', ct: 'Defenders' };
@@ -580,7 +579,7 @@ export class HUD {
     else if (st === 2) { title = 'You died'; sub = this.mode === 'brawl' ? `Back in the fight in ${you.rl}s` : `Respawning in ${you.rl}s (small gold penalty)`; }
     else if (st === 3) { title = 'Eliminated'; sub = 'Spectating until the match ends.'; }
     if (title && st === 1) this.setSpectating(null);
-    this.stateOverlay.hidden = !title;
+    if (this.stateOverlay.hidden === !!title) { this.stateOverlay.hidden = !title; this.layer.classList.toggle('dead', !!title); }
     this.stateOverlay.dataset.state = String(st);
     if (title) { this._set('stt', this.stateTitle, 'text', title); this._set('sts', this.stateSub, 'text', sub); }
     this._perks(st === 3 ? null : you.perks);
@@ -590,7 +589,7 @@ export class HUD {
   }
 
   _wave(w) {
-    if (!w) { this.wavePanel.hidden = true; this.countdown.hidden = true; return; }
+    if (!w) { this.wavePanel.hidden = true; return; }
     this.wavePanel.hidden = false;
     this._countdown(w);
     this._intel(w);
@@ -620,34 +619,10 @@ export class HUD {
     if (key === this._intelKey) return;
     this._intelKey = key;
     const parts = [];
-    if (hd) parts.push(el('span', { class: 'wi horde', title: 'A big group of zombies arrives from this side' }, icon('zombie'), `Horde from ${COMPASS_SHORT[hd[2]]}`));
-    if (rd) parts.push(el('span', { class: 'wi raid', title: 'Armed humans attack from this side' }, icon('pistol'), `${rd[3]} raiders from ${COMPASS_SHORT[rd[2]]}`));
+    if (hd) parts.push(el('span', { class: 'wi horde', title: 'A big group of zombies arrives from this side' }, icon('zombie'), 'Horde', el('span', { class: 'w-in', text: 'from' }), el('b', { text: COMPASS_SHORT[hd[2]] })));
+    if (rd) parts.push(el('span', { class: 'wi raid', title: 'Armed humans attack from this side' }, icon('pistol'), `${rd[3]} raiders`, el('span', { class: 'w-in', text: 'from' }), el('b', { text: COMPASS_SHORT[rd[2]] })));
     this.waveIntel.replaceChildren(...parts);
     this.waveIntel.hidden = !parts.length;
-  }
-
-  /**
-   * Build phase: arrows on a ring around you pointing to where the next horde / raiders will come in
-   * (a ring rather than the screen edge, so they never sit under the HUD on a phone).
-   */
-  _intelArrows(game) {
-    const w = game.wave, cam = game.camera, me = game.entities.get(game.me);
-    const R = Math.max(70, Math.min(140, Math.min(cam.viewW, cam.viewH) * 0.2)); // close to you, clear of the HUD
-    for (const k of ['hd', 'rd']) {
-      const a = this.intelArrows[k], t = w?.ph === 0 && me && !game.ended ? w[k] : null;
-      let show = !!t;
-      if (show) {
-        const sx = cam.worldToScreenX(t[0]), sy = cam.worldToScreenY(t[1]);
-        show = !(sx > 0 && sy > 0 && sx < cam.viewW && sy < cam.viewH); // in sight: the zombies will show up there themselves
-        if (show) {
-          const px = cam.worldToScreenX(me.x), py = cam.worldToScreenY(me.y), ang = Math.atan2(t[1] - me.y, t[0] - me.x);
-          a.style.transform = `translate(${px + Math.cos(ang) * R}px, ${py + Math.sin(ang) * R}px)`;
-          a.firstChild.style.transform = `rotate(${ang}rad)`;
-          a.lastChild.style.transform = `translate(${-Math.cos(ang) * 30}px, ${-Math.sin(ang) * 30 - 25}px)`; // label on your side of the arrow
-        }
-      }
-      this._set(`ia${k}`, a, 'hidden', !show);
-    }
   }
 
   _prepLen(w) { // remember the longest timer seen this prep phase so the bar drains smoothly
@@ -656,20 +631,14 @@ export class HUD {
     return this._prepMax;
   }
 
-  /** Centre-screen countdown before every wave (last 10 seconds), with a tick each second. */
+  /** The last 10 seconds before a wave: the time in the wave panel turns into a beating number, with a tick each second. */
   _countdown(w) {
     const show = w.ph === 0 && w.t > 0 && w.t <= COUNTDOWN_FROM;
-    if (!show) {
-      if (!this.countdown.hidden) this.countdown.hidden = true;
-      this._cdShown = -1;
-      return;
-    }
+    if (this.countdown.hidden === show) { this.countdown.hidden = !show; this.waveSub.hidden = show; }
+    if (!show) { this._cdShown = -1; return; }
     if (this._cdShown === w.t) return;
     this._cdShown = w.t;
-    this.countdown.hidden = false;
-    this.countdown.classList.toggle('boss', !!w.boss);
     this.countdown.classList.toggle('final', w.t <= 3);
-    this.cdLabel.textContent = w.boss ? `BOSS WAVE ${w.n} IN` : `WAVE ${w.n} IN`;
     this.cdNum.textContent = String(w.t);
     this.cdNum.classList.remove('beat'); void this.cdNum.offsetWidth; this.cdNum.classList.add('beat');
     this.audio?.play(w.t <= 3 ? 'tick_hi' : 'tick');

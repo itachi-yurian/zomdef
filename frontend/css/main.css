@@ -512,10 +512,22 @@ table.lb tr:nth-child(2) td:first-child { color: var(--res-gold); } table.lb tr:
 }
 
 .app-card + .settings-group { margin-top: var(--s4); }
-/* in a match, toasts sit below the top HUD instead of covering it */
-body.in-game #toasts { --toast-y: 118px; top: max(var(--toast-y) + var(--safe-t), var(--below-alert, 0px)); transition: top 0.2s ease; }
-body.in-game.touch-portrait #toasts { --toast-y: 236px; }
-@media (orientation: landscape) and (max-height: 540px) { body.in-game #toasts { --toast-y: 70px; } }
+/* in a match the messages are small and stay at the right, under the map: never over the middle of the game */
+body.in-game #toasts { left: auto; right: var(--notes-right, 12px); top: var(--notes-top, 212px); width: min(280px, 66vw); align-items: flex-end; gap: 4px; padding: 0; transition: top 0.2s ease; }
+body.in-game.touch-portrait #toasts { width: 51vw; } /* (the wave panel is at the left there) */
+body.in-game.line-down #toasts { margin-top: 30px; }
+body.in-game .toast {
+  max-width: 100%; gap: 6px; padding: 4px 10px 4px 5px; border: 0; border-image: none; border-radius: 9px; background: rgba(16, 24, 38, 0.8);
+  font-size: 12.5px; line-height: 1.25; box-shadow: none; animation: note-in 0.22s var(--ease-out); transition: opacity 0.25s, transform 0.25s;
+}
+body.in-game .toast::before { width: 4px; border-radius: 2px; }
+body.in-game .toast .i { width: 19px; height: 19px; flex: 0 0 auto; }
+body.in-game .toast .btn { margin-left: 2px; }
+body.in-game .toast.strong.bad { background: rgba(142, 30, 42, 0.88); } body.in-game .toast.strong.warn { background: rgba(140, 84, 14, 0.88); } body.in-game .toast.strong.good { background: rgba(36, 104, 48, 0.88); }
+body.in-game .toast.out { transform: translateX(16px); }
+.toast.again { animation: note-again 0.3s var(--ease-out); }
+@keyframes note-in { from { transform: translateX(28px); opacity: 0; } }
+@keyframes note-again { 40% { transform: scale(1.05); } }
 
 /* customize (unlockable looks) */
 .lvl-pip { position: absolute; top: 0; right: calc(50% - 34px); padding: 1px 6px; border-radius: var(--r-pill); border: 2px solid var(--ink); background: linear-gradient(#ffd76e, #ffb52e); color: var(--text-dark); font: 900 10px/1.3 var(--font); }

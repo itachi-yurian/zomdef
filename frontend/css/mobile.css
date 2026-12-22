@@ -4,7 +4,7 @@
      ┌───────────────────────────────────────┐
      │ [player+res]     [wave]     [map][≡] │  ← compact top bar, inside the safe area
      │                                       │
-     │              ( countdown )            │
+     │                             (messages)│  ← small, under the map
      │                                       │
      │           [ammo]  [hotbar]            │  ← portrait: above the thumbs; landscape: between them
      │ (move stick)              (bag) (build)│
@@ -35,7 +35,6 @@
 .touch .minimap-wrap { padding: 6px; }
 .touch .minimap { width: 96px; height: 96px; border-radius: 7px; }
 .touch #btn-pause { width: var(--tap-sm); min-height: var(--tap-sm); }
-.touch .banner { top: calc(96px + var(--safe-t)); }
 
 /* ---- movement stick ---- */
 #joystick { position: fixed; z-index: 3; width: var(--stick, 136px); height: var(--stick, 136px); margin: calc(var(--stick, 136px) / -2) 0 0 calc(var(--stick, 136px) / -2); border-radius: 50%; pointer-events: none;
@@ -81,16 +80,15 @@
 .touch .inspect { padding-bottom: calc(16px + var(--safe-b)); }
 .touch .tab { min-height: var(--tap-sm); }
 
-/* ---- centre messages ---- */
-.touch .alert { font-size: 20px; padding: 9px 22px 14px; top: 30%; }
-.touch .countdown { top: 38%; }
-.touch .cd-num { font-size: 76px; } .touch .countdown.final .cd-num { font-size: 96px; }
-.touch .state-overlay h2 { font-size: 34px; } .touch .state-overlay p { font-size: 13px; }
+/* ---- down or dead ---- */
+.touch .state-overlay { --low: var(--hotbar-bottom); }
+.touch .state-overlay h2 { font-size: 24px; } .touch .state-overlay p { font-size: 12.5px; }
+.touch .cd-num { font-size: 22px; }
 
 /* ---- narrow portrait phones: no room for a centre column, so the wave panel joins the left
    stack (moved there by HUD.layout()) and the menu button tucks under the minimap ---- */
 .touch .hud-left > .hud-wave { width: 100%; }
-.touch .hud-left > .hud-wave .w-comp { display: none; }
+.touch .hud-left > .hud-wave .w-comp, .touch .hud-left > .hud-wave .w-in { display: none; }
 .touch .hud-left > .hud-wave .w-row { flex-wrap: wrap; gap: 1px 6px; } .touch .hud-left > .hud-wave .w-sub { max-width: 100%; overflow: hidden; text-overflow: ellipsis; } /* long texts (scores) go on a second line */
 @media (max-width: 599px) and (orientation: portrait) {
   .touch .hud-left { width: 150px; }
@@ -118,8 +116,6 @@
   .touch .place-bar { bottom: calc(10px + var(--safe-b)); }
   .touch #hud.building .place-info { bottom: calc(80px + var(--safe-b)); }
   .touch .sheet, .touch .inspect { left: 50%; right: auto; transform: translateX(-50%); width: min(640px, calc(100vw - 24px - var(--safe-l) - var(--safe-r))); max-height: calc(100dvh - 38px - var(--safe-t)); border-radius: 20px 20px 0 0; animation: sheet-in var(--t-slow) var(--ease-out); }
-  .touch .countdown { top: 40%; } .touch .cd-num { font-size: 64px; } .touch .countdown.final .cd-num { font-size: 80px; }
-  .touch .alert { top: 26%; }
 }
 @media (orientation: landscape) and (max-height: 400px) {
   .touch .hud-left { width: 150px; }
@@ -146,7 +142,6 @@
 .touch .coach { top: calc(242px + var(--safe-t)); padding: 7px 8px 8px; gap: 9px; }
 .touch .coach-pic { width: 42px; height: 42px; } .touch .coach-pic .i { width: 34px; height: 34px; }
 .touch .coach-body > span { font-size: 13.5px; } .touch .coach-top b { font-size: 17px; }
-@media (orientation: portrait) { .touch #hud.training .countdown { top: 43%; } }
 @media (orientation: landscape) and (max-height: 540px) {
   .touch .coach { top: calc(62px + var(--safe-t)); width: min(390px, calc(100vw - 330px - var(--safe-l) - var(--safe-r))); }
   .touch .coach.up { top: calc(8px + var(--safe-t)); }

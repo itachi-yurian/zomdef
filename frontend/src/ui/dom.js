@@ -18,15 +18,37 @@ export function el(tag, props = {}, ...children) {
 
 let toastHost;
 const TOAST_SOUND = { good: 'good', bad: 'bad' };
-/** A short message at the edge of the screen. `snd`: the sound that comes with it (null: none; left out: one that fits its kind). */
-export function toast(msg, kind = 'info', ms = 3200, action = null, snd = undefined) {
-  if (snd !== null) sound.play(snd ?? TOAST_SOUND[kind] ?? 'info', { vol: snd ? 1 : document.body.classList.contains('in-game') ? 0.55 : 0.8 });
+const inMatch = () => document.body.classList.contains('in-game');
+const drop = (t) => { clearTimeout(t.timer); t.classList.add('out'); setTimeout(() => t.remove(), 300); };
+
+/**
+ * Puts a short message at the edge of the screen: at the top in the menus, small and at the right (under the
+ * map) during a match, where only a few fit at a time. The same message again just stays longer.
+ * `strong`: stands out more. Returns whether it is a new one.
+ */
+export function note(msg, { kind = 'info', ms = 3200, action = null, strong = false } = {}) {
   toastHost ??= document.body.appendChild(el('div', { id: 'toasts', 'aria-live': 'polite' }));
-  const t = el('div', { class: `toast ${kind}` }, pictured(msg),
-    action ? el('button', { class: 'btn small accent', onClick: action.onClick, text: action.label }) : null);
-  toastHost.append(t);
-  setTimeout(() => t.classList.add('out'), ms);
-  setTimeout(() => t.remove(), ms + 400);
+  const live = [...toastHost.children].filter((x) => !x.classList.contains('out'));
+  let t = live.find((x) => x.said === msg);
+  const fresh = !t;
+  if (fresh) {
+    if (inMatch()) { // the oldest one makes room (never one with a button on it)
+      const most = window.innerHeight < 620 ? 2 : 3;
+      live.filter((x) => !x.querySelector('button')).slice(0, Math.max(0, live.length + 1 - most)).forEach(drop);
+    }
+    t = el('div', { class: `toast ${kind}${strong ? ' strong' : ''}` }, pictured(msg),
+      action ? el('button', { class: 'btn small accent', onClick: () => { drop(t); action.onClick(); }, text: action.label }) : null);
+    t.said = msg;
+    toastHost.append(t);
+  } else { t.classList.remove('again'); void t.offsetWidth; t.classList.add('again'); }
+  clearTimeout(t.timer);
+  t.timer = setTimeout(() => drop(t), ms);
+  return fresh;
+}
+
+/** A short message with a sound. `snd`: which one (null: none; left out: one that fits its kind). */
+export function toast(msg, kind = 'info', ms = 3200, action = null, snd = undefined) {
+  if (note(msg, { kind, ms, action }) && snd !== null) sound.play(snd ?? TOAST_SOUND[kind] ?? 'info', { vol: snd ? 1 : inMatch() ? 0.55 : 0.8 });
 }
 
 /** Open or close a panel, with its sound (nothing happens if it already is). */

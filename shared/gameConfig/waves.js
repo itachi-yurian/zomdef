@@ -80,6 +80,7 @@ export function waveSpec(w, players = 1, bossEvery = BOSS_EVERY, native = null) 
 
 /** Compass names, in the order compassIndex counts them (screen coordinates: y grows downwards). */
 export const COMPASS = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'];
+export const COMPASS_SHORT = ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE']; // the same, for signs
 export const compassIndex = (angle) => Math.round(((angle % (Math.PI * 2)) + Math.PI * 2) / (Math.PI / 4)) % 8;
 /** Compass name for an angle. */
 export function compassName(angle) { return COMPASS[compassIndex(angle)]; }

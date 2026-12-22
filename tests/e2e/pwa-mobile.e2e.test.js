@@ -177,7 +177,9 @@ describe('pre-wave countdown', () => {
     const first = Number(await page.textContent('#wave-countdown .cd-num'));
     expect(first).toBeGreaterThan(0);
     expect(first).toBeLessThanOrEqual(10);
-    expect(await page.textContent('#wave-countdown')).toMatch(/WAVE 1/i);
+    expect(await page.textContent('#hud-wave')).toMatch(/wave 1/i); // it counts in the wave panel, nothing pops up over the game
+    const box = await page.locator('#wave-countdown').boundingBox();
+    expect(box.y + box.height).toBeLessThan(720 * 0.2);
     await page.waitForTimeout(1600);
     expect(Number(await page.textContent('#wave-countdown .cd-num'))).toBeLessThan(first);
     await page.waitForSelector('#wave-countdown', { state: 'hidden', timeout: 15000 });
