@@ -1,4 +1,5 @@
 import { el, toast } from './dom.js';
+import { sound } from '../core/audio/bus.js';
 import { rankBadge } from './AccountUI.js';
 import { MODE_RULES, STAGE_MODES } from '@zd/shared';
 import { stagePicker } from './StagePicker.js';
@@ -25,7 +26,18 @@ export class Lobby {
     return f.node;
   }
 
+  /** People coming, going and getting ready can be heard. */
+  _listen(st, myId) {
+    const was = this._was?.code === st.code ? this._was.members : null, now = new Map(st.members.filter((m) => m.connected).map((m) => [m.id, m.ready]));
+    this._was = { code: st.code, members: now };
+    if (!was) { sound.play('join'); return; }
+    if ([...now.keys()].some((id) => !was.has(id))) sound.play('join');
+    else if ([...was.keys()].some((id) => !now.has(id))) sound.play('leave');
+    else if ([...now].some(([id, ready]) => ready && !was.get(id) && (id !== myId || now.size > 1))) sound.play('ready');
+  }
+
   render(st, myId) {
+    this._listen(st, myId);
     const me = st.members.find((m) => m.id === myId);
     const isLeader = st.leaderId === myId;
     const allReady = st.members.every((m) => m.ready && m.connected);

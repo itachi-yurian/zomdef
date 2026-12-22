@@ -75,6 +75,18 @@ export class ClientWorld {
     return hit;
   }
 
+  /** What something that stopped at (x, y) has hit: wood, stone or metal (or just earth). */
+  stuffAt(x, y) {
+    let what = 'dirt', bd = 16;
+    this.move.query(x - bd, y - bd, x + bd, y + bd, (c) => {
+      const d = c.w !== undefined ? Math.hypot(Math.max(0, Math.abs(x - c.x) - c.w / 2), Math.max(0, Math.abs(y - c.y) - c.h / 2)) : Math.max(0, Math.hypot(x - c.x, y - c.y) - c.r);
+      if (d >= bd) return;
+      bd = d;
+      what = typeof c.id === 'string' ? this.madeOf(c.x, c.y) : c.kind === 'tree' || c.kind === 'hwall' ? 'wood' : c.kind === 'wreck' ? 'metal' : 'stone';
+    });
+    return what;
+  }
+
   markSearched(id, seconds) { this.searched.set(id, performance.now() + seconds * 1000); }
   isSearched(id) {
     const t = this.searched.get(id);

@@ -112,7 +112,10 @@ backend/src/
 frontend/src/
   core/               Game (loop), Renderer, Camera, InputManager, AssetManager (spritesheets, recolouring), Effects
   core/art/           drawing with the sheets: atlas loader, people and vehicles, recolouring, ground
+  core/MatchFx.js     what every moment of a match looks, sounds and feels like; core/fx/ has bosses, weather, particles
+  core/audio/         the sound engine: mixer, files, the sound of a match, clicks of the interface
   assets/art/         the baked spritesheets (h = 2 px per world unit, l = 1.25 for phones) and their manifests
+  assets/snd/         the baked sounds and music (MP3) and their list, snd.json
   multiplayer/        SocketClient, Interpolation, Prediction
   ui/                 MainMenu, Lobby, HUD, Settings, dom helpers
   entities/           client view-models
@@ -122,7 +125,7 @@ Phase 3–8 additions: `shared/gameConfig/{rules,buildings,weapons,zombies,waves
 by both sides), `backend/src/game/{BuildingSystem,Combat,ZombieSystem,WaveManager,FlowField,ResourceManager}.js`
 and `rules/{CoopRules,CompetitiveRules}.js` (mode logic is a strategy, not `if (mode)` in the room),
 `backend/src/services/` (AccountService, MemoryRepo, SupabaseRepo, rewards), `supabase/migrations/`,
-`frontend/src/{systems/ClientWorld,core/Effects,core/AudioManager,auth,ui/*}`.
+`frontend/src/{systems/ClientWorld,core/Effects,core/MatchFx,core/audio,auth,ui/*}`.
 Zombies navigate with shared **flow fields** (one Dijkstra per goal, not per-zombie A*), snapshots are
 interest-managed per player, and one-shot state (buildings, nodes, waves, effects) is sent as batched reliable events.
 
@@ -190,7 +193,8 @@ The game is an installable Progressive Web App (`frontend/public/manifest.webman
 * **iPhone / iPad (Safari):** there is no install API on iOS, so no button is faked. Settings → Application shows
   the steps: Share → **Add to Home Screen** → Add.
 * **Already installed:** it says so ("You're playing the installed version").
-* **Service worker:** caches only the app shell (HTML, JS, CSS, fonts, icons) from the same origin.
+* **Service worker:** caches the app shell (HTML, JS, CSS, fonts, icons) from the same origin; spritesheets, sounds and
+  music are kept once they have been used.
   Pages are network-first (so deploys show up), hashed assets cache-first. The game server, Socket.IO and
   Supabase are never cached. Without a connection the menu still opens and says that multiplayer needs internet.
   A new version shows a "Reload" toast instead of swapping code during a match. It only registers on HTTPS
@@ -223,10 +227,30 @@ cd art
 ART_OUT=/tmp/art python bake.py z_walker_0 b_struct        # render the sheets that changed
 python pack.py /tmp/art ../frontend/src/assets/art z_walker_0 b_struct
 ```
-The names of the sheets are the file names in `frontend/src/assets/art/h`.
+The names of the sheets are the file names in `frontend/src/assets/art/h`. Explosions, smoke, fire, ice and the other
+effects are painted without Blender: `python fx.py /tmp/art fx_boom fx_smoke`, then pack them the same way.
+
+## Sound and music
+All 170 sounds and the six music tracks are original and written in Python (`sound/`): the sounds are synthesised, the
+music is a score played by recorded instruments. They are baked into MP3 packs with a list (`snd.json`) that says where each
+sound is and how loud it plays. In the browser (`core/audio/`):
+
+* sounds have a place in the world: quieter, duller and further to one side the further away they are;
+* every group (guns, zombies, footsteps …) has a limited number of voices, so a big fight stays clear and cheap;
+* the music follows the match: calm while you build, a battle track whose second layer fades in with the danger, tracks for
+  bosses and for player-against-player, and jingles that hand over to the next track exactly on their last beat.
+
+The instruments are two public-domain (CC0 1.0) libraries by Versilian Studios, [VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE)
+and [VCSL](https://github.com/sgossner/VCSL). To change something, edit `sfx_*.py` or `music.py`, then
+```
+pip install numpy scipy numba soundfile   # and ffmpeg
+git clone https://github.com/sgossner/VSCO-2-CE ~/snd-lib/vsco-2-ce && git clone https://github.com/sgossner/VCSL ~/snd-lib/vcsl
+cd sound
+SND_LIB=~/snd-lib python bake.py ../frontend/src/assets/snd sfx     # seconds; `music` instead of `sfx` takes a few minutes
+```
 
 ## Known limitations
-* The art is modelled in Blender's Python module and baked into spritesheets (see *Art* above); there is no hand-painted source. Sound effects and music are synthesized with WebAudio (music: calm between waves, battle and boss tracks during them).
+* The art is modelled in Blender's Python module and baked into spritesheets, and the sound is written in Python and baked into MP3s (see *Art* and *Sound and music* above); there are no hand-painted or hand-recorded sources.
 * The free Render server sleeps when idle; the menu wakes it on page load and waits for it.
 * Rooms and sessions live in server memory (single instance); a restart drops all matches.
 * Players don't collide with each other; no profanity filter; no chat; no in-game shop for real money (by design).

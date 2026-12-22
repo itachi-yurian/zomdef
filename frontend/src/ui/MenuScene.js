@@ -5,6 +5,7 @@ import { Effects } from '../core/Effects.js';
 import { Renderer, tierFor } from '../core/Renderer.js';
 import { ClientWorld } from '../systems/ClientWorld.js';
 import { ClientPlayer } from '../entities/Player.js';
+import { LIFT, TURRET_BARREL } from '../core/art/looks.js';
 import { graphicsLevel } from './Settings.js';
 
 const MAX_DPR = { low: 1, medium: 1.5, high: 2 }; // as in Game.applyGraphics
@@ -36,6 +37,10 @@ export class MenuScene {
     this.renderer.showNames = false;
     this.renderer.autoTier = false; // the match decides (see _pickTier)
     this.effects = new Effects();
+    this.effects.setQuality(graphicsLevel(settings), settings.particles !== false);
+    this.effects.onSplat = (x, y, color, size, a) => this.renderer.addSplat(x, y, color, size, a);
+    this.shots = new Map(); // bullets on their way
+    this._n = 0;
     this.camera = new Camera();
     this.camera.setZoom(1.3);
     const c = Math.floor(WORLD_SIZE / TILE_SIZE / 2);
@@ -135,6 +140,7 @@ export class MenuScene {
     if (this.running) return;
     this.running = true;
     this._pickTier();
+    this.effects.setQuality(graphicsLevel(this.settings), this.settings.particles !== false);
     if (this.zombies.size === 0) for (let i = 0; i < 14; i++) this.zombies.set(i, this._spawnZombie(i, true));
     if (!this.animated) { this.draw(0); return; }
     this.last = performance.now();
@@ -154,18 +160,39 @@ export class MenuScene {
     cancelAnimationFrame(this._raf);
   }
 
-  /** One of the defenders or turrets hits a zombie. */
-  _hit(z, a) {
-    const type = z.row[1], color = this.renderer.goo(type, z.row);
-    z.hp -= 1;
-    this.effects.add('spark', z.x, z.y, 0.25, { seed: z.id, color, n: 5, size: 1 });
+  /** One of the defenders or turrets fires at a zombie: a flash, and a bullet on its way (`tip`: from the body to the end of the barrel). */
+  _fire(z, x, y, a, w, { flame = false, ent = null, tip = 26 } = {}) {
+    const c = Math.cos(a), s = Math.sin(a), n = ++this._n;
+    this.shots.set(n, { id: n, row: [n, flame ? 1 : 0], w, x: x + c * 14, y: y + s * 14, x0: x + c * tip, y0: y + s * tip, aim: a, speed: flame ? 420 : 900, left: Math.hypot(z.x - x, z.y - y) - 16, z });
+    if (flame) return;
+    this.effects.add('flash', x, y, 0.09, { a, w, ent });
+    if (ent) this.effects.parts.add('shell', x + c * 10, y + s * 10, { z: LIFT, vx: -s * 60 - c * 20, vy: c * 40 - s * 14, vz: 130, vr: 18, rot: a });
+    else this.effects.puff(x + c * tip, y + s * tip, { kind: 'smoke', s: 0.24, vx: c * 24, vy: s * 24, life: 0.5, a: 0.6 });
+  }
+
+  /** A bullet arrives. */
+  _hit(z, a, flame) {
+    if (this.zombies.get(z.id) !== z) return; // something else was faster
+    const type = z.row[1], name = ZOMBIE_BY_ID[type], color = this.renderer.goo(type, z.row), fx = this.effects;
+    z.hp -= flame ? 0.4 : 1;
+    z.hitT = this.t;
+    if (flame) z._fire = this.t + 0.8;
+    fx.drops(z.x, z.y, 4, color, { a });
+    if (!flame) fx.sparks(z.x, z.y, 3, '#fff0b8', { a: a + Math.PI, v: 150 });
     if (z.hp > 0) return;
-    this.effects.add('goo', z.x, z.y, 0.45, { color, size: 1.1, row: z.id & 1, lift: 10 });
+    if (name === 'exploder') fx.splash(z.x, z.y, 52, color);
+    else fx.gore(z.x, z.y, color, { a, size: name === 'brute' ? 1.4 : 1, bones: name === 'brute' ? 4 : 2 });
+    fx.wisps(z.x, z.y, 1, '#c8ffb0');
     this.renderer.addRemains(z.x, z.y, type, z, { a, d: 20 });
     this.zombies.set(z.id, this._spawnZombie(z.id));
   }
 
   _fight(dt) {
+    for (const s of this.shots.values()) {
+      const d = s.speed * dt;
+      s.x += Math.cos(s.aim) * d; s.y += Math.sin(s.aim) * d;
+      if ((s.left -= d) <= 0) { this.shots.delete(s.id); this._hit(s.z, s.aim, s.row[1] === 1); }
+    }
     const near = (x, y, R) => {
       let best = null, bd = R * R;
       for (const z of this.zombies.values()) { const d = (z.x - x) ** 2 + (z.y - y) ** 2; if (d < bd) { bd = d; best = z; } }
@@ -179,8 +206,7 @@ export class MenuScene {
       if (!z || p.cd > 0 || Math.abs(turn(want - p.aim)) > 0.2) continue;
       p.cd = p.weapon === 'shotgun' || p.weapon === 'sniper_rifle' ? 1.3 : 0.5;
       p.attacked(false);
-      this.effects.add('flash', p.x, p.y, 0.09, { a: p.aim, w: p.weapon, ent: p });
-      this._hit(z, want);
+      this._fire(z, p.x, p.y, want, p.weapon, { ent: p });
     }
     for (const b of this.world.buildings.values()) {
       if (!b.type.endsWith('_turret')) continue;
@@ -189,10 +215,11 @@ export class MenuScene {
       b.aimT = Math.atan2(z.y - b.y, z.x - b.x);
       b.menuCd = (b.menuCd ?? Math.random()) - dt;
       if (b.menuCd > 0) continue;
-      b.menuCd = b.type === 'machine_gun_turret' ? 0.3 : 0.9;
+      const flame = b.type === 'flame_turret';
+      if (flame && Math.hypot(z.x - b.x, z.y - b.y) > 170) continue;
+      b.menuCd = flame ? 0.09 : b.type === 'machine_gun_turret' ? 0.24 : 0.9;
       b.fired = this.t; b.aim = b.aimT;
-      if (b.type !== 'flame_turret') this.effects.add('flash', b.x, b.y, 0.08, { a: b.aim, w: b.type });
-      this._hit(z, b.aim);
+      this._fire(z, b.x, b.y, b.aim + (flame ? (Math.random() - 0.5) * 0.24 : 0), b.type, { flame, tip: TURRET_BARREL[b.type] ?? 26 });
     }
   }
 
@@ -210,7 +237,7 @@ export class MenuScene {
     cam.x = this.center.x + Math.cos(this.t * 0.05) * 26 - (this.focus.x - 0.5) * cam.worldViewW;
     cam.y = this.center.y + Math.sin(this.t * 0.05) * 18 - (this.focus.y - 0.5) * cam.worldViewH;
     this.renderer.render(this.camera, {
-      world: this.world, players: this.players, zombies: this.zombies, projectiles: new Map(), effects: this.effects,
+      world: this.world, players: this.players, zombies: this.zombies, projectiles: this.shots, effects: this.effects,
       preview: null, selected: null, localId: null, time: this.t, showGrid: false, night: 0,
     });
   }

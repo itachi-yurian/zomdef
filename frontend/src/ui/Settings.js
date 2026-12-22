@@ -100,16 +100,16 @@ export function openSettings(settings, { tab = 'audio' } = {}) {
       range.addEventListener('input', () => { settings.volume = range.value / 100; paint(); save(settings); });
       paint();
       return [group('Audio', 'sound',
-        toggle('sound', 'Sound', 'Sound effects and music'),
-        toggle('music', 'Music', 'Calm while you build, intense during waves'),
+        toggle('sound', 'Sound', 'Everything you hear: effects, ambience and music'),
+        toggle('music', 'Music', 'Follows the match: calm while you build, harder the worse the fight gets'),
         el('label', { class: 'setting slider', for: 'set-volume' }, el('span', {}, el('b', { text: 'Volume' }), out), range),
         slider('musicVolume', 'Music volume', { min: 0, max: 1, step: 0.05, fmt: (v) => `${Math.round(v * 100)}%` }))];
     },
     graphics() {
       return [group('Graphics', 'monitor',
         choice('quality', 'Quality', 'Lower it if the game stutters', [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High']]),
-        el('p', { class: 'muted', style: 'font-size:12px', text: 'Low: lower resolution, no particles or shadows — gameplay is identical.' }),
-        toggle('particles', 'Effects', 'Sparks, muzzle flashes and hit bursts'),
+        el('p', { class: 'muted', style: 'font-size:12px', text: 'Low: lower resolution, only the most important effects, no shadows — gameplay is identical.' }),
+        toggle('particles', 'Effects', 'Sparks, smoke, debris, splashes, light and weather'),
         toggle('shadows', 'Shadows', 'Ground shadows under players and zombies'),
         toggle('shake', 'Screen shake', 'Explosions and boss slams shake the view'),
         toggle('showNames', 'Player names', 'Names above characters'),

@@ -131,7 +131,7 @@ export function openCustomize({ onChange, onBuy }) {
     const r = await onBuy?.(trying.it.id).catch(() => ({ ok: false, error: 'offline' })) ?? { ok: false, error: 'offline' };
     buying = false;
     if (!r.ok) { toast(errorText(r.error), 'bad'); render(); return; }
-    toast(`${trying.it.name} is yours!`, 'good');
+    toast(`${trying.it.name} is yours!`, 'good', 3200, null, 'buy');
     look = { ...look, [trying.kind]: trying.it.id }; saveLook(look); onChange?.(look);
     trying = null;
     render();

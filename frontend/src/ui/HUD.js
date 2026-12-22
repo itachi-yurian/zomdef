@@ -1,5 +1,5 @@
 import { WORLD_SIZE, TILE_SIZE, MAP_TILES, TERRAIN, MODE_RULES, BOMB, RES, WEAPONS, AMMO, ZOMBIES, WAVE_ORDER, QUICK_CHAT, isEmojiChat, PERKS, slotsUsed, bagRoom } from '@zd/shared';
-import { el } from './dom.js';
+import { el, setOpen } from './dom.js';
 import { openSettings } from './Settings.js';
 import { icon, iconHtml, pictured, ZOMBIE_ICONS, PERK_ICONS } from './icons.js';
 import { Portrait } from './portrait.js';
@@ -355,7 +355,7 @@ export class HUD {
   }
 
   togglePause(force) {
-    this.pause.hidden = force === undefined ? !this.pause.hidden : !force;
+    setOpen(this.pause, force === undefined ? this.pause.hidden : !!force);
   }
 
   setRoom(st) {
@@ -666,7 +666,7 @@ export class HUD {
     this.cdLabel.textContent = w.boss ? `BOSS WAVE ${w.n} IN` : `WAVE ${w.n} IN`;
     this.cdNum.textContent = String(w.t);
     this.cdNum.classList.remove('beat'); void this.cdNum.offsetWidth; this.cdNum.classList.add('beat');
-    this.audio?.play(w.t <= 3 ? 'tickHi' : 'tick');
+    this.audio?.play(w.t <= 3 ? 'tick_hi' : 'tick');
   }
 
   _minimap(game) {

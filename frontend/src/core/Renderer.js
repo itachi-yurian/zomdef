@@ -5,6 +5,7 @@ import { Ghosts } from './art/ghosts.js';
 import { LOOKS, LIFT, INK, SEEN_DEPTH, TURRET_PIVOT, tallness, gooColor, bodyPoint } from './art/looks.js';
 import { drawPerson, drawVehicle, seatOf } from './art/people.js';
 import { Ground } from './art/terrain.js';
+import { BOSS } from './fx/bosses.js';
 
 const TAU = Math.PI * 2;
 const T = TILE_SIZE;
@@ -87,6 +88,7 @@ export class Renderer {
     this.decals = []; // goo splats and scorch marks on the ground
     this.splats = []; // small, short-lived splashes where hits landed
     this.corpses = []; // zombies falling over and lying there
+    this.dying = []; // bosses in their last seconds (see fx/bosses.js)
     this.now = 0;
     this._night = 0;
     this._shade = document.createElement('canvas'); // all shadows of a frame, at half resolution
@@ -95,6 +97,7 @@ export class Renderer {
     this.houses = [];
     this.props = [];
     this.gone = []; // trees and rocks in view that are down at the moment
+    this.byId = new Map(); // trees and rocks by the id of their map object
     for (const o of map.objects) this._prop(o);
   }
 
@@ -109,6 +112,7 @@ export class Renderer {
         const p = add('w_nature', `canopy/${kind}${(o.variant ?? 0) % (kind === 'leafy' ? 3 : 2)}`, { ext: 80, kind: 4 });
         p.trunk = `trunk/${kind === 'pine' ? 'pine' : 'leafy'}`;
         p.left = kind === 'pine' ? 'tree/pine0' : `tree/leafy${o.id % 2}`;
+        this.byId.set(o.id, p);
         break;
       }
       case 'crate': add('w_nature', `crate/${v}`, { ext: 40, open: `crate/${v}o` }); break;
@@ -144,9 +148,13 @@ export class Renderer {
       default: { // rock, iron, gold, bush
         const p = add('w_nature', `${o.kind}/${v}`, { ext: 50 });
         if (o.kind !== 'bush') p.left = `${o.kind}/${o.kind === 'rock' ? o.id % 2 : 0}`;
+        this.byId.set(o.id, p);
       }
     }
   }
+
+  /** The tree, rock or bush with this id. */
+  propOf(id) { return this.byId.get(id) ?? null; }
 
   resize(cssW, cssH) {
     this.dpr = Math.min(this.maxDpr, window.devicePixelRatio || 1);
@@ -167,7 +175,7 @@ export class Renderer {
 
   /**
    * @param camera Camera
-   * @param scene {world, players, zombies, projectiles, effects, preview, selected, localId, time, showGrid}
+   * @param scene {world, players, zombies, projectiles, effects, preview, selected, localId, time, showGrid, look (see MatchFx)}
    */
   render(camera, scene) {
     const ctx = this.ctx, pen = this.pen, art = this.assets, s = camera.scale;
@@ -183,8 +191,7 @@ export class Renderer {
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#26352a';
-    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    if (!this.ground.covers(camera)) { ctx.fillStyle = '#26352a'; ctx.fillRect(0, 0, this.canvas.width, this.canvas.height); }
     // world -> device pixels, on whole pixels so that nothing shimmers while the camera moves
     pen.view(this.dpr * s, Math.round(this.dpr * (camera.viewW / 2 - camera.x * s)), Math.round(this.dpr * (camera.viewH / 2 - camera.y * s)));
 
@@ -222,9 +229,9 @@ export class Renderer {
 
     for (const pr of projectiles.values()) {
       if (pr.row[5] === 1 && pr.row[1] !== 4 && pr.row[1] !== 5) continue; // our own shots: we draw our own copies (tracers)
-      this._projectile(ctx, pr, time, effects);
+      this._projectile(ctx, pr, time);
     }
-    if (scene.tracers) for (const t of scene.tracers) if (camera.sees(t.x, t.y, 130)) this._projectile(ctx, t, time, effects);
+    if (scene.tracers) for (const t of scene.tracers) if (camera.sees(t.x, t.y, 130)) this._projectile(ctx, t, time);
     for (let i = 0; i < list.length; i++) if (list[i]._k === 3) this._overhead(ctx, list[i], time, s); // names stay readable in a crowd
     pen.world(ctx);
     this._sky(ctx, camera, scene, me); // clouds, night and lights: under the numbers and the build preview
@@ -254,6 +261,7 @@ export class Renderer {
       this._poseZombie(z, time, dt);
       list.push(z);
     }
+    for (const z of this.dying) if (camera.sees(z.x, z.y, 90)) { z._k = 2; z.sortY = z.y; this._poseZombie(z, time, dt); list.push(z); }
     for (const p of players) if (p.vehicle && !p.seated) { p._crew ??= [null, null, null, null]; p._crew[0] = p; p._crew[1] = p._crew[2] = p._crew[3] = null; }
     for (const p of players) {
       p._driver = null;
@@ -341,12 +349,22 @@ export class Renderer {
     ctx.globalCompositeOperation = 'source-over';
   }
 
+  /** A cone of light on the ground, from (x, y) in the direction `a`. */
+  _cone(ctx, x, y, a, len, wide, color, alpha) {
+    const pen = this.pen, c = Math.cos(a), s = Math.sin(a), l = (pen.k * len) / 128, w = (pen.k * wide) / 96;
+    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = alpha;
+    ctx.setTransform(c * l, s * l, -s * w, c * w, pen.ox + pen.k * x, pen.oy + pen.k * y);
+    ctx.drawImage(this.assets.tint('cone', color), 0, -48);
+    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+    pen.world(ctx);
+  }
+
   /**
    * Mood on top of the world: cloud shadows drifting by, and night falling while a wave attacks,
-   * with light pools around players, the core, lamps, fire and explosions.
+   * with light pools around players, the core, lamps, fire and explosions. Rain and mist come on top.
    */
   _sky(ctx, cam, scene, me) {
-    const time = scene.time, night = this._night;
+    const time = scene.time, night = this._night, weather = scene.look?.weather;
     if (this.quality === 'high') { // cloud shadows: they drift across the world
       const cl = this.assets.soft.cloud, span = 1800;
       ctx.globalAlpha = 0.3 * (1 - night * 0.8);
@@ -364,17 +382,17 @@ export class Renderer {
         if (k <= 0) { this.flashes.splice(i, 1); continue; }
         this._light(f.x, f.y, f.r, f.color, k);
       }
-      this._nightPass(ctx, cam, night);
+      this._nightPass(ctx, cam, night * (1 - 0.72 * (weather?.glow ?? 0))); // lightning lights up everything
       this.pen.world(ctx);
       if (this.quality === 'high') { // a touch of colour around the lights, and fireflies
         ctx.globalCompositeOperation = 'lighter';
         for (let i = 0; i < this._lightN; i++) {
-          const L = this.lights[i], r = L.r * 0.62;
-          if (!cam.sees(L.x, L.y, r)) continue;
-          ctx.globalAlpha = L.a * night * 0.16;
+          const L = this.lights[i], r = L.r * 0.62, a = L.a * night * 0.16;
+          if (a < 0.04 || !cam.sees(L.x, L.y, r)) continue; // (too faint to see)
+          ctx.globalAlpha = a;
           ctx.drawImage(this.assets.tint('glow', L.color), L.x - r, L.y - r, r * 2, r * 2);
         }
-        for (let i = 0; i < 14; i++) {
+        for (let i = weather?.rain > 0.2 ? 14 : 0; i < 14; i++) { // (not in the rain)
           const fx = cam.x + wrap(i * 431 + Math.sin(time * 0.4 + i) * 60 - cam.x, cam.worldViewW + 80) - cam.worldViewW / 2 - 40;
           const fy = cam.y + wrap(i * 289 + Math.cos(time * 0.3 + i * 1.7) * 50 - cam.y, cam.worldViewH + 80) - cam.worldViewH / 2 - 40;
           const a = night * (0.5 + 0.5 * Math.sin(time * 3 + i * 2.1));
@@ -386,6 +404,17 @@ export class Renderer {
         ctx.globalCompositeOperation = 'source-over';
       }
     } else if (this.flashes.length) this.flashes.length = 0;
+    weather?.draw(ctx, cam, this.quality === 'high' ? 1 : 0.6);
+  }
+
+  /** Banks of mist drifting by, pale in the moonlight. They are part of the tiny light map `g`, so they cost next to nothing. */
+  _mist(g, cam, night, k, ox, oy) {
+    const im = this.assets.tint('fog', '#a9c4f0'), w = cam.worldViewW + 800, h = cam.worldViewH + 340, time = this.now;
+    for (let i = 0; i < 5; i++) {
+      const x = cam.x + wrap(i * 761 + time * (7 + i * 2) - cam.x, w) - w / 2, y = cam.y + wrap(i * 433 + Math.sin(time * 0.1 + i) * 30 - cam.y, h) - h / 2;
+      g.globalAlpha = (0.34 + 0.08 * Math.sin(time * 0.3 + i * 2)) * night;
+      g.drawImage(im, (x - 380) * k + ox, (y - 150) * k + oy, 760 * k, 300 * k);
+    }
   }
 
   /**
@@ -410,6 +439,7 @@ export class Renderer {
       this._vgDone = true;
     }
     g.globalCompositeOperation = low ? 'destination-out' : 'lighter';
+    if (!low) this._mist(g, cam, night, sc / Q, ox / Q, oy / Q);
     for (let i = 0; i < this._lightN; i++) {
       const L = this.lights[i];
       if (!cam.sees(L.x, L.y, L.r)) continue;
@@ -423,13 +453,20 @@ export class Renderer {
     ctx.globalCompositeOperation = 'source-over';
   }
 
-  /** Screen-space finish: a soft vignette (unless the night pass drew it) and a red edge when you are hurt. */
+  /** Screen-space finish: a soft vignette (unless the night pass drew it), red edges when you are hurt, a coloured rim for big moments, flashes. */
   _screen(ctx, scene) {
-    const W = this.canvas.width, H = this.canvas.height, time = scene.time, vg = this.assets.soft.vignette;
+    const W = this.canvas.width, H = this.canvas.height, time = scene.time, vg = this.assets.soft.vignette, L = scene.look;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     if (this.quality === 'high' && !this._vgDone) { ctx.globalAlpha = 0.5; ctx.drawImage(vg, 0, 0, W, H); } // by day, High only: a full-screen blend
-    const hurt = Math.max(scene.hurt ?? 0, scene.lowHp ? 0.35 + 0.2 * Math.sin(time * 5) : 0);
-    if (hurt > 0.01) { ctx.globalAlpha = Math.min(1, hurt * 1.2); ctx.drawImage(this.assets.tint('vignette', '#ff2a3a'), 0, 0, W, H); }
+    if (scene.lowHp) { ctx.globalAlpha = 0.42 + 0.24 * Math.sin(time * 5); ctx.drawImage(this.assets.tint('vignette', '#ff2a3a'), 0, 0, W, H); }
+    if (L?.hurt > 0.03) { // stronger on the side the blow came from
+      const im = this.assets.tint('vignette', '#ff2a3a');
+      ctx.globalAlpha = Math.min(1, L.hurt * 1.2);
+      if (L.hurtA === undefined) ctx.drawImage(im, 0, 0, W, H);
+      else ctx.drawImage(im, W * (-0.2 - 0.2 * Math.cos(L.hurtA)), H * (-0.2 - 0.2 * Math.sin(L.hurtA)), W * 1.4, H * 1.4);
+    }
+    if (L?.rim > 0.03) { ctx.globalAlpha = L.rim; ctx.drawImage(this.assets.tint('vignette', L.rimColor), 0, 0, W, H); }
+    if (L?.flash > 0.02) { ctx.globalAlpha = L.flash; ctx.fillStyle = L.flashColor; ctx.fillRect(0, 0, W, H); }
     ctx.globalAlpha = 1;
     this.pen.world(ctx);
   }
@@ -554,8 +591,8 @@ export class Renderer {
   _thing(ctx, it, time, world) {
     const sh = it.art(this.assets), o = it.o;
     if (!sh) return;
-    const searched = it.oi >= 0 && world.isSearched(o.id);
-    this.pen.put(ctx, sh, searched ? it.oi : it.i, it.x, it.y);
+    const searched = it.oi >= 0 && world.isSearched(o.id), shook = time - (it.hitT ?? -9);
+    this.pen.put(ctx, sh, searched ? it.oi : it.i, it.x + (shook < 0.25 ? Math.sin(shook * 75) * 1.8 * (1 - shook / 0.25) : 0), it.y);
     const k = o.kind, hp = world.nodeHp.get(o.id);
     if (k === 'nest') { if (this.quality !== 'low') { this.pen.world(ctx); this._nestGlow(ctx, o, time); } } else if (!searched && (k === 'crate' || k === 'wreck' || k === 'iron' || k === 'gold')) this._glint(ctx, o, time);
     if (hp !== undefined && hp > 0) { this.pen.world(ctx); this._bar(ctx, o.x, o.y - 38, 26, hp / 100, '#7bd957'); }
@@ -581,7 +618,8 @@ export class Renderer {
     // see-through when you walk behind it, so you never lose your character under the leaves
     const behind = me && me.y < o.y + 4 && me.y > o.y - 66 && Math.abs(me.x - o.x) < 36;
     it.fade += ((behind ? 0.42 : 1) - it.fade) * Math.min(1, dt * 10);
-    const sway = this.quality === 'low' ? 0 : Math.sin(time * 1.3 + o.id * 0.7) * 0.012 + Math.sin(time * 2.9 + o.id) * 0.004;
+    const shook = time - (it.hitT ?? -9); // an axe has just hit it
+    const sway = (this.quality === 'low' ? 0 : Math.sin(time * 1.3 + o.id * 0.7) * 0.012 + Math.sin(time * 2.9 + o.id) * 0.004) + (shook < 0.5 ? Math.sin(shook * 42) * 0.055 * (1 - shook / 0.5) ** 2 : 0);
     if (it.fade < 0.99) ctx.globalAlpha = it.fade;
     pen.spin(ctx, sh, it.i, o.x, o.y, false, sway);
     ctx.globalAlpha = 1;
@@ -708,10 +746,10 @@ export class Renderer {
   }
 
   _core(ctx, b, time) {
-    const pulse = 0.5 + 0.5 * Math.sin(time * 3), bob = Math.sin(time * 2.2) * 1.8, sh = b._sh, pen = this.pen, y = b.y - 22;
-    this._light(b.x, y, 170, '#58b4ff', 0.75 + 0.2 * pulse);
+    const weak = b.hp < b.mx * 0.3, pulse = 0.5 + 0.5 * Math.sin(time * (weak ? 9 : 3)), bob = Math.sin(time * 2.2) * 1.8, sh = b._sh, pen = this.pen, y = b.y - 22; // (weak: it glows red)
+    this._light(b.x, y, 170, weak ? '#ff6a6a' : '#58b4ff', 0.75 + 0.2 * pulse);
     pen.world(ctx);
-    if (this.quality !== 'low') this._glow(ctx, b.x, y, 46 + pulse * 7, '#3ea6ff', 0.34 + 0.2 * pulse);
+    if (this.quality !== 'low') this._glow(ctx, b.x, y, 46 + pulse * (weak ? 16 : 7), weak ? '#ff3b4a' : '#3ea6ff', 0.34 + 0.2 * pulse);
     const mote = (front) => { // sparks circling the crystal
       ctx.fillStyle = '#d5f0ff';
       for (let i = 0; i < 4; i++) {
@@ -743,12 +781,12 @@ export class Renderer {
 
   /** Smoke and flames on a building that is close to falling. */
   _burning(ctx, b, time) {
-    const cx = b.x, cy = b.y - 6, n = b.w * b.h > 1 ? 2 : 1, sh = this.assets.sheet('fx_small'), pen = this.pen;
+    const cx = b.x, cy = b.y - 6, n = b.w * b.h > 1 ? 2 : 1, sh = this.assets.sheet('fx_small'), sm = this.assets.sheet('fx_smoke'), pen = this.pen;
     b._seed ??= hashId(b.id);
     for (let i = 0; i <= n; i++) { // smoke rising
-      const t = (time * 0.55 + i / (n + 1) + (b._seed % 17) / 17) % 1;
-      ctx.globalAlpha = 0.8 * Math.min(1, (1 - t) * 2.5);
-      pen.put(ctx, sh, sh.at('smoke', i & 1, Math.min(6, Math.floor(t * 7))), cx + (i - n / 2) * 13 + t * 5, cy - 10 - t * 34, false, 0.4 + t * 0.45);
+      const t = (time * 0.5 + i / (n + 1) + (b._seed % 17) / 17) % 1;
+      ctx.globalAlpha = 0.85 * Math.min(1, (1 - t) * 2.5);
+      pen.put(ctx, sm, sm.at('smoke', i & 1, 2 + Math.min(9, Math.floor(t * 10))), cx + (i - n / 2) * 13 + t * 9, cy - 10 - t * 44, false, 0.34 + t * 0.4);
     }
     ctx.globalAlpha = 1;
     for (let i = 0; i < n; i++) pen.put(ctx, sh, sh.at('fire', 0, Math.floor(time * 12 + b._seed + i * 3) & 7), cx + (n > 1 ? i * 25 - 14 : -4), cy + (i ? 13 : 3), i > 0, i ? 0.42 : 0.56);
@@ -773,27 +811,33 @@ export class Renderer {
     e._flip = flip16(e._d);
     const sh = (e._sh = this.assets.creature(type, look)), dir = row16(e._d), since = time - e._stT;
     let i;
-    if ((st === 3 || st === 7 || st === 5) && sh.has('cast')) i = sh.at('cast', dir, since < 0.28 ? 0 : 1); // winding up
+    if (st === 8 && sh.has('cast')) i = sh.at('cast', dir, Math.floor(since * 9) & 1); // a boss in agony
+    else if ((st === 3 || st === 7 || st === 5) && sh.has('cast')) i = sh.at('cast', dir, since < 0.28 ? 0 : 1); // winding up
     else if (e._boss && (e._was === 3 || e._was === 7) && st !== 4 && since < 0.32 && sh.has('cast')) i = sh.at('cast', dir, 2); // and letting go
     else if (st === 4 && sh.has('charge')) i = sh.at('charge', dir, Math.floor(e._g * 8));
     else if (st === 1) { const t = (time * 1.5 + row[0] * 0.37) % 1; i = sh.at('attack', dir, t < 0.34 ? 0 : t < 0.54 ? 1 : t < 0.74 ? 2 : 3); } else i = sh.at('walk', dir, Math.floor(e._g * 8));
     e._i = i;
     // tints: white when hit, or the colour of what it is about to do
-    const hitT = time - (e._hit ?? -9);
+    if (e._hit > (e._blink ?? -9) + (e._boss ? 0.42 : type === 'brute' ? 0.28 : 0.17)) e._blink = e._hit; // under constant fire it still shows its own colours
+    const hitT = time - (e._blink ?? -9);
     let tint = null, ta = 0;
-    if (hitT < 0.1) { tint = '#ffffff'; ta = 0.88 * (1 - hitT / 0.1); } else if (st === 2 && Math.sin(time * 30) > 0) { tint = '#fff2a8'; ta = 0.75; } // exploder fuse blink
+    if (hitT < 0.1) { tint = '#ffffff'; ta = (e._boss ? 0.6 : 0.88) * (1 - hitT / 0.1); } else if (st === 2 && Math.sin(time * 30) > 0) { tint = '#fff2a8'; ta = 0.75; } // exploder fuse blink
     else if (st === 3) { tint = '#ff3b3b'; ta = 0.3 + 0.2 * Math.sin(time * 18); } // boss slam wind-up
     else if (st === 7) { tint = '#7be8ff'; ta = 0.35 + 0.25 * Math.sin(time * 24); } // storm nova charging
-    e._ta = ta;
-    e._fl = tint && !e._under ? this.ghosts.frame(sh, i, tint) : null;
+    else if (st === 8) { tint = '#ffffff'; ta = (0.25 + since * 0.5) * (Math.sin(time * 38) > 0 ? 1 : 0.3); } else if (this.quality !== 'low') { // frozen, electrified, burning or mad with rage
+      if (e._ice > time) { tint = '#7fd8ff'; ta = 0.5 * Math.min(1, (e._ice - time) * 4); } else if (e._volt > time) { tint = '#dff9ff'; ta = Math.sin(time * 70 + row[0]) > 0 ? 0.7 : 0; } else if (e._fire > time) { tint = '#ff7a1a'; ta = 0.3 + 0.1 * Math.sin(time * 20 + row[0]); } else if (e._fury > time) { tint = '#ff2a2a'; ta = 0.24 + 0.1 * Math.sin(time * 14 + row[0]); }
+      if (e._boss) ta *= 0.45; // it burns or freezes for as long as the fight lasts
+    }
+    e._ta = Math.min(1, ta);
+    e._fl = tint && ta > 0.02 && !e._under ? this.ghosts.frame(sh, i, tint) : null;
   }
 
   _zombie(ctx, e, time, scale) {
     const st = e._st, r = e._r, pen = this.pen, sh = e._sh;
     if (e._under) { this._mole(ctx, e, time, r); return; }
-    const hitT = time - (e._hit ?? -9);
+    const hitT = time - (e._blink ?? -9);
     let x = e.x, y = e.y, tilt = 0;
-    if (st === 4 || st === 5) x += Math.sin(time * 50) * (st === 5 ? 2.4 : 1); // rumble
+    if (st === 4 || st === 5 || st === 8) x += Math.sin(time * 50) * (st === 8 ? 1 + 3 * (time - e._stT) : st === 5 ? 2.4 : 1); // rumble
     if (e._ka !== undefined && hitT < 0.16) { // flinch: jolted the way the hit pushed, with a little twist
       const k = (1 - hitT / 0.16) ** 2 * (e._kick ?? 4);
       x += Math.cos(e._ka) * k; y += Math.sin(e._ka) * k;
@@ -804,19 +848,37 @@ export class Renderer {
       pen.upper(ctx, sh, e._i, x, y, e._flip, r * 0.5, sink);
       this._clods(ctx, e, time, r);
     } else {
-      const sc = hitT < 0.12 ? 1.08 - hitT * 0.66 : 1; // jolt
+      const sc = st === 8 ? 1 + 0.1 * (time - e._stT) : hitT < 0.12 ? 1.08 - hitT * 0.66 : 1; // jolt
       pen.spin(ctx, sh, e._i, x, y, e._flip, tilt, 0, 0, sc);
       if (e._fl) { ctx.globalAlpha = e._ta; pen.cell(ctx, e._fl, x, y, e._flip, tilt, 0, 0, sc); ctx.globalAlpha = 1; }
+      if (this.quality !== 'low') this._afflicted(ctx, e, x, y, time);
     }
     pen.world(ctx);
-    if (st === 3) { // slam wind-up: a ring closing in on the area it hits
+    if (st === 3 && !(e._marked > time)) { // slam wind-up: a ring closing in on the area it hits
       const t = Math.min(1, time - e._stT);
       ctx.strokeStyle = 'rgba(255,60,60,0.9)'; ctx.lineWidth = 3 / scale; ctx.beginPath(); ctx.arc(e.x, e.y, 120, 0, TAU); ctx.stroke();
       ctx.fillStyle = 'rgba(255,60,60,0.16)'; ctx.beginPath(); ctx.arc(e.x, e.y, 120 * t, 0, TAU); ctx.fill();
     } else if (st === 2) { ctx.strokeStyle = 'rgba(255,90,60,0.7)'; ctx.lineWidth = 2.4 / scale; ctx.setLineDash([7, 6]); ctx.lineDashOffset = -time * 30; ctx.beginPath(); ctx.arc(e.x, e.y, 75, 0, TAU); ctx.stroke(); ctx.setLineDash([]); this._light(e.x, e.y, 70, '#ff8a3a', 0.6); } else if (st === 7) this._glow(ctx, e.x, e.y - 30, 60 + Math.sin(time * 20) * 8, '#6fd2ff', 0.5);
-    if (e._boss) this._light(e.x, e.y - 20, 120, '#ff9f8a', 0.35);
+    if (e._boss) this._light(e.x, e.y - 20, 150, BOSS[(e.row[7] ?? 0) % BOSS.length].light, 0.45);
+    if (st === 8) return;
     const hp = e.row[4];
     if (hp < 100 || e._boss) this._bar(ctx, e.x, e.y - e._tall - 9, e._boss ? 64 : 24, hp / 100, e._boss ? '#ff5a5f' : '#7bd957');
+  }
+
+  /** Flames on whoever burns, ice around the feet of whoever is freezing. */
+  _afflicted(ctx, e, x, y, time) {
+    const id = e.row[0], r = e._r, pen = this.pen;
+    if (e._fire > time) {
+      const sh = this.assets.sheet('fx_small'), k = (0.36 + r * 0.012) * Math.min(1, (e._fire - time) * 3);
+      pen.put(ctx, sh, sh.at('fire', 0, Math.floor(time * 13 + id) & 7), x - r * 0.3, y - e._tall * 0.3, false, k);
+      pen.put(ctx, sh, sh.at('fire', 0, Math.floor(time * 13 + id + 4) & 7), x + r * 0.4, y - e._tall * 0.08, true, k * 0.8);
+      this._light(x, y - 14, 80, '#ff9a3a', 0.7);
+    }
+    if (e._ice > time) {
+      const sh = this.assets.sheet('fx_ice'), k = (0.3 + r * 0.014) * Math.min(1, (e._ice - time) * 4);
+      pen.put(ctx, sh, sh.at('crystal', id & 3, 0), x - r * 0.62, y + 3, false, k);
+      pen.put(ctx, sh, sh.at('crystal', (id + 1) & 3, 0), x + r * 0.66, y + 4, true, k * 0.86);
+    }
   }
 
   /** Loose soil around something digging in or coming out. */
@@ -842,7 +904,7 @@ export class Renderer {
 
   // ---- shots --------------------------------------------------------------------------------------------------
   /** Shots fly at gun height, so they are drawn above the point of the map they are over. */
-  _projectile(ctx, pr, time, effects) {
+  _projectile(ctx, pr, time) {
     const kind = pr.row[1], x = pr.x, y = pr.y - LIFT, pen = this.pen, art = this.assets, c = Math.cos(pr.aim), s = Math.sin(pr.aim);
     pr.t0 ??= time;
     const age = time - pr.t0, n = Number(pr.row[0]) || 0;
@@ -880,11 +942,10 @@ export class Renderer {
         if ((time * 8) % 1 > 0.5) { pen.world(ctx); this._glow(ctx, x, gy - 3, 8, '#ff5a3a', 0.9); }
         break;
       }
-      case 5: { // rocket on a tail of fire, leaving smoke behind
+      case 5: { // rocket on a tail of fire
         const fx = art.sheet('fx_small'), q = 0.62 + 0.14 * Math.sin(time * 70);
         pen.spin(ctx, fx, fx.at('muzzle_long', 0, 0), x - c * 9, y - s * 9, false, pr.aim + Math.PI, 0, 0, q);
         pen.spin(ctx, sh, sh.at('rocket', row32(d), 0), x, y, flip32(d), turn);
-        if (time - (pr._sm ?? 0) > 0.03) { pr._sm = time; effects.add('puff', pr.x - c * 16, pr.y - s * 16, 0.55, { kind: 'smoke', size: 0.42, up: 6, lift: LIFT }); }
         this._light(x, y, 90, '#ff9a3a', 0.8);
         break;
       }
@@ -981,9 +1042,10 @@ export class Renderer {
       ctx.globalAlpha = 1;
     }
     if (p.vehicle && !downed) {
-      if (p._crew) drawVehicle(pen, ctx, art, p.vehicle, p._crew, p.x, p.y, time);
       const c = Math.cos(p.aim), s = Math.sin(p.aim);
       this._light(p.x + c * 90, p.y + s * 90, 130, '#fff1c9', 0.75); // headlights
+      if (this._night > 0.15 && this.quality !== 'low') this._cone(ctx, p.x + c * 20, p.y + s * 20, p.aim, 190, 130, '#ffe9b0', 0.34 * this._night);
+      if (p._crew) drawVehicle(pen, ctx, art, p.vehicle, p._crew, p.x, p.y, time);
     } else {
       const d = dir16(p.aim, p._d ?? -1), back = row16(d) > 4; // the bomb is on their back: in front of them when they face away
       if (p.bomb && !back) this._pack(ctx, p, d, time);

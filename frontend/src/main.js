@@ -8,9 +8,12 @@ import '../css/mobile.css';
 import { SocketClient } from './multiplayer/SocketClient.js';
 import { ServerWake } from './multiplayer/ServerWake.js';
 import { Game } from './core/Game.js';
+import { AudioEngine } from './core/audio/AudioEngine.js';
+import { sound } from './core/audio/bus.js';
+import { initUiSound } from './core/audio/uiSound.js';
 import { MainMenu, openBrowser } from './ui/MainMenu.js';
 import { Lobby } from './ui/Lobby.js';
-import { loadSettings, openSettings, setSettingsContext } from './ui/Settings.js';
+import { graphicsLevel, loadSettings, openSettings, setSettingsContext } from './ui/Settings.js';
 import { initInstall } from './pwa/install.js';
 import { registerServiceWorker } from './pwa/sw-register.js';
 import { toast, modal, el, errorText } from './ui/dom.js';
@@ -30,6 +33,7 @@ class App {
   constructor() {
     this.socket = new SocketClient();
     this.settings = loadSettings();
+    this._sound();
     this.screens = { menu: q('#screen-menu'), lobby: q('#screen-lobby'), game: q('#screen-game') };
     this.game = null;
     this.room = null;
@@ -103,7 +107,7 @@ class App {
     s.on('challenges', (c) => { // after a match: new progress, maybe some finished
       challengeStore.save(c.token);
       this.menu.setChallenges(c);
-      (c.done ?? []).forEach((d, i) => setTimeout(() => toast(`✅ Challenge done: ${d.text} · +${d.xp} XP`, 'good', 5000), 3800 + i * 1400));
+      (c.done ?? []).forEach((d, i) => setTimeout(() => toast(`✅ Challenge done: ${d.text} · +${d.xp} XP`, 'good', 5000, null, 'reward'), 3800 + i * 1400));
     });
     s.on('progress', (p) => this.onProgress(p));
     s.on('xp:bonus', (b) => { // event / clan bonus xp, added by the server at the end of a match
@@ -146,6 +150,16 @@ class App {
     }
   }
 
+  /** One sound engine for the menu, the lobby and the matches. Files are fetched in the order they are needed. */
+  _sound() {
+    const weak = graphicsLevel(this.settings) === 'low', phone = !!window.matchMedia?.('(pointer: coarse)').matches;
+    this.audio = new AudioEngine(this.settings, { rate: weak ? 22050 : phone ? 32000 : 44100, light: weak }); // (phones: less memory)
+    sound.play = (name, o) => this.audio.play(name, o);
+    initUiSound();
+    setTimeout(() => this.audio.preload(['ui'], 1), 900); // after the pictures of the menu
+    setTimeout(() => this.audio.preload(['game', 'world', 'jingles'], 6), 5000);
+  }
+
   /** Buy a shop look: the server checks the coins (account database, or the guest's signed token). */
   async shopBuy(id) {
     const r = await this.accountRequest('shop:buy', { id }, { needSignIn: false });
@@ -168,25 +182,26 @@ class App {
     if (p.account) { progress.setAccountXp(p.xp); this.menu.setRank(p.rp ?? 0); } // signed in: the account's xp (saved in the database)
     else if (!progress.save(p.token, p.xp)) return;
     if (p.coins !== undefined) progress.setShop(p.coins, p.owned);
-    if (p.coinsGained > 0) setTimeout(() => toast(`🪙 +${p.coinsGained} coins — spend them in Customize`, 'good', 4500), 3200);
+    if (p.coinsGained > 0) setTimeout(() => toast(`🪙 +${p.coinsGained} coins — spend them in Customize`, 'good', 4500, null, 'buy'), 3200);
     this.menu.setLevel(progress.shownLevel());
     if (p.stage !== undefined) {
       const was = this.menu.bestStage;
       this.menu.setBestStage(p.stage);
-      if (p.stage > was) setTimeout(() => toast(`🏁 Wave ${p.stage} unlocked — you can start there next time`, 'good', 5000), 1200);
+      if (p.stage > was) setTimeout(() => toast(`🏁 Wave ${p.stage} unlocked — you can start there next time`, 'good', 5000, null, 'reward'), 1200);
     }
     const fromWave = WAVE_REWARDS.filter((r) => p.unlocked?.some((u) => u.id === r.id && u.kind === r.kind));
     if (p.level > before) {
       const names = p.unlocked?.filter((u) => !fromWave.some((r) => r.id === u.id && r.kind === u.kind)).map((u) => u.name) ?? [];
-      toast(`Level ${p.level}!${names.length ? ` Unlocked: ${names.join(', ')} — open Customize.` : ''}`, 'good', 6000);
+      toast(`Level ${p.level}!${names.length ? ` Unlocked: ${names.join(', ')} — open Customize.` : ''}`, 'good', 6000, null, 'reward');
     }
-    if (fromWave.length) setTimeout(() => toast(`🏆 Wave reward: ${fromWave.map((r) => r.name).join(', ')} — open Customize.`, 'good', 6500), 2600);
+    if (fromWave.length) setTimeout(() => toast(`🏆 Wave reward: ${fromWave.map((r) => r.name).join(', ')} — open Customize.`, 'good', 6500, null, 'reward'), 2600);
   }
 
   show(name) {
     for (const [k, node] of Object.entries(this.screens)) node.hidden = k !== name;
     this.menu.setVisible(name !== 'game', name === 'lobby' ? this.lobby.bg : undefined);
     document.body.classList.toggle('in-game', name === 'game');
+    if (name !== 'game') this.audio.music('menu', { fade: 1.6 });
   }
 
   // used by Settings → Account
@@ -291,7 +306,7 @@ class App {
     if (this.game && this.game.code === init.code) return this.game.resync(init);
     this.stopGame();
     this.show('game');
-    this.game = new Game({ root: this.screens.game, socket: this.socket, init, settings: this.settings, onLeave: () => this.leave(), onContinue: () => this.afterResults() });
+    this.game = new Game({ root: this.screens.game, socket: this.socket, init, settings: this.settings, audio: this.audio, onLeave: () => this.leave(), onContinue: () => this.afterResults() });
     this.game.start();
   }
 

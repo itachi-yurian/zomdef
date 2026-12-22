@@ -140,20 +140,20 @@ export class LocalCombat {
         if (cw.shotBlocked(t.x, t.y)) { t.dead = true; g.tracerHit(t, null); break; }
         if (t.row[1] === 1 && t.hits && t.hits.size > 6) continue; // flames: enough sparks
         for (const z of zs.values()) {
-          if (z.dead || (t.hits && t.hits.has(z.id))) continue;
+          if (z.dead || (t.hits && t.hits.has(z))) continue;
           const r = (ZOMBIES[ZOMBIE_BY_ID[z.row[1]]]?.radius ?? 12) + 3;
           const dx = z.x - t.x, dy = z.y - t.y;
           if (dx * dx + dy * dy >= r * r) continue;
-          (t.hits ??= new Set()).add(z.id);
+          (t.hits ??= new Set()).add(z);
           g.tracerHit(t, z);
           if (t.pierce > 0) t.pierce--; else { t.dead = true; break; }
         }
         if (t.dead) break;
         for (const p of g.drawPlayers) { // enemies in PvP
-          if (!g._hostile(p) || (t.hits && t.hits.has(p.id))) continue;
+          if (!g._hostile(p) || (t.hits && t.hits.has(p))) continue;
           const dx = p.x - t.x, dy = p.y - t.y, r = PLAYER.radius + 3;
           if (dx * dx + dy * dy >= r * r) continue;
-          (t.hits ??= new Set()).add(p.id);
+          (t.hits ??= new Set()).add(p);
           g.tracerHit(t, p);
           if (t.pierce > 0) t.pierce--; else { t.dead = true; break; }
         }

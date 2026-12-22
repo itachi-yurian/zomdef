@@ -98,6 +98,9 @@ export class Ground {
     return [at(cam.x - hw), at(cam.y - hh), at(cam.x + hw), at(cam.y + hh)];
   }
 
+  /** Is there ground everywhere in view (and not the edge of the world)? */
+  covers(cam) { const w = cam.worldViewW / 2, h = cam.worldViewH / 2, m = N * CW; return cam.x - w >= 0 && cam.y - h >= 0 && cam.x + w <= m && cam.y + h <= m; }
+
   /** Draw the visible chunks and paint for up to `budget` ms on missing ones (visible first, then around the view). */
   draw(ctx, pen, cam, ss, detail, budget) {
     this.frame++;

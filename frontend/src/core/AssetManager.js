@@ -2,8 +2,9 @@ import { BUILDINGS, ZOMBIE_BY_ID } from '@zd/shared';
 import iconsUrl from '../assets/art/icons.webp?url';
 import iconMap from '../assets/art/icons.json';
 import { SheetBank } from './art/sheets.js';
-import { Dye } from './art/dye.js';
+import { Dye, flatInk, rgb } from './art/dye.js';
 import { LOOKS, TURRET_PIVOT } from './art/looks.js';
+import { softShapes } from './fx/soft.js';
 
 /**
  * Everything the renderer draws with: the baked spritesheets (loaded on demand, see art/sheets.js),
@@ -18,7 +19,7 @@ function canvas(w, h, draw, opts) {
   return c;
 }
 
-const ALWAYS = ['t_grass', 't_dirt', 'w_plaza', 'fx_small', 'fx_goo', 'fx_ground', 'fx_boom', 'fx_obj', 'fx_hurt', 'p_legs', 'p_head', 'p_u_misc', 'w_nature', 'w_left', 'w_decal'];
+const ALWAYS = ['t_grass', 't_dirt', 'w_plaza', 'fx_small', 'fx_goo', 'fx_ground', 'fx_boom', 'fx_obj', 'fx_hurt', 'fx_smoke', 'fx_bits', 'p_legs', 'p_head', 'p_u_misc', 'w_nature', 'w_left', 'w_decal'];
 
 export class AssetManager {
   constructor() {
@@ -51,7 +52,9 @@ export class AssetManager {
           g.fillStyle = gr; g.fillRect(0, 0, 200, 128);
         }
       }),
+      ...softShapes(canvas), // light beams, rays, sparkles, fog …
     };
+    this.flat = flatInk;
     this.iconMap = iconMap;
     this.iconImg = new Image();
     this.iconImg.src = iconsUrl;
@@ -76,6 +79,31 @@ export class AssetManager {
     if (!c) {
       const lay = (g, col, h) => { const gr = g.createLinearGradient(0, 0, 64, 0); gr.addColorStop(0, `${col}00`); gr.addColorStop(0.75, `${col}cc`); gr.addColorStop(1, col); g.fillStyle = gr; g.beginPath(); g.moveTo(0, 6); g.quadraticCurveTo(50, 6 - h, 61, 6 - h * 0.8); g.quadraticCurveTo(66, 6, 61, 6 + h * 0.8); g.quadraticCurveTo(50, 6 + h, 0, 6); g.fill(); };
       c = canvas(64, 12, (g) => { lay(g, color, 5.6); lay(g, '#ffffff', 2.5); });
+      this.tints.set(key, c);
+    }
+    return c;
+  }
+
+  /** A glowing crumb: a small halo in this colour around a white-hot dot (32×32). */
+  ember(color) {
+    const key = `ember${color}`;
+    let c = this.tints.get(key);
+    if (!c) {
+      c = canvas(32, 32, (g) => { g.drawImage(this.tint('glow', color), 0, 0, 32, 32); g.fillStyle = '#fff3c4'; g.beginPath(); g.arc(16, 16, 3, 0, 7); g.fill(); });
+      this.tints.set(key, c);
+    }
+    return c;
+  }
+
+  /** A drop of something thick in this colour: dark rim, a highlight (24×24, radius 10). */
+  blob(color) {
+    const key = `blob${color}`;
+    let c = this.tints.get(key);
+    if (!c) {
+      const [r, g, b] = rgb(color), mix = (k, w) => `rgb(${[r, g, b].map((v) => Math.round(v * k + 255 * w)).join(',')})`;
+      c = canvas(24, 24, (x) => {
+        for (const [col, dx, dy, q] of [[mix(0.32, 0), 0, 0, 11.4], [mix(0.72, 0), 0, 0, 9.2], [color, -0.8, -1, 7.6], [mix(0.7, 0.3), -2.4, -2.8, 3.6], ['#ffffff', -3.2, -3.8, 1.6]]) { x.fillStyle = col; x.beginPath(); x.arc(12 + dx, 12 + dy, q, 0, 7); x.fill(); }
+      });
       this.tints.set(key, c);
     }
     return c;
@@ -129,7 +157,7 @@ export class AssetManager {
 
   /** Seldom-needed things, fetched when nothing else is waiting. */
   extras() {
-    return ['b_head_machine_gun_turret', 'b_head_sniper_turret', 'b_head_flame_turret', 'fx_rubble', 'p_u_axe', 'p_u_pickaxe', 'p_u_shotgun', 'p_u_smg', 'p_u_assault_rifle', 'v_car', 'v_motorcycle'];
+    return ['b_head_machine_gun_turret', 'b_head_sniper_turret', 'b_head_flame_turret', 'fx_rubble', 'fx_splash', 'fx_ice', 'p_u_axe', 'p_u_pickaxe', 'p_u_shotgun', 'p_u_smg', 'p_u_assault_rifle', 'v_car', 'v_motorcycle'];
   }
 
   /** The sprite of a structure: [sheet, frame name]. */

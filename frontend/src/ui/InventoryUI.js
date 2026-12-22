@@ -1,5 +1,5 @@
 import { WEAPONS, WEAPON_ORDER, AMMO, RES, BAG, VEHICLES, VEHICLE_ORDER, slotsUsed, GEAR, BOMB, BOMB_SHOP } from '@zd/shared';
-import { el } from './dom.js';
+import { el, setOpen } from './dom.js';
 import { canPay, costNodes as costNodesRaw, RES_NAME } from './format.js';
 import { icon } from './icons.js';
 
@@ -24,8 +24,8 @@ export class InventoryUI {
   }
 
   get open() { return !this.sheet.hidden; }
-  show() { this.sheet.hidden = false; this._key = ''; }
-  hide() { this.sheet.hidden = true; }
+  show() { setOpen(this.sheet, true); this._key = ''; }
+  hide() { setOpen(this.sheet, false); }
 
   update(you, nearCraft) {
     if (!this.open || !you) return;

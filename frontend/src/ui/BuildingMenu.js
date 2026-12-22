@@ -1,5 +1,5 @@
 import { BUILDINGS, BUILD_ORDER, CATEGORIES, MAX_BUILDING_LEVEL, upgradeCost, repairCost, refundOf, turretStats } from '@zd/shared';
-import { el } from './dom.js';
+import { el, setOpen } from './dom.js';
 import { icon } from './icons.js';
 import { canPay, costNodes as costNodesRaw } from './format.js';
 
@@ -53,8 +53,8 @@ export class BuildMenu {
   }
 
   get open() { return !this.sheet.hidden; }
-  show() { this.sheet.hidden = false; this._key = ''; this._render(); }
-  hide() { this.sheet.hidden = true; }
+  show() { setOpen(this.sheet, true); this._key = ''; this._render(); }
+  hide() { setOpen(this.sheet, false); }
 
   update(res) {
     this.res = res;
@@ -94,8 +94,8 @@ export class InspectPanel {
   }
 
   get open() { return !this.node.hidden; }
-  hide() { this.node.hidden = true; this.b = null; }
-  show(b) { this.b = b; this._key = ''; this.node.hidden = false; }
+  hide() { setOpen(this.node, false); this.b = null; }
+  show(b) { this.b = b; this._key = ''; setOpen(this.node, true); }
 
   update(res, canManage) {
     const b = this.b;

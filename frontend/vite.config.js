@@ -14,8 +14,8 @@ function serviceWorker() {
     name: 'zd-service-worker',
     apply: 'build',
     generateBundle(_opts, bundle) {
-      // The spritesheets are many MB in two sizes: a player needs one size and rarely all of it, so they are cached as they are used.
-      const art = (f) => f.endsWith('.webp') && !f.includes('icons-');
+      // The spritesheets are many MB in two sizes: a player needs one size and rarely all of it, so they are cached as they are used. So is the sound.
+      const art = (f) => (f.endsWith('.webp') && !f.includes('icons-')) || f.endsWith('.mp3');
       const files = Object.keys(bundle).filter((f) => !f.endsWith('.map') && !f.endsWith('.woff') && f !== 'sw.js' && !art(f)); // woff2 only: every PWA-capable browser supports it
       const sheets = Object.keys(bundle).filter(art).map((f) => `/${f}`);
       const statics = ['offline.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];

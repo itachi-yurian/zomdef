@@ -1,5 +1,5 @@
 """
-Cartoon explosions, fire, smoke, dust and goo, painted with shaded sphere clusters ("puffs").
+Cartoon explosions, fire, smoke, dust, goo and ice, painted with shaded sphere clusters ("puffs").
 No 3D renderer needed: fx.py <raw dir> [sheet ...]  writes the same .npz layout as bake.py.
 
 Units are world units, y points up the screen, z towards the viewer. Greyscale effects (goo) are
@@ -79,11 +79,12 @@ class Field:
         self.grp[s][w] = grp
 
     def puff(self, x, y, z, r, heat, grp, rng, kids=11, size=(0.40, 0.62), bite=0.0):
-        """A billow: one big ball covered with smaller ones. `bite` 0..1 eats it away into a crescent."""
+        """A billow: one big ball covered with smaller ones. `bite` 0..1: it shrinks away, so that a cloud falls apart into small round ones."""
         k, m = self.k, 1.35
+        r *= max(0, 1 - bite) ** 0.62
         x0, y0 = max(0, int(self.ax + (x - r * m) * k)), max(0, int(self.ay - (y + r * m) * k))
         x1, y1 = min(self.W, int(self.ax + (x + r * m) * k) + 1), min(self.H, int(self.ay - (y - r * m) * k) + 1)
-        if x1 - x0 < 2 or y1 - y0 < 2 or bite >= 1:
+        if x1 - x0 < 2 or y1 - y0 < 2 or r < 0.7:
             return
         F = Field((x1 - x0) / k, (y1 - y0) / k, (self.ax - x0) / k, (y1 - self.ay) / k, k)
         F.ball(x, y, z, r * 0.9, heat, grp)
@@ -96,12 +97,6 @@ class Field:
             d = r * 0.60
             F.ball(x + math.sin(ph) * math.cos(a) * d, y + math.sin(ph) * math.sin(a) * d, z + math.cos(ph) * d * 0.8, rr, heat + rng.uniform(-0.05, 0.05), grp)
         w = F.mask
-        if bite > 0:
-            f = rng.uniform(-1.15, -0.35)
-            e = (1.45 - 1.15 * bite) * r
-            yy, xx = np.mgrid[0:F.H, 0:F.W].astype(np.float32)
-            dd = np.hypot(xx - F.ax - (x + math.cos(f) * e) * k, yy - F.ay + (y + math.sin(f) * e) * k)
-            w = w & (dd > (0.30 + 1.05 * bite) * r * k + (noise(w.shape, 5 * k, grp + 3) - 0.5) * 0.5 * r * k)
         s = np.s_[y0:y0 + F.H, x0:x0 + F.W]
         w = w[:self.z[s].shape[0], :self.z[s].shape[1]]
         w = w & (F.z[:w.shape[0], :w.shape[1]] > self.z[s])
@@ -622,6 +617,299 @@ def hurt(stage, v):
     return np.dstack([col, np.maximum(al2, c * 0.94)]).astype(np.float32)
 
 
+# ---- big smoke: rolls up out of an explosion, still glowing at first (12 frames, about 50 units wide) ----
+def big_smoke(f, seed, n=12):
+    t = (f + 0.5) / n
+    F = Field(96, 104, 48, 36, 2 * SS)
+    rng = random.Random(seed)
+    for i in range(9):
+        a = i / 9 * TAU + rng.uniform(-0.3, 0.3)
+        q, w = rng.uniform(0.75, 1.25), rng.random()
+        ring = 0.35 if i % 3 == 0 else 1.0
+        d = (7 + 13 * ease(t, 1.6)) * ring
+        r = 13.0 * q * (0.50 + 0.50 * ease(t * 2.4, 2)) * (1.15 if i % 3 == 0 else 0.92)
+        roll = math.sin(t * 5 + i * 1.7) * 2.2
+        start = 0.30 + 0.24 * w
+        heat = max(0, 0.52 - 2.3 * t) * (1.0 if ring < 1 else 0.55)
+        F.puff(math.cos(a) * d + roll, math.sin(a) * d * 0.7 + 17 * t ** 1.1 * (0.6 + 0.7 * w), -math.sin(a) * 7 + (9 if ring < 1 else 0), r, heat, i + 1, random.Random(seed * 13 + i), kids=11, bite=max(0, (t - start) / (1.01 - start)) ** 0.9)
+    if not F.mask.any():
+        return np.zeros((F.H, F.W, 4), np.float32)
+    cold, w = lit_paint(F, SMOKE, '#1f1a26', 0.5, 0.9), min(1, max(0, (t - 0.12) / 0.16))
+    return cold if w >= 1 else fire_paint(F, seed, 0.5, 0.9) * (1 - w) + cold * w  # the glow goes out
+
+
+# ---- a creature full of goo blows up (neutral grey, radius 44) ----
+SPLASH_R = 44
+
+
+def big_splash(f, n=12):
+    R, t = SPLASH_R, (f + 0.6) / n
+    F = Field(136, 132, 68, 50, 2 * SS)
+    rng = random.Random(21)
+    for i in range(24):  # jets of goo with a heavy head and a thinning tail
+        a = i / 24 * TAU + rng.uniform(-0.12, 0.12)
+        sp, hh, li, r = rng.uniform(0.55, 1.15), rng.uniform(16, 58), rng.uniform(0.62, 1.0), rng.uniform(2.6, 5.4)
+        if t > li:
+            continue
+        u, L = t / li, 0.27 * (1 - t * 0.78)
+        for j in range(46):
+            v = max(0, u - j / 45 * L)
+            d = R * sp * ease(v, 1.55)
+            z = hh * 4 * v * (1 - v)
+            F.ball(math.cos(a) * d, math.sin(a) * d * 0.766 + z * 0.643, -math.sin(a) * d * 0.5 - j * 0.02, r * (1 - u) ** 0.32 * (1 - (j / 46) ** 1.2 * 0.80), 0, i + 1)
+    for i in range(14):  # the wall of the crown
+        a = i / 14 * TAU + 0.1
+        k = min(1, t / 0.62)
+        if k >= 1:
+            break
+        d, z = R * 0.62 * ease(k, 1.7), 26 * math.sin(k * math.pi) * (0.8 + 0.4 * ((i * 7) % 5) / 5)
+        for j in range(18):
+            q = j / 17
+            F.ball(math.cos(a) * d * (0.72 + 0.34 * q), math.sin(a) * d * (0.72 + 0.34 * q) * 0.766 + z * q * 0.643, -math.sin(a) * d * 0.5, 7.4 * (1 - k) ** 0.45 * (1 - 0.42 * q), 0, 40)
+    if t < 0.42:  # the body bursting
+        for i in range(8):
+            a = i / 8 * TAU
+            F.puff(math.cos(a) * 17 * ease(t * 2.6), math.sin(a) * 13 * ease(t * 2.6) + 9, 3, 12.5 * (1 - t * 0.7), 0, 60, random.Random(i), kids=8, bite=max(0, (t - 0.10) / 0.32) ** 0.9)
+    if not F.mask.any():
+        return np.zeros((F.H, F.W, 4), np.float32)
+    return wet(F, 0.9)
+
+
+def wet(F, outer):
+    """Thick, shining goo in neutral grey."""
+    img = finish(ramp(F.shade(0.3), GREY), F.mask, rgb('#262626'), F.k, F.lines(0.45) * 0.5, outer)
+    n2 = np.stack([ndi.gaussian_filter(F.n[..., i], 0.35 * F.k) for i in range(3)], -1)
+    sp = np.clip(n2 @ np.array([-0.30, 0.52, 0.80], np.float32), 0, 1) ** 24 * F.mask
+    img[..., :3] = img[..., :3] * (1 - sp[..., None] * 0.85) + sp[..., None] * 0.85
+    return img
+
+
+def pool(i, f, n=8):
+    """A puddle of something nasty that keeps bubbling (neutral grey, about 26 units in radius, looping)."""
+    k = 2 * SS
+    W, H = 66 * k, 54 * k
+    rng = random.Random(i * 11 + 3)
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    x, y = (xx / k - 33), (yy / k - 28) / 0.766
+    f0 = np.zeros((H, W), np.float32)
+    for j in range(11):
+        a = j / 11 * TAU + rng.uniform(-0.2, 0.2)
+        d = rng.uniform(12, 17) + 0.5 * math.sin(f / n * TAU + j * 2.1)
+        f0 += np.exp(-(np.hypot(x - math.cos(a) * d, y - math.sin(a) * d) - rng.uniform(4.5, 7.5)) / 1.9)
+    f0 += np.exp(-(np.hypot(x, y) - 14) / 1.9)
+    m = f0 > 1.0
+    d = ndi.distance_transform_edt(m) / k
+    h = np.sqrt(np.clip(d / 4.2, 0, 1)) * 2.6 + (noise((H, W), 10 * k, i + 2) - 0.5) * 1.6
+    ringm = np.zeros((H, W), np.float32)
+    for j in range(7):  # bubbles swell, burst and leave a ring
+        a, q, ph, r = j * 2.4 + i, 17.5 * math.sqrt((j + 0.4) / 7), rng.random(), rng.uniform(2.6, 5.0)
+        u = (f / n + ph) % 1
+        bx, by = math.cos(a) * q, math.sin(a) * q
+        dd = np.hypot(x - bx, y - by)
+        if u < 0.72:
+            rr = r * (u / 0.72) ** 0.6
+            h = np.maximum(h, np.where(dd < rr, 2.0 + np.sqrt(np.clip(rr * rr - dd * dd, 0, None)) * 1.25, 0))
+        else:
+            v = (u - 0.72) / 0.28
+            ringm = np.maximum(ringm, np.clip(1 - np.abs(dd - r * (1 + v * 0.6)) / 0.7, 0, 1) * (1 - v))
+    h = ndi.gaussian_filter(np.where(m, h, 0), 0.35 * k)
+    gy, gx = np.gradient(h * k)
+    nz = 1 / np.sqrt(1 + (gx * 1.3) ** 2 + (gy * 1.3) ** 2)
+    N = np.stack([-gx * 1.3 * nz, gy * 1.3 * nz, nz], -1)
+    v = 0.36 + 0.62 * np.clip(N @ LIGHT.astype(np.float32), 0, 1)
+    spec = np.clip(N @ np.array([-0.36, 0.56, 0.745], np.float32), 0, 1) ** 46
+    col = ramp(v + ringm * 0.35, GREY)
+    col = col * (1 - spec[..., None] * 0.95) + spec[..., None] * 0.95
+    img = finish(col, m, rgb('#2a2a2a'), k, np.zeros((H, W), np.float32), 0.7)
+    img[..., 3] *= np.where(m, 0.82 + 0.18 * np.clip(spec + 0.3, 0, 1), 1)
+    return img
+
+
+# ---- ice ----
+def crystal(i):
+    """A cluster of ice crystals pushing out of the ground (about 34 units tall)."""
+    k = 2 * SS
+    W, H = 44, 50
+    img = Image.new('RGBA', (W * k, H * k))
+    d = ImageDraw.Draw(img)
+    rng = random.Random(i * 5 + 2)
+    n = (5, 4, 6, 3)[i]
+    spikes = []
+    for j in range(n):
+        u = (j - (n - 1) / 2) / max(1, (n - 1) / 2)
+        spikes.append((u, abs(u)))
+    spikes.sort(key=lambda s: -s[1])  # the outer ones stand behind
+    P = lambda x, y: ((W / 2 + x) * k, (H - 7 - y) * k)
+    c = lambda h, a=235: tuple(int(v * 255) for v in rgb(h)) + (a,)
+    shapes = []
+    for u, au in spikes:
+        L, w, lean = (33 - 15 * au) * rng.uniform(0.86, 1.1), rng.uniform(4.2, 5.8) * (1 - 0.2 * au), u * 0.62 + rng.uniform(-0.08, 0.08)
+        x0 = u * 8.5
+        dx, dy = math.sin(lean), math.cos(lean)
+        nx, ny = dy, -dx
+        q = lambda along, side, x0=x0, dx=dx, dy=dy, nx=nx, ny=ny: P(x0 + dx * along + nx * side, dy * along + ny * side)
+        shapes.append((q, L * 0.74, L, w))
+    for q, s, t, w in shapes:  # ink behind everything
+        d.polygon([q(-3.4, -w * 0.72 - 0.9), q(s, -w - 1.0), q(t + 1.6, -w * 0.1), q(s, w + 1.0), q(-3.4, w * 0.72 + 0.9)], fill=c('#1d4a6e', 255))
+        d.polygon([q(-3, -w * 0.72), q(s, -w), q(t, -w * 0.12), q(s * 0.98, -w * 0.18), q(-3, -w * 0.12)], fill=c('#e9fbff'))
+        d.polygon([q(-3, -w * 0.12), q(s * 0.98, -w * 0.18), q(t, -w * 0.12), q(s, w * 0.42), q(-3, w * 0.34)], fill=c('#a5e4fb'))
+        d.polygon([q(-3, w * 0.34), q(s, w * 0.42), q(t, -w * 0.12), q(s, w), q(-3, w * 0.72)], fill=c('#5db4e4'))
+        d.line([q(s * 0.28, -w * 0.5), q(s * 0.86, -w * 0.62)], fill=(255, 255, 255, 255), width=int(0.8 * k))
+    a = soften(np.asarray(img).astype(np.float32) / 255, 0.16 * k)
+    yy = np.mgrid[0:H * k, 0:W * k][0].astype(np.float32)
+    a[..., 3] *= np.clip((H - 4.4 - yy / k) / 3.0, 0, 1)  # grows out of frosted ground
+    return a
+
+
+def frost(i):
+    """Frozen ground: a cracked sheet of ice with a jagged rim (radius 60)."""
+    k = 2 * SS
+    W, H = 132 * k, 104 * k
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    x, y = (xx / k - 66), (yy / k - 52) / 0.766
+    r, a = np.hypot(x, y), np.arctan2(y, x)
+    rng = np.random.default_rng(i + 7)
+    n = 13 + 2 * i  # tongues of ice around it
+    cut = np.sort((np.arange(n) + rng.uniform(-0.3, 0.3, n)) / n * TAU - math.pi)
+    ang = cut[0] + (a - cut[0]) % TAU
+    j = np.clip(np.searchsorted(cut, ang, 'right') - 1, 0, n - 1)
+    v = (ang - cut[j]) / (np.append(cut[1:], cut[0] + TAU)[j] - cut[j])
+    edge = 41 + rng.uniform(7, 18, n)[j] * (1 - np.abs(2 * v - 1)) ** 1.15
+    # plates: the nearest and second nearest of some points, closer together in the middle
+    m = 30
+    pr, pa = 54 * np.sqrt((np.arange(m) + 0.5) / m) ** 1.25, np.arange(m) * 2.399 + rng.uniform(-0.4, 0.4, m)
+    d = np.stack([np.hypot(x - math.cos(q) * w, y - math.sin(q) * w) for w, q in zip(pr, pa)])
+    near = np.argmin(d, 0)
+    d = np.partition(d, 1, 0)
+    crack = np.clip(1.15 - (d[1] - d[0]) * 1.1, 0, 1) * np.clip((edge - r) / 5, 0, 1) * np.clip(noise((H, W), 11 * k, i + 40) * 2.2 - 0.35, 0, 1)
+    rim = np.clip(1.5 - np.abs(edge - 1.3 - r) * 0.9, 0, 1)
+    shade = 0.62 - 0.45 * (r / 60) + rng.uniform(-0.16, 0.16, m)[near] + 0.12 * (noise((H, W), 9 * k, i + 20) - 0.5)
+    col = ramp(np.clip(shade, 0, 1), [(0, '#4fb6f0'), (0.45, '#93d9fa'), (1, '#e6f9ff')])
+    line = np.maximum(crack * 0.75, rim)[..., None]
+    col = col * (1 - line) + line
+    inside = np.clip((edge - r) * k * 0.5, 0, 1)
+    mist = 0.26 * np.clip((edge + 7 - r) / 7, 0, 1)
+    return np.dstack([col, np.maximum(inside * np.maximum(0.72, np.maximum(crack * 0.85, rim * 0.95)), mist)]).astype(np.float32)
+
+
+# ---- bits that fly ----
+def bit(size, draw, k=2 * SS):
+    img = Image.new('RGBA', (size * k, size * k))
+    draw(ImageDraw.Draw(img), size * k / 2, k)
+    return img
+
+
+def outline(img, k, ink, w=0.75, soft=0.14):
+    a = np.asarray(img).astype(np.float32) / 255
+    m = a[..., 3] > 0.5
+    d = ndi.distance_transform_edt(~m)
+    o = np.clip(w * k + 0.5 - d, 0, 1) * (~m)
+    c = np.where(m[..., None], a[..., :3], rgb(ink))
+    return soften(np.dstack([c, np.maximum(a[..., 3] * m, o)]).astype(np.float32), soft * k)
+
+
+def shard(v, f, n=6):
+    """A splinter of glass or crystal, turning over (neutral grey)."""
+    k = 2 * SS
+    th = f / n * TAU
+    flat = 0.35 + 0.65 * abs(math.cos(th))
+    base = [[(-5, 2.2), (0.6, -2.8), (5.4, -0.8), (0.4, 2.6)], [(-3.6, -2.6), (3.8, -2.2), (0.6, 4.6)], [(-4.4, 0.2), (-0.4, -3.4), (4, -1.2), (2.4, 3), (-1.8, 2.8)]][v]
+    rot = f / n * TAU * 0.5 + v
+
+    def draw(d, c, k):
+        pts = [(x, y * flat) for x, y in base]
+        q = [(c + (x * math.cos(rot) - y * math.sin(rot)) * k, c + (x * math.sin(rot) + y * math.cos(rot)) * k) for x, y in pts]
+        m = (sum(p[0] for p in q) / len(q), sum(p[1] for p in q) / len(q))
+        for i in range(len(q)):
+            a, b = q[i], q[(i + 1) % len(q)]
+            g = 0.62 + 0.38 * math.cos(math.atan2(b[1] - a[1], b[0] - a[0]) - 0.8 + th)
+            g = int(255 * min(1, max(0.42, g)))
+            d.polygon([a, b, m], fill=(g, g, g, 255))
+    return outline(bit(16, draw), k, '#3a3a3a', 0.6)
+
+
+def leaf(v, f, n=6):
+    """A leaf turning over as it falls (neutral grey)."""
+    k = 2 * SS
+    flat = math.cos(f / n * TAU)
+    side = 1 if flat >= 0 else 0.72
+    flat = max(0.22, abs(flat))
+
+    def draw(d, c, k):
+        L, w = (5.4, 2.6) if v == 0 else (4.4, 3.3)
+        pts = []
+        for i in range(25):
+            u = i / 24
+            pts.append((-L + 2 * L * u, w * math.sin(math.pi * u ** 0.85)))
+        for i in range(25):
+            u = 1 - i / 24
+            pts.append((-L + 2 * L * u, -w * math.sin(math.pi * u ** 0.85)))
+        q = [(c + x * k, c + y * flat * k) for x, y in pts]
+        g = int(205 * side)
+        d.polygon(q, fill=(g, g, g, 255))
+        g2 = int(150 * side)
+        d.polygon([(X, Y) for X, Y in q[25:]] + [(c + L * k, c), (c - L * k, c)], fill=(g2, g2, g2, 255))
+        d.line([(c - (L + 1.6) * k, c), (c + L * 0.8 * k, c)], fill=(90, 90, 90, 255), width=int(0.55 * k))
+    return outline(bit(18, draw), k, '#333333', 0.5)
+
+
+def bone(v, f, n=8):
+    """A cartoon bone (0), a rib (1) or a broken end (2), tumbling."""
+    k = 2 * SS
+    a = f / n * TAU
+    ca, sa = math.cos(a), math.sin(a) * 0.86
+
+    def draw(d, c, k):
+        def ball(x, y, r, col):
+            X, Y = c + (x * ca - y * sa) * k, c + (x * sa + y * ca) * k
+            d.ellipse([X - r * k, Y - r * k, X + r * k, Y + r * k], fill=col)
+
+        def stick(L0, L1, w, col, off=0.0, bend=0.0):
+            for i in range(26):
+                u = i / 25
+                x = L0 + (L1 - L0) * u
+                ball(x, off + bend * (1 - (2 * u - 1) ** 2), w, col)
+        lo, mid, hi = (178, 160, 128, 255), (236, 224, 196, 255), (255, 252, 238, 255)
+        for col, o in ((lo, 0.45), (mid, 0.0)):
+            if v == 0:
+                stick(-4.6, 4.6, 1.5, col, o)
+                for e in (-1, 1):
+                    ball(e * 5.2, -1.6 + o, 2.1, col)
+                    ball(e * 5.2, 1.6 + o, 2.1, col)
+            elif v == 1:
+                stick(-5.4, 5.4, 1.35, col, o - 1.6, 3.6)
+                ball(-5.6, -1.4 + o, 1.9, col)
+            else:
+                stick(-1.6, 3.2, 1.6, col, o)
+                ball(3.8, -1.6 + o, 2.2, col)
+                ball(3.8, 1.6 + o, 2.2, col)
+                ball(-2.2, 0.5 + o, 1.0, col)
+        stick(-3.4 if v != 2 else -0.8, 2.6, 0.42, hi, -0.6 if v != 1 else 1.0)
+    return outline(bit(24, draw), k, '#2a2026', 0.8)
+
+
+def soul(f, n=8):
+    """A wisp drifting up: a round head with hollow eyes and a waving tail (neutral grey)."""
+    k = 2 * SS
+    F = Field(30, 44, 15, 14, k)
+    w = f / n * TAU
+    for j in range(24):  # the tail, up is forward
+        u = j / 23
+        F.ball(math.sin(w + u * 5.2) * 4.6 * u, 6 - u * 17, -u * 3, 6.4 * (1 - u) ** 0.8 + 0.5, 0, 1)
+    F.ball(0, 8, 2, 7.6, 0, 1)
+    sh = F.shade(0.5, 20)
+    img = finish(ramp(sh + 0.1, [(0.3, '#9a9a9a'), (0.7, '#dcdcdc'), (1.1, '#ffffff')]), F.mask, rgb('#5a5a5a'), k, np.zeros(F.mask.shape, np.float32), 0.7)
+    yy, xx = np.mgrid[0:F.H, 0:F.W].astype(np.float32)
+    x, y = (xx - F.ax) / k, (F.ay - yy) / k
+    for ex in (-2.7, 2.7):
+        e = np.clip((1 - np.hypot((x - ex) / 1.5, (y - 8.6) / 2.3)) * 6, 0, 1)[..., None]
+        img[..., :3] = img[..., :3] * (1 - e) + rgb('#2a2a2a') * e
+    mo = np.clip((1 - np.hypot(x / 1.6, (y - 3.8) / 1.5)) * 5, 0, 1)[..., None]
+    img[..., :3] = img[..., :3] * (1 - mo) + rgb('#2a2a2a') * mo
+    img[..., 3] *= np.clip(0.25 + (y + 12) / 14, 0.15, 0.95)
+    return img
+
+
 # ---- sheets ----
 def sheets():
     s = {}
@@ -641,6 +929,11 @@ def sheets():
     s['fx_goo'] = [('burst/%d/%d' % (v, f), lambda f=f, v=v: goo_burst(f, seed=v + 2), (34, 34)) for v in (0, 1) for f in range(7)] + [('splat/%d/0' % i, lambda i=i: splat(i), (36, 29)) for i in range(8)]
     s['fx_ground'] = [('scorch/%d/0' % i, lambda i=i: scorch(i), (48, 38)) for i in range(3)] + [('crack/%d/0' % i, lambda i=i: crack(i), (64, 50)) for i in range(2)]
     s['fx_hurt'] = [('hurt/%d/%d' % (st, v), lambda st=st, v=v: hurt(st, v), (46, 46)) for st in (0, 1) for v in (0, 1)]
+    s['fx_smoke'] = [('smoke/%d/%d' % (v, f), lambda f=f, v=v: big_smoke(f, v * 4 + 6), (48, 68)) for v in (0, 1) for f in range(12)]
+    s['fx_splash'] = [('splash/0/%d' % f, lambda f=f: big_splash(f), (68, 82)) for f in range(12)] + [('pool/%d/%d' % (v, f), lambda f=f, v=v: pool(v, f), (33, 28)) for v in (0, 1) for f in range(8)]
+    s['fx_ice'] = [('crystal/%d/0' % i, lambda i=i: crystal(i), (22, 43)) for i in range(4)] + [('frost/%d/0' % i, lambda i=i: frost(i), (66, 52)) for i in range(2)]
+    s['fx_bits'] = [('shard/%d/%d' % (v, f), lambda f=f, v=v: shard(v, f), (8, 8)) for v in range(3) for f in range(6)] + [('leaf/%d/%d' % (v, f), lambda f=f, v=v: leaf(v, f), (9, 9)) for v in (0, 1) for f in range(6)]
+    s['fx_bits'] += [('bone/%d/%d' % (v, f), lambda f=f, v=v: bone(v, f), (12, 12)) for v in range(3) for f in range(8)] + [('soul/0/%d' % f, lambda f=f: soul(f), (15, 30)) for f in range(8)]
     return s
 
 

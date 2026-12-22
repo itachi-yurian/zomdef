@@ -6,15 +6,15 @@
  *    the newest hashed JS/CSS), so old code is never served indefinitely. Offline -> cached shell,
  *    or offline.html if even that is missing.
  *  - Hashed /assets/* are cache-first (their names change whenever their content does).
- *  - Spritesheets are cached when they are first used, in a cache of their own that survives updates:
- *    a new version only downloads the sheets that changed, and those no longer in use are removed.
+ *  - Spritesheets, sounds and music are cached when they are first used, in a cache of their own that survives
+ *    updates: a new version only downloads the files that changed, and those no longer in use are removed.
  *  - Only same-origin GET requests are touched. The game server (Socket.IO), Supabase and any
  *    other API are cross-origin and always go straight to the network: no account data and no
  *    live multiplayer state is ever cached.
  */
 const VERSION = '__VERSION__';
 const PRECACHE = __PRECACHE__;
-const ART = new Set(__ART__); // every spritesheet of this version
+const ART = new Set(__ART__); // every spritesheet and sound file of this version
 const CACHE = `zd-${VERSION}`;
 const ART_CACHE = 'art-sheets'; // not 'zd-…': kept when a new version takes over
 const SHELL = '/index.html';

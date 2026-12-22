@@ -1,4 +1,5 @@
 import { icon, pictured } from './icons.js';
+import { sound } from '../core/audio/bus.js';
 
 /** Tiny DOM helpers shared by the UI modules. */
 export function el(tag, props = {}, ...children) {
@@ -16,13 +17,23 @@ export function el(tag, props = {}, ...children) {
 }
 
 let toastHost;
-export function toast(msg, kind = 'info', ms = 3200, action = null) {
+const TOAST_SOUND = { good: 'good', bad: 'bad' };
+/** A short message at the edge of the screen. `snd`: the sound that comes with it (null: none; left out: one that fits its kind). */
+export function toast(msg, kind = 'info', ms = 3200, action = null, snd = undefined) {
+  if (snd !== null) sound.play(snd ?? TOAST_SOUND[kind] ?? 'info', { vol: snd ? 1 : document.body.classList.contains('in-game') ? 0.55 : 0.8 });
   toastHost ??= document.body.appendChild(el('div', { id: 'toasts', 'aria-live': 'polite' }));
   const t = el('div', { class: `toast ${kind}` }, pictured(msg),
     action ? el('button', { class: 'btn small accent', onClick: action.onClick, text: action.label }) : null);
   toastHost.append(t);
   setTimeout(() => t.classList.add('out'), ms);
   setTimeout(() => t.remove(), ms + 400);
+}
+
+/** Open or close a panel, with its sound (nothing happens if it already is). */
+export function setOpen(node, open) {
+  if (node.hidden === !open) return;
+  node.hidden = !open;
+  sound.play(open ? 'open' : 'close', { vol: 0.7 });
 }
 
 /** Modal dialog. Returns {close}. */
@@ -36,6 +47,7 @@ export function modal(title, body, { onClose, wide = false, head = null, bodyCla
     overlay.remove();
     openModals.splice(openModals.indexOf(overlay), 1);
     document.removeEventListener('keydown', onKey);
+    sound.play('close');
     onClose?.();
   };
   const onKey = (e) => { if (e.key === 'Escape' && overlay.isConnected && openModals[openModals.length - 1] === overlay) { e.stopPropagation(); close(); } };
@@ -46,6 +58,7 @@ export function modal(title, body, { onClose, wide = false, head = null, bodyCla
       head,
       el('div', { class: `dialog-body ${bodyClass}` }, body)));
   document.body.append(overlay);
+  sound.play('open');
   openModals.push(overlay);
   document.addEventListener('keydown', onKey);
   overlay.querySelector('.dialog-head .btn').focus({ preventScroll: true });

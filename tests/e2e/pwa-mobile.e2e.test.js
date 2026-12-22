@@ -309,8 +309,10 @@ describe('phone: rotation, settings, invites, reconnecting', () => {
     expect(after.code).toBe(before.code);
     expect(after.me).toBe(before.me);
     expect(after.snaps).toBeGreaterThan(5); // live snapshots flow again
-    // the browser itself logs the failed reconnect attempts while offline: expected, not an app error
-    problems.splice(seen, problems.length - seen, ...problems.slice(seen).filter((p) => !p.includes('ERR_INTERNET_DISCONNECTED')));
+    // a download that was cut off (sounds are fetched while you play) is tried again
+    await page.waitForFunction(() => { const b = window.__zd.audio.bank; return ['game', 'mus_battle'].map((n) => { b.load(n); return b.get(n); }).every(Boolean); }, null, { timeout: 20000, polling: 300 });
+    // the browser itself logs failed reconnect attempts and downloads while offline: expected, not an app error
+    problems.splice(seen, problems.length - seen, ...problems.slice(seen).filter((p) => !/ERR_INTERNET_DISCONNECTED|ERR_FAILED/.test(p)));
     await ctx.close();
   });
 
