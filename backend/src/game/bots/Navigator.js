@@ -66,17 +66,27 @@ export class Navigator {
    * Way from (x0, y0) to (x1, y1) as a list of points, or null if there is none.
    * `reach`: being this close to the goal is enough. `breach`: may lead through enemy buildings (they have to be shot down).
    */
-  find(team, x0, y0, x1, y1, { reach = 0, max = 5200, breach = false } = {}) {
+  find(team, x0, y0, x1, y1, opts = {}) {
+    // from or to a gap between rocks and trees that no way made of tiles leads to: the last bit in small steps
+    const P = this.room.zsys.pockets, out = P.inside(x0, y0) ? P.wayOut(x0, y0)?.path : null, into = P.inside(x1, y1) ? P.wayOut(x1, y1)?.path : null;
+    const a = out?.at(-1) ?? [x0, y0], b = into?.at(-1) ?? [x1, y1], way = this._find(team, a[0], a[1], b[0], b[1], opts);
+    if (!way) return null;
+    if (out) way.unshift(...out);
+    if (into && !opts.reach) way.push(...into.slice(0, -1).reverse(), [x1, y1]);
+    return way;
+  }
+
+  _find(team, x0, y0, x1, y1, { reach = 0, max = 5200, breach = false } = {}) {
     this.searches++;
-    const grid = this.grid(team), { g, from, seen, done } = this;
+    const grid = this.grid(team), { g, from, seen, done } = this, open = this.room.zsys.pockets.main;
     const s = ++this.stamp;
     const sx = clampT(x0), sy = clampT(y0);
     let gx = clampT(x1), gy = clampT(y1);
-    if (grid[gy * N + gx] === 1 || grid[gy * N + gx] === 2) { // the spot itself is taken: the free tile closest to it will do
+    if (grid[gy * N + gx] === 1 || grid[gy * N + gx] === 2 || !open[gy * N + gx]) { // the spot itself is taken: the free tile closest to it will do
       let bd = Infinity, bx = gx, by = gy;
       for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
         const tx = gx + dx, ty = gy + dy;
-        if (tx < 0 || ty < 0 || tx >= N || ty >= N || grid[ty * N + tx]) continue;
+        if (tx < 0 || ty < 0 || tx >= N || ty >= N || grid[ty * N + tx] || !open[ty * N + tx]) continue;
         const d = (tx * T + T / 2 - x1) ** 2 + (ty * T + T / 2 - y1) ** 2 + ((tx - sx) ** 2 + (ty - sy) ** 2) * 2;
         if (d < bd) { bd = d; bx = tx; by = ty; }
       }

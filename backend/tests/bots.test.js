@@ -107,7 +107,7 @@ describe('bots in a match', () => {
 
   it('gather, build turrets and hold off the first waves of a co-op match', () => {
     const room = match('coop', 0, 4);
-    seconds(room, 200);
+    seconds(room, 270);
     expect(room.cleared).toBeGreaterThanOrEqual(2);
     expect([...room.buildings.list.values()].filter((b) => b.type.includes('turret')).length).toBeGreaterThanOrEqual(2);
     expect([...room.players.values()].every((p) => p.gathered > 0)).toBe(true);

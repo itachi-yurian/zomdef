@@ -4,7 +4,7 @@ import { TILE_SIZE, MAP_TILES } from '@zd/shared';
 export function makeRoom(mode = 'coop', n = 2, config = {}, seed = 42) {
   const events = [];
   const room = new GameRoom({
-    code: 'TEST22', mode, seed, config: { firstPrepSeconds: 9999, prepSeconds: 9999, ...config },
+    code: 'TEST22', mode, seed, config: { firstPrepSeconds: 9999, prepSeconds: 9999, ease: {}, ...config }, // (the plain numbers; co-op's easing has its own tests)
     members: Array.from({ length: n }, (_, i) => ({ id: `p${i}`, name: `P${i}` })),
     emit: (ev, payload) => { if (ev === 'match:events') events.push(...payload); else events.push({ k: ev, payload }); },
   });

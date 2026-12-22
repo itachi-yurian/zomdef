@@ -1,5 +1,6 @@
 import { ZOMBIES, ZOMBIE_BY_ID, BOSS_VARIANTS, BOSS_ABILITY, PLAYER, TILE_SIZE, MAP_TILES, SOLID_KINDS, WORLD_SIZE } from '@zd/shared';
 import { FlowField, buildBlockedTiles } from './FlowField.js';
+import { Pockets } from './Pockets.js';
 
 const N = MAP_TILES;
 const tileOf = (x, y) => Math.max(0, Math.min(N - 1, Math.floor(y / TILE_SIZE))) * N + Math.max(0, Math.min(N - 1, Math.floor(x / TILE_SIZE)));
@@ -22,6 +23,7 @@ export class ZombieSystem {
     this.room = room;
     this.flow = new FlowField();
     this.blocked = buildBlockedTiles(room.map, SOLID_KINDS);
+    this.pockets = new Pockets(room.move, this.blocked);
     this.fields = new Map(); // key -> {dist, goalKey, version, tick}
     this.tmp = { x: 0, y: 0 };
     this.tmp2 = { x: 0, y: 0 };
@@ -65,18 +67,21 @@ export class ZombieSystem {
   }
 
   // ---- navigation ------------------------------------------------------------
-  _field(key, goalKey, goalTiles) {
+  /** The way to a player (`tp`) or to the core of a team: `dist`, how far every tile is, and `near` for the last bit into a gap (Pockets). */
+  _field(key, goalKey, tp, team) {
     const room = this.room;
     let f = this.fields.get(key);
     const age = f ? room.tick_n - f.tick : Infinity;
     const stale = !f || ((f.goalKey !== goalKey || f.version !== room.buildings.version) && age >= 10) || age >= 60;
     if (stale) {
-      const dist = this.flow.compute(this.blocked, room.buildings.navCost(), goalTiles, f?.dist);
-      f = { dist, goalKey, version: room.buildings.version, tick: room.tick_n };
+      const goal = tp ? this.pockets.goals(tp.x, tp.y) : null, tiles = goal ? goal.tiles : this._coreTiles(team);
+      if (!tiles) return null;
+      const dist = this.flow.compute(this.blocked, room.buildings.navCost(), tiles, f?.dist);
+      f = { dist, near: goal?.near ?? null, goalKey, version: room.buildings.version, tick: room.tick_n };
       this.fields.set(key, f);
       this.stats.fieldComputes++;
     }
-    return f.dist;
+    return f;
   }
 
   _coreTiles(team) {
@@ -141,8 +146,11 @@ export class ZombieSystem {
     if (z.strikes >= 3) { z.strikes = 0; this.unstick(z); }
   }
 
-  /** Moves a zombie to a free spot 350-550 units from its target (nearest player, else the base). */
-  unstick(z) {
+  /**
+   * Moves a zombie to a free spot 350-550 units from its target (nearest player, else the base).
+   * `close`: right next to it, with nothing in between.
+   */
+  unstick(z, close = false) {
     const room = this.room;
     let goal = null, bd = Infinity;
     for (const p of room.players.values()) {
@@ -156,12 +164,12 @@ export class ZombieSystem {
     const pos = { x: 0, y: 0 };
     for (let i = 0; i < 24; i++) {
       const a = base + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * (Math.PI / 12);
-      const r = 350 + (i % 3) * 100;
+      const r = close ? 150 + (i % 3) * 40 : 350 + (i % 3) * 100;
       const x = goal.x + Math.cos(a) * r, y = goal.y + Math.sin(a) * r;
       if (x < 60 || y < 60 || x > WORLD_SIZE - 60 || y > WORLD_SIZE - 60) continue;
       if (room.move.circleBlocked(x, y, z.radius + 6)) continue;
       room.move.resolveCircle(x, y, z.radius, pos);
-      if (this.blocked[tileOf(pos.x, pos.y)]) continue;
+      if (this.pockets.inside(pos.x, pos.y) || (close && !room.lineClear(pos.x, pos.y, goal.x, goal.y))) continue;
       z.x = pos.x; z.y = pos.y; z.wx = z.x; z.wy = z.y;
       z.fieldMode = 0; z.charge = 0; z.retarget = 0; z.blocked = false;
       room.fx('zport', z.x, z.y, { z: z.id });
@@ -294,17 +302,12 @@ export class ZombieSystem {
 
     // --- move -----------------------------------------------------------------
     let tx, ty;
-    const useField = !tp || dToP > 110 || z.fieldMode > 0;
+    const useField = !tp || dToP > 110 || z.fieldMode > 0 || this.pockets.inside(tp.x, tp.y);
     if (z.fieldMode > 0) z.fieldMode--;
     let got = false;
     if (useField) {
-      let dist;
-      if (tp) dist = this._field(`p:${tp.id}`, tileOf(tp.x, tp.y), [tileOf(tp.x, tp.y)]);
-      else {
-        const goal = this._coreTiles(z.team);
-        if (goal) dist = this._field(`core:${z.team}`, 'c', goal);
-      }
-      if (dist && FlowField.step(dist, this.blocked, z.x, z.y, this.tmp)) { tx = this.tmp.x; ty = this.tmp.y; got = true; }
+      const f = tp ? this._field(`p:${tp.id}`, tileOf(tp.x, tp.y), tp) : this._field(`core:${z.team}`, 'c', null, z.team);
+      if (f && ((f.near && this.pockets.step(f.near, z.x, z.y, this.tmp)) || FlowField.step(f.dist, this.blocked, z.x, z.y, this.tmp))) { tx = this.tmp.x; ty = this.tmp.y; got = true; }
     }
     if (!got) {
       if (tp) { tx = tp.x; ty = tp.y; got = true; }

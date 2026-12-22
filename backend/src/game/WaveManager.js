@@ -2,9 +2,12 @@ import {
   RULES, waveSpec, ZOMBIES, WAVE_ORDER as ORDER, WORLD_SIZE, compassName, compassIndex, givesAbility, isBossWave, raidSize, bossHpScale,
 } from '@zd/shared';
 
-const EDGE = 70;
+const EDGE = 70; // hordes and raiders walk in from just inside the map edge
 const STRAGGLERS = 3; // this many zombies left or fewer...
-const STRAGGLER_AFTER = 12; // ...for this many seconds: they are revealed and hunt the players // hordes and raiders walk in from just inside the map edge
+const STRAGGLER_AFTER = 12; // ...for this many seconds: they are revealed and hunt the players
+// Nobody has met the last zombies of a wave for this long: they turn up right next to somebody (and again every so
+// often), and if even that leads nowhere they collapse. A wave always ends.
+const QUIET = { near: 40, again: 20, end: 90, boss: 240 };
 
 /**
  * Wave progression for one team (the whole group in co-op, one per player in competitive).
@@ -28,6 +31,7 @@ export class WaveManager {
     this.spec = null;
     this.raid = 0;
     this.stragT = 0; // how long only a few zombies have been left
+    this.quiet = { t: 0, hp: 0 }; // how long nobody has fought with what is left of the wave
     this.plan = null; // the next wave's horde / raid directions, once decided
   }
 
@@ -52,7 +56,7 @@ export class WaveManager {
   }
 
   /** What wave `n` is made of: by its number, the team's size, this week's event and the world we are in. */
-  specOf(n) { return waveSpec(n, this.playerCount(), this.room.special?.bossEvery, this.room.native); }
+  specOf(n) { return waveSpec(n, this.playerCount(), this.room.special?.bossEvery, this.room.native, this.room.ease); }
 
   playerCount() {
     let n = 0;
@@ -64,6 +68,7 @@ export class WaveManager {
     const room = this.room;
     if (this.phase === 'prep') {
       this.timer -= dt;
+      if (room.tick_n % 20 === 0) this._mendCore(20 * dt);
       if (this.timer <= 0) this.start();
       return;
     }
@@ -77,6 +82,7 @@ export class WaveManager {
     }
     const alive = room.teamCount.get(this.team) ?? 0;
     if (!this.queue.length && alive === 0) { this.end(); return; }
+    if (!this.queue.length && room.tick_n % 20 === 0) this._watchQuiet();
     // The last few zombies: after a short while they hunt the players from anywhere and are shown
     // on everyone's map, so a wave never hangs on one zombie nobody can find.
     if (!this.queue.length && alive <= STRAGGLERS) {
@@ -87,6 +93,30 @@ export class WaveManager {
         if (was < STRAGGLER_AFTER) room.event({ k: 'strag', team: this.team, n: alive });
       }
     } else this.stragT = 0;
+  }
+
+  /** Once a second: is anybody still fighting with the last zombies? (See QUIET.) */
+  _watchQuiet() {
+    const room = this.room, q = this.quiet;
+    let hp = 0, busy = false, boss = false;
+    for (const z of room.zombies.values()) {
+      if (z.team !== this.team) continue;
+      hp += z.hp;
+      busy ||= room.time - z.busyAt < 1.5;
+      boss ||= z.type === 'boss';
+    }
+    if (busy || hp !== q.hp) { q.hp = hp; q.t = 0; return; }
+    if (++q.t >= (boss ? QUIET.boss : QUIET.end)) { room.removeTeamZombies(this.team); return; }
+    if (q.t < QUIET.near || (q.t - QUIET.near) % QUIET.again) return;
+    for (const z of room.zombies.values()) if (z.team === this.team) { z.hunt = true; room.zsys.unstick(z, true); }
+  }
+
+  /** Between two waves the crystal recovers by itself. */
+  _mendCore(seconds) {
+    const B = this.room.buildings, core = B.coreOf(this.team), mend = this.room.ease.mend;
+    if (!mend || !core || core.hp >= core.maxHp) return;
+    core.hp = Math.min(core.maxHp, core.hp + core.maxHp * mend * seconds);
+    B._emitUpdate(core);
   }
 
   /** Positions of the last zombies once they are revealed (for the HUD), else null. */
@@ -116,6 +146,7 @@ export class WaveManager {
     this.wave++;
     this.phase = 'active';
     this.stragT = 0;
+    this.quiet = { t: 0, hp: 0 };
     this.spec = this.specOf(this.wave);
     const list = [];
     const horde = this.spec.horde ?? {};
@@ -167,7 +198,7 @@ export class WaveManager {
     }
     const boss = type === 'boss';
     room.zsys.spawn(type, this.team, x, y, {
-      hpMult: this.spec.hpMult * (boss ? bossHpScale(this.playerCount()) * (this.spec.boss?.hp ?? 1) : 1), dmgMult: this.spec.dmgMult, variant: this.spec.boss?.variant ?? 0,
+      hpMult: this.spec.hpMult * (boss ? bossHpScale(this.playerCount()) * (this.spec.boss?.hp ?? 1) : 1), dmgMult: this.spec.dmgMult * (boss ? this.spec.boss?.dmg ?? 1 : 1), variant: this.spec.boss?.variant ?? 0,
     });
   }
 

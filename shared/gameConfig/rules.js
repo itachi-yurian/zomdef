@@ -52,9 +52,9 @@ export const RULES = Object.freeze({
   respawnGoldPenalty: 2, // taken from your own bag on respawn, if you have it
   invulnAfterRespawnSeconds: 3,
 
-  // waves
-  firstPrepSeconds: 45,
-  prepSeconds: 22,
+  // waves, with a minute without zombies before each of them: time to loot, farm and build
+  firstPrepSeconds: 60,
+  prepSeconds: 60,
   maxZombies: 170, // active zombies per match (also overridable via server config)
   waveClearGold: [1, 0.2], // base, per wave (each player, rounded down)
 
@@ -72,6 +72,15 @@ export const RULES = Object.freeze({
   raidChance: 0.18,
   // A stranded survivor appears at the start of a wave with this chance.
   survivorChance: 0.05,
+
+  // Playing together against the zombies is gentler than the modes where players fight each other. Factors for how
+  // many zombies come, how tough they are and how hard they hit, the same for bosses (on top), how easily a hit
+  // infects, and the crystal's health. In the minute before a wave everybody recovers by themselves, and so does the
+  // crystal: `heal` / `mend` are the share of the full health per second.
+  ease: {
+    coop: { count: 0.88, hp: 0.92, dmg: 0.88, bossHp: 0.8, bossDmg: 0.75, infect: 0.7, core: 1.25, heal: 0.02, mend: 0.004 },
+    homes: { count: 0.88, hp: 0.92, dmg: 0.88, bossHp: 0.8, bossDmg: 0.75, infect: 0.7, core: 1.25, heal: 0.02, mend: 0.004 },
+  },
 
   // Infection: a zombie hit can infect you. Without an antidote you turn into a zombie and hunt your friends.
   infectChance: 0.06, // per zombie hit (bosses and raiders never infect)

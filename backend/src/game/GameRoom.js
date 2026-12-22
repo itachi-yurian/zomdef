@@ -2,7 +2,7 @@ import {
   generateMap, mapChecksum, CollisionWorld, stepPlayer, TICK_DT, PLAYER_COLORS, GAME_MODES, WORLD_SIZE, SOLID_KINDS, RULES,
   ZOMBIES, WEAPONS, AMMO, createRng, BUILDINGS, canAfford, MODE_RULES, PLAYER, PERKS, rollPerkOffer, QUICK_CHAT, QUICK_CHAT_COOLDOWN,
   sanitizeLook, DECOR_KINDS, BOT_XP, BAG, bagSlots, STAGE_MODES, stageKit, MAX_STAGE, VEHICLES, VEHICLE_ABSORB, VEHICLE_REGEN, filterChat, RES_NAMES, GEAR, BOMB, ZOMBIE_MODES,
-  tickDash, DASH, COMBO, comboXp, THEMES, CHILL,
+  tickDash, DASH, COMBO, comboXp, THEMES, CHILL, NO_EASE,
 } from '@zd/shared';
 import { GamePlayer, PSTATE } from './Player.js';
 import { GameLoop } from './GameLoop.js';
@@ -56,6 +56,7 @@ export class GameRoom {
     this.onEnd = onEnd;
     this.onLeave = onLeave; // (resultsForOnePlayer) when someone leaves before the end: their progress is saved
     this.cfg = { ...RULES, ...config };
+    this.ease = tutorial ? NO_EASE : this.cfg.ease[mode] ?? NO_EASE;
     this.rng = createRng(this.seed ^ 0x9e3779b9).next;
     this.tick_n = 0;
     this.time = 0;
@@ -230,7 +231,7 @@ export class GameRoom {
   /** A zombie hit may infect: only in zombie modes, with someone else around to turn on. */
   maybeInfect(p) {
     if (!this.zombieMode || p.zombie || p.infected > 0 || p.state > PSTATE.DOWNED || this.players.size < 2) return false;
-    if (this.rng() >= this.cfg.infectChance) return false;
+    if (this.rng() >= this.cfg.infectChance * this.ease.infect) return false;
     p.infected = this.cfg.infectSeconds;
     p.dirty = true;
     this.fx('infect', p.x, p.y, { p: p.id });
@@ -765,9 +766,10 @@ export class GameRoom {
     if (p.chill > 0 && ((p.chill -= TICK_DT) <= 0 || !p.alive)) { p.chill = 0; p.setSpeed(); }
     if (p.seatOf && (!p.alive || !this.players.get(p.seatOf)?.riding)) this.unseat(p);
     if (p.riding && !p.alive) this.setRide(p, null);
-    if (p.alive && p.mods.regen > 0 && p.health < p.maxHealth && this.time - p.lastHurt >= 3) {
+    const regen = p.mods.regen + (this.ease.heal && this.waves.get(p.team)?.phase === 'prep' ? this.ease.heal * p.maxHealth : 0); // (a breather between two waves)
+    if (p.alive && regen > 0 && p.health < p.maxHealth && this.time - p.lastHurt >= 3) {
       const before = Math.round(p.health);
-      p.health = Math.min(p.maxHealth, p.health + p.mods.regen * TICK_DT);
+      p.health = Math.min(p.maxHealth, p.health + regen * TICK_DT);
       if (Math.round(p.health) !== before) p.dirty = true;
     }
     this._vehicleTick(p, TICK_DT);

@@ -53,7 +53,7 @@ export class BuildingSystem {
   addCore(team, x, y) {
     const tx = Math.round(x / TILE_SIZE) - 1, ty = Math.round(y / TILE_SIZE) - 1;
     const b = this._create('core', team, null, tx, ty, 0, 2, 2, (tx + 1) * TILE_SIZE, (ty + 1) * TILE_SIZE);
-    b.maxHp = b.hp = RULES.coreHp;
+    b.maxHp = b.hp = Math.round(this.room.cfg.coreHp * this.room.ease.core);
     this.core = this.core ?? new Map();
     this.core.set(team, b);
     return b;
