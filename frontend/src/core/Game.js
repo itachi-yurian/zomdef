@@ -11,6 +11,7 @@ import { InputManager } from './InputManager.js';
 import { Effects } from './Effects.js';
 import { MatchFx } from './MatchFx.js';
 import { Companions } from './Companions.js';
+import { Stays } from './Stays.js';
 import { MatchAudio } from './audio/MatchAudio.js';
 import { LocalCombat } from '../systems/LocalCombat.js';
 import { Interpolation, rideAlong } from '../multiplayer/Interpolation.js';
@@ -88,6 +89,7 @@ export class Game {
       ride: () => this.ride(),
       cure: () => this.cure(),
       dash: () => this.dash(),
+      special: () => this.special(),
     };
     this.btn = { fire: false, use: false };
     this.hud = new HUD(root, { map: this.map, settings, onLeave, init, actions: this.actions, audio: this.audio });
@@ -128,6 +130,7 @@ export class Game {
     this.rv = new Map();
     this.drawPlayers = [];
     this.you = init.youState ?? null;
+    this._youT = 0; // when that came
     this.wave = null;
     this.prediction = null; // created at the first snapshot (needs the spawn position)
     this.resumeSeq = init.resumeSeq ?? 0;
@@ -156,12 +159,13 @@ export class Game {
     this._calm = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     this.fx = new MatchFx(this); // what everything that happens looks, sounds and feels like
     this.mates = new Companions(this); // pets, and the loot they fetch
-    this.scene = { look: this.fx.look, mates: this.mates, humans: this.humans, world: this.cw, players: this.drawPlayers, zombies: this.zombies, projectiles: this.projectiles, tracers: this.lc.tracers, effects: this.effects, preview: null, selected: null, localId: this.me, time: 0, showGrid: false };
+    this.stays = new Stays(this); // healing circles and mini turrets
+    this.scene = { look: this.fx.look, mates: this.mates, stays: this.stays, humans: this.humans, world: this.cw, players: this.drawPlayers, zombies: this.zombies, projectiles: this.projectiles, tracers: this.lc.tracers, effects: this.effects, preview: null, selected: null, localId: this.me, time: 0, showGrid: false };
 
     this.offs = [
       socket.on('match:snapshot', (s) => this.onSnapshot(s)),
       socket.on('match:events', (evs) => this.onEvents(evs)),
-      socket.on('match:you', (y) => { this.you = y; this.lc.sync(y); }),
+      socket.on('match:you', (y) => { this.you = y; this._youT = this.time; this.lc.sync(y); }),
       socket.on('match:searched', ({ id, t }) => this.cw.markSearched(id, t)),
       socket.on('match:notice', (n) => this.onNotice(n)),
       socket.on('match:end', (r) => this.onEnd(r)),
@@ -203,9 +207,11 @@ export class Game {
     this.prediction = null; // rebuilt from the next authoritative snapshot
     this.cw.applyInit(init);
     this.you = init.youState ?? this.you;
+    this._youT = this.time;
     if (this.you) this.lc.sync(this.you);
     this.zombies.clear(); this.projectiles.clear(); this.lc.tracers.length = 0;
     this.mates.fill(init.drops);
+    this.stays.fill(init.stays);
     for (const p of init.players) if (!this.entities.has(p.id)) this.entities.set(p.id, new ClientPlayer(p, this.entities.size));
   }
 
@@ -374,6 +380,8 @@ export class Game {
         case 'drop': this.mates.drop(e); break;
         case 'dropx': this.mates.gone(e); break;
         case 'petgo': this.mates.go(e); break;
+        case 'stay': this.stays.add(e.s); break;
+        case 'stayx': this.stays.end(e.id); break;
         case 'tut': this.hud.coach?.cheer(e.s); break;
         case 'turned': {
           const mine = e.id === this.me, name = this.entities.get(e.id)?.name ?? 'A player';
@@ -503,6 +511,18 @@ export class Game {
   dash() {
     if (!this.alive || this.ended || this.build) return;
     this._dashReq = 3;
+  }
+
+  /** Your class's special move: seconds until it is ready again, and seconds it still works (counted down here between two messages). */
+  get moveCd() { return Math.max(0, (this.you?.cls?.cd ?? 0) - (this.time - this._youT)); }
+  get moveOn() { return Math.max(0, (this.you?.cls?.on ?? 0) - (this.time - this._youT)); }
+
+  /** F, or the button with your class's sign. */
+  special() {
+    if (!this.you?.cls || !this.alive || this.ended || this._moveAsked) return;
+    if (this.moveCd > 0) { this.audio.play('empty', { vol: 0.7 }); this.hud.notReady(); return; }
+    this._moveAsked = true; // one press, one move
+    this.act({ t: 'special' }).finally(() => { this._moveAsked = false; });
   }
 
   /** A heads-up when the build phase starts and the next wave brings a horde or raiders. */
@@ -719,6 +739,7 @@ export class Game {
       case 'Enter': this.hud.focusChatInput?.(); return true;
       case 'KeyV': this.ride(); return true;
       case 'KeyG': this.startWave(); return true;
+      case 'KeyF': this.special(); return true;
       case 'ShiftLeft': case 'ShiftRight': this.dash(); return true;
       default: return false;
     }
@@ -756,7 +777,7 @@ export class Game {
     const b = this.build, me = this.entities.get(this.me);
     b.tx = Math.max(0, Math.min(MAP_TILES - b.w, Math.round(this.pv.x / TILE_SIZE - b.w / 2)));
     b.ty = Math.max(0, Math.min(MAP_TILES - b.h, Math.round(this.pv.y / TILE_SIZE - b.h / 2)));
-    const r = this.cw.previewPlacement(b.type, b.tx, b.ty, b.rot, me, this.you?.res);
+    const r = this.cw.previewPlacement(b.type, b.tx, b.ty, b.rot, me, this.you?.res, this.lc.mods.build);
     b.ok = !!r.ok && this.alive;
     b.reason = r.ok ? (this.alive ? null : 'not_alive') : r.reason;
   }
@@ -804,6 +825,7 @@ export class Game {
     }
     this._updateEntities(dt);
     this.mates.update(dt);
+    this.stays.update(dt);
     this.effects.update(dt);
     this.lc.update(dt);
     for (const b of this.cw.buildings.values()) if (b.hit > 0) b.hit -= dt;
@@ -822,9 +844,9 @@ export class Game {
 
     // build preview / panels
     if (this.build) { this._computePreview(); }
-    const res = this.you?.res ?? {};
-    this.buildMenu.update(res);
-    this.inspect.update(res, this.selected ? this.canManage(this.selected) : false);
+    const res = this.you?.res ?? {}, thrift = this.lc.mods.build;
+    this.buildMenu.update(res, thrift);
+    this.inspect.update(res, this.selected ? this.canManage(this.selected) : false, thrift);
     this.inventory.update(this.you, this.nearCrafting());
     this._syncBuildUi();
 
@@ -898,7 +920,7 @@ export class Game {
     this.localAim = this.input.getAim(sx, sy, this.mv, this.localAim);
 
     // riding: vehicles move faster (the server applies the same multiplier)
-    pred.pos.speedMult = this.you?.veh?.ride ? VEHICLES[this.you.veh.ride].speed : (this.you?.zombie ? RULES.zombieSpeed : 1) * (this.you?.cold ? CHILL.mult : 1);
+    pred.pos.speedMult = this.you?.veh?.ride ? VEHICLES[this.you.veh.ride].speed : (this.you?.zombie ? RULES.zombieSpeed : this.lc.mods.speed) * (this.you?.cold ? CHILL.mult : 1);
     this.cw.autoGates(pred.pos, this.myTeam);
     const k = this.input.keys;
     const wantFire = alive && !this.ended && !this.build && (this.input.mouse.down || this.btn.fire || k.has('Space'));
@@ -1055,6 +1077,7 @@ export class Game {
 
   _flags(ent, f) {
     ent.zombie = (f & 64) !== 0; ent.infected = (f & 128) !== 0; ent.cold = (f & 4096) !== 0; ent.seated = (f & 256) !== 0; ent.bomb = (f & 512) !== 0; ent.armor = (f & 1024) !== 0;
+    ent.shield = (f & 8192) !== 0; ent.rage = (f & 16384) !== 0; // a special move is on
   }
 }
 

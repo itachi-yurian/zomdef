@@ -1,4 +1,4 @@
-import { WEAPONS, ZOMBIES, ZOMBIE_BY_ID, PLAYER, TICK_DT, perkMods } from '@zd/shared';
+import { WEAPONS, ZOMBIES, ZOMBIE_BY_ID, PLAYER, TICK_DT, CLASSES, playerMods } from '@zd/shared';
 import { LIFT, muzzleAt } from '../core/art/looks.js';
 
 // Projectiles the client draws itself for its own shots (the server's copies are hidden).
@@ -49,10 +49,13 @@ export class LocalCombat {
   reloadAsked() { this.block = Math.max(this.block, this.game.time + 0.5); }
 
   get mods() {
-    const have = this.game.you?.perks?.have;
-    if (have !== this._modsKey) { this._modsKey = have; this._mods = perkMods(have ?? {}); }
+    const you = this.game.you, have = you?.perks?.have, cls = you?.cls?.id;
+    if (have !== this._modsKey || cls !== this._modsCls) { this._modsKey = have; this._modsCls = cls; this._mods = playerMods(have ?? {}, cls); }
     return this._mods;
   }
+
+  /** Seconds between two attacks with `w`: a Soldier in a rage is twice as fast. */
+  _pace(w) { return w.interval * this.mods.interval * (this.game.moveOn > 0 && this.game.you?.cls?.id === 'soldier' ? CLASSES.soldier.move.interval : 1); }
 
   /**
    * One input step (20 per second, like the server's ticks). `fire`: the fire button is held this step.
@@ -68,10 +71,10 @@ export class LocalCombat {
     if (!w) return;
     // between bursts (a pause longer than the gun's rhythm, and long enough for the server to have
     // reported our last shot) its count is the truth: a shot it never fired, a pickup, a refill
-    const quiet = Math.max(w.interval * this.mods.interval + 0.25, ((g.socket?.rtt ?? 0) / 1000) * 1.5 + 0.1);
+    const quiet = Math.max(this._pace(w) + 0.25, ((g.socket?.rtt ?? 0) / 1000) * 1.5 + 0.1);
     if (g.time - this._lastShot > quiet && this.srvMag.has(id)) this.mag.set(id, this.srvMag.get(id));
     if (w.type === 'melee') {
-      this.cd = w.interval * this.mods.interval;
+      this.cd = this._pace(w);
       this.swings.push(g.time);
       g.localSwing(aim);
       return;
@@ -82,7 +85,7 @@ export class LocalCombat {
       return;
     }
     this.mag.set(id, mag - 1);
-    this.cd = w.interval * this.mods.interval;
+    this.cd = this._pace(w);
     this.shots.push(g.time);
     this._lastShot = g.time;
     this.launch(id, x, y, aim, true);

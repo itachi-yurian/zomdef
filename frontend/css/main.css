@@ -97,6 +97,7 @@
   --ui-round-blue: url('../src/assets/ui/round_blue.webp');
   --ui-round-slate: url('../src/assets/ui/round_slate.webp');
   --ui-round-ivory: url('../src/assets/ui/round_ivory.webp');
+  --ui-round-gold: url('../src/assets/ui/round_gold.webp');
 
   /* white lettering with an ink outline, like the title's */
   --lined: 1.5px 0 0 var(--ink), -1.5px 0 0 var(--ink), 0 1.5px 0 var(--ink), 0 -1.5px 0 var(--ink), 1px 1px 0 var(--ink), -1px 1px 0 var(--ink), 1px -1px 0 var(--ink), -1px -1px 0 var(--ink), 0 3px 0 var(--ink);

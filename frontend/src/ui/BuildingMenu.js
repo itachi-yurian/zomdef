@@ -1,4 +1,4 @@
-import { BUILDINGS, BUILD_ORDER, CATEGORIES, MAX_BUILDING_LEVEL, upgradeCost, repairCost, refundOf, turretStats } from '@zd/shared';
+import { BUILDINGS, BUILD_ORDER, CATEGORIES, MAX_BUILDING_LEVEL, upgradeCost, repairCost, refundOf, turretStats, costFor } from '@zd/shared';
 import { el, setOpen } from './dom.js';
 import { icon } from './icons.js';
 import { canPay, costNodes as costNodesRaw } from './format.js';
@@ -50,16 +50,19 @@ export class BuildMenu {
     layer.append(this.sheet);
     this._key = '';
     this.res = {};
+    this.thrift = 1;
   }
 
   get open() { return !this.sheet.hidden; }
   show() { setOpen(this.sheet, true); this._key = ''; this._render(); }
   hide() { setOpen(this.sheet, false); }
 
-  update(res) {
+  /** `thrift`: what you pay of the usual price (an Engineer less). */
+  update(res, thrift = 1) {
     this.res = res;
+    this.thrift = thrift;
     if (!this.open) return;
-    const key = BUILD_ORDER.map((t) => (canPay(res, BUILDINGS[t].build) ? 1 : 0)).join('') + this.cat;
+    const key = BUILD_ORDER.map((t) => (canPay(res, costFor(BUILDINGS[t].build, thrift)) ? 1 : 0)).join('') + this.cat;
     if (key !== this._key) { this._key = key; this._render(); }
   }
 
@@ -67,13 +70,13 @@ export class BuildMenu {
     const tabs = el('div', { class: 'tabs', role: 'tablist' }, CATEGORIES.map(([id, label]) =>
       el('button', { class: `tab${id === this.cat ? ' on' : ''}`, role: 'tab', 'aria-selected': String(id === this.cat), onClick: () => { this.cat = id; this._render(); } }, icon(CAT_ICON[id] ?? 'hammer'), label)));
     const grid = el('div', { class: 'cards' }, BUILD_ORDER.filter((t) => BUILDINGS[t].category === this.cat).map((t) => {
-      const d = BUILDINGS[t];
-      const ok = canPay(this.res, d.build);
+      const d = BUILDINGS[t], cost = costFor(d.build, this.thrift);
+      const ok = canPay(this.res, cost);
       return el('button', { class: `card${ok ? '' : ' poor'}`, 'data-type': t, title: DESC[t] ?? d.name, onClick: () => this.onPick(t) },
         d.needsPower ? el('span', { class: 'tag', text: 'POWER' }) : null,
         buildingThumb(this.assets, t),
         el('b', { text: d.name }), el('small', { text: DESC[t] ?? '' }), el('small', { text: statLine(t, d) }),
-        el('span', { class: 'costs' }, costNodes(this.res, d.build)));
+        el('span', { class: 'costs' }, costNodes(this.res, cost)));
     }));
     this.sheet.replaceChildren(
       el('div', { class: 'sheet-head' }, el('h3', {}, icon('hammer'), 'Build'), el('button', { class: 'btn small icon ghost', 'aria-label': 'Close', onClick: () => this.hide() }, icon('close'))),
@@ -97,15 +100,15 @@ export class InspectPanel {
   hide() { setOpen(this.node, false); this.b = null; }
   show(b) { this.b = b; this._key = ''; setOpen(this.node, true); }
 
-  update(res, canManage) {
+  update(res, canManage, thrift = 1) {
     const b = this.b;
     if (!b) return;
     const key = `${b.id}|${b.lv}|${b.hp}|${b.mx}|${b.open}|${canManage}|${['wood', 'stone', 'iron', 'gold'].map((r) => res[r] ?? 0).join(',')}`;
     if (key === this._key) return;
     this._key = key;
     const d = BUILDINGS[b.type];
-    const up = upgradeCost(b.type, b.lv);
-    const rep = repairCost(b.type, b.hp, b.mx);
+    const up = costFor(upgradeCost(b.type, b.lv), thrift);
+    const rep = costFor(repairCost(b.type, b.hp, b.mx), thrift);
     const refund = refundOf(b.type, b.lv);
     const stats = [];
     if (d.turret) { const s = turretStats(b.type, b.lv); stats.push(`${s.damage} dmg`, `${(1 / s.interval).toFixed(1)} shots/s`, `range ${s.range}`); }

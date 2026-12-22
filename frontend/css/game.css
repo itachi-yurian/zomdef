@@ -7,8 +7,8 @@
 #hud { position: absolute; inset: 0; pointer-events: none; }
 #hud > * { pointer-events: auto; }
 /* purely visual layers never swallow canvas input */
-#hud > .place-info, #hud > .state-overlay, #hud > .vignette, #hud > .hud-top { pointer-events: none; }
-#hud > .hud-top > * { pointer-events: auto; }
+#hud > .place-info, #hud > .state-overlay, #hud > .vignette, #hud > .hud-top, #hud > .hud-tr, #hud > .hud-left, #hud > .hud-bottom { pointer-events: none; } /* (a click between the panels is a shot) */
+#hud > .hud-top > *, #hud > :is(.hud-tr, .hud-left, .hud-bottom) > * { pointer-events: auto; }
 
 .hud-left { position: absolute; left: calc(12px + var(--safe-l)); top: calc(12px + var(--safe-t)); display: flex; flex-direction: column; gap: var(--s2); width: 236px; }
 .hud-card { display: flex; gap: 11px; align-items: center; padding: 8px 13px 8px 10px; }
@@ -120,13 +120,26 @@
 #hud.building #btn-build { background-image: var(--ui-round-red); }
 #hud.building #btn-attack, #hud.building #btn-use, #hud.building #btn-reload, #hud.building #btn-dash { visibility: hidden; }
 #btn-dash { background-image: var(--ui-round-blue); }
-#btn-dash::after { /* recharge: a dark wedge that shrinks clockwise until the dash is ready */
+#btn-dash::after, #btn-special::after { /* recharge: a dark wedge that shrinks clockwise until the move is ready */
   content: ''; position: absolute; inset: 2px 2px 5px; border-radius: 50%; pointer-events: none; opacity: 0; transition: opacity 120ms;
   background: conic-gradient(from 0deg, transparent calc(var(--cd, 1) * 360deg), rgba(10, 16, 26, 0.62) 0);
 }
-#btn-dash.cooling::after { opacity: 1; }
+#btn-dash.cooling::after, #btn-special.cooling::after { opacity: 1; }
 #btn-dash.cooling .i { opacity: 0.6; }
-#btn-dash.off { opacity: 0.45; }
+#btn-dash.off, #btn-special.off { opacity: 0.45; }
+
+/* the special move of your class */
+#btn-special { background-image: var(--ui-round-gold); }
+#btn-special:not(.cooling):not(.off) { box-shadow: 0 0 14px 2px color-mix(in srgb, var(--tint, #ffc233) 75%, transparent); }
+#btn-special.cooling { background-image: var(--ui-round-slate); }
+#btn-special.cooling .i { opacity: 0.35; }
+#btn-special .m-left { position: absolute; inset: 0 0 9px; z-index: 1; display: grid; place-items: center; font: 400 22px/1 var(--font-display); color: #fff; text-shadow: var(--lined-thin); pointer-events: none; }
+#btn-special.on::after { opacity: 1; inset: -5px -5px -3px; background: conic-gradient(from 0deg, var(--tint) calc(var(--cd, 1) * 360deg), rgba(10, 16, 26, 0.5) 0); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 6px), #000 calc(100% - 5px)); mask: radial-gradient(farthest-side, transparent calc(100% - 6px), #000 calc(100% - 5px)); }
+#btn-special.on .m-left { inset: -8px -4px auto auto; min-width: 22px; height: 22px; padding: 0 5px; border-radius: 11px; background: var(--ink); font-size: 14px; }
+#btn-special.fresh { animation: move-ready 520ms var(--ease-out); }
+#btn-special.nope { animation: move-nope 260ms linear; }
+@keyframes move-ready { 0% { transform: scale(0.86); } 45% { transform: scale(1.16); filter: brightness(1.35); } 100% { transform: none; } }
+@keyframes move-nope { 20%, 60% { transform: translateX(-5px); } 40%, 80% { transform: translateX(5px); } }
 @media (pointer: fine) {
   #btn-attack, #btn-use, #btn-reload, #btn-dash { display: none; }
   .abtn { width: 64px; height: 64px; }

@@ -1,4 +1,4 @@
-import { WEAPONS, WEAPON_ORDER, AMMO, RES, BAG, VEHICLES, VEHICLE_ORDER, slotsUsed, GEAR, BOMB, BOMB_SHOP } from '@zd/shared';
+import { WEAPONS, WEAPON_ORDER, AMMO, RES, BAG, VEHICLES, VEHICLE_ORDER, slotsUsed, GEAR, BOMB, BOMB_SHOP, classMods } from '@zd/shared';
 import { el, setOpen } from './dom.js';
 import { canPay, costNodes as costNodesRaw, RES_NAME } from './format.js';
 import { icon } from './icons.js';
@@ -104,9 +104,10 @@ export class InventoryUI {
           icon(id), el('b', { text: w.name }), el('small', { text: owned ? 'Owned' : `${w.damage}${w.pellets > 1 ? '×' + w.pellets : ''} dmg` }),
           owned ? null : el('span', { class: 'costs' }, costNodes(you.res, w.cost))));
       }
+      const pockets = classMods(you.cls?.id).ammo; // (a Soldier carries more)
       for (const [id, a] of Object.entries(AMMO)) {
         items.push(el('button', { class: `card${canPay(you.res, a.cost) ? '' : ' poor'}`, 'data-buy': id, onClick: () => this.onBuy('ammo', id) },
-          icon(`ammo_${id}`), el('b', { text: a.name }), el('small', { text: `+${a.pack} · have ${you.reserve[id] ?? 0}/${a.max}` }),
+          icon(`ammo_${id}`), el('b', { text: a.name }), el('small', { text: `+${a.pack} · have ${you.reserve[id] ?? 0}/${Math.round(a.max * pockets)}` }),
           el('span', { class: 'costs' }, costNodes(you.res, a.cost))));
       }
       for (const id of VEHICLE_ORDER) {

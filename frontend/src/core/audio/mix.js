@@ -54,6 +54,9 @@ set('pop pickup coin', { cat: 'me', prio: 6, gap: 0.045, jit: 0.02 });
 set('drop', { cat: 'world', prio: 3, gap: 0.08, jit: 0.05 });
 set('pet_bark pet_growl pet_yip', { cat: 'pet', prio: 3, gap: 0.25, jit: 0.05 });
 set('pet_zap pet_chirp', { cat: 'pet', prio: 3, gap: 0.12, jit: 0.05 });
+set('mv_heal mv_turret mv_shield mv_rage', { cat: 'me', prio: 8, gap: 0.2, jit: 0.02, reach: 1.5 });
+set('mv_ready', { cat: 'ui', prio: 5, gap: 1, jit: 0 });
+set('stick', { cat: 'world', prio: 7, gap: 0.08, jit: 0.05, reach: 1.3 });
 set('loot loot_rare heal level perk revive respawn found', { cat: 'me', prio: 8, gap: 0.2, jit: 0 });
 set('step_grass step_dirt step_wood step_snow step_sand step_road step_water', { cat: 'step', prio: 0, gap: 0.05, jit: 0.1 });
 set('forage', { cat: 'step', prio: 1, gap: 0.14, jit: 0.1 }); // brushing through a bush

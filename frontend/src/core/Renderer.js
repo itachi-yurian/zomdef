@@ -1,4 +1,4 @@
-import { TILE_SIZE, MAP_TILES, WORLD_SIZE, ZOMBIES, ZOMBIE_BY_ID, BUILDINGS, DROPS, turretStats } from '@zd/shared';
+import { TILE_SIZE, MAP_TILES, WORLD_SIZE, ZOMBIES, ZOMBIE_BY_ID, BUILDINGS, DROPS, CLASSES, turretStats } from '@zd/shared';
 import { Pen, dir8, row8, flip8, dir16, row16, flip16, dir32, row32, flip32, angle32 } from './art/sheets.js';
 import { flatInk } from './art/dye.js';
 import { Ghosts } from './art/ghosts.js';
@@ -14,6 +14,7 @@ const T = TILE_SIZE;
 const DECAL_LIFE = 24; // seconds a goo splat or scorch mark stays on the ground (it fades out over the last 6)
 const SPLAT_LIFE = 7; // small splashes from hits
 const SHADE = 0.42; // darkness of shadows
+const BOMB_REACH = CLASSES.demolisher.move.radius * CLASSES.demolisher.mods.blast; // of a sticky bomb
 const CAPS = { // how much may lie around, by graphics quality
   low: { decals: 10, splats: 0, corpses: 8 }, medium: { decals: 28, splats: 20, corpses: 20 }, high: { decals: 54, splats: 40, corpses: 40 },
 };
@@ -217,6 +218,7 @@ export class Renderer {
     pen.world(ctx);
     if (scene.showGrid) this._grid(ctx, camera);
     if (this.map.sites?.length) this._sites(ctx, camera, scene.mode, time);
+    if (scene.stays) for (const q of scene.stays.list.values()) if (q.k === 'heal' && camera.sees(q.x, q.y, q.r)) this._circle(ctx, q, time);
     effects.ground?.(ctx, pen, art, camera);
     if (this.corpses.length) this._corpses(ctx, camera);
     for (let i = 0; i < list.length; i++) {
@@ -229,6 +231,7 @@ export class Renderer {
         case 4: this._tree(ctx, it, me, time, world, dt); break;
         case 7: this._pet(ctx, it); break;
         case 8: this._loot(ctx, it, time); break;
+        case 9: this._mini(ctx, it, time); break;
         case 5: { const sh = it.art(art); if (sh) pen.upper(ctx, sh, it.i, it.x, it.y, false, 34 - it.o.h / 2); break; } // the back wall
         default: this._roof(ctx, it, dt);
       }
@@ -270,6 +273,7 @@ export class Renderer {
     }
     for (const z of this.dying) if (camera.sees(z.x, z.y, 90)) { z._k = 2; z.sortY = z.y; this._poseZombie(z, time, dt); list.push(z); }
     scene.mates?.gather(list, camera);
+    scene.stays?.gather(list, camera);
     for (const p of players) if (p.vehicle && !p.seated) { p._crew ??= [null, null, null, null]; p._crew[0] = p; p._crew[1] = p._crew[2] = p._crew[3] = null; }
     for (const p of players) {
       p._driver = null;
@@ -318,6 +322,7 @@ export class Renderer {
           break;
         case 7: if (soft) this._blob(g, pen, it.x, it.y + 1, it.dog ? 11 : 9, it.dog ? 9 : 7, 0); break;
         case 8: if (soft) this._blob(g, pen, it.x, it.y + 1, 9, 7, 0); break;
+        case 9: if (soft) this._blob(g, pen, it.x + 1.5, it.y + 3, 18, 17, 0); break;
         default:
       }
     }
@@ -978,6 +983,7 @@ export class Renderer {
       }
       case 3: pen.spin(ctx, sh, sh.at('bolt', row32(d), 0), x, y, flip32(d), turn); break;
       case 4: { // grenade: tumbling through the air in an arc
+        if (pr.row[6]) { this._sticky(ctx, pr, time, age); break; }
         const hop = Math.sin(Math.min(1, age / 0.75) * Math.PI) * 16, land = age > 0.75 ? 0.4 : 1;
         ctx.globalAlpha = SHADE; this._blob(ctx, pen, pr.x, pr.y, 8, 7, 0); ctx.globalAlpha = 1;
         const gy = pr.y - 3 - (age < 0.75 ? LIFT * (1 - age / 0.75) : 0) - hop;
@@ -1000,6 +1006,84 @@ export class Renderer {
       }
     }
     pen.world(ctx);
+  }
+
+  /** A Demolisher's bomb: it tumbles through the air, sticks to whatever it hits (see MatchFx), and blinks faster and faster. */
+  _sticky(ctx, pr, time, age) {
+    const pen = this.pen, sh = this.assets.sheet('fx_obj'), on = pr._stuck !== undefined, burnt = on ? Math.min(1, (time - pr._stuck) / pr._fuse) : 0;
+    const x = pr.x, y = on ? pr.y - pr._high : pr.y - LIFT * Math.max(0.3, 1 - age) - Math.sin(Math.min(1, age / 0.6) * Math.PI) * 15;
+    if (!pr._high) { ctx.globalAlpha = SHADE; this._blob(ctx, pen, x, pr.y + 1, 14, 11, 0); ctx.globalAlpha = 1; } // (nothing to throw a shadow on when it hangs on a zombie)
+    pr._tick = (pr._tick ?? 0) + (time - (pr._tickT ?? time)) * (on ? 4 + burnt * 13 : 5); pr._tickT = time;
+    const lit = pr._tick % 1 < 0.5;
+    if (on) { // how far it will reach
+      pen.world(ctx);
+      ctx.strokeStyle = '#ff4a3a'; ctx.lineWidth = 2; ctx.globalAlpha = lit ? 0.6 : 0.25; ctx.setLineDash([10, 9]); ctx.lineDashOffset = -time * 30;
+      ctx.beginPath(); ctx.arc(x, pr.y, BOMB_REACH * (1 - (1 - Math.min(1, burnt * 6)) ** 2), 0, TAU); ctx.stroke();
+      ctx.setLineDash([]); ctx.globalAlpha = 1;
+    }
+    if (lit) { pen.world(ctx); this._glow(ctx, x, y, 26 + burnt * 14, '#ff3b3b', 0.9); this._light(x, y, 70 + burnt * 60, '#ff5a3a', 0.7); }
+    pen.spin(ctx, sh, sh.at('c4', 0, 0), x, y, false, on ? -0.25 : age * 12, 0, 0, 0.92 + (on ? 0.1 * burnt + (lit ? 0.05 : 0) : 0));
+    if (lit) { pen.world(ctx); this._glow(ctx, x + 2, y - 3, 7, '#ffd0c0', 1); }
+  }
+
+  // ---- special moves -------------------------------------------------------------------------------------------
+  /** A Medic's healing circle, as big as it reaches. The bright part of its edge is the time it has left. */
+  _circle(ctx, q, time) {
+    const pen = this.pen, art = this.assets, age = time - q.born, left = Math.max(0, q.until - time), r = q.r * (age < 0.35 ? 1 - (1 - age / 0.35) ** 3 : 1), a = Math.min(1, left / 0.4);
+    if (r < 1) return;
+    pen.world(ctx);
+    const disc = (R) => { ctx.beginPath(); ctx.arc(q.x, q.y, R, 0, TAU); };
+    ctx.fillStyle = '#4fe88a'; ctx.globalAlpha = 0.2 * a; disc(r); ctx.fill();
+    this._glow(ctx, q.x, q.y, r * 1.2, '#2fbf6a', (0.3 + 0.06 * Math.sin(time * 3)) * a);
+    if (this.quality !== 'low') { // a slowly turning pattern
+      const k = pen.k, z = (k * r) / 128, c = Math.cos(time * 0.4) * z, s = Math.sin(time * 0.4) * z;
+      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.5 * a;
+      ctx.setTransform(c, s, -s, c, pen.ox + k * q.x, pen.oy + k * q.y);
+      ctx.drawImage(art.tint('rune', '#7dffa8'), -128, -128);
+      ctx.globalCompositeOperation = 'source-over';
+      pen.world(ctx);
+    }
+    ctx.lineCap = 'round';
+    ctx.globalAlpha = 0.75 * a; ctx.strokeStyle = '#1c7a45'; ctx.lineWidth = 5; disc(r); ctx.stroke();
+    ctx.globalAlpha = a; ctx.strokeStyle = '#dcffe8'; ctx.lineWidth = 2.8;
+    ctx.beginPath(); ctx.arc(q.x, q.y, r, -Math.PI / 2, -Math.PI / 2 + TAU * Math.min(1, left / q.life)); ctx.stroke();
+    ctx.globalAlpha = 1;
+    this._light(q.x, q.y, r * 1.5, '#7dffa8', 0.75 * a);
+  }
+
+  /** An Engineer's mini turret: the real one, only smaller. The ring around it is the time it has left. */
+  _mini(ctx, q, time) {
+    const pen = this.pen, art = this.assets, K = 0.72, left = Math.max(0, q.until - time), y = q.y - q.up, R = 25;
+    const [name, frame] = art.building('basic_turret', 1, false, 0, false), sh = art.sheet(name, 1), hs = art.sheet('b_head_basic_turret', 1);
+    if (!q.up) {
+      const ring = (part, w, color) => { ctx.strokeStyle = color; ctx.lineWidth = w; ctx.beginPath(); ctx.ellipse(q.x, q.y + 3, R, R * SEEN_DEPTH, 0, -Math.PI / 2, -Math.PI / 2 + TAU * part); ctx.stroke(); };
+      pen.world(ctx);
+      ring(1, 4.5, 'rgba(16,24,38,0.45)');
+      ring(Math.min(1, left / q.life), 2.6, left < 4 && (time * 4) % 1 < 0.45 ? '#ff5a5f' : '#ffc64a');
+    }
+    if (sh.img) pen.put(ctx, sh, sh.id(frame), q.x, y, false, K);
+    if (!hs.img) return;
+    const kick = Math.max(0, 1 - (time - q.fired) / 0.13), back = kick * kick * 4, c = Math.cos(q.aim), s = Math.sin(q.aim), d = dir32(q.aim);
+    if (kick > 0) this._light(q.x + c * 22, y - TURRET_PIVOT + s * 22, 80, '#ffc46b', 0.9 * kick);
+    pen.spin(ctx, hs, hs.id(`1/${row32(d)}`), q.x - c * back, y - TURRET_PIVOT * K - s * back, flip32(d), wrapA(q.aim - angle32(d)), 0, -8, K);
+  }
+
+  /** A Tank's shield: a bubble of light around them, brighter where something hits it. */
+  _dome(ctx, p, time) {
+    p._domeT ??= time;
+    const t = Math.min(1, (time - p._domeT) / 0.22), R = 32 * (t < 1 ? 1.25 - 0.25 * t : 1 + 0.02 * Math.sin(time * 6)), x = p.x, y = p.y - 13, hot = p.hurt > 0 ? 0.35 : 0;
+    this.pen.world(ctx);
+    this._glow(ctx, x, y, R * 1.5, '#2f8fff', 0.4 + hot);
+    const g = ctx.createRadialGradient(x, y, R * 0.35, x, y, R);
+    g.addColorStop(0, `rgba(150,210,255,${0.05 + hot})`); g.addColorStop(0.75, `rgba(96,178,255,${0.2 + hot})`); g.addColorStop(1, 'rgba(150,215,255,0.62)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.fill();
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(28,92,180,0.75)'; ctx.lineWidth = 3.6; ctx.stroke();
+    ctx.strokeStyle = '#d6efff'; ctx.lineWidth = 1.7; ctx.stroke();
+    ctx.strokeStyle = 'rgba(214,239,255,0.42)'; ctx.lineWidth = 1.4; // rings running around it
+    for (let i = 0; i < 2; i++) { const w = Math.cos(time * 1.7 + i * 1.57); ctx.beginPath(); ctx.ellipse(x, y, R * Math.abs(w), R, 0, 0, TAU); ctx.stroke(); }
+    ctx.strokeStyle = 'rgba(255,255,255,0.92)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, R - 5.5, -2.62, -1.95); ctx.stroke(); // the shine on it
+    this._light(x, y, 150, '#8fd0ff', 0.8);
   }
 
   _preview(ctx, pv) {
@@ -1076,6 +1160,11 @@ export class Renderer {
       ctx.beginPath(); ctx.ellipse(p.x, p.y, 23, 23 * SEEN_DEPTH, 0, 0, TAU); ctx.stroke();
       if (p.revive > 0) { ctx.strokeStyle = '#7bd957'; ctx.lineWidth = 5 / scale; ctx.beginPath(); ctx.ellipse(p.x, p.y, 28, 28 * SEEN_DEPTH, 0, -Math.PI / 2, -Math.PI / 2 + TAU * p.revive); ctx.stroke(); }
     }
+    if (p.rage) { // a Soldier in a rage glows like hot iron
+      const k = 0.5 + 0.5 * Math.sin(time * 13);
+      this._glow(ctx, p.x, p.y - 8, 38 + k * 6, '#ff2f1a', 0.62 + 0.25 * k);
+      this._light(p.x, p.y - 8, 150, '#ff6a3a', 0.8);
+    }
     if (p.zombie) { ctx.fillStyle = 'rgba(120,220,70,0.26)'; ctx.beginPath(); ctx.ellipse(p.x, p.y, 25, 25 * SEEN_DEPTH, 0, 0, TAU); ctx.fill(); }
     if (p.kick > 0.3) this._light(p.x + Math.cos(p.aim) * 26, p.y - LIFT + Math.sin(p.aim) * 26, 90, '#ffc46b', p.kick * 0.9);
     else if (!isLocal) this._light(p.x, p.y - 6, 90, '#ffe9bd', 0.4);
@@ -1102,6 +1191,7 @@ export class Renderer {
       ctx.fillStyle = '#eefaff';
       for (let i = 0; i < 5; i++) { const a = time * 1.4 + i * 1.26, k = 1.1 + Math.sin(time * 9 + i * 2) * 0.8; if (k > 0.4) ctx.fillRect(p.x + Math.cos(a) * 13 - k, p.y - 3 + Math.sin(a) * 7 - k, k * 2, k * 2); }
     }
+    if (p.shield && !downed) this._dome(ctx, p, time); else p._domeT = undefined;
     if (p.infected && !p.zombie) { // green bubbles rising over an infected player
       const sh = art.sheet('fx_small');
       for (let i = 0; i < 3; i++) { const k = (time * 0.8 + i / 3) % 1; pen.put(ctx, sh, sh.at('acid', 0, Math.floor(time * 10) + i), p.x - 9 + i * 9, p.y - 26 - k * 20, false, 0.5 * (1 - k) + 0.12); }
@@ -1152,7 +1242,13 @@ export class Renderer {
       ctx.strokeText(label, p.x, ny);
       ctx.fillStyle = p.human ? (p.state === 0 && p.stranded ? '#ffd34d' : '#9be8ff') : p.connected ? '#fff' : '#ff9a9a';
       ctx.fillText(label, p.x, ny);
-      if (p.champ || p.bot) { const s = 17 / scale; this.assets.icon(ctx, p.bot ? 'bot' : 'crown', p.x - ctx.measureText(label).width / 2 - s * 0.62, ny - fs * 0.34, s); }
+      const cls = p.zombie ? null : CLASSES[p.cls], mark = p.bot ? 'bot' : p.champ ? 'crown' : null;
+      if (cls || mark) { // in front of the name: what they are good at, and who they are
+        const s = 17 / scale;
+        let x = p.x - ctx.measureText(label).width / 2 - s * 0.62;
+        if (cls) { this.assets.icon(ctx, cls.icon, x, ny - fs * 0.34, s); x -= s * 1.08; }
+        if (mark) this.assets.icon(ctx, mark, x, ny - fs * 0.34, s);
+      }
     }
     if (p.human && p.hpPct < 100) this._bar(ctx, p.x, head - 1, 26, p.hpPct / 100, '#7be8ff');
     if (downed) for (let i = 0; i < 3; i++) { const a = time * 3 + (i * TAU) / 3; this.assets.icon(ctx, 'star', p.x + Math.cos(a) * 13, p.y - 28 + Math.sin(a) * 5, 9); }

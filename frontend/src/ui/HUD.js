@@ -1,4 +1,4 @@
-import { WORLD_SIZE, TILE_SIZE, MAP_TILES, TERRAIN, MODE_RULES, BOMB, RES, WEAPONS, AMMO, ZOMBIES, WAVE_ORDER, QUICK_CHAT, isEmojiChat, PERKS, COMPASS_SHORT, slotsUsed, bagRoom } from '@zd/shared';
+import { WORLD_SIZE, TILE_SIZE, MAP_TILES, TERRAIN, MODE_RULES, BOMB, RES, WEAPONS, AMMO, ZOMBIES, WAVE_ORDER, QUICK_CHAT, isEmojiChat, PERKS, CLASSES, COMPASS_SHORT, slotsUsed, bagRoom } from '@zd/shared';
 import { worldOf } from '../core/art/worlds.js';
 import { el, note, setOpen } from './dom.js';
 import { openSettings } from './Settings.js';
@@ -139,9 +139,11 @@ export class HUD {
     // ---- action buttons (touch) + build/bag (all devices) -----------------------------------
     this.attackBtn = this._attack();
     this.dashBtn = this._dash();
+    this.moveBtn = this._special();
     this.btns = el('div', { class: 'action-btns', id: 'action-btns' },
       this.attackBtn,
       this.dashBtn,
+      this.moveBtn,
       this._hold('btn-use', 'hand', 'Use', 'use'),
       this._tap('btn-reload', 'reload', 'Reload', () => actions.reload()),
       this._tap('btn-build', 'hammer', 'Build', () => actions.toggleBuild(), 'B'),
@@ -280,6 +282,23 @@ export class HUD {
     b.addEventListener('click', (e) => { if (e.detail === 0) this.actions.dash(); }); // keyboard activation
     b.addEventListener('contextmenu', (e) => e.preventDefault());
     return b;
+  }
+
+  /** The special move of your class (update fills it in). It fills up again like the dash, with the seconds left on it. */
+  _special() {
+    const b = el('button', { class: 'abtn', id: 'btn-special', hidden: true }, icon('star'), el('small'), el('b', { class: 'm-left' }));
+    b.addEventListener('pointerdown', (e) => { e.preventDefault(); this.actions.special?.(); });
+    b.addEventListener('click', (e) => { if (e.detail === 0) this.actions.special?.(); });
+    b.addEventListener('contextmenu', (e) => e.preventDefault());
+    b.addEventListener('animationend', () => b.classList.remove('nope', 'fresh'));
+    return b;
+  }
+
+  /** It was pressed too early: a short shake of the head. */
+  notReady() {
+    this.moveBtn.classList.remove('nope');
+    void this.moveBtn.offsetWidth;
+    this.moveBtn.classList.add('nope');
   }
 
   _tap(id, ic, label, fn, key = '') {
@@ -456,9 +475,40 @@ export class HUD {
     const noDash = !!(you?.veh?.ride || you?.veh?.seat);
     if (this._last.noDash !== noDash) { this._last.noDash = noDash; this.dashBtn.classList.toggle('off', noDash); }
 
+    this._move(game, you);
+
     this._straggler(game);
     this._mt += dt;
     if (this._mt > 0.1 && this.settings.showMinimap) { this._mt = 0; this._minimap(game); }
+  }
+
+  /** The button of your class: how far the move is on its way back, or how long it still works. */
+  _move(game, you) {
+    const b = this.moveBtn, id = (!you?.zombie && you?.cls?.id) || null, c = CLASSES[id];
+    if (this._last.cls !== id) {
+      this._last.cls = id;
+      b.hidden = !c;
+      this.btns.classList.toggle('has-move', !!c);
+      if (c) {
+        b.firstChild.replaceWith(icon(c.move.icon));
+        b.children[1].textContent = c.move.short;
+        b.title = `${c.move.name} [F]: ${c.move.text}`;
+        b.setAttribute('aria-label', c.move.name);
+        b.style.setProperty('--tint', c.tint);
+        this._last.moveCd = undefined;
+      }
+    }
+    if (!c) return;
+    const on = game.moveOn, cd = game.moveCd, was = this._last.moveCd;
+    const part = Math.round((on > 0 ? on / c.move.seconds : 1 - cd / c.move.cooldown) * 60) / 60, left = on > 0 ? on : cd;
+    if (was > 0 && cd <= 0) { b.classList.add('fresh'); this.audio?.play('mv_ready'); }
+    this._last.moveCd = cd;
+    if (this._last.movePart !== part) { this._last.movePart = part; b.style.setProperty('--cd', String(Math.min(1, part))); }
+    const look = on > 0 ? 'on' : cd > 0 ? 'cooling' : '';
+    if (this._last.moveLook !== look) { this._last.moveLook = look; b.classList.toggle('on', look === 'on'); b.classList.toggle('cooling', look === 'cooling'); }
+    this._set('moveLeft', b.lastChild, 'text', left > 0 ? String(Math.ceil(left)) : '');
+    const off = !!(you.veh?.ride || you.veh?.seat);
+    if (this._last.moveOff !== off) { this._last.moveOff = off; b.classList.toggle('off', off); }
   }
 
   /** Arrow at the screen edge pointing to the nearest of the last (revealed) zombies. */
@@ -573,7 +623,7 @@ export class HUD {
     }
     const reloading = you.rd > 0 && w?.reload;
     this.reloadBar.hidden = !reloading;
-    if (reloading) this.reloadFill.style.width = `${Math.max(0, Math.min(100, (1 - you.rd / w.reload) * 100))}%`;
+    if (reloading) this.reloadFill.style.width = `${Math.max(0, Math.min(100, (1 - you.rd / (w.reload * (game.lc?.mods.reload ?? 1))) * 100))}%`;
 
     // state overlays
     const st = you.st;

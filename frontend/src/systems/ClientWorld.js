@@ -1,4 +1,4 @@
-import { CollisionWorld, SOLID_KINDS, DECOR_KINDS, BUILDINGS, TILE_SIZE, MAP_TILES, checkPlacement, buildingSize, RULES, canAfford, insideHouse, SEARCH_KINDS, searchDist } from '@zd/shared';
+import { CollisionWorld, SOLID_KINDS, DECOR_KINDS, BUILDINGS, TILE_SIZE, MAP_TILES, checkPlacement, buildingSize, RULES, canAfford, costFor, insideHouse, SEARCH_KINDS, searchDist } from '@zd/shared';
 
 /**
  * Client mirror of the world state the server announces: buildings, harvest nodes, loot.
@@ -196,7 +196,7 @@ export class ClientWorld {
    * Same rules as the server uses, so the preview colour is trustworthy. The server still decides.
    * @returns {{ok:boolean, reason?:string, x?:number, y?:number, w?:number, h?:number}}
    */
-  previewPlacement(type, tx, ty, rot, me, pool) {
+  previewPlacement(type, tx, ty, rot, me, pool, thrift = 1) {
     const r = checkPlacement({ type, tx, ty, rot }, {
       solid: this.move, decor: this.decor,
       occupied: (x, y) => this.occ.has(y * MAP_TILES + x),
@@ -208,7 +208,7 @@ export class ClientWorld {
     });
     if (!r.ok) return r;
     if (me && Math.hypot(r.x - me.x, r.y - me.y) > RULES.buildRange) return { ok: false, reason: 'too_far' };
-    if (pool && !canAfford(pool, BUILDINGS[type].build)) return { ok: false, reason: 'cannot_afford' };
+    if (pool && !canAfford(pool, costFor(BUILDINGS[type].build, thrift))) return { ok: false, reason: 'cannot_afford' };
     return r;
   }
 }
@@ -247,4 +247,6 @@ export const REASON_TEXT = {
   not_infected: "You aren't infected",
   no_antidote: 'You have no antidote — search houses and wrecks',
   gear_full: "You can't carry more of those",
+  no_class: 'You play without a class',
+  not_ready: 'Not ready yet',
 };

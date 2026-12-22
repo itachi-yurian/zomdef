@@ -1,4 +1,4 @@
-import { BUILDINGS, WEAPONS, ZOMBIES, ZOMBIE_BY_ID, isBigBossWave } from '@zd/shared';
+import { BUILDINGS, WEAPONS, ZOMBIES, ZOMBIE_BY_ID, CLASSES, isBigBossWave } from '@zd/shared';
 import { FLASH, LIFT, SEEN_DEPTH, TURRET_BARREL, muzzleAt } from './art/looks.js';
 import { BOSS, bossAura, bossDies, bossEnters, bossStep } from './fx/bosses.js';
 import { Weather } from './fx/Weather.js';
@@ -205,7 +205,13 @@ export class MatchFx {
     const kind = pr.row[1], g = this.g;
     if (kind === 2) { const b = this.zombieAt(pr.x, pr.y, 90, 4); if (b) this.a.at('shot_spit', pr.x, pr.y, 1, { rate: 0.75 }); return; } // a boss spits
     if (kind > 1) return;
-    const c = Math.cos(pr.aim), s = Math.sin(pr.aim);
+    const c = Math.cos(pr.aim), s = Math.sin(pr.aim), mini = kind ? null : g.stays?.shooter(pr.x, pr.y, pr.aim);
+    if (mini) {
+      pr.x0 = mini.x + c * 19; pr.y0 = mini.y + s * 19;
+      this.a.at('shot_turret', mini.x, mini.y, 0.5, { cat: 'turret', prio: 3, rate: 1.22 });
+      if (this.near(mini.x, mini.y)) this.fx.add('flash', mini.x, mini.y, 0.07, { a: pr.aim, w: 'basic_turret', k: 0.72 });
+      return;
+    }
     let best = null, along = 1e9;
     for (const b of g.cw.buildings.values()) {
       if (!BUILDINGS[b.type].turret) continue;
@@ -508,10 +514,10 @@ export class MatchFx {
     for (const s of this.g.lc.tracers) if (s.w === 'sniper_rifle') this._trail(s);
     for (const p of this.g.projectiles.values()) {
       const k = p.row[1], c = Math.cos(p.aim), s = Math.sin(p.aim);
-      if (k === 4 && !p._hop && t - (p.t0 ?? t) > 0.72) { p._hop = true; this.a.at('bounce', p.x, p.y, 1); fx.puff(p.x, p.y, { s: 0.3, z: 1, life: 0.45, a: 0.7 }); } // the grenade lands
+      if (k === 4 && !p.row[6] && !p._hop && t - (p.t0 ?? t) > 0.72) { p._hop = true; this.a.at('bounce', p.x, p.y, 1); fx.puff(p.x, p.y, { s: 0.3, z: 1, life: 0.45, a: 0.7 }); } // the grenade lands
       if (fx.low) continue;
       if (p.w === 'sniper_rifle') this._trail(p);
-      if (k < 2 || k === 3 || t - (p._fxT ?? -9) < (k === 5 ? 0.028 : k === 4 ? 0.07 : 0.05)) continue;
+      if (k < 2 || k === 3 || p._stuck !== undefined || t - (p._fxT ?? -9) < (k === 5 ? 0.028 : k === 4 ? 0.07 : 0.05)) continue;
       p._fxT = t;
       if (k === 5) { fx.smoke(p.x - c * 16, p.y - s * 16, { s: rnd(0.34, 0.46), z: LIFT, vx: -c * 26, vy: -s * 26, vz: 10, life: 0.75, a: 0.85 }); fx.sparks(p.x - c * 14, p.y - s * 14, 0.7, FIRE, { a: p.aim + Math.PI, v: 120, up: 20 }); } else if (k === 4) fx.sparks(p.x, p.y, 1, FIRE, { z: 18, v: 50, up: 70, life: 0.3, s: 0.7 });
       else if (k === 2) fx.drops(p.x, p.y, 0.8, '#9be04a', { v: 20, up: 20, s: 1.7 });
@@ -556,6 +562,12 @@ export class MatchFx {
     for (const f of g.lc.tracers) if (f.row[1] === 1 && !f.dead) flames.push(f);
     for (const f of g.projectiles.values()) if (f.row[1] === 1) flames.push(f);
     for (const f of flames) this.around(f.x, f.y, 24, (z) => this.ignite(z, 1.1));
+    for (const p of g.drawPlayers) { // a Tank's shield, a Soldier's rage
+      const on = p.state === 0 ? (p.shield ? 1 : p.rage ? 2 : 0) : 0;
+      if (!on && p._moving && this.near(p.x, p.y)) fx.add('ring', p.x, p.y - 13, 0.35, { color: p._moving === 1 ? '#9fd6ff' : '#ff8a5a', r: 44 });
+      p._moving = on;
+      if (on === 2 && this.near(p.x, p.y, 620)) { fx.embers(p.x, p.y, 2.4, 14, { color: '#ff5a2a', up: 96, life: 0.6, z: 4, wait: 0 }); if (n % 3 === 0) fx.puff(p.x + rnd(-8, 8), p.y, { kind: 'smoke', s: 0.3, z: 34, vz: 46, life: 0.4, a: 0.5 }); }
+    }
     if (fx.low) return;
     for (const z of g.zombies.values()) {
       if (z.dead || !this.near(z.x, z.y, 620)) continue;
@@ -630,6 +642,34 @@ export class MatchFx {
 
 /** Is it built of wood, stone, metal, or full of electronics? */
 const soundOf = (b, mat) => (BUILDINGS[b.type].turret ? 'build_gun' : TECH.has(b.type) ? 'build_tech' : `build_${mat}`);
+
+/** How each special move looks where it is used (a mini turret comes down in front of its owner: that is enough). */
+const MOVE_SOUND = { medic: 'mv_heal', engineer: 'mv_turret', tank: 'mv_shield', soldier: 'mv_rage', demolisher: 'throw' };
+const MOVES = {
+  medic(m, x, y) {
+    m.fx.pillar(x, y, '#8dffb0', { h: 170, w: 44, ttl: 1.1, stars: 12, rays: 70, ring: 0 });
+    m.fx.add('wave', x, y, 0.55, { r: CLASSES.medic.move.radius * 1.05, color: '#c9ffdc' });
+    m.light(x, y, 260, '#7dffa8', 1);
+  },
+  tank(m, x, y) {
+    m.fx.add('wave', x, y, 0.45, { r: 110, color: '#cfe8ff' });
+    m.fx.add('ring', x, y, 0.6, { color: '#4aa3ff', r: CLASSES.tank.move.taunt * 0.75, w: 9 });
+    m.fx.dust(x, y, 40, { ttl: 0.7 });
+    m.fx.sparks(x, y, 10, ['#ffffff', '#8fd0ff'], { v: 210, up: 150 });
+    m.light(x, y, 240, '#8fd0ff', 0.6);
+    m.shakeAt(x, y, 0.3);
+  },
+  soldier(m, x, y) {
+    m.fx.add('wave', x, y, 0.4, { r: 86, color: '#ffd0a8' });
+    m.fx.add('rays', x, y - 14, 0.8, { color: '#ff5a2a', r: 80 });
+    m.fx.add('lamp', x, y, 0.5, { r: 150, color: '#ff4a1f', a: 0.9 });
+    m.fx.embers(x, y, 14, 18, { color: '#ff6a2a', up: 110, life: 0.9, wait: 0 });
+    m.fx.dust(x, y, 36, { ttl: 0.6 });
+    m.light(x, y, 240, '#ff6a3a', 0.6);
+    m.shakeAt(x, y, 0.34);
+  },
+  demolisher(m, x, y, who) { who?.attacked(false); },
+};
 
 /** Every message there is, by name: (m, e, near) with e = {x, y, …}; near = close enough to be seen. */
 const ON = {
@@ -1034,6 +1074,27 @@ const ON = {
   // ---- pets ----
   pet(m, e) { m.g.mates.strike(e); },
 
+  // ---- special moves (healing circles and mini turrets themselves are in Stays) ----
+  move(m, e, near) {
+    const mine = e.p === m.g.me, who = m.g.entities.get(e.p) ?? null, x = who?.x ?? e.x, y = who?.y ?? e.y, sound = MOVE_SOUND[e.c];
+    if (sound) { if (mine) m.a.play(sound); else m.a.at(sound, x, y, 0.8); }
+    if (mine && CLASSES[e.c]) m.rim(CLASSES[e.c].tint, 0.55);
+    if (near) MOVES[e.c]?.(m, x, y, who, mine);
+  },
+  /** A sticky bomb holds on to something; `t` seconds later it goes off. */
+  stick(m, e, near) {
+    let pr = null, bd = 90 * 90;
+    for (const p of m.g.projectiles.values()) { if (!p.row[6] || p._stuck !== undefined) continue; const d = (p.x - e.x) ** 2 + (p.y - e.y) ** 2; if (d < bd) { bd = d; pr = p; } }
+    const on = m.zombieAt(e.x, e.y, 34) ?? m.playerAt(e.x, e.y, 24);
+    if (pr) { pr._stuck = m.g.time; pr._fuse = e.t; pr._high = on ? 17 : 0; }
+    m.a.at('stick', e.x, e.y);
+    for (let s = 0.12; s < e.t - 0.04; s += Math.max(0.07, 0.27 - s * 0.16)) m.later(s, () => m.a.at('beep', (pr ?? e).x, (pr ?? e).y, 0.55, { rate: 1.15 + 0.35 * (s / e.t) })); // faster and faster
+    if (!near) return;
+    m.fx.add('ring', e.x, e.y, 0.35, { color: '#d9b8ff', r: 26 });
+    m.fx.add('hit', e.x, e.y, 0.18, { size: 0.8, color: '#e8d4ff' });
+    if (!on) m.fx.dust(e.x, e.y, 18, { ttl: 0.5 });
+  },
+
   // ---- people ----
   dash(m, e, near) {
     const who = m.g.entities.get(e.p);
@@ -1047,8 +1108,9 @@ const ON = {
     if (near) {
       const a = z ? Math.atan2(y - z.y, x - z.x) : undefined;
       if (z) fx.add('slash', x, y, 0.24, { a: rnd(0.4, 1.4), r: 17, color: RED, ent: who });
-      fx.drops(x, y, 5, '#ff4a55', { a, v: 110, s: 1.8 });
+      if (who?.shield) { fx.add('ring', x, y - 13, 0.3, { color: '#bfe4ff', r: 42 }); fx.sparks(x, y, 7, ['#ffffff', '#8fd0ff'], { a: a === undefined ? a : a + Math.PI, fan: 1, v: 220 }); } else fx.drops(x, y, 5, '#ff4a55', { a, v: 110, s: 1.8 });
     }
+    if (who?.shield) m.a.at('block', x, y, 0.8);
     if (!mine) return;
     m.look.hurt = Math.min(0.85, m.look.hurt + 0.4 + Math.min(0.2, e.d / 150));
     m.look.hurtA = z ? Math.atan2(z.y - y, z.x - x) : undefined; // the side it came from

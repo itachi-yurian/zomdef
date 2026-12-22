@@ -14,7 +14,7 @@ import weapons
 import world as W
 import zombies
 import bosses
-from buildings import KY, P, blk, gold, rivets, stone, wood
+from buildings import KY, P, blk, gold, rivets, stone, turret_head, wood
 from weapons import *
 
 
@@ -342,6 +342,40 @@ def skull_icon():
     m.prism([(0, 2.6), (1.9, -1.6), (-1.9, -1.6)], 2, k, T(0, -10.6, -4.6) @ R('X', 90), 0.4, '~n')
     for x in (-3.6, 0, 3.6):
         m.box((x, -10.0, -10.4), (0.7, 1.2, 4.4), k, 0.2, None, '~t')
+    return m
+
+
+def turret_icon():
+    """The little helper of an Engineer: a turret on three legs."""
+    m = Model()
+    dk, st = steel('#4c5a74', metal=0.2), steel('#8c9cb6', metal=0.2)
+    for i, a in enumerate((-90, 30, 150)):
+        q = math.radians(a)
+        m.limb((math.cos(q) * 4, math.sin(q) * 4, 2.0), (math.cos(q) * 15.5, math.sin(q) * 15.5, -11.0), 2.4, 1.8, st, 'leg%d' % i)
+        m.ball((math.cos(q) * 15.8, math.sin(q) * 15.8, -11.4), (3.2, 3.2, 1.8), dk, 'ft%d' % i, n=3)
+    m.cyl((0, 0, -3), (0, 0, 2.4), 7.4, 8.8, dk, 0.8, 'hub')
+    m.merge(turret_head('basic_turret', 1), T(0, 0, 1.0))
+    return m
+
+
+def rage_icon():
+    """A fist of fire: the Soldier's blood is up."""
+    m = Model()
+    def flame(k, y, h, wd, sway, material, line):
+        n, L, r = 26, [], []
+        for i in range(n + 1):
+            t = i / n
+            L.append((sway * math.sin(t * 2.7) * t * h, y, -13.5 + t * h))
+            r.append(max(0.35, wd * (math.sin(min(1.0, t * 1.9 + 0.22) * math.pi / 2) if t < 0.41 else (1 - ((t - 0.41) / 0.59) ** 1.35))))
+        m.tube(L, r, material, line, 26)
+    hot = mat('#ff4a24', rough=0.35, spec=0.5, emit=0.35, ao=0.25)
+    flame(0, 0, 33, 10.6, 0.10, hot, 'f0')
+    for s, h, x in ((-1, 21, 7.6), (1, 24, 7.2)):
+        m.push(T(s * x, 0.6, 0) @ R('Y', s * 13))
+        flame(1, 0, h, 6.0, s * 0.10, hot, 'f0')
+        m.pop()
+    flame(2, -7.4, 21, 6.6, 0.12, glow('#ffa52a', 1.25), '~mid')
+    flame(3, -11.4, 12, 3.9, 0.12, glow('#fff0a0', 1.7), '~core')
     return m
 
 
@@ -823,7 +857,7 @@ def icons():
         'wood': lambda: (logs(), pose(24, 0, 38)), 'stone': lambda: (W.rock(1), pose(34, 0, 0)), 'iron': lambda: (ingots(), pose(30, 0, 34)), 'gold': lambda: (coins(), pose(36, 0, 0)),
         'coin': lambda: (coins(one=True), pose(4, 8, -20)), 'heart': lambda: (heart(), pose(6, 0, 0)), 'shield': lambda: (shield_icon(), pose(4, 0, 0)), 'bag': lambda: (backpack(), pose(18, 0, 24)),
         'trophy': lambda: (trophy(), pose(14, 0, 0)), 'hammer': lambda: (hammer_icon(), pose(16, -38, 18)), 'wrench': lambda: (wrench_icon(), pose(6, -40, 0)), 'bomb': lambda: (bomb_icon(), pose(4, 0, 0)),
-        'crown': lambda: (crown_icon(), pose(20, 0, 0)), 'skull': lambda: (skull_icon(), pose(4, 0, 12)), 'star': lambda: (star_icon(), pose(4, 0, 0)), 'antidote': lambda: (syringe(), pose(6, 45, 0)),
+        'mini_turret': lambda: (turret_icon(), pose(24, 0, 42)), 'rage': lambda: (rage_icon(), pose(4, 0, 0)), 'crown': lambda: (crown_icon(), pose(20, 0, 0)), 'skull': lambda: (skull_icon(), pose(4, 0, 12)), 'star': lambda: (star_icon(), pose(4, 0, 0)), 'antidote': lambda: (syringe(), pose(6, 45, 0)),
         'medkit': lambda: (medkit(), pose(20, 0, 24)), 'armor': lambda: (vest_icon(), pose(12, 0, 0)), 'swords': lambda: (swords_icon(), pose(2, 0, 0)), 'lock': lambda: (lock_icon(), pose(10, 0, 16)),
         'claws': lambda: (claws_icon(), pose(4, 0, 0)), 'crate': lambda: (W.crate(0, 0), pose(34, 0, 24)), 'c4': lambda: (c4(), pose(44, 0, 26)),
         'car': lambda: (both(vehicles.car, 25), pose(34, 0, 0)), 'motorcycle': lambda: (both(vehicles.motorcycle, 12), pose(24, 0, 0)), 'survivor': lambda: (survivor(), pose(24, 0, 18)),

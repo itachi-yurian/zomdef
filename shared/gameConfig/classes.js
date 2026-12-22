@@ -17,7 +17,7 @@ export const CLASSES = {
   engineer: {
     name: 'Engineer', icon: 'hammer', tint: '#ffb52e', text: 'Building costs 25% less, and a repair also mends what stands around it',
     mods: { build: 0.75, mend: 0.4 },
-    move: { name: 'Mini Turret', short: 'Turret', icon: 'basic_turret', text: 'Drops a little turret that shoots for 20 seconds', cooldown: 40, seconds: 20, damage: 12, interval: 0.3, range: 260, speed: 640, spread: 0.05, vsPlayers: 0.5 },
+    move: { name: 'Mini Turret', short: 'Turret', icon: 'mini_turret', text: 'Drops a little turret that shoots for 20 seconds', cooldown: 40, seconds: 20, damage: 12, interval: 0.3, range: 260, speed: 640, spread: 0.05, vsPlayers: 0.5 },
   },
   tank: {
     name: 'Tank', icon: 'shield', tint: '#4aa3ff', text: '30% more health, but runs a little slower',
@@ -27,7 +27,7 @@ export const CLASSES = {
   soldier: {
     name: 'Soldier', icon: 'assault_rifle', tint: '#ff5d4d', text: 'Reloads 25% faster and carries 50% more ammo',
     mods: { reload: 0.75, ammo: 1.5 },
-    move: { name: 'Rage', short: 'Rage', icon: 'ammo', text: 'Reloads at once and shoots twice as fast for 6 seconds', cooldown: 30, seconds: 6, interval: 0.5 },
+    move: { name: 'Rage', short: 'Rage', icon: 'rage', text: 'Reloads at once and shoots twice as fast for 6 seconds', cooldown: 30, seconds: 6, interval: 0.5 },
   },
   demolisher: {
     name: 'Demolisher', icon: 'grenade', tint: '#b07cff', text: 'Your mines, grenades and rockets blow up 30% bigger',

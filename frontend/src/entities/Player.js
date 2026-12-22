@@ -37,6 +37,9 @@ export class ClientPlayer {
     this.hat = info.hat ?? 'none'; // unlockable looks
     this.wskin = info.skin ?? 'none';
     this.pet = info.pet ?? 'none'; // the dog or drone at their side (see core/Companions.js)
+    this.cls = info.cls ?? null; // Medic, Tank, … (see shared/classes)
+    this.shield = false; // a Tank's special move is on
+    this.rage = false; // a Soldier's
     this.chat = null; // {text, until} speech bubble
     Object.assign(this, faceFor(index, info)); // hair and skin colour, hairdo, a man or a woman
     this.hurt = 0; // seconds of hit blink left

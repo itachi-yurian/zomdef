@@ -15,7 +15,7 @@ const READY = { shotgun: 'pump', crossbow: 'rack', grenade: 'equip', flamethrowe
 const HIT = { wood: 'hit_wood', stone: 'hit_stone', metal: 'hit_metalwall' };
 const FALL = { wood: 'fall_wood', stone: 'fall_stone', metal: 'fall_metal' };
 const IMPACT = { flesh: 'imp_flesh', wood: 'imp_wood', stone: 'imp_stone', metal: 'imp_metal', dirt: 'imp_dirt' };
-const PACKS = ['game', 'ui', 'world', 'jingles', 'pets'];
+const PACKS = ['game', 'ui', 'world', 'jingles', 'pets', 'moves'];
 
 const rnd = (a, b) => a + Math.random() * (b - a);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));

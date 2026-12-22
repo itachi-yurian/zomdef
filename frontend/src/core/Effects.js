@@ -547,14 +547,14 @@ const KINDS = {
 
   /** Muzzle flash, on the gun's tip wherever the shooter is by now. */
   flash: { layer: 2, decor: true, draw(_, ctx, pen, art, e, t, d) {
-    const small = art.sheet('fx_small'), ent = d.ent, a = ent ? ent.aim : d.a, look = FLASH[d.w] ?? FLASH.pistol, barrel = TURRET_BARREL[d.w];
-    const q = barrel ? bodyPoint(a, 0, barrel[0], barrel[1]) : muzzleAt(d.w ?? 'pistol', a);
-    const x = (ent ? ent.x + (ent._driver ? ent._sx ?? 0 : 0) : e.x) + q.x, y = (ent ? ent.y + (ent._driver ? ent._sy ?? 0 : 0) : e.y) + q.y - (barrel ? TURRET_PIVOT : 0), r = 34 * look[1];
+    const small = art.sheet('fx_small'), ent = d.ent, a = ent ? ent.aim : d.a, look = FLASH[d.w] ?? FLASH.pistol, barrel = TURRET_BARREL[d.w], K = d.k ?? 1; // (k: how big the turret is)
+    const q = barrel ? bodyPoint(a, 0, barrel[0] * K, barrel[1] * K) : muzzleAt(d.w ?? 'pistol', a);
+    const x = (ent ? ent.x + (ent._driver ? ent._sx ?? 0 : 0) : e.x) + q.x, y = (ent ? ent.y + (ent._driver ? ent._sy ?? 0 : 0) : e.y) + q.y - (barrel ? TURRET_PIVOT * K : 0), r = 34 * look[1] * K;
     lit(ctx, true);
     ctx.globalAlpha = 0.9 * (1 - t); ctx.drawImage(art.tint('glow', '#ff9a3a'), x - r, y - r, r * 2, r * 2);
     ctx.globalAlpha = 0.35 * (1 - t); ctx.drawImage(art.tint('glow', '#ffb45a'), x - r * 2.4, y - r * 1.6 + 14, r * 4.8, r * 3.2); // on the ground around it
     lit(ctx, false); ctx.globalAlpha = 1;
-    pen.spin(ctx, small, small.at(look[0], e.seed % 3, Math.min(2, Math.floor(t * 3))), x, y, false, a, 0, 0, look[1] * (0.9 + (e.seed % 7) * 0.035), look[1] * (e.seed & 1 ? 1 : -1) * (0.9 + (e.seed % 5) * 0.05));
+    pen.spin(ctx, small, small.at(look[0], e.seed % 3, Math.min(2, Math.floor(t * 3))), x, y, false, a, 0, 0, look[1] * K * (0.9 + (e.seed % 7) * 0.035), look[1] * K * (e.seed & 1 ? 1 : -1) * (0.9 + (e.seed % 5) * 0.05));
   } },
 
   /** The line a fast bullet leaves in the air. */
