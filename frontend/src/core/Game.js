@@ -20,6 +20,7 @@ import { HUD } from '../ui/HUD.js';
 import { BuildMenu, InspectPanel } from '../ui/BuildingMenu.js';
 import { InventoryUI } from '../ui/InventoryUI.js';
 import { showResults } from '../ui/ResultsScreen.js';
+import { seasonGain } from '../ui/Season.js';
 import { showTrained } from '../ui/Tutorial.js';
 import { toast } from '../ui/dom.js';
 import { graphicsLevel, lowerAutoQuality } from '../ui/Settings.js';
@@ -550,6 +551,14 @@ export class Game {
   onRewards(r) {
     this.rewards = r;
     if (r?.gift) this.trained?.show(r.gift); else this._showRewards();
+  }
+
+  /** How far the match moved you along the season's reward track. */
+  onSeason(view, got) {
+    const card = this.root.querySelector('.results-card');
+    if (!card || card.querySelector('.season-gain')) return;
+    card.querySelector('.dialog-body > .row').before(seasonGain(view, got));
+    if (got.length) this.audio.play('reward', { delay: 2.4 });
   }
 
   _showRewards() {

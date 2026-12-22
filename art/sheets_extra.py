@@ -2,6 +2,7 @@
 import math
 
 import people
+import pets
 import vehicles
 from kit import *
 from weapons import WEAPONS
@@ -96,11 +97,37 @@ def hero_sheet():
     for h in people.HATS:
         put(s['cells'], 'hat/' + h, lambda h=h: people.hat_layer(h), d, C, B)
 
+    put(s['cells'], 'pet/dog', lambda: big(pets.dog('sit', 0.2), 1.9), d, C, B)
+    put(s['cells'], 'pet/drone', lambda: big(pets.drone(1), 1.75, 24), d, C, B)
+
     def gun(col, row):  # what the weapon skins are shown on
         import objects
         m, pre = objects.gun('assault_rifle', 24)
         m.place(col, row, C, C, 0, base=C / 2, pre=S(0.55) @ objects.fit(m, pre))
     s['cells'].append(('gun', gun))
+    return s
+
+
+def big(m, k, up=0):
+    out = Model()
+    out.merge(m, T(0, 0, up) @ S(k))
+    return out
+
+
+def dog_sheet():
+    s = sheet('pet_dog', 56, 18, masks=MASKS)
+    for kind, n in (('run', 8), ('sit', 4), ('bite', 3)):
+        for i, d in enumerate(D9):
+            for f in range(n):
+                put(s['cells'], '%s/%d/%d' % (kind, i, f), lambda kind=kind, f=f, n=n: pets.dog(kind, (f + (0.5 if kind == 'bite' else 0)) / n), d, 56, 18)
+    return s
+
+
+def drone_sheet():
+    s = sheet('pet_drone', 48, 24, masks=MASKS)
+    for i, d in enumerate(D9):
+        for f in range(4):
+            put(s['cells'], 'fly/%d/%d' % (i, f), lambda f=f: pets.drone(f), d, 48, 24)
     return s
 
 
@@ -114,7 +141,7 @@ def vehicle_sheet(kind):
 
 
 def sheets():
-    s = {'p_legs': legs_sheet, 'p_head': head_sheet, 'p_hats': hats_sheet, 'p_hero': hero_sheet, 'v_car': lambda: vehicle_sheet('car'), 'v_motorcycle': lambda: vehicle_sheet('motorcycle')}
+    s = {'p_legs': legs_sheet, 'p_head': head_sheet, 'p_hats': hats_sheet, 'p_hero': hero_sheet, 'pet_dog': dog_sheet, 'pet_drone': drone_sheet, 'v_car': lambda: vehicle_sheet('car'), 'v_motorcycle': lambda: vehicle_sheet('motorcycle')}
     for a in (False, True):
         s['p_u_misc' + ('_a' if a else '')] = lambda a=a: misc_sheet(a)
         for w in GUNS + MELEE + ['grenade', 'claws']:

@@ -4,6 +4,7 @@ weapon parts are recolourable (neutral grey plus a mask); the game composes them
 """
 from bodies import *
 from weapons import WEAPONS, rubber
+import hats
 
 WARD = None  # raiders dress in fixed colours: dict(shirt=, skin=, hair=)
 
@@ -337,7 +338,7 @@ def pony(m, h):
     m.add(fused('ptail', tail, 0.5, 2), h, None, 'tail')
 
 
-FULL = {'helmet', 'viking', 'miner', 'cowboy', 'chef_hat', 'pirate_hat', 'wizard_hat', 'cap', 'bandana'}  # hats that press the hair down
+FULL = {'helmet', 'viking', 'miner', 'cowboy', 'chef_hat', 'pirate_hat', 'wizard_hat', 'cap', 'bandana'} | hats.FULL  # hats that press the hair down
 
 
 def hat_layer(name):
@@ -446,11 +447,13 @@ def hat_layer(name):
         star = [(math.cos(TAU * i / 10 + math.pi / 2) * (2.2 if i % 2 == 0 else 0.95), math.sin(TAU * i / 10 + math.pi / 2) * (2.2 if i % 2 == 0 else 0.95)) for i in range(10)]
         for x, f, u, sc, a in ((0.2, 5.0, 10.6, 1.0, 0), (-4.4, 2.2, 13.0, 0.7, -50), (4.6, 1.6, 11.4, 0.7, 50), (0, -7.4, 11.0, 1.0, 180)):
             m.prism(star, 0.8, glow('#ffe14d', 1.2), T(V(x, f, u)) @ R('Z', a) @ R('X', 72) @ S(sc), 0.1, '~star')
+    else:
+        hats.MORE[name](m, gold)
     m.pop()
     return m
 
 
-HATS = ['cap', 'bandana', 'headphones', 'helmet', 'cowboy', 'viking', 'crown', 'miner', 'horns', 'halo', 'party_hat', 'chef_hat', 'pirate_hat', 'wizard_hat']
+HATS = ['cap', 'bandana', 'headphones', 'helmet', 'cowboy', 'viking', 'crown', 'miner', 'horns', 'halo', 'party_hat', 'chef_hat', 'pirate_hat', 'wizard_hat', *hats.MORE]
 
 
 def whole(weapon='assault_rifle', frame=0, t=None, hairdo='short', hat=None, mood='brave', armor=False):

@@ -1,7 +1,8 @@
 import { el, modal, errorText } from './dom.js';
-import { MODE_RULES, STAGE_MODES, eventAt, nextEvent } from '@zd/shared';
+import { MODE_RULES, STAGE_MODES, SEASON_TIERS, eventAt, nextEvent, seasonOf } from '@zd/shared';
 import { stagePicker } from './StagePicker.js';
 import { mapButton, mapInfo } from './MapPicker.js';
+import { seasonStore, seasonStep, timeLeft } from './Season.js';
 import { openSettings } from './Settings.js';
 import { icon } from './icons.js';
 import { MenuScene } from './MenuScene.js';
@@ -18,9 +19,9 @@ const MODES = Object.fromEntries(['coop', 'homes', 'competitive', 'brawl', 'bomb
  * behind them (MenuScene); the title and PLAY share the open middle with it.
  */
 export class MainMenu {
-  constructor(root, { onQuick, onCreate, onJoin, onBrowse, onAccount, onFriends, onLeaderboard, onStats, onSettings, onCustomize, onChallenges, onClan, onTraining, settings, name }) {
+  constructor(root, { onQuick, onCreate, onJoin, onBrowse, onAccount, onFriends, onLeaderboard, onStats, onSettings, onCustomize, onChallenges, onSeason, onClan, onTraining, settings, name }) {
     this.root = root;
-    this.api = { onQuick, onCreate, onJoin, onBrowse, onAccount, onFriends, onLeaderboard, onStats, onSettings, onCustomize, onChallenges, onClan, onTraining };
+    this.api = { onQuick, onCreate, onJoin, onBrowse, onAccount, onFriends, onLeaderboard, onStats, onSettings, onCustomize, onChallenges, onSeason, onClan, onTraining };
     this.settings = settings;
     this.mode = MODES[localStorage.getItem('zd.mode')] ? localStorage.getItem('zd.mode') : 'coop';
     // who you play with: people only, people and bots, or people on the ladder
@@ -49,6 +50,11 @@ export class MainMenu {
     this.chSub = el('small', { class: 'ch-sub', text: 'Daily and weekly goals for bonus XP' });
     this.chBtn = el('button', { class: 'btn block ch-btn', id: 'btn-challenges', onClick: () => this.api.onChallenges?.() },
       icon('star'), el('span', { class: 'col' }, el('b', { text: 'Challenges' }), this.chSub));
+    // the season: a button with your progress, and on phones a badge in the corner of the first screen
+    this.seasonName = el('b'); this.seasonSub = el('small', { class: 'ch-sub' }); this.seasonBar = el('i'); this.seasonPip = el('b', { class: 'season-pip' });
+    this.seasonBtn = el('button', { class: 'btn block ch-btn season-btn', id: 'btn-season', onClick: () => this.api.onSeason?.() },
+      icon('gift'), el('span', { class: 'col' }, this.seasonName, el('span', { class: 'bar xp' }, this.seasonBar), this.seasonSub));
+    this.seasonBadge = el('button', { class: 'season-badge', id: 'btn-season-mini', onClick: () => this.api.onSeason?.() }, el('span', {}, icon('gift')), this.seasonPip);
     this.eventEl = el('div', { class: 'event-banner', id: 'event-banner', role: 'note' });
     this.playText = el('span', { text: 'PLAY' });
     this.playSub = el('small');
@@ -80,6 +86,7 @@ export class MainMenu {
     this.root.replaceChildren(
       this.bg,
       el('div', { class: 'menu-wrap main-menu' },
+        this.seasonBadge,
         this.title,
         this.modeCard,
         this.go,
@@ -91,7 +98,7 @@ export class MainMenu {
             el('div', { class: 'divider', text: 'OR JOIN WITH A CODE' }),
             el('div', { class: 'join-row' }, this.codeInput, el('button', { class: 'btn info', id: 'btn-join', onClick: () => this._join(), text: 'Join' })),
             el('button', { class: 'btn block', id: 'btn-browse', onClick: () => this.api.onBrowse(this._name()) }, icon('globe'), 'Browse Public Rooms')),
-          this.chBtn,
+          el('div', { class: 'side-row' }, this.seasonBtn, this.chBtn),
           this.eventEl),
         el('nav', { class: 'menu-nav panel glass', 'aria-label': 'More' },
           this.customizeBtn = nav('btn-customize', 'shirt', 'Customize', () => this.api.onCustomize?.()),
@@ -104,7 +111,8 @@ export class MainMenu {
     this.setMode(this.mode);
     this.setQueue(localStorage.getItem('zd.queue'));
     this.renderEvent();
-    setInterval(() => this.renderEvent(), 60000);
+    this.setSeason();
+    setInterval(() => { this.renderEvent(); this.setSeason(); }, 60000);
     this.scene = null;
     try { this.scene = new MenuScene(this.bg, settings); } catch (e) { console.warn('[menu] backdrop unavailable', e); }
     const aim = () => this._aim();
@@ -130,6 +138,17 @@ export class MainMenu {
     this.eventEl.replaceChildren(...(ev
       ? [icon(ev.icon), el('span', { class: 'col' }, el('b', { text: `${ev.name} · live now` }), el('small', { text: `${ev.desc} · ends in ${left(ev.ends - now)}` }))]
       : nx ? [icon(nx.icon), el('span', { class: 'col' }, el('b', { text: `Next event: ${nx.name}` }), el('small', { text: `${day(nx.starts)} · ${nx.desc}` }))] : []));
+  }
+
+  /** Your place on the season's reward track (kept on the device, moved on by the server). */
+  setSeason(view = seasonStore.view) {
+    const s = seasonOf(view.n), step = seasonStep(view), text = `Step ${view.tier}${view.tier < SEASON_TIERS ? ` of ${SEASON_TIERS}` : ''} · ${timeLeft(s.end - Date.now())}`;
+    this.seasonName.textContent = s.name;
+    this.seasonSub.textContent = text;
+    this.seasonBar.style.width = `${step.pct}%`;
+    this.seasonPip.textContent = String(view.tier);
+    this.seasonBadge.style.setProperty('--p', `${step.pct}%`);
+    for (const b of [this.seasonBtn, this.seasonBadge]) { b.style.setProperty('--tint', s.tint); b.setAttribute('aria-label', `Season ${s.name}: ${text}`); }
   }
 
   /** Challenge summary on the menu button; a dot while some are still open. */

@@ -109,7 +109,7 @@ export function inks({ cloth, skin, hair, gun } = {}) {
   let k = inkCache.get(key);
   if (!k) {
     const W = WSKINS[gun], of = (c) => (c ? rgb(c) : null);
-    k = { key, all: null, map: [null, of(cloth), of(skin), of(hair), of(W?.metal), of(W?.wood), of(W?.blade)], dot: of(W?.dot), print: W?.print ?? 'none' };
+    k = { key, all: null, map: [null, of(cloth), of(skin), of(hair), of(W?.metal), of(W?.wood), of(W?.blade)], dot: of(W?.dot), dot2: of(W?.dot2 ?? W?.dot), print: W?.print ?? 'none' };
     inkCache.set(key, k);
   }
   return k;
@@ -117,12 +117,12 @@ export function inks({ cloth, skin, hair, gun } = {}) {
 /** One colour for everything (goo, neutral effect sprites). */
 export function flatInk(hex) {
   let k = inkCache.get(hex);
-  if (!k) { k = { key: hex, all: rgb(hex), map: null, dot: null, print: 'none' }; inkCache.set(hex, k); }
+  if (!k) { k = { key: hex, all: rgb(hex), map: null, dot: null, dot2: null, print: 'none' }; inkCache.set(hex, k); }
   return k;
 }
 
 function recolour(d, w, h, sh, X, Y, ink) {
-  const { all, map, dot, print } = ink, ids = all ? null : sh.ids, W = sh.img.width;
+  const { all, map, dot, dot2, print } = ink, ids = all ? null : sh.ids, W = sh.img.width;
   if (!all && !ids) return;
   for (let y = 0, q = 0; y < h; y++) {
     let r = (Y + y) * W + X;
@@ -135,7 +135,8 @@ function recolour(d, w, h, sh, X, Y, ink) {
       let v;
       if (id > 3) { // weapon parts were baked in their own colours: keep their light and shade, compressed
         v = 0.4 + lum * 0.95;
-        if (dot && printed(print, x / sh.s, y / sh.s)) c = dot;
+        const ps = dot ? printed(print, x / sh.s, y / sh.s) : 0;
+        if (ps) c = ps === 2 ? dot2 : dot;
       } else v = lum / PURE;
       if (v <= 1) { const m = v ** 1.05; d[q] = c[0] * m; d[q + 1] = c[1] * m; d[q + 2] = c[2] * m; } else {
         const t = Math.min(1, (v - 1) * 1.6);
@@ -145,14 +146,40 @@ function recolour(d, w, h, sh, X, Y, ink) {
   }
 }
 
-/** Is there a bit of the skin's pattern at this spot (world units)? */
+const frac = (v) => v - Math.floor(v);
+const dice = (a, b) => frac(Math.sin(a * 127.1 + b * 311.7) * 43758.5453);
+
+/** Is there a bit of the skin's pattern at this spot (world units)? 1 or true: in its first colour, 2: in the second. */
 function printed(kind, x, y) {
+  const q = MOTIFS[kind];
+  if (q) { // little pictures on a grid, every other row moved over by half
+    const row = Math.floor(y / q), u = x / q + (row & 1) * 0.5, col = Math.floor(u);
+    return motif(kind, (u - col - 0.5) * q, (y / q - row - 0.5) * q, col, row);
+  }
   switch (kind) {
+    case 'bands': { const t = frac((x + y * 0.9) / 5.6); return t < 0.4 ? 1 : t > 0.6 && t < 0.74 ? 2 : 0; }
+    case 'grid': return frac((x - 2) / 13) < 0.05 ? 2 : frac(y / 2.7) < 0.17 || frac(x / 2.7) < 0.13 ? 1 : 0;
+    case 'ice': { const c = Math.floor(x / 2.5), l = 2.4 + dice(c, 3) * 4.6, d = frac(y / 8.5 + dice(c, 7) * 0.12) * 8.5; return d < l && Math.abs(frac(x / 2.5) - 0.5) * 2.5 < 1.2 * (1 - d / l); }
     case 'camo': return Math.sin(x * 0.95 + Math.sin(y * 0.8) * 1.4) * Math.sin(y * 1.1 + Math.sin(x * 0.55) * 1.7) > 0.32;
     case 'stripes': return Math.sin(x * 1.5 - y * 0.8 + Math.sin(y * 1.1) * 0.7) > 0.55;
     case 'flames': return Math.sin(x * 1.1 + Math.sin(y * 1.9) * 1.2) + Math.sin(y * 0.8) * 0.4 > 0.85;
     case 'lines': return Math.sin(x * 0.9 + y * 1.6) > 0.9;
     case 'cracks': return Math.abs(Math.sin(x * 0.7 + Math.sin(y * 1.3) * 1.6)) < 0.07;
     default: return false;
+  }
+}
+
+/** Patterns made of small pictures, and how far apart those are (world units). */
+const MOTIFS = { hearts: 4.9, clovers: 5.4, dots: 3.9, flowers: 5.4, gills: 9, web: 11, leaves: 4.8 };
+function motif(kind, x, y, col, row) {
+  switch (kind) {
+    case 'hearts': { const X = x / 1.5, Y = 0.15 - y / 1.5, k = X * X + Y * Y - 1; return k * k * k < X * X * Y * Y * Y ? 1 : 0; }
+    case 'clovers': return (Math.abs(x) - 0.95) ** 2 + (Math.abs(y) - 0.95) ** 2 < 0.95 ? 1 : 0;
+    case 'dots': return x * x + y * y < 1.35 ? 1 + ((col + row) & 1) : 0;
+    case 'flowers': { const r = Math.hypot(x, y); return r < 0.72 ? 2 : r < 1.45 + 0.7 * Math.cos(5 * Math.atan2(y, x)) ? 1 : 0; }
+    case 'gills': return Math.abs(y) < 2 && Math.abs(x) < 2.4 && Math.abs(frac((x + y * 0.4) / 1.6) - 0.5) < 0.21 ? 1 : 0;
+    case 'web': { const r = Math.hypot(x, y); return Math.abs(Math.sin(4 * Math.atan2(y, x))) * r < 0.85 || frac(r / 2.3) < 0.2 ? 1 : 0; }
+    case 'leaves': { const a = dice(col, row) * 6.3, c = Math.cos(a), s = Math.sin(a), l = (x * c + y * s) / 2.2, w = y * c - x * s; return Math.abs(l) < 1 && Math.abs(w) < 1.15 * (1 - l * l) ? ((col + row * 2) % 3 ? 1 : 2) : 0; }
+    default: return 0;
   }
 }

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { levelForXp, unlocksAt, waveUnlocks, rankDelta, rankFor, STAGE_MODES, isNameAllowed } from '@zd/shared';
+import { levelForXp, unlocksAt, waveUnlocks, rankDelta, rankFor, STAGE_MODES, isNameAllowed, ownable } from '@zd/shared';
 import { SupabaseRepo } from './SupabaseRepo.js';
 import { wonFairly } from './rewards.js';
 
@@ -9,9 +9,10 @@ import { wonFairly } from './rewards.js';
  * leaderboard requests. Guests (no accountId) are always allowed to play; they just earn nothing.
  */
 export class AccountService {
-  constructor({ repo, sessions, net = null }) {
+  constructor({ repo, sessions, seasons = null, net = null }) {
     this.repo = repo;
     this.sessions = sessions;
+    this.seasons = seasons;
     this.net = net; // {toSession(session, event, payload)} — set once the socket layer exists
     this.champion = null; // last week's top clan tag (bonus xp + a crown), refreshed every few minutes
     this._champAt = 0;
@@ -19,6 +20,18 @@ export class AccountService {
   }
 
   get verifyAccessToken() { return (t) => this.repo.verifyAccessToken(t); }
+
+  /** Everything the session needs to know about an account that just signed in. */
+  async signIn(session) {
+    const { seasons } = this, oops = (e) => { console.error('[seasons] could not load the season of', session.accountId, e.message); return []; };
+    const [got] = await Promise.all([seasons ? seasons.load(session).catch(oops) : [], this.refreshLook(session)]);
+    if (!seasons) return;
+    try {
+      const paid = await seasons.rank(session);
+      if (got.length || paid) await this.refreshPurse(session);
+    } catch (e) { oops(e); }
+    seasons.sweep(); // (goes on in the background, once per season)
+  }
 
   /** RoomManager hook: `results` is built by the server's GameRoom. */
   async onMatchEnd(results, room) {
@@ -34,12 +47,17 @@ export class AccountService {
         const s = this.sessions.get(p.id);
         if (results.ranked && reward) {
           try {
+            if (s && this.seasons) await this.seasons.rank(s); // the month changed while they were playing
             const before = s?.rp ?? (await this.repo.getProfile(p.accountId))?.progression?.rank_points ?? 0;
             const delta = rankDelta({ mode: results.mode, wave: results.wave, cleared: results.cleared, stage: results.stage, place: p.place, players: results.size, left: results.outcome === 'left', won: p.won }, before);
             const rp = await this.repo.applyRank(p.accountId, key, delta);
             reward.rank = { delta, rp, name: rankFor(rp).name, before: rankFor(before).name };
             if (s) s.rp = rp;
           } catch (e) { console.error('[accounts] could not apply rank for', p.accountId, e.message); }
+        }
+        let got = [];
+        if (s && this.seasons && reward) {
+          try { got = await this.seasons.add(s, reward.xp ?? 0); } catch (e) { console.error('[seasons] could not move the season on for', p.accountId, e.message); }
         }
         const stageBefore = s?.stage ?? 0;
         if (s && STAGE_MODES.has(results.mode)) s.stage = Math.max(s.stage ?? 0, results.cleared ?? 0);
@@ -51,7 +69,7 @@ export class AccountService {
           const level = levelForXp(s.xp ?? 0), unlocked = [];
           for (let l = before + 1; l <= level; l++) unlocked.push(...unlocksAt(l));
           unlocked.push(...waveUnlocks(stageBefore, s.stage ?? 0)); // milestone rewards
-          this.net?.toSession(s, 'progress', { account: true, xp: s.xp, level, gained: p.xp, unlocked, rp: s.rp ?? 0, stage: s.stage ?? 0, coins: s.coins ?? 0, owned: s.owned ?? [], coinsGained: reward?.coins ?? 0 });
+          this.net?.toSession(s, 'progress', { account: true, xp: s.xp, level, gained: p.xp, unlocked, rp: s.rp ?? 0, stage: s.stage ?? 0, coins: s.coins ?? 0, owned: s.owned ?? [], coinsGained: reward?.coins ?? 0, season: this.seasons?.view(s) ?? null, seasonGot: got });
         }
       } catch (e) {
         console.error('[accounts] could not apply match result for', p.accountId, e.message);
@@ -77,10 +95,21 @@ export class AccountService {
     session.rp = Math.max(0, Number(p?.progression?.rank_points) || 0);
     session.stage = Math.max(session.stage ?? 0, Number(p?.stats?.highest_wave) || 0); // best wave cleared
     session.coins = Math.max(0, Number(p?.progression?.coins) || 0);
-    try { session.owned = this.repo.ownedItems ? await this.repo.ownedItems(session.accountId) : []; } catch { session.owned = session.owned ?? []; }
+    await this._owned(session);
     await this.refreshClan(session);
     await this.refreshChampion();
     session.champ = !!session.clanTag && session.clanTag === this.champion;
+  }
+
+  /** Coins and owned looks again, after the server gave some. */
+  async refreshPurse(session) {
+    const p = await this.repo.getProfile(session.accountId);
+    session.coins = Math.max(0, Number(p?.progression?.coins) || 0);
+    await this._owned(session);
+  }
+
+  async _owned(session) {
+    try { session.owned = this.repo.ownedItems ? (await this.repo.ownedItems(session.accountId)).filter(ownable) : []; } catch { session.owned = session.owned ?? []; }
   }
 
   /** Last week's top clan (its members get bonus xp and a crown). Cached for 5 minutes. */
@@ -158,7 +187,10 @@ export class AccountService {
   clanLog(session) { return session.clanTag ? this.chat.get(session.clanTag) ?? [] : []; }
 
   async clanBoard({ sort }) { try { return { ...(await this.repo.clanLeaderboard(sort, 20)), sort }; } catch (e) { console.error('[accounts]', e.message); return { ok: false, error: 'server_error' }; } }
-  async leaderboard({ sort }) { return { ok: true, sort, rows: await this.repo.leaderboard(sort, 20) }; }
+  async leaderboard({ sort }) {
+    if (sort === 'rank_points') await this.seasons?.sweep(); // nobody keeps last season's rank on the board
+    return { ok: true, sort, rows: await this.repo.leaderboard(sort, 20) };
+  }
 
   friends(session) {
     return this._need(session, async (id) => {

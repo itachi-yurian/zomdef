@@ -22,9 +22,10 @@ import { openAccount, openProfile, openLeaderboard, openFriends } from './ui/Acc
 import { openCustomize, loadLook, progress } from './ui/Customize.js';
 import { faceOf } from './ui/portrait.js';
 import { openChallenges, challengeStore } from './ui/Challenges.js';
+import { openSeason, seasonStore } from './ui/Season.js';
 import { openClan, clanMessage } from './ui/Clan.js';
 import { trainingSeen, markTrainingSeen, offerTraining } from './ui/Tutorial.js';
-import { isNameAllowed, sanitizeLook, WAVE_REWARDS } from '@zd/shared';
+import { isNameAllowed, lookItem, rankFor, sanitizeLook, WAVE_REWARDS } from '@zd/shared';
 
 /**
  * App controller: owns the socket, switches between menu / lobby / game screens and
@@ -61,8 +62,9 @@ class App {
       onLeaderboard: () => openLeaderboard(this),
       onStats: () => openProfile(this),
       onSettings: () => openSettings(this.settings),
-      onCustomize: () => openCustomize({ onChange: (look) => { this.sendLook(look); this.menu.setFace(faceOf(look)); }, onBuy: (id) => this.shopBuy(id) }),
+      onCustomize: () => this.openCustomize(),
       onChallenges: () => this.openChallenges(),
+      onSeason: () => this.openSeason(),
       onClan: () => openClan(this),
     });
     this.menu.setLevel(progress.shownLevel());
@@ -102,11 +104,12 @@ class App {
         this.toMenu();
       }
       this.myId = sess.id;
-      if (sess.signedIn) { progress.setAccountXp(sess.xp ?? 0); this.menu.setRank(sess.rp ?? 0); }
-      else { progress.setAccountXp(undefined); progress.save(sess.progress, sess.xp ?? 0); this.menu.setRank(null); }
+      if (sess.signedIn) { progress.setAccountXp(sess.xp ?? 0); this.menu.setRank(sess.rp ?? 0); this.rp = sess.rp ?? 0; }
+      else { progress.setAccountXp(undefined); progress.save(sess.progress, sess.xp ?? 0); this.menu.setRank(null); this.rp = null; }
       this.menu.setLevel(progress.shownLevel());
       this.menu.setBestStage(sess.stage ?? 0);
       progress.setShop(sess.coins, sess.owned);
+      this.setSeason(sess.season);
       this.sendLook(loadLook());
       this.socket.request('challenges:get').then((r) => { if (r?.ok) { challengeStore.save(r.token); this.menu.setChallenges(r); } }).catch(() => {});
     });
@@ -182,12 +185,37 @@ class App {
     this.socket.request('look:set', sanitizeLook(look, 999, 999, true));
   }
 
+  openCustomize() { openCustomize({ onChange: (look) => { this.sendLook(look); this.menu.setFace(faceOf(look)); }, onBuy: (id) => this.shopBuy(id), onSeason: () => this.openSeason() }); }
+
+  /** Your place in the season, from the server ({n, xp, tier}, plus `rank` when your rank started over this month: told once). */
+  setSeason(s) {
+    if (!s) return; // (a server that knows no seasons yet)
+    seasonStore.save(s);
+    this.menu.setSeason();
+    if (s.rank && localStorage.getItem('zd.rankSeason') !== String(s.n)) {
+      localStorage.setItem('zd.rankSeason', String(s.n));
+      toast(`🏆 New season! You finished in ${rankFor(s.rank.from).name}${s.rank.coins ? `: +${s.rank.coins} coins` : ''}. You start again in ${rankFor(s.rank.to).name}.`, 'good', 9000, null, 'reward');
+    }
+  }
+
+  async openSeason() {
+    const d = openSeason({ view: seasonStore.view, rp: this.rp ?? null, signedIn: this.account.signedIn, onCustomize: () => this.openCustomize() });
+    const r = await this.accountRequest('season:get', undefined, { needSignIn: false });
+    if (!r?.ok || !r.season) return; // offline: what the device remembers
+    this.setSeason(r.season);
+    this.rp = r.rp;
+    d.update(seasonStore.view, r.rp);
+  }
+
   /** Guest xp after a match (computed by the server): keep the new signed token and announce unlocks. */
   onProgress(p) {
     const before = progress.shownLevel();
-    if (p.account) { progress.setAccountXp(p.xp); this.menu.setRank(p.rp ?? 0); } // signed in: the account's xp (saved in the database)
+    if (p.account) { progress.setAccountXp(p.xp); this.menu.setRank(p.rp ?? 0); this.rp = p.rp ?? 0; } // signed in: the account's xp (saved in the database)
     else if (!progress.save(p.token, p.xp)) return;
     if (p.coins !== undefined) progress.setShop(p.coins, p.owned);
+    this.setSeason(p.season);
+    if (p.season && this.game) this.game.onSeason(p.season, p.seasonGot ?? []);
+    else for (const r of p.seasonGot ?? []) if (r.item) toast(`🎁 Season step ${r.tier}: ${lookItem(r.item)?.name} is yours!`, 'good', 5000, null, 'reward');
     if (p.coinsGained > 0) setTimeout(() => toast(`🪙 +${p.coinsGained} coins — spend them in Customize`, 'good', 4500, null, 'buy'), 3200);
     this.menu.setLevel(progress.shownLevel());
     if (p.stage !== undefined) {

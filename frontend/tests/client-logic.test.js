@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import icons from '../src/assets/art/icons.json';
 import { CollisionWorld, TICK_MS, TICK_DT, PLAYER, WORLD_SIZE, stepPlayer, tickDash, DASH } from '@zd/shared';
 import { Camera } from '../src/core/Camera.js';
 import { Interpolation, rideAlong } from '../src/multiplayer/Interpolation.js';
@@ -162,5 +164,13 @@ describe('Prediction', () => {
     const p = new Prediction(world, 0, 0);
     p.reset(10, 10, 57);
     expect(p.apply(0, 0, 0).seq).toBe(57);
+  });
+});
+
+describe('Icon sheet', () => {
+  it('is as big in the styles as it is on disk (or every icon is squeezed)', () => {
+    const css = readFileSync(new URL('../css/main.css', import.meta.url), 'utf8');
+    expect(css.match(/icons\.webp'\) 0 0 \/ (\d+)% (\d+)%/).slice(1).map(Number)).toEqual([icons.cols * 100, icons.rows * 100]);
+    expect(Math.ceil(icons.names.length / icons.cols)).toBeLessThanOrEqual(icons.rows);
   });
 });

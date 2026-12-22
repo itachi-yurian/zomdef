@@ -10,6 +10,9 @@ import { levelForXp, xpForLevel } from '@zd/shared';
 /** The match history table only knows the two original modes: newer ones are filed under the closest one. */
 const dbMode = (m) => (m === 'coop' || m === 'competitive' ? m : m === 'homes' ? 'coop' : 'competitive');
 
+/** The database hands out at most this many rows at a time. */
+const PAGE = 1000;
+
 export class SupabaseRepo {
   constructor({ url, serviceRoleKey, client = null }) {
     this.db = client ?? createClient(url, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -216,6 +219,83 @@ export class SupabaseRepo {
       if (data?.length) return data[0].coins;
     }
     throw new Error('could not add coins');
+  }
+
+  // ---- seasons (see SeasonService) -------------------------------------------------------------
+  /** Xp of all matches since `from` (ms). */
+  async xpSince(userId, from) {
+    let sum = 0;
+    for (let at = 0; ; at += PAGE) {
+      const { data, error } = await this.db.from('match_history').select('xp_earned').eq('user_id', userId).gte('finished_at', new Date(from).toISOString()).order('finished_at').order('match_key').range(at, at + PAGE - 1);
+      if (error) throw new Error(error.message);
+      for (const r of data) sum += Math.max(0, r.xp_earned ?? 0);
+      if (data.length < PAGE) return sum;
+    }
+  }
+
+  /** A number the server keeps for an account (a row of the inventory that is no look). */
+  async getMark(userId, id) {
+    const { data, error } = await this.db.from('player_inventory').select('qty').eq('user_id', userId).eq('item_id', id).maybeSingle();
+    if (error) throw new Error(error.message);
+    return data?.qty ?? 0;
+  }
+
+  /** Moves it from `from` to `to`; false if it isn't `from` any more (somebody else was faster). */
+  async moveMark(userId, id, from, to) {
+    const { data, error } = await this.db.from('player_inventory').update({ qty: to }).eq('user_id', userId).eq('item_id', id).eq('qty', from).select('qty');
+    if (error) throw new Error(error.message);
+    if (data.length) return true;
+    if (from !== 0) return false;
+    const { error: e2 } = await this.db.from('player_inventory').insert({ user_id: userId, item_id: id, qty: to });
+    if (e2 && e2.code !== '23505') throw new Error(e2.message);
+    return !e2;
+  }
+
+  /** One row of the ranked results ({delta, rp_after}) or null. */
+  async rankResult(userId, key) {
+    const { data, error } = await this.db.from('rank_results').select('delta, rp_after').eq('user_id', userId).eq('match_key', key).maybeSingle();
+    if (error) throw new Error(error.message);
+    return data ?? null;
+  }
+
+  /** How many ranked matches the account finished between two moments (ms). */
+  async rankedBetween(userId, from, to) {
+    const { count, error } = await this.db.from('rank_results').select('match_key', { count: 'exact', head: true }).eq('user_id', userId)
+      .gte('created_at', new Date(from).toISOString()).lt('created_at', new Date(to).toISOString()).not('match_key', 'like', 'season:%');
+    if (error) throw new Error(error.message);
+    return count ?? 0;
+  }
+
+  /** Writes a row that may exist only once: false if it is there already. */
+  async claimRankResult(userId, key, delta, after) {
+    const { error } = await this.db.from('rank_results').insert({ user_id: userId, match_key: key, delta, rp_after: after });
+    if (error && error.code !== '23505') throw new Error(error.message);
+    return !error;
+  }
+
+  async moveRank(userId, from, to) {
+    const { data, error } = await this.db.from('player_progression').update({ rank_points: to }).eq('user_id', userId).eq('rank_points', from).select('rank_points');
+    if (error) throw new Error(error.message);
+    return data.length > 0;
+  }
+
+  /** Accounts with more rank points than `above` that have no result with this key yet. */
+  async ranksWithout(key, above) {
+    const all = async (q) => {
+      const out = [];
+      for (let at = 0; ; at += PAGE) {
+        const { data, error } = await q().order('user_id').range(at, at + PAGE - 1);
+        if (error) throw new Error(error.message);
+        for (const r of data) out.push(r.user_id);
+        if (data.length < PAGE) return out;
+      }
+    };
+    const [ranked, done] = await Promise.all([
+      all(() => this.db.from('player_progression').select('user_id').gt('rank_points', above)),
+      all(() => this.db.from('rank_results').select('user_id').eq('match_key', key)),
+    ]);
+    const have = new Set(done);
+    return ranked.filter((id) => !have.has(id));
   }
 
   async clanLeaderboard(sort = 'highest_wave', limit = 20) {

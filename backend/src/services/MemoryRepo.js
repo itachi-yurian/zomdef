@@ -25,7 +25,8 @@ export class MemoryRepo {
       id, username,
       stats: { matches_played: 0, wins: 0, kills: 0, deaths: 0, highest_wave: 0, buildings_built: 0, resources_gathered: 0, revives: 0, boss_kills: 0, play_seconds: 0 },
       prog: { xp: 0, level: 1, coins: 0, rank_points: 0, ranked_played: 0 },
-      rankKeys: new Set(),
+      rankKeys: new Map(), // match key -> {delta, rp_after, at}
+      marks: new Map(), // notes the server keeps in the inventory (see SeasonService)
       cosmetics: new Map(),
       history: [],
       items: new Set(),
@@ -68,9 +69,9 @@ export class MemoryRepo {
     const u = this.users.get(userId);
     if (!u) throw new Error('no_user');
     if (!u.rankKeys.has(matchKey)) {
-      u.rankKeys.add(matchKey);
       u.prog.rank_points = Math.max(0, u.prog.rank_points + Math.max(-100, Math.min(100, delta)));
       u.prog.ranked_played++;
+      u.rankKeys.set(matchKey, { delta, rp_after: u.prog.rank_points, at: this.now() });
     }
     return u.prog.rank_points;
   }
@@ -210,6 +211,32 @@ export class MemoryRepo {
     return { ok: true, coins: u.prog.coins };
   }
   async addCoins(userId, n) { const u = this.users.get(userId); u.prog.coins += n; return u.prog.coins; }
+
+  // ---- seasons (see SeasonService) ----
+  async xpSince(userId, from) { return (this.users.get(userId)?.history ?? []).filter((h) => h.at >= from).reduce((a, h) => a + h.xp_earned, 0); }
+  async getMark(userId, id) { return this.users.get(userId)?.marks.get(id) ?? 0; }
+  async moveMark(userId, id, from, to) {
+    const m = this.users.get(userId)?.marks;
+    if (!m || (m.get(id) ?? 0) !== from) return false;
+    m.set(id, to);
+    return true;
+  }
+  async rankResult(userId, key) { return this.users.get(userId)?.rankKeys.get(key) ?? null; }
+  async rankedBetween(userId, from, to) { return [...(this.users.get(userId)?.rankKeys ?? [])].filter(([k, r]) => !k.startsWith('season:') && r.at >= from && r.at < to).length; }
+  async claimRankResult(userId, key, delta, after) {
+    const u = this.users.get(userId);
+    if (!u || u.rankKeys.has(key)) return false;
+    u.rankKeys.set(key, { delta, rp_after: after, at: this.now() });
+    return true;
+  }
+  async moveRank(userId, from, to) {
+    const u = this.users.get(userId);
+    if (!u || u.prog.rank_points !== from) return false;
+    u.prog.rank_points = to;
+    return true;
+  }
+  /** Accounts with more rank points than `above` that have no result with this key yet. */
+  async ranksWithout(key, above) { return [...this.users.values()].filter((u) => u.prog.rank_points > above && !u.rankKeys.has(key)).map((u) => u.id); }
 }
 
 /** Monday 00:00 UTC of this week and of last week, in ms. */

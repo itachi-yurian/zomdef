@@ -81,7 +81,7 @@ describe('milestone wave rewards', async () => {
     expect(sanitizeLook({ hat: 'miner' }, 1, 9).hat).toBe('none');
     expect(sanitizeLook({ hat: 'miner' }, 1, 10).hat).toBe('miner');
     expect(sanitizeLook({ hat: 'crown' }, 99, 999).hat).toBe('crown');
-    expect(waveUnlocks(9, 20).map((r) => r.id)).toEqual(['miner', 'ember', 'horns']);
+    expect(waveUnlocks(9, 20).map((r) => r.id)).toEqual(['miner', 'ember', 'horns', 'dog_undead']);
     expect(waveUnlocks(20, 20)).toEqual([]);
   });
 });

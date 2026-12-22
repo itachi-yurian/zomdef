@@ -17,7 +17,7 @@ export const handshakeAuthSchema = z.object({
   username: usernameSchema.optional(),
   reconnectToken: z.string().length(48).regex(/^[0-9a-f]+$/).optional(),
   accessToken: z.string().max(4096).optional(), // Supabase JWT (phase 7)
-  progress: z.string().max(1600).optional(), // server-signed guest progress token (opaque to the client)
+  progress: z.string().max(3000).optional(), // server-signed guest progress token (opaque to the client)
   challenges: z.string().max(400).optional(), // server-signed challenge progress (opaque to the client)
   maps: z.literal(1).optional(), // this client can draw the other worlds; without it a match stays in the forest
 });
@@ -68,7 +68,7 @@ export const actionSchema = z.discriminatedUnion('t', [
 export const saySchema = z.object({ text: z.string().trim().min(1).max(80) }).strict();
 export const chatSchema = z.object({ i: z.number().int().min(0).max(63) }).strict();
 const lookId = z.string().regex(/^[a-z_]{2,20}$/);
-export const lookSchema = z.object({ hat: lookId, color: lookId, skin: lookId }).strict();
+export const lookSchema = z.object({ hat: lookId, color: lookId, skin: lookId, pet: lookId.optional() }).strict();
 
 // ---- accounts (phase 7) --------------------------------------------------------------------------
 export const clanTagSchema = z.string().trim().toUpperCase().regex(/^[A-Z0-9]{2,4}$/, 'Tag must be 2-4 letters or numbers');

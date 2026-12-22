@@ -35,10 +35,11 @@ export function gooColor(type, look = 0) {
 }
 
 /** Hats that press the hair flat (the rest sit on top of it). */
-export const FULL_HATS = new Set(['helmet', 'viking', 'miner', 'cowboy', 'chef_hat', 'pirate_hat', 'wizard_hat', 'cap', 'bandana']);
+export const FULL_HATS = new Set(['helmet', 'viking', 'miner', 'cowboy', 'chef_hat', 'pirate_hat', 'wizard_hat', 'cap', 'bandana',
+  'cadet', 'lucky_hat', 'straw_hat', 'captain_hat', 'grad_cap', 'pumpkin_head', 'fox_hat', 'santa_hat']);
 export const HAIRDOS = ['short', 'spiky', 'ponytail', 'beanie'];
 
-/** Weapon skins: colours for metal, wood and blade parts, plus the colour of a pattern printed over them. */
+/** Weapon skins: colours for metal, wood and blade parts, plus the one or two colours of a pattern printed over them. */
 export const WSKINS = {
   camo: { metal: '#5f7d46', wood: '#7d6a45', blade: '#93a56c', dot: '#2f4226', print: 'camo' },
   neon: { metal: '#1fd0ff', wood: '#ff3fd2', blade: '#b6ff3a', dot: '#ffffff', print: 'lines' },
@@ -47,6 +48,19 @@ export const WSKINS = {
   inferno: { metal: '#4a2f2a', wood: '#d2480f', blade: '#ff8a2a', dot: '#ffb23a', print: 'flames' },
   tiger: { metal: '#f59231', wood: '#4a3524', blade: '#ffb851', dot: '#241a14', print: 'stripes' },
   frost_skin: { metal: '#a9e4ff', wood: '#5aa9e6', blade: '#e4f8ff', dot: '#ffffff', print: 'cracks' },
+  // seasons
+  icicle: { metal: '#6fabe2', wood: '#35548c', blade: '#cdeeff', dot: '#f3fcff', print: 'ice' },
+  heartbreaker: { metal: '#ff9dbd', wood: '#8e2347', blade: '#ffdbe6', dot: '#dd1f3c', print: 'hearts' },
+  four_leaf: { metal: '#d6edbb', wood: '#8a5a2e', blade: '#f0ffdc', dot: '#2a9440', print: 'clovers' },
+  eggshell: { metal: '#fff0d6', wood: '#a98ada', blade: '#fff8ea', dot: '#ff86b6', dot2: '#5cbcf0', print: 'dots' },
+  petals: { metal: '#7cc48a', wood: '#7a5a3a', blade: '#dff3dc', dot: '#ffb0d3', dot2: '#ffd23c', print: 'flowers' },
+  beach_towel: { metal: '#ffe7bd', wood: '#c08244', blade: '#fff2d8', dot: '#ff6f4d', dot2: '#18a9ba', print: 'bands' },
+  sailor: { metal: '#f0f5fb', wood: '#1f3d6e', blade: '#ffffff', dot: '#2456a0', dot2: '#e0353f', print: 'bands' },
+  shark: { metal: '#6f8ea6', wood: '#2d4558', blade: '#f4f8fb', dot: '#1d3344', print: 'gills' },
+  notebook: { metal: '#fbfaf3', wood: '#2f3e5c', blade: '#ffffff', dot: '#7fb0e8', dot2: '#ff5c5c', print: 'grid' },
+  cobweb: { metal: '#4b3a66', wood: '#ff8a1f', blade: '#a795cc', dot: '#f1ecfa', print: 'web' },
+  leaf_fall: { metal: '#6e4227', wood: '#4e6b3a', blade: '#c98d4a', dot: '#ff8226', dot2: '#ffc93c', print: 'leaves' },
+  candy_cane: { metal: '#fff4f2', wood: '#1f8a4c', blade: '#fff4f2', dot: '#dd1f33', dot2: '#dd1f33', print: 'bands' },
 };
 
 /** Guns are drawn in 32 directions with one pose; everything swung or thrown has 16 directions with several. */

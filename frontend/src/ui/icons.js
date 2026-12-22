@@ -52,7 +52,7 @@ export function icon(name, cls = '') {
 /** Messages in the game may start with an emoji: it stands for one of our own pictures. */
 const EMOJI = {
   '🧟': 'zombie', '🦠': 'zombie', '😱': 'screamer', '⚠': 'boss', '⚡': 'boss2', '🔫': 'raider', '🆘': 'survivor', '🤝': 'survivor', '🧍': 'survivor', '🎯': 'crosshair', '💣': 'bomb', '💔': 'home', '💥': 'car',
-  '🎒': 'bag', '🛡': 'shield', '💉': 'antidote', '🩹': 'medkit', '🎁': 'crate', '⭐': 'star', '✅': 'star', '🪙': 'coin', '🏁': 'crown', '🏆': 'trophy',
+  '🎒': 'bag', '🛡': 'shield', '💉': 'antidote', '🩹': 'medkit', '🎁': 'gift', '⭐': 'star', '✅': 'star', '🪙': 'coin', '🏁': 'crown', '🏆': 'trophy',
 };
 export function pictured(msg) {
   const m = /^(\p{Extended_Pictographic})\uFE0F?\s*(.*)$/su.exec(msg), name = m && EMOJI[m[1]], text = document.createElement('span');
@@ -62,5 +62,5 @@ export function pictured(msg) {
 
 /** Resource → icon name (resources share names with icons). */
 export const RES_ICONS = { wood: 'wood', stone: 'stone', iron: 'iron', gold: 'gold' };
-export const ZOMBIE_ICONS = { walker: 'zombie', runner: 'runner', brute: 'brute', exploder: 'exploder', boss: 'boss', crawler: 'crawler', shielder: 'shielder', splitter: 'splitter', spitter: 'spitter', screamer: 'screamer', leaper: 'leaper', raider: 'raider' };
+export const ZOMBIE_ICONS = { walker: 'zombie', runner: 'runner', brute: 'brute', exploder: 'exploder', boss: 'boss', crawler: 'crawler', shielder: 'shielder', splitter: 'splitter', spitter: 'spitter', screamer: 'screamer', leaper: 'leaper', raider: 'raider', freezer: 'freezer', digger: 'digger', toxic: 'toxic' };
 export const PERK_ICONS = { tough: 'heart', sharp: 'swords', rapid: 'crosshair', reload: 'reload', harvest: 'axe', scavenger: 'ammo', regen: 'medkit', armor: 'armor', vampire: 'heart', packrat: 'bag' };

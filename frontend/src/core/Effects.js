@@ -32,6 +32,7 @@ export class Effects {
     this.now = 0;
     this.onSplat = null; // (x, y, colour, size, angle): a drop of goo has landed
     this.soil = 'dust'; // what is thrown up from the ground: dust, or snow
+    this.nature = 'w_nature'; // the sheet with this world's rocks
   }
 
   /** How much decoration: 'low' none, 'medium' (phones) about half, 'high' all of it. */
@@ -400,8 +401,8 @@ const KINDS = {
   } },
 
   /** The boulder itself. */
-  boulder: { layer: 1, draw(_, ctx, pen, art, e, t) {
-    const sh = art.sheet('w_nature'), k = 1 - t * t;
+  boulder: { layer: 1, draw(fx, ctx, pen, art, e, t) {
+    const sh = art.sheet(fx.nature), k = 1 - t * t;
     pen.spin(ctx, sh, sh.id('rock/1'), e.x, e.y - k * 300, false, e.age * 5, 0, -8, 1.15 + k * 0.3);
   } },
 

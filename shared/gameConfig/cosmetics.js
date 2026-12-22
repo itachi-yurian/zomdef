@@ -1,3 +1,5 @@
+import { SEASON_LOOKS, MONTHS } from './seasons.js';
+
 /**
  * Unlockable looks, earned by playing (profile level). Everybody can use the level-1 items.
  * The server checks the level before it accepts a look, so these cannot be unlocked by editing the client.
@@ -6,6 +8,12 @@
 export const XP_PER_LEVEL_SQ = 350;
 export const levelForXp = (xp) => 1 + Math.floor(Math.sqrt(Math.max(0, xp) / XP_PER_LEVEL_SQ));
 export const xpForLevel = (level) => XP_PER_LEVEL_SQ * (Math.max(1, level) - 1) ** 2;
+
+/** A look from the reward track of its month (see seasons.js): given by the server, never sold. */
+const seasonal = (it) => {
+  const { month, season } = SEASON_LOOKS.get(it.id);
+  return { ...it, level: 1, season: month, gift: `${season}: reward of the ${MONTHS[month]} season`, short: MONTHS[month].slice(0, 3) };
+};
 
 export const HATS = [
   { id: 'none', name: 'No hat', level: 1 },
@@ -27,6 +35,12 @@ export const HATS = [
   { id: 'wizard_hat', name: 'Wizard Hat', level: 1, price: 600 },
   // gifts: given by the server, once
   { id: 'cadet', name: 'Cadet Cap', level: 1, gift: 'Finish the training', short: 'Training' },
+  // seasons: one a month
+  ...[
+    { id: 'frost_crown', name: 'Frost Crown' }, { id: 'heart_band', name: 'Heart Boppers' }, { id: 'lucky_hat', name: 'Lucky Hat' }, { id: 'bunny_ears', name: 'Bunny Ears' },
+    { id: 'flower_crown', name: 'Flower Crown' }, { id: 'straw_hat', name: 'Straw Hat' }, { id: 'captain_hat', name: "Captain's Hat" }, { id: 'snorkel', name: 'Diving Mask' },
+    { id: 'grad_cap', name: 'Graduation Cap' }, { id: 'pumpkin_head', name: 'Pumpkin Head' }, { id: 'fox_hat', name: 'Fox Hat' }, { id: 'santa_hat', name: 'Santa Hat' },
+  ].map(seasonal),
 ];
 export const COLORS = [
   { id: 'auto', name: 'Auto', level: 1, value: null },
@@ -41,6 +55,11 @@ export const COLORS = [
   { id: 'coral', name: 'Coral', level: 1, price: 120, value: '#ff7f6e' },
   { id: 'violet', name: 'Violet', level: 1, price: 120, value: '#9b5de5' },
   { id: 'mint_ice', name: 'Mint Ice', level: 1, price: 200, value: '#7fffd4' },
+  ...[
+    { id: 'glacier', name: 'Glacier', value: '#a9dfff' }, { id: 'crimson', name: 'Crimson', value: '#c2184b' }, { id: 'clover', name: 'Clover', value: '#2f9e44' }, { id: 'lilac', name: 'Lilac', value: '#c9a7ff' },
+    { id: 'blossom', name: 'Blossom', value: '#ffb7d5' }, { id: 'sandy', name: 'Sandy Beach', value: '#e6c58f' }, { id: 'regatta', name: 'Regatta', value: '#0f86c9' }, { id: 'abyss', name: 'Abyss', value: '#0d6b73' },
+    { id: 'pencil', name: 'Pencil Yellow', value: '#f6c026' }, { id: 'witching', name: 'Witching Hour', value: '#5f2f9a' }, { id: 'maple', name: 'Maple', value: '#b5471f' }, { id: 'candy_red', name: 'Candy Red', value: '#e0243a' },
+  ].map(seasonal),
 ];
 export const SKINS = [
   { id: 'none', name: 'Standard', level: 1 },
@@ -51,9 +70,42 @@ export const SKINS = [
   { id: 'inferno', name: 'Inferno', level: 1, wave: 50 },
   { id: 'tiger', name: 'Tiger', level: 1, price: 350 },
   { id: 'frost_skin', name: 'Frost', level: 1, price: 500 },
+  ...[
+    { id: 'icicle', name: 'Icicle' }, { id: 'heartbreaker', name: 'Heartbreaker' }, { id: 'four_leaf', name: 'Four-Leaf' }, { id: 'eggshell', name: 'Eggshell' }, { id: 'petals', name: 'Petals' }, { id: 'beach_towel', name: 'Beach Towel' },
+    { id: 'sailor', name: 'Sailor' }, { id: 'shark', name: 'Shark' }, { id: 'notebook', name: 'Notebook' }, { id: 'cobweb', name: 'Cobweb' }, { id: 'leaf_fall', name: 'Leaf Fall' }, { id: 'candy_cane', name: 'Candy Cane' },
+  ].map(seasonal),
 ];
-export const LOOK_KINDS = { hat: HATS, color: COLORS, skin: SKINS };
-export const DEFAULT_LOOK = Object.freeze({ hat: 'none', color: 'auto', skin: 'none' });
+/**
+ * Pets: a dog or a drone (`body`) in its own colours. They all help the same way (see pets.js), so which one you
+ * take is a matter of taste.
+ */
+export const PETS = [
+  { id: 'none', name: 'No pet', level: 1 },
+  { id: 'dog', name: 'Rusty', level: 1, body: 'dog', coat: { hair: '#d08a45', skin: '#fff1dc', cloth: '#e5404b' } },
+  { id: 'dog_choco', name: 'Choco', level: 4, body: 'dog', coat: { hair: '#7a4d33', skin: '#d9ab7c', cloth: '#3ea6ff' } },
+  { id: 'drone', name: 'Buzz', level: 6, body: 'drone', coat: { hair: '#e9f0f8', skin: '#8fa3bd', cloth: '#ffb52e' } },
+  { id: 'drone_night', name: 'Night Eye', level: 13, body: 'drone', coat: { hair: '#434b5e', skin: '#232835', cloth: '#ff4d5e' } },
+  { id: 'dog_undead', name: 'Undead Pup', level: 1, wave: 20, body: 'dog', coat: { hair: '#8fbf5a', skin: '#d5e3a8', cloth: '#7a4fd0' } },
+  { id: 'dog_shadow', name: 'Shadow', level: 1, price: 300, body: 'dog', coat: { hair: '#3a404e', skin: '#a9825c', cloth: '#ffc233' } },
+  { id: 'drone_neon', name: 'Neon', level: 1, price: 450, body: 'drone', coat: { hair: '#2a2f5c', skin: '#ff3fd2', cloth: '#1fd0ff' } },
+  { id: 'drone_gold', name: 'Goldie', level: 1, price: 800, body: 'drone', coat: { hair: '#f7c848', skin: '#a8742a', cloth: '#fff1b8' } },
+  ...[
+    { id: 'dog_husky', name: 'Husky', body: 'dog', coat: { hair: '#6f7f96', skin: '#f4f8ff', cloth: '#4fb6f2' } },
+    { id: 'drone_love', name: 'Love Drone', body: 'drone', coat: { hair: '#ff86ad', skin: '#ffe3ec', cloth: '#e0243a' } },
+    { id: 'dog_setter', name: 'Red Setter', body: 'dog', coat: { hair: '#a4431f', skin: '#d98a54', cloth: '#2f9e44' } },
+    { id: 'drone_egg', name: 'Egg Drone', body: 'drone', coat: { hair: '#bfe8ff', skin: '#ffd9ec', cloth: '#ffe58a' } },
+    { id: 'drone_bee', name: 'Bumblebee', body: 'drone', coat: { hair: '#ffcb2b', skin: '#2b2a33', cloth: '#e9f6ff' } },
+    { id: 'dog_golden', name: 'Golden Retriever', body: 'dog', coat: { hair: '#e8b765', skin: '#fff0cf', cloth: '#19b3a6' } },
+    { id: 'drone_lifeguard', name: 'Lifeguard', body: 'drone', coat: { hair: '#f04438', skin: '#fff6ee', cloth: '#fff6ee' } },
+    { id: 'drone_shark', name: 'Shark Drone', body: 'drone', coat: { hair: '#5f7f98', skin: '#eef5fa', cloth: '#2c4a63' } },
+    { id: 'dog_corgi', name: 'Corgi', body: 'dog', coat: { hair: '#e39a4c', skin: '#ffffff', cloth: '#5a63d8' } },
+    { id: 'drone_pumpkin', name: 'Pumpkin Drone', body: 'drone', coat: { hair: '#ff8a1f', skin: '#5f2f9a', cloth: '#35b04a' } },
+    { id: 'dog_fox', name: 'Fox', body: 'dog', coat: { hair: '#e8641b', skin: '#fff4e6', cloth: '#3a404e' } },
+    { id: 'drone_gift', name: 'Gift Drone', body: 'drone', coat: { hair: '#d8232f', skin: '#ffd34a', cloth: '#1f8a4c' } },
+  ].map(seasonal),
+];
+export const LOOK_KINDS = { hat: HATS, color: COLORS, skin: SKINS, pet: PETS };
+export const DEFAULT_LOOK = Object.freeze({ hat: 'none', color: 'auto', skin: 'none', pet: 'dog' });
 
 /** Every level item unlocked at exactly `level` (used for "new unlock" messages). */
 export function unlocksAt(level) {
@@ -72,6 +124,9 @@ export const waveUnlocks = (before, after) => WAVE_REWARDS.filter((r) => r.wave 
  */
 export const lookUnlocked = (it, level, cleared = 0, owned = []) =>
   it.price || it.gift ? owned === true || (Array.isArray(owned) && owned.includes(it.id)) : it.level <= level && (it.wave ?? 0) <= cleared;
+
+/** Is this look worth showing in a list: season looks only while they can be earned, or once you have them. */
+export const lookShown = (it, month, owned = []) => it.season === undefined || it.season === month || owned.includes(it.id);
 
 /** Everything sold in the coin shop. */
 export const SHOP_ITEMS = Object.entries(LOOK_KINDS).flatMap(([kind, list]) => list.filter((it) => it.price).map((it) => ({ kind, id: it.id, name: it.name, price: it.price })));
@@ -93,3 +148,4 @@ export function sanitizeLook(look, level, cleared = 0, owned = []) {
   return out;
 }
 export const colorValue = (id) => COLORS.find((c) => c.id === id)?.value ?? null;
+export const petInfo = (id) => PETS.find((p) => p.id === id && p.body) ?? null;

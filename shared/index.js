@@ -12,6 +12,7 @@ export * from './gameConfig/waves.js';
 export * from './gameConfig/placement.js';
 export * from './gameConfig/perks.js';
 export * from './gameConfig/chat.js';
+export * from './gameConfig/seasons.js';
 export * from './gameConfig/cosmetics.js';
 export * from './gameConfig/names.js';
 export * from './gameConfig/ranks.js';

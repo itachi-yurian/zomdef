@@ -42,6 +42,7 @@ export function createAuthMiddleware(sessions, { verifyAccessToken = null, onSig
     session.stage = saved?.stage ?? 0; // best wave cleared: the stages they may start from
     session.coins = saved?.coins ?? 0; // guests earn coins too, for the shop
     session.owned = saved?.owned ?? [];
+    session.season = saved?.season ?? null;
     socket.data.session = session;
     next();
   };

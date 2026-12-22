@@ -1,9 +1,14 @@
 """Small things: shells, projectiles, debris, rubble, the bomb, and the pictures used by the interface."""
+import contextlib
+
 import bpy
 import numpy as np
 
+import hats
 import people
+import pets
 import raiders
+import themes
 import vehicles
 import weapons
 import world as W
@@ -698,7 +703,7 @@ def creature(fn, *a):
 
 
 CHARS = {'zombie': ('walker', 0), 'runner': ('runner', 0), 'brute': ('brute', 0), 'exploder': ('exploder', 0), 'crawler': ('crawler', 0), 'shielder': ('shielder', 0),
-         'splitter': ('splitter', 0), 'spitter': ('spitter', 0), 'screamer': ('screamer', 0), 'leaper': ('leaper', 0)}
+         'splitter': ('splitter', 0), 'spitter': ('spitter', 0), 'screamer': ('screamer', 0), 'leaper': ('leaper', 0), 'freezer': ('freezer', 0), 'digger': ('digger', 0), 'toxic': ('toxic', 0)}
 
 
 WARDS = [
@@ -722,6 +727,78 @@ def survivor(look=0, weapon='assault_rifle', hairdo='spiky', hat=None, frame=0, 
             m.merge(layer)
     finally:
         people.WARD = None
+    return m
+
+
+def bot_icon():
+    m = Model()
+    c, d = mat('#4fb6f2', rough=0.35, spec=0.5, coat=0.4, ao=0.45, wear=0.4), rubber('#22304a')
+    m.soft((0, 0, 15), (13, 10.5, 10.5), c, 0.55, 0.6, line='head')
+    m.soft(V(0, 7.4, 15), (10.2, 4.4, 7.2), d, 0.5, 0.55, line='face')
+    for sx in (-1, 1):
+        m.ball(V(sx * 4.6, 11.4, 16.4), (2.3, 1.0, 2.7), glow('#7dffea', 1.6), '~eye%d' % sx, n=3)
+        m.cyl(V(sx * 12.0, 0, 15), V(sx * 16.0, 0, 15), 4.4, 3.8, mat('#ffc93c', rough=0.35, spec=0.5, coat=0.3, ao=0.3), 0.9, 'ear%d' % sx)
+    m.tube([V(-3.2, 11.6, 11.4), V(0, 11.9, 10.5), V(3.2, 11.6, 11.4)], [0.6] * 3, glow('#7dffea', 1.4), '~smile')
+    m.tube([V(0, 0, 25), V(0, 0, 31)], [1.1, 0.9], d, 'ant')
+    m.ball(V(0, 0, 32.6), 2.6, glow('#ff6a4d', 0.9), 'tip', n=3)
+    m.cyl(V(0, 0, 1.6), V(0, 0, 6), 5.0, 4.4, d, 0.6, 'neck')
+    m.soft((0, 0, -1.0), (14.5, 9.0, 4.6), c, 0.6, 0.7, line='chest')
+    return m
+
+
+def gift_icon():
+    m = Model()
+    r, w = mat('#e5404b', rough=0.4, spec=0.4, coat=0.2, ao=0.5), mat('#ffd34a', rough=0.35, spec=0.5, coat=0.3, ao=0.35)
+    m.box((0, 0, 8), (24, 24, 16), r, 1.0, None, 'box')
+    m.box((0, 0, 18.4), (27, 27, 6), r, 1.2, None, 'lid')
+    m.box((0, 0, 8), (5.4, 24.8, 16.4), w, 0.4, None, 'rib')
+    m.box((0, 0, 8), (24.8, 5.4, 16.4), w, 0.4, None, 'rib')
+    m.box((0, 0, 18.5), (5.8, 27.8, 6.4), w, 0.4, None, 'rib2')
+    m.box((0, 0, 18.5), (27.8, 5.8, 6.4), w, 0.4, None, 'rib2')
+    for sx in (-1, 1):
+        m.tube([(0, 0, 21.8), (sx * 6.4, -1.6, 30.0), (sx * 12.6, -1.0, 28.6), (sx * 11.0, 0.6, 22.8), (0, 0, 22.0)], [1.7, 2.6, 2.7, 2.4, 1.6], w, 'bow%d' % sx)
+    m.ball((0, -0.6, 22.8), (3.4, 3.2, 2.8), w, 'knot', n=3)
+    return m
+
+
+def tower_icon():
+    """The ruined city: three blocks with a few lit windows."""
+    m = Model()
+    rng = random.Random(4)
+    for x, y, w, d, h, c in ((-9, 4, 14, 13, 27, '#8b93a6'), (7, 6, 14, 12, 38, '#a7866f'), (2, -6, 15, 11, 17, '#6f7d92')):
+        m.push(T(x, y, 0))
+        m.box((0, 0, h / 2), (w, d, h), mat(c, rough=0.8, ao=0.6, mottle=0.35, mottle_scale=0.2, wear=0.4), 0.7, None, 'b%d' % h)
+        m.box((0, 0, h + 0.6), (w + 1.6, d + 1.6, 2.2), mat(dark(c, 0.18), rough=0.8, ao=0.4), 0.5, None, 'p%d' % h)
+        for i in range(3):
+            for k in range(int((h - 5) // 6)):
+                m.box((-w / 2 + w * (i + 0.5) / 3, -d / 2 - 0.1, 5.4 + k * 6.0), (2.6, 0.7, 3.6), glow('#ffd45e', 1.3) if rng.random() < 0.42 else mat('#27324a', rough=0.3, spec=0.6, ao=0), 0.2, None, '~w%d%d%d' % (h, i, k))
+        m.pop()
+    m.cyl((9, 6, 38), (9, 6, 48), 0.7, 0.5, steel('#59657a'), 0.1, 'mast')
+    m.ball((9, 6, 48.6), 1.3, glow('#ff5a4a', 2), '~ml', n=3)
+    return m
+
+
+def landmark(name, *parts):
+    """Something typical of a map, in its own colours."""
+    m = Model()
+    with themes.wearing(name) if name in themes.LOOK else contextlib.nullcontext():  # (the forest is how things are made anyway)
+        for fn, a, M in parts:
+            m.merge(fn(*a), M)
+    return m
+
+
+def pet_icon(fn, colours, *a):
+    people.WARD = colours
+    try:
+        return fn(*a)
+    finally:
+        people.WARD = None
+
+
+def cap_icon(name):
+    """A hat on its own."""
+    m = people.hat_layer(name)
+    m.parts = [q for q in m.parts if not q[1].name.startswith('holdout')]
     return m
 
 
@@ -754,6 +831,15 @@ def icons():
     for n, (t, l) in CHARS.items():
         I[n] = lambda t=t, l=l: creature(zombies.TYPES[t][0], l, 'walk', 0.08)
     I['raider'] = lambda: creature(raiders.raider, 0, 'walk', 0.08)
+    I.update({
+        'bot': lambda: (bot_icon(), pose(10, 0, 16)), 'gift': lambda: (gift_icon(), pose(28, 0, 28)), 'cadet': lambda: (cap_icon('cadet'), pose(30, 0, 22)),
+        'forest': lambda: (landmark('forest', (W.trunk, ('pine',), None), (W.canopy, ('pine0',), None)), pose(22, 0, 0)),
+        'snow': lambda: (landmark('snow', (themes.snow_trunk, ('pine',), None), (themes.snow_canopy, ('pine0',), None)), pose(22, 0, 0)),
+        'desert': lambda: (landmark('desert', (themes.desert_trunk, ('cactus',), None), (themes.desert_canopy, ('cactus0',), None)), pose(22, 0, 0)),
+        'city': lambda: (tower_icon(), pose(20, 0, 24)),
+        'dog': lambda: (pet_icon(pets.dog, dict(shirt='#e5404b', skin='#fff1dc', hair='#d08a45'), 'sit', 0.2), pose(22, 0, 24)),
+        'drone': lambda: (pet_icon(pets.drone, dict(shirt='#ffb52e', skin='#8fa3bd', hair='#e9f0f8'), 1), pose(34, 0, 20)),
+    })
     for i in range(7):
         I['boss%d' % i] = lambda i=i: creature(bosses.boss, i, 'walk', 0.08)
     I['boss'] = I['boss1']

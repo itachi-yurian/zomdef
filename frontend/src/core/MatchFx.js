@@ -42,6 +42,7 @@ export class MatchFx {
     this.r = game.renderer;
     this.style = this.r.style; // the look of this world
     this.fx.soil = this.style.soil ?? 'dust';
+    this.fx.nature = `w_nature${this.style.suffix}`;
     this.weather = new Weather(this.style.weather);
     this.queue = []; // things that come a moment later: {t, fn}
     this.rocks = []; // boulders in the air: {x, y, t}

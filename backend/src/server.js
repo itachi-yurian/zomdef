@@ -11,6 +11,7 @@ import { rewardFor, wonFairly } from './services/rewards.js';
 import { applyXpBonus } from './services/bonus.js';
 import { levelForXp, unlocksAt, waveUnlocks, STAGE_MODES, applyChallenges, challengeView, TUTORIAL } from '@zd/shared';
 import { AccountService, createAccountRepo } from './services/AccountService.js';
+import { SeasonService } from './services/SeasonService.js';
 import { registerSocketHandlers } from './networking/socketHandlers.js';
 
 /**
@@ -34,9 +35,10 @@ export function createGameServer(overrides = {}) {
   const sessions = new SessionStore();
   // Accounts are optional: without a repository everybody plays as a guest and nothing is persisted.
   const repo = overrides.accountRepo ?? createAccountRepo(config);
-  const accounts = repo ? new AccountService({ repo, sessions }) : null;
+  const seasons = new SeasonService({ repo, now: overrides.now });
+  const accounts = repo ? new AccountService({ repo, sessions, seasons }) : null;
   const progress = new ProgressTokens(config.progressSecret);
-  const auth = accounts ? { verifyAccessToken: accounts.verifyAccessToken, onSignIn: (s) => accounts.refreshLook(s) } : (overrides.auth ?? {});
+  const auth = accounts ? { verifyAccessToken: accounts.verifyAccessToken, onSignIn: (s) => accounts.signIn(s) } : (overrides.auth ?? {});
   io.use(createAuthMiddleware(sessions, { ...auth, progress }));
   let net = null;
   /** Guests: add the match xp (computed by the server, never sent by a client) to their signed progress token. */
@@ -55,7 +57,8 @@ export function createGameServer(overrides = {}) {
       const unlocked = [];
       for (let l = before + 1; l <= level; l++) unlocked.push(...unlocksAt(l));
       unlocked.push(...waveUnlocks(stageBefore, s.stage ?? 0)); // milestone rewards
-      net?.toSession(s, 'progress', { token: progress.signSession(s), xp: s.xp, level, gained: rewardFor(p).xp, unlocked, stage: s.stage ?? 0, coins: s.coins, coinsGained: coins, owned: s.owned ?? [] });
+      const seasonGot = seasons.guest(s, rewardFor(p).xp);
+      net?.toSession(s, 'progress', { token: progress.signSession(s), xp: s.xp, level, gained: rewardFor(p).xp, unlocked, stage: s.stage ?? 0, coins: s.coins, coinsGained: coins, owned: s.owned ?? [], season: seasons.view(s), seasonGot });
     }
   };
   /**
@@ -107,7 +110,7 @@ export function createGameServer(overrides = {}) {
       overrides.hooks?.onMatchEnd?.(results, room);
     },
   };
-  const rooms = registerSocketHandlers(io, { sessions, config, hooks, accounts, progress });
+  const rooms = registerSocketHandlers(io, { sessions, config, hooks, accounts, progress, seasons });
   net = rooms.net;
 
   const startedAt = Date.now();
@@ -123,7 +126,7 @@ export function createGameServer(overrides = {}) {
   const listen = (port = config.port, host = config.host) =>
     new Promise((resolve) => httpServer.listen(port, host, () => resolve(httpServer.address().port)));
 
-  return { app, httpServer, io, rooms, sessions, accounts, config, listen, close };
+  return { app, httpServer, io, rooms, sessions, accounts, seasons, config, listen, close };
 }
 
 // ---- entry point -----------------------------------------------------------

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { levelForXp, sanitizeLook, normalizeChallenges, challengeView, shopItem, filterChat } from '@zd/shared';
+import { levelForXp, sanitizeLook, normalizeChallenges, challengeView, shopItem, filterChat, seasonAt } from '@zd/shared';
 import {
   chatSchema, saySchema, lookSchema, leaderboardSchema, friendNameSchema, clanCreateSchema, clanJoinSchema, clanBoardSchema, clanChatSchema, shopBuySchema, friendInviteSchema, equipSchema, createRoomSchema, joinRoomSchema, actionSchema, quickMatchSchema, listRoomsSchema, readySchema, setModeSchema, setStageSchema, setThemeSchema, setBotsSchema, inputSchema,
 } from '@zd/shared/schemas';
@@ -16,7 +16,7 @@ export function createNet(io) {
   };
 }
 
-export function registerSocketHandlers(io, { sessions, config, hooks, accounts = null, progress = null }) {
+export function registerSocketHandlers(io, { sessions, config, hooks, accounts = null, progress = null, seasons = null }) {
   const net = createNet(io);
   const rooms = new RoomManager({ net, config, sessions, hooks });
   if (accounts) accounts.net = net;
@@ -39,10 +39,11 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
       return { ok: true, ...challengeView(session.ch), token: progress ? progress.signChallenges(session.ch) : null };
     };
     const xp = session.xp ?? 0;
+    if (!session.accountId) seasons?.guest(session); // a new month starts a new track
     socket.emit('session', {
       id: session.id, token: session.token, username: session.username, signedIn: !!session.accountId,
       xp, level: levelForXp(xp), rp: session.accountId ? session.rp ?? 0 : null, stage: session.stage ?? 0, progress: !session.accountId && progress ? progress.signSession(session) : null,
-      coins: session.coins ?? 0, owned: session.owned ?? [],
+      coins: session.coins ?? 0, owned: session.owned ?? [], season: seasons?.view(session) ?? null,
     });
 
     const limiter = new RateLimiter(SOCKET_RATE_RULES);
@@ -80,6 +81,14 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
     on('game:chat', chatSchema, (d) => rooms.chat(session, d.i));
     on('game:say', saySchema, (d) => rooms.say(session, d.text));
     on('challenges:get', z.any(), () => challenges());
+    // The season page: a new month may have begun since they signed in.
+    on('season:get', z.any(), async () => {
+      if (!seasons) return { ok: false, error: 'unavailable' };
+      const n = session.season?.n;
+      if (!session.accountId) seasons.guest(session);
+      else if (accounts && n !== seasonAt(seasons.now()).n) await accounts.signIn(session);
+      return { ok: true, season: seasons.view(session), rp: session.accountId ? session.rp ?? 0 : null };
+    });
     // Coin shop (looks only). Accounts pay from the database; guests from their signed progress token.
     on('shop:get', z.any(), () => ({ ok: true, coins: session.coins ?? 0, owned: session.owned ?? [] }));
     on('shop:buy', shopBuySchema, async (d) => {

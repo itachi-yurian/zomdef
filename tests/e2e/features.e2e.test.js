@@ -153,6 +153,7 @@ describe('new features in the browser', () => {
     expect(await page.locator('.look-tile.locked').count()).toBeGreaterThan(5);
     expect(await page.isDisabled('[data-look="hat:crown"]')).toBe(true);
     await page.click('[data-look="hat:bandana"]');
+    await page.click('.look-tabs [data-tab="color"]');
     await page.click('[data-look="color:teal"]');
     await page.waitForTimeout(150);
     await page.screenshot({ path: `${SHOTS}/f5-customize-phone.png` });
