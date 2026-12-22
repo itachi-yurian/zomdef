@@ -1,7 +1,9 @@
 import { HATS, COLORS, SKINS, DEFAULT_LOOK, sanitizeLook, lookUnlocked, levelForXp, xpForLevel, PLAYER_COLORS } from '@zd/shared';
 import { el, modal, toast, errorText } from './dom.js';
 import { icon } from './icons.js';
-import { drawPlayer } from '../core/art/characters.js';
+import { getAssets } from '../core/AssetManager.js';
+import { drawPerson } from '../core/art/people.js';
+import { Pen } from '../core/art/sheets.js';
 
 const LOOK_KEY = 'zd.look';
 const XP_KEY = 'zd.xp';
@@ -41,21 +43,37 @@ export function loadLook() {
 }
 function saveLook(look) { localStorage.setItem(LOOK_KEY, JSON.stringify(look)); }
 
-/** Draws the character preview (the same painter the game uses). */
-function paintPreview(canvas, look) {
-  const g = canvas.getContext('2d'), dpr = Math.min(2, window.devicePixelRatio || 1);
-  const W = canvas.clientWidth || 180, H = canvas.clientHeight || 180, S = Math.min(W, H * 1.2);
-  canvas.width = W * dpr; canvas.height = H * dpr;
-  g.clearRect(0, 0, canvas.width, canvas.height);
-  const color = COLORS.find((c) => c.id === look.color)?.value ?? PLAYER_COLORS[1];
-  const p = { color, skin: '#ffd7a8', hair: '#7a5232', style: 1, hat: look.hat, wskin: look.skin, moving: false, phase: 0, kick: 0, swing: 0 };
-  const k = (S / 180) * 2.6;
-  for (const [fx, weapon, aim] of [[-0.2, 'assault_rifle', -0.5], [0.2, 'axe', -0.9]]) {
-    g.setTransform(dpr * k, 0, 0, dpr * k, (W / 2 + fx * S) * dpr, H * 0.55 * dpr);
-    g.rotate(aim);
-    drawPlayer(g, p, weapon, false, false, 0);
-  }
-  g.setTransform(1, 0, 0, 1, 0, 0);
+/**
+ * The character preview: two of you running on the spot and looking around, drawn with the game's own sprites.
+ * Runs until its canvas leaves the page.
+ */
+function runPreview(canvas, getLook) {
+  const g = canvas.getContext('2d'), art = getAssets(), pen = new Pen(), calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const who = [['assault_rifle', -0.29, 0], ['axe', 0.29, 1]].map(([weapon, fx, n]) => ({ weapon, fx, n, skin: '#ffd7a8', hair: '#7a5232', style: 1, moving: true, gait: n * 0.5, legA: 0, aim: 0, kick: 0, swing: 0, zombie: false, armor: false }));
+  let last = performance.now(), t = 0;
+  const frame = (now) => {
+    if (!canvas.isConnected) return;
+    const dt = Math.min(0.1, (now - last) / 1000);
+    last = now; t += dt;
+    const dpr = Math.min(2.5, window.devicePixelRatio || 1), W = canvas.clientWidth || 180, H = canvas.clientHeight || 180;
+    if (canvas.width !== Math.round(W * dpr)) { canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr); }
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, canvas.width, canvas.height);
+    const S = Math.min(W * 0.9, H), k = (S / 180) * 2.15 * dpr, look = getLook();
+    art.bank.now = now / 1000;
+    pen.view(k, (W / 2) * dpr, H * 0.72 * dpr);
+    for (const p of who) {
+      const turn = calm ? 0 : Math.sin(t * 0.7 + p.n * 1.9) * 1.1, x = p.fx * (S / 180) * 180 * dpr / k;
+      p.aim = p.legA = Math.PI / 2 - (p.n ? -0.5 : 0.5) + turn; // mostly towards you
+      p.gait = calm ? 0 : (p.gait + dt * 1.5) % 1; p.moving = !calm;
+      p.color = COLORS.find((c) => c.id === look.color)?.value ?? PLAYER_COLORS[1]; p.hat = look.hat; p.wskin = look.skin;
+      pen.world(g);
+      g.globalAlpha = 0.4; g.drawImage(art.soft.shadow, x - 15, -10.5, 30, 23); g.globalAlpha = 1;
+      drawPerson(pen, g, art, p, x, 0, { time: t });
+    }
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
 }
 
 /**
@@ -68,6 +86,7 @@ export function openCustomize({ onChange, onBuy }) {
   let look = sanitizeLook(loadLook(), level, best, progress.owned);
   let trying = null; // a shop item being tried on: {kind, it}
   let buying = false;
+  let now = look; // what the preview shows
   const preview = el('canvas', { class: 'look-preview', 'aria-label': 'Character preview' });
   const next = xpForLevel(level + 1), cur = xpForLevel(level);
   const head = el('div', { class: 'look-level' },
@@ -75,7 +94,7 @@ export function openCustomize({ onChange, onBuy }) {
     el('div', { class: 'grow' },
       el('div', { class: 'bar xp' }, el('i', { style: `width:${Math.min(100, ((xp - cur) / Math.max(1, next - cur)) * 100)}%` })),
       el('small', { class: 'muted', text: `${xp} XP · ${next - xp} XP to level ${level + 1}. Play matches to earn XP and unlock more looks. 🏆 looks are rewards for clearing waves.` })),
-    el('div', { class: 'coin-badge', id: 'coin-balance', title: 'Coins: earned in every match' }, icon('gold'), el('b', { text: '0' })));
+    el('div', { class: 'coin-badge', id: 'coin-balance', title: 'Coins: earned in every match' }, icon('coin'), el('b', { text: '0' })));
   const buyBar = el('div', { class: 'buy-bar', id: 'buy-bar' });
   const buy = async () => {
     if (!trying || buying) return;
@@ -106,7 +125,7 @@ export function openCustomize({ onChange, onBuy }) {
       },
       kind === 'color' ? el('i', { class: 'swatch-dot', style: `background:${it.value ?? 'conic-gradient(#ff5a5f,#ffc233,#7bd957,#3ea6ff,#c77dff,#ff5a5f)'}` }) : null,
       el('b', { text: it.name }),
-      forSale ? el('small', { class: 'price' }, icon('gold'), String(it.price))
+      forSale ? el('small', { class: 'price' }, icon('coin'), String(it.price))
         : locked ? el('small', {}, icon('lock'), it.wave ? `Wave ${it.wave}` : `Lv ${it.level}`)
           : it.wave ? el('small', { class: 'wave-reward', text: `🏆 W${it.wave}` }) : it.price ? el('small', { class: 'owned', text: 'Owned' }) : null);
       return tile;
@@ -118,14 +137,16 @@ export function openCustomize({ onChange, onBuy }) {
       const short = trying.it.price - progress.coins;
       buyBar.replaceChildren(el('span', { text: `Trying on: ${trying.it.name}` }),
         short > 0 ? el('small', { class: 'muted', text: `${short} more coins needed — play matches to earn them` })
-          : el('button', { class: 'btn primary', id: 'btn-buy', disabled: buying, onClick: buy }, icon('gold'), `Buy for ${trying.it.price}`),
+          : el('button', { class: 'btn primary', id: 'btn-buy', disabled: buying, onClick: buy }, icon('coin'), `Buy for ${trying.it.price}`),
         el('button', { class: 'btn small ghost', onClick: () => { trying = null; render(); }, text: 'Cancel' }));
     } else buyBar.replaceChildren();
     const shown = trying ? { ...look, [trying.kind]: trying.it.id } : look;
     body.replaceChildren(head, buyBar, el('div', { class: 'look-wrap' }, preview,
       el('div', { class: 'look-lists' }, section('Hat', 'hat', HATS), section('Colour', 'color', COLORS), section('Weapon skin', 'skin', SKINS))));
-    requestAnimationFrame(() => paintPreview(preview, shown));
+    now = shown;
   };
   render();
-  return modal('Customize', body, { wide: true });
+  const dialog = modal('Customize', body, { wide: true });
+  requestAnimationFrame(() => runPreview(preview, () => now));
+  return dialog;
 }

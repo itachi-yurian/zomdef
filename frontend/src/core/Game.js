@@ -1,7 +1,7 @@
 import { rankBadge } from '../ui/AccountUI.js';
 import {
   BOSS_VARIANTS, EVENTS, isBigBossWave, generateMap, mapChecksum, TICK_MS, WORLD_SIZE, TILE_SIZE, MAP_TILES, BUILDINGS, buildingSize, RULES, WEAPON_ORDER, WEAPONS, RES, QUICK_CHAT, isEmojiChat, PERKS,
-  VEHICLES, VEHICLE_ORDER, MODE_RULES, BOMB, SEARCH_KINDS, ZOMBIE_MODES, DASH, ZOMBIES, ZOMBIE_BY_ID, COMPASS,
+  VEHICLES, VEHICLE_ORDER, MODE_RULES, BOMB, SEARCH_KINDS, ZOMBIE_MODES, DASH, ZOMBIES, ZOMBIE_BY_ID, COMPASS, WAVE_ORDER, bossVariantFor,
 } from '@zd/shared';
 import { getAssets } from './AssetManager.js';
 import { Camera } from './Camera.js';
@@ -211,6 +211,7 @@ export class Game {
 
   start() {
     this.running = true;
+    this._prepare();
     const ev = this.init.special && EVENTS[this.init.special.id];
     if (ev && !this._evShown) { this._evShown = true; setTimeout(() => this.running && toast(`${ev.name}: ${ev.desc}`, 'good', 5000), 2200); }
     this.last = performance.now();
@@ -222,9 +223,39 @@ export class Game {
     this._raf = requestAnimationFrame(loop);
   }
 
+  /**
+   * The match runs right away, but until its sprites are there and the ground in view is painted a
+   * curtain covers it. Usually that is a blink: the menu has fetched the art ahead of time.
+   */
+  async _prepare() {
+    const bank = this.assets.bank, need = this.assets.essentials(this.init.mode), t0 = performance.now();
+    const bar = document.createElement('i'), curtain = document.createElement('div');
+    curtain.className = 'curtain';
+    curtain.setAttribute('role', 'status');
+    curtain.innerHTML = '<b>Getting ready…</b><div class="bar"></div>';
+    curtain.lastChild.append(bar);
+    this.root.append(curtain);
+    this.curtain = curtain;
+    const limit = new Promise((r) => { setTimeout(r, 25000); }); // on a very slow line: play while the rest arrives
+    await Promise.race([limit, bank.load(need, 0, (n, all) => { bar.style.width = `${(n / all) * 100}%`; })]);
+    while (this.running && performance.now() - t0 < 30000 && !(this.prediction && this.renderer.settled(this.camera))) await new Promise((r) => { setTimeout(r, 40); });
+    curtain.classList.add('open');
+    setTimeout(() => curtain.remove(), 450);
+    if (this.running) for (const n of this.assets.extras()) bank.get(n, 5);
+  }
+
+  /** Fetch the sprites of the zombies in the coming wave (and of the one after a boss) before they show up. */
+  _expect(w) {
+    if (this._expected === w.n * 2 + w.ph || !w.c) return;
+    this._expected = w.n * 2 + w.ph;
+    WAVE_ORDER.forEach((t, i) => { if (w.c[i] > 0) this.assets.expect(ZOMBIE_BY_ID.indexOf(t)); });
+    if (w.boss) this.assets.expectBoss(bossVariantFor(w.n));
+  }
+
   stop() {
     this.running = false;
     cancelAnimationFrame(this._raf);
+    this.curtain?.remove();
     this.offs.forEach((off) => off());
     this.input.destroy();
     this.audio.destroy();
@@ -268,7 +299,7 @@ export class Game {
   onSnapshot(s) {
     const now = performance.now();
     this.interp.push(s, now);
-    if (s.w) { this.wave = s.w; this._waveIntel(s.w); }
+    if (s.w) { this.wave = s.w; this._waveIntel(s.w); this._expect(s.w); }
     this.modeInfo = s.m ?? null;
     this.rv.clear();
     if (s.rv) for (const [id, v] of s.rv) this.rv.set(id, v / 100);

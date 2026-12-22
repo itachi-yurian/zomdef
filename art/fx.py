@@ -565,6 +565,63 @@ def crack(i):
     return np.dstack([col, al]).astype(np.float32)
 
 
+def hurt(stage, v):
+    """Damage laid over a building (the game clips it to the building's shape): dents, tapering cracks, soot."""
+    k, S = 2 * SS, 92
+    n = S * k
+    layers = [Image.new('L', (n, n)) for _ in range(3)]  # crack, its lit lower lip, the floor of a dent
+    d = [ImageDraw.Draw(i) for i in layers]
+    rng = random.Random(stage * 10 + v + 41)
+
+    def crackline(x, y, a, L, w, lv):
+        step = 3.2
+        m = max(2, int(L / step))
+        for s in range(m):
+            nx, ny = x + math.cos(a) * step, y + math.sin(a) * step
+            w2 = max(0.16, w * (1 - (s + 1) / m))
+            c, z = math.cos(a), math.sin(a)
+            q = [((X + S / 2) * k, (Y + S / 2) * k) for X, Y in ((x - z * w, y + c * w), (nx - z * w2, ny + c * w2), (nx + z * w2, ny - c * w2), (x + z * w, y - c * w))]
+            d[0].polygon(q, fill=255)
+            d[1].polygon([(X + 0.35 * k, Y + 0.75 * k) for X, Y in q], fill=255)
+            if lv < 2 and s > 0 and rng.random() < 0.3:
+                crackline(nx, ny, a + rng.choice((-1, 1)) * rng.uniform(0.6, 1.1), L * 0.42, w2 * 0.75, lv + 1)
+            x, y = nx, ny
+            a += rng.uniform(-0.55, 0.55)
+
+    spots = [(-13, -9), (12, 8), (15, -17), (-15, 15), (0, -26), (1, 0)] if stage else [(-10, 6), (13, -10), (6, 21)]
+    if v:
+        spots = [(-x, y + 4) for x, y in spots]
+    for j, (cx, cy) in enumerate(spots):
+        cx, cy = cx + rng.uniform(-3, 3), cy + rng.uniform(-3, 3)
+        r = rng.uniform(2.3, 3.6) if stage else rng.uniform(1.4, 2.0)
+        m = rng.randint(5, 7)
+        a0 = rng.uniform(0, TAU)
+        pts = [(cx + math.cos(a0 + i / m * TAU) * r * rng.uniform(0.75, 1.25), cy + math.sin(a0 + i / m * TAU) * r * 0.85 * rng.uniform(0.75, 1.25)) for i in range(m)]
+        P = lambda dx, dy, f: [((cx + (X - cx) * f + S / 2 + dx) * k, (cy + (Y - cy) * f + S / 2 + dy) * k) for X, Y in pts]
+        d[1].polygon(P(0.35, 0.9, 1.02), fill=255)
+        d[0].polygon(P(0, 0, 1), fill=255)
+        d[2].polygon(P(0.3, 0.55, 0.72), fill=255)
+        arms = rng.randint(4, 5) if stage else rng.randint(3, 4)
+        for i in range(arms):
+            a = a0 + (i + rng.uniform(-0.25, 0.25)) / arms * TAU
+            crackline(cx + math.cos(a) * r * 0.7, cy + math.sin(a) * r * 0.6, a, rng.uniform(13, 22) if stage else rng.uniform(8, 15), 0.95 if stage else 0.75, 0)
+    c, l, f = (np.asarray(i).astype(np.float32) / 255 for i in layers)
+    yy, xx = np.mgrid[0:n, 0:n].astype(np.float32)
+    soot = np.zeros((n, n), np.float32)
+    if stage:
+        for cx, cy in spots:
+            soot = np.maximum(soot, np.clip(1 - np.hypot(xx / k - S / 2 - cx, yy / k - S / 2 - cy) / 15, 0, 1))
+        soot = soot ** 1.3 * (0.42 + 0.5 * (noise((n, n), 7 * k, v + 5) - 0.5))
+    col = np.broadcast_to(rgb('#231c1f'), (n, n, 3)).copy()
+    al = np.clip(soot, 0, 1)
+    hi = l * (1 - c) * 0.6
+    al2 = hi + al * (1 - hi)
+    col = np.where((hi > 0.01)[..., None], (rgb('#fff6e2') * hi[..., None] + col * (al * (1 - hi))[..., None]) / np.maximum(al2, 1e-4)[..., None], col)
+    dark = rgb('#1b1a26') * (1 - f[..., None]) + rgb('#4a3f42') * f[..., None]
+    col = col * (1 - c[..., None]) + dark * c[..., None]
+    return np.dstack([col, np.maximum(al2, c * 0.94)]).astype(np.float32)
+
+
 # ---- sheets ----
 def sheets():
     s = {}
@@ -583,6 +640,7 @@ def sheets():
     s['fx_small'] = c
     s['fx_goo'] = [('burst/%d/%d' % (v, f), lambda f=f, v=v: goo_burst(f, seed=v + 2), (34, 34)) for v in (0, 1) for f in range(7)] + [('splat/%d/0' % i, lambda i=i: splat(i), (36, 29)) for i in range(8)]
     s['fx_ground'] = [('scorch/%d/0' % i, lambda i=i: scorch(i), (48, 38)) for i in range(3)] + [('crack/%d/0' % i, lambda i=i: crack(i), (64, 50)) for i in range(2)]
+    s['fx_hurt'] = [('hurt/%d/%d' % (st, v), lambda st=st, v=v: hurt(st, v), (46, 46)) for st in (0, 1) for v in (0, 1)]
     return s
 
 

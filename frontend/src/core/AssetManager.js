@@ -3,7 +3,7 @@ import iconsUrl from '../assets/art/icons.webp?url';
 import iconMap from '../assets/art/icons.json';
 import { SheetBank } from './art/sheets.js';
 import { Dye } from './art/dye.js';
-import { LOOKS } from './art/looks.js';
+import { LOOKS, TURRET_PIVOT } from './art/looks.js';
 
 /**
  * Everything the renderer draws with: the baked spritesheets (loaded on demand, see art/sheets.js),
@@ -18,7 +18,7 @@ function canvas(w, h, draw, opts) {
   return c;
 }
 
-const ALWAYS = ['fx_small', 'fx_goo', 'fx_ground', 'fx_boom', 'fx_obj', 'p_legs', 'p_head', 'p_u_misc', 'w_nature', 'w_decal'];
+const ALWAYS = ['t_grass', 't_dirt', 'w_plaza', 'fx_small', 'fx_goo', 'fx_ground', 'fx_boom', 'fx_obj', 'fx_hurt', 'p_legs', 'p_head', 'p_u_misc', 'w_nature', 'w_decal'];
 
 export class AssetManager {
   constructor() {
@@ -143,11 +143,11 @@ export class AssetManager {
    * A picture of a structure for the build menu, as a data URL (null while its sheets are loading).
    * Turrets are shown with their head on, the core with its crystal.
    */
-  thumb(type, size = 128) {
-    const [name, frame] = this.building(type, 1), sh = this.sheet(name), head = BUILDINGS[type].turret ? this.sheet(`b_head_${type}`) : null;
+  thumb(type, size = 128, lv = 1) {
+    const [name, frame] = this.building(type, lv), sh = this.sheet(name), head = BUILDINGS[type].turret ? this.sheet(`b_head_${type}`) : null;
     if (!sh.ready || (head && !head.ready)) return null;
     const parts = [[sh, sh.id(frame), 0]];
-    if (head) parts.push([head, head.id('1/3'), -9]);
+    if (head) parts.push([head, head.id(`${lv}/3`), -TURRET_PIVOT]);
     if (type === 'generator') parts.push([sh, sh.id('fan'), 0, -8, -23.8]);
     let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
     const box = parts.map(([s, i, dy, ox = 0, oy = 0]) => {

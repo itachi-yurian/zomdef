@@ -134,7 +134,9 @@ def shadows(sheet, out):
 
 
 # ---- creatures -------------------------------------------------------------------------------------
-SIZE = {'walker': 56, 'runner': 56, 'brute': 80, 'exploder': 64, 'crawler': 60, 'shielder': 64, 'splitter': 72, 'spitter': 60, 'screamer': 60, 'leaper': 72, 'raider': 64, 'boss': 152}
+SIZE = {'walker': 56, 'runner': 56, 'brute': 80, 'exploder': 64, 'crawler': 80, 'shielder': 64, 'splitter': 72, 'spitter': 60, 'screamer': 60, 'leaper': 94, 'raider': 64, 'boss': 152}
+LOW = {'crawler': 0.38, 'leaper': 0.38, 'boss': 0.38}  # share of the cell below the ground point: long and lying bodies need more
+ROOM = float(os.environ.get('ART_ROOM', '1'))  # more space around each body (cells are trimmed when packed, so it only costs time)
 ATK_T = (0.18, 0.4, 0.56, 0.8)
 
 
@@ -157,8 +159,8 @@ def creature(name, look):
     else:
         import zombies as mod
     fn = mod.TYPES[name][0]
-    C = SIZE[name]
-    base = C * (0.38 if name == 'boss' else 0.25)  # a boss flat on the ground needs more room below
+    C = SIZE[name] * ROOM
+    base = C * (max(0.36, LOW.get(name, 0.25)) if ROOM > 1 else LOW.get(name, 0.25))
     cells = []
 
     def add(key, anim, t, deg, pre=None):
@@ -215,7 +217,8 @@ if __name__ == '__main__':
         for k in names:
             s = S[k]()
             if only:
-                s['cells'] = [c for c in s['cells'] if c[0].split('/')[0] in only.split(',')]
+                want = only.split(',')  # 'dead', 'walk/2' or 'attack/5/3'
+                s['cells'] = [c for c in s['cells'] if any((c[0] + '/').startswith(w + '/') for w in want)]
                 s['name'] += '_part'
             bake(s)
             if merge:

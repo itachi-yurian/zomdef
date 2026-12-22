@@ -1,4 +1,4 @@
-import { BUILDINGS, BUILD_ORDER, CATEGORIES, MAX_BUILDING_LEVEL, upgradeCost, repairCost, refundOf, turretStats, buildingSize } from '@zd/shared';
+import { BUILDINGS, BUILD_ORDER, CATEGORIES, MAX_BUILDING_LEVEL, upgradeCost, repairCost, refundOf, turretStats } from '@zd/shared';
 import { el } from './dom.js';
 import { icon } from './icons.js';
 import { canPay, costNodes as costNodesRaw } from './format.js';
@@ -14,17 +14,20 @@ const DESC = {
   generator: 'Makes gold · powers traps', storage: 'Raises resource cap', crafting_station: 'Buy weapons & ammo', repair_station: 'Heals nearby buildings',
 };
 
-/** Building sprites from the game's own AssetManager, turned into card thumbnails once per type. */
+/**
+ * A picture of a building, made once per type and level from the game's own sprites. It is filled in as soon
+ * as its sprites are loaded.
+ */
 const thumbs = new Map();
-export function buildingThumb(assets, type) {
-  if (!assets) return null;
-  if (!thumbs.has(type)) {
-    try {
-      const [w, h] = buildingSize(type, 0);
-      thumbs.set(type, assets.getBuilding(type, 1, w, h, false).canvas.toDataURL());
-    } catch { thumbs.set(type, null); }
-  }
-  return thumbs.get(type);
+export function buildingThumb(assets, type, lv = 1) {
+  const key = `${type}/${lv}`, img = el('img', { class: 'thumb', alt: '', draggable: 'false' });
+  const put = (tries) => {
+    if (!thumbs.has(key)) { const src = assets.thumb(type, 160, lv); if (src) thumbs.set(key, src); }
+    if (thumbs.has(key)) img.src = thumbs.get(key);
+    else if (tries > 0) setTimeout(() => put(tries - 1), 250);
+  };
+  put(80);
+  return img;
 }
 
 function statLine(t, d, lv = 0) {
@@ -66,10 +69,9 @@ export class BuildMenu {
     const grid = el('div', { class: 'cards' }, BUILD_ORDER.filter((t) => BUILDINGS[t].category === this.cat).map((t) => {
       const d = BUILDINGS[t];
       const ok = canPay(this.res, d.build);
-      const src = buildingThumb(this.assets, t);
       return el('button', { class: `card${ok ? '' : ' poor'}`, 'data-type': t, title: DESC[t] ?? d.name, onClick: () => this.onPick(t) },
         d.needsPower ? el('span', { class: 'tag', text: 'POWER' }) : null,
-        src ? el('img', { class: 'thumb', src, alt: '' }) : icon('hammer'),
+        buildingThumb(this.assets, t),
         el('b', { text: d.name }), el('small', { text: DESC[t] ?? '' }), el('small', { text: statLine(t, d) }),
         el('span', { class: 'costs' }, costNodes(this.res, d.build)));
     }));
@@ -120,10 +122,9 @@ export class InspectPanel {
       if (rep) rows.push(act('wrench', 'Repair', 'success', () => this.onAction('repair', b.id), canPay(res, rep), rep));
       if (!isCore) rows.push(act('trash', 'Demolish', 'danger', () => this.onAction('demolish', b.id), true, refund, '+'));
     } else rows.push(el('span', { class: 'maxed', text: isCore ? 'Protect the core — if it falls, the team loses!' : 'Not yours' }));
-    const src = buildingThumb(this.assets, b.type);
     this.node.replaceChildren(
       el('div', { class: 'sheet-head' },
-        el('h3', {}, src ? el('img', { class: 'thumb', src, alt: '', style: 'width:32px;height:32px;object-fit:contain' }) : null, `${d.name}`, isCore ? null : el('span', { class: 'pill warn', text: `Lv ${b.lv}` })),
+        el('h3', {}, buildingThumb(this.assets, b.type, isCore ? 1 : b.lv), `${d.name}`, isCore ? null : el('span', { class: 'pill warn', text: `Lv ${b.lv}` })),
         el('button', { class: 'btn small icon ghost', 'aria-label': 'Close', onClick: () => this.hide() }, icon('close'))),
       el('div', { class: 'bar hp' }, el('i', { style: `width:${Math.max(0, (b.hp / b.mx) * 100)}%` }), el('span', { text: `${b.hp} / ${b.mx}` })),
       el('p', { class: 'stats', text: stats.join(' · ') }),

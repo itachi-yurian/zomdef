@@ -1,6 +1,7 @@
 """
-Seamless ground textures (grass, dirt, cobbles), painted with wrap-around strokes.
-terrain_art.py <out dir>  ->  grass.png, dirt.png, cobble.png  (512 units at 2 px per unit)
+Seamless ground textures (grass, dirt), painted with wrap-around strokes, and the stone plaza around the core.
+terrain_art.py <out dir> grass dirt   ->  grass.png, dirt.png  (512 units at 2 px per unit)
+terrain_art.py <raw dir> plaza        ->  w_plaza.npz, a sheet with one frame (see pack.py)
 """
 import math
 import os
@@ -118,44 +119,102 @@ def dirt():
     return img.resize((N * 2, N * 2), Image.LANCZOS)
 
 
-def cobble():
-    """Weathered paving stones: a jittered hexagonal Voronoi pattern with bevelled light."""
-    n, m = 22, 24
-    rng = np.random.default_rng(4)
-    pts, tone = [], []
-    for j in range(m):
+def plaza():
+    """Rings of old paving stones around the core; the outer ones are breaking up and overgrown."""
+    P, SZ = 4, 252  # px per unit, units across
+    S = SZ * P
+    rng = np.random.default_rng(12)
+    yy, xx = (np.mgrid[0:S, 0:S].astype(np.float32) + 0.5) / P - SZ / 2
+    big = lambda wl, seed: ndi.zoom(noise(wl, seed), S / (N * 2), order=1)[:S, :S]
+    wx, wy = (big(24, 51) - 0.5) * 4.5, (big(24, 52) - 0.5) * 4.5
+    X, Y = xx + wx, yy + wy
+    r, ang = np.hypot(X, Y), np.arctan2(Y, X)
+    sd = np.full((S, S), 99.0, np.float32)  # distance to the nearest stone (negative inside)
+    tone, warm = np.zeros((S, S), np.float32), np.zeros((S, S), np.float32)
+    tilt = np.zeros((2, S, S), np.float32)
+    rings = [0, 9, 23, 38, 53, 68, 84, 100, 117]
+    for k in range(len(rings) - 1):
+        r0, r1 = rings[k], rings[k + 1]
+        rc, hv = (r0 + r1) / 2, (r1 - r0) / 2 - 0.75
+        n = 1 if k == 0 else max(5, int(round(2 * math.pi * rc / (18 if k != 4 else 13))))
+        off = rng.uniform(0, 6.28)
+        cuts = np.sort((np.arange(n) + rng.uniform(-0.13, 0.13, n)) / n * 2 * math.pi)
         for i in range(n):
-            x = (i + 0.5 * (j % 2) + 0.5 + rng.uniform(-0.17, 0.17)) * N / n
-            y = (j + 0.5 + rng.uniform(-0.15, 0.15)) * N / m
-            pts.append((x % N, y % N))
-            tone.append(rng.uniform(0, 1))
-    from scipy.spatial import cKDTree
-    P = np.array(pts)
-    A = np.concatenate([P + np.array([ox, oy]) * N for ox in (-1, 0, 1) for oy in (-1, 0, 1)])
-    ids = np.tile(np.arange(len(P)), 9)
-    S = N * 2
-    yy, xx = np.mgrid[0:S, 0:S].astype(np.float32) / 2 + 0.25
-    wob = (noise(9, 31) - 0.5) * 3.0, (noise(9, 32) - 0.5) * 3.0
-    dist, idx = cKDTree(A).query(np.stack([xx + wob[0], (yy + wob[1])], -1).reshape(-1, 2), k=2)
-    edge = ((dist[:, 1] - dist[:, 0]) / 2).reshape(S, S)
-    cid = ids[idx[:, 0]].reshape(S, S)
-    t = np.array(tone)[cid]
-    base = ramp(t, ['#9a9ca3', '#aaaab0', '#b7b5b6', '#c1bcb6'])
-    base *= (0.95 + 0.1 * noise(7, 33))[..., None]
-    h = np.clip(edge / 3.2, 0, 1) ** 0.6
-    gy, gx = np.gradient(ndi.gaussian_filter(h, 1.0, mode='wrap'))
-    shade = np.clip((-gx * 0.7 - gy * 1.0) * 3.4, -0.3, 0.26)
-    col = base * (1 - shade[..., None] * -1 * 0.9)
-    gap = np.clip(1 - (edge - 0.9) / 0.8, 0, 1)[..., None]
-    moss = ramp(noise(40, 34), ['#6a5c4a', '#7a6a4f', '#6f9a4a', '#69a546'])
-    col = col * (1 - gap) + moss * 0.82 * gap
-    return Image.fromarray(np.clip(col, 0, 255).astype(np.uint8))
+            a0, a1 = cuts[i], cuts[(i + 1) % n] + (2 * math.pi if i == n - 1 else 0)
+            if k == 7 and rng.random() < 0.5 or k == 6 and rng.random() < 0.1:
+                continue
+            ac, hu = off + (a0 + a1) / 2, (a1 - a0) / 2 * rc - 0.75
+            loose = k >= 6
+            jr, ja = (rng.uniform(-2, 2.4), rng.uniform(-1.6, 1.6)) if loose else (0, 0)
+            da = np.abs((ang - ac + math.pi) % (2 * math.pi) - math.pi)
+            sel = (np.abs(r - rc - jr) < hv + 7) & (da * rc < hu + 9) if n > 1 else r < r1 + 6
+            u = ((ang[sel] - ac + math.pi) % (2 * math.pi) - math.pi) * r[sel] - ja
+            v = r[sel] - rc - jr
+            q = (rng.uniform(0.9, 1.0), rng.uniform(0.92, 1.0))
+            if n == 1:
+                d = r[sel] - (r1 - 0.75)
+            else:
+                ro = 2.6
+                qx, qy = np.abs(u) - hu * q[0] * np.clip(r[sel] / rc, 0.6, 1.4) + ro, np.abs(v) - hv * q[1] + ro
+                d = np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0) - ro
+            cur = sd[sel]
+            win = d < cur
+            cur[win] = d[win]
+            sd[sel] = cur
+            for arr, val in ((tone, rng.random()), (warm, 1.0 if k == 4 else 0.0), (tilt[0], rng.uniform(-1, 1)), (tilt[1], rng.uniform(-1, 1))):
+                w = arr[sel]
+                w[win] = val
+                arr[sel] = w
+    edge = -sd
+    grey = ramp(tone, ['#8f949f', '#a0a4ad', '#adafb5', '#bab8b8'])
+    sand = ramp(tone, ['#c3ab7d', '#cdb78b', '#d6c298', '#dccba6'])
+    base = grey * (1 - warm[..., None]) + sand * warm[..., None]
+    base *= (0.9 + 0.2 * big(26, 53) + 0.09 * (big(3.4, 54) - 0.5))[..., None]
+    h = np.clip(edge / 2.6, 0, 1) ** 0.55 * 2.2 + (tilt[0] * xx + tilt[1] * yy) * 0.012 + big(9, 55) * 0.5
+    gy, gx = np.gradient(ndi.gaussian_filter(h, 1.6))
+    lit = np.clip((-gx * 0.75 - gy) * 1.5, -0.34, 0.3)
+    col = base * (1 + lit[..., None])
+    pit = np.clip((big(5, 56) - 0.8) / 0.06, 0, 1) * (edge > 2)  # chips
+    col *= (1 - 0.16 * pit)[..., None]
+    img = Image.fromarray(np.clip(col, 0, 255).astype(np.uint8))
+    d = ImageDraw.Draw(img, 'RGBA')
+    pr = random.Random(3)
+    for i in range(34):  # cracked stones
+        a, rr = pr.uniform(0, 6.28), pr.uniform(40, 108)
+        x, y, t = rr * math.cos(a), rr * math.sin(a), pr.uniform(0, 6.28)
+        pts = [(x, y)]
+        for k in range(pr.randint(3, 5)):
+            t += pr.uniform(-0.8, 0.8)
+            pts.append((pts[-1][0] + math.cos(t) * 3.4, pts[-1][1] + math.sin(t) * 3.4))
+        for o, c, w in ((0.55, (236, 236, 232, 120), 0.7), (0, (66, 64, 74, 190), 0.75)):
+            d.line([((p + SZ / 2 + o * 0.5) * P, (q + SZ / 2 + o) * P) for p, q in pts], fill=c, width=max(1, int(w * P)), joint='curve')
+    col = np.asarray(img, np.float32)
+    inside = np.clip(edge / 0.35 + 0.5, 0, 1)[..., None]
+    moss = ramp(big(46, 57) * 1.3 - 0.15, ['#5f5143', '#6d5c45', '#64863f', '#5fa03f'])
+    joint = moss * (0.72 + 0.3 * big(4, 58))[..., None]
+    rim = np.clip((edge + 0.2) / 1.0, 0, 1)[..., None]  # a darker line where a stone meets its joint
+    col = joint * (1 - inside) + col * (0.62 + 0.38 * rim) * inside
+    shadow = ndi.shift(np.clip(edge / 0.5 + 0.5, 0, 1), (1.8 * P, 1.1 * P), order=1)  # stones stand a little proud of the soil
+    alpha = np.maximum(inside[..., 0], np.clip((3.2 - sd) / 1.7, 0, 1) * 0.96)
+    soft = np.maximum(ndi.gaussian_filter(shadow, 1.2 * P) * 0.5, 0) * (1 - alpha)
+    a = alpha + soft
+    rgb = np.where(a[..., None] > 0, (col * alpha[..., None] + np.array([52, 36, 24], np.float32) * soft[..., None]) / np.maximum(a[..., None], 1e-4), 0)
+    full = Image.fromarray(np.dstack([np.clip(rgb, 0, 255), np.clip(a, 0, 1) * 255]).astype(np.uint8), 'RGBA')
+    out = {}
+    for tag, ppu in (('h', 2.0), ('l', 1.25)):
+        w = round(SZ * ppu)
+        out[tag + '|plaza'] = np.asarray(full.convert('RGBa').resize((w, w), Image.LANCZOS).convert('RGBA'))
+        out[tag + '|plaza|a'] = np.array([w / 2, w / 2], np.float32)
+    return out
 
 
 if __name__ == '__main__':
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
-    which = sys.argv[2:] or ['grass', 'dirt', 'cobble']
+    which = sys.argv[2:] or ['grass', 'dirt']
     for w in which:
-        globals()[w]().save(os.path.join(out, w + '.png'))
+        if w == 'plaza':
+            np.savez_compressed(os.path.join(out, 'w_plaza.npz'), index=np.array(['plaza']), hi=2.0, lo=1.25, **plaza())
+        else:
+            globals()[w]().save(os.path.join(out, w + '.png'))
         print(w)

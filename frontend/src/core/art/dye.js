@@ -29,23 +29,53 @@ export class Dye {
     return list[i] ?? (list[i] = this._paint(sh, i, ink, list));
   }
 
-  _paint(sh, i, ink, list) {
-    const f = sh.f, o = i * 6, w = f[o + 2], h = f[o + 3];
-    const cell = { page: null, x: 0, y: 0, w, h, ax: f[o + 4] / 8, ay: f[o + 5] / 8, s: sh.s };
-    if (w < 2) return cell;
-    if (this.tmp.width < w || this.tmp.height < h) { this.tmp.width = Math.max(this.tmp.width, w); this.tmp.height = Math.max(this.tmp.height, h); }
-    const g = this.tg;
-    g.clearRect(0, 0, w, h);
+  /**
+   * Frame `i` with a frame of `over` (damage) painted on it, clipped to its shape and centred on it.
+   * Null while one of the sheets is loading.
+   */
+  marked(sh, i, over, oi) {
+    if (sh.img === null || over.img === null || i < 0) return null;
+    if (sh.dyedEpoch !== sh.epoch) { sh.dyed = new Map(); sh.dyedEpoch = sh.epoch; }
+    const key = `${over.name}${oi}`;
+    let list = sh.dyed.get(key);
+    if (!list) sh.dyed.set(key, (list = []));
+    if (list[i]) return list[i];
+    const f = sh.f, o = i * 6, w = f[o + 2], h = f[o + 3], cell = { page: null, x: 0, y: 0, w, h, ax: f[o + 4] / 8, ay: f[o + 5] / 8, s: sh.s };
+    const g = this._bench(w, h), q = oi * 6, k = sh.s / over.s, v = over.f;
     g.drawImage(sh.img, f[o], f[o + 1], w, h, 0, 0, w, h);
-    const im = g.getImageData(0, 0, w, h);
-    recolour(im.data, w, h, sh, f[o], f[o + 1], ink);
-    g.putImageData(im, 0, 0);
-    const p = this._room(w + PAD, h + PAD);
+    g.globalCompositeOperation = 'source-atop';
+    g.drawImage(over.img, v[q], v[q + 1], v[q + 2], v[q + 3], w / 2 - (v[q + 4] / 8) * k, h / 2 - (v[q + 5] / 8) * k, v[q + 2] * k, v[q + 3] * k);
+    g.globalCompositeOperation = 'source-over';
+    return (list[i] = this._keep(cell, list, i));
+  }
+
+  /** The workbench, cleared and at least w × h. */
+  _bench(w, h) {
+    if (this.tmp.width < w || this.tmp.height < h) { this.tmp.width = Math.max(this.tmp.width, w); this.tmp.height = Math.max(this.tmp.height, h); }
+    this.tg.clearRect(0, 0, w, h);
+    return this.tg;
+  }
+
+  /** Move the finished frame from the workbench to a page. */
+  _keep(cell, list, i) {
+    const { w, h } = cell, p = this._room(w + PAD, h + PAD);
     cell.page = p.c; cell.x = p.x; cell.y = p.y;
     p.g.drawImage(this.tmp, 0, 0, w, h, p.x, p.y, w, h);
     p.x += w + PAD;
     p.cells.push(list, i);
     return cell;
+  }
+
+  _paint(sh, i, ink, list) {
+    const f = sh.f, o = i * 6, w = f[o + 2], h = f[o + 3];
+    const cell = { page: null, x: 0, y: 0, w, h, ax: f[o + 4] / 8, ay: f[o + 5] / 8, s: sh.s };
+    if (w < 2) return cell;
+    const g = this._bench(w, h);
+    g.drawImage(sh.img, f[o], f[o + 1], w, h, 0, 0, w, h);
+    const im = g.getImageData(0, 0, w, h);
+    recolour(im.data, w, h, sh, f[o], f[o + 1], ink);
+    g.putImageData(im, 0, 0);
+    return this._keep(cell, list, i);
   }
 
   /** A page with room for w × h at its cursor (rows of similar height); the oldest page is wiped when all are full. */

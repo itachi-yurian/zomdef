@@ -24,6 +24,11 @@ const BULLET = { // tracer look per gun: streak length, thickness and glow colou
 };
 const NAME_FONT = '"Lilita One", "Trebuchet MS", system-ui, sans-serif';
 
+/** Which sprite resolution suits `px` device pixels per world unit. Sticks to `now`, the one in use, for a bit. */
+export function tierFor(quality, px, now = '') {
+  return quality === 'low' || px < (now === 'h' ? 1.4 : now === 'l' ? 1.7 : 1.5) ? 'l' : 'h';
+}
+
 /** Something of the map that never moves: a sprite, where it stands and where it sorts. */
 class Prop {
   constructor(o, sheet, frame, { x = o.x, y = o.y, sortY = y, ext = 60, kind = 0, open = null } = {}) {
@@ -141,8 +146,7 @@ export class Renderer {
 
   /** Sprite resolution: phones get by with the small sheets; zooming in far fetches the big ones. */
   _tier(camera, dt) {
-    const bank = this.assets.bank, px = this.dpr * camera.scale;
-    const want = this.quality === 'low' || px < (bank.tier === 'h' ? 1.4 : 1.7) ? 'l' : 'h';
+    const bank = this.assets.bank, want = tierFor(this.quality, this.dpr * camera.scale, bank.tier);
     if (want === bank.tier) { this._tierT = 0; return; }
     this._tierT = (this._tierT ?? 9) + dt;
     if (this._tierT > 1.2) { bank.setTier(want); this._tierT = 0; }
@@ -608,8 +612,9 @@ export class Renderer {
     const age = time0(b, time), top = y - (b.type === 'landmine' || b.type.endsWith('_trap') ? 4 : def.turret ? 24 : 18);
     const sc = age < 0.3 ? (age < 0.18 ? 0.55 + (age / 0.18) * 0.57 : 1.12 - ((age - 0.18) / 0.12) * 0.12) : 1;
     if (sh?.img) {
-      const by = b.y + (H / 2) * (1 - sc); // grows out of the ground
-      pen.put(ctx, sh, b._i, b.x, by, false, sc);
+      const by = b.y + (H / 2) * (1 - sc), hs = def.blocks && b.hp < b.mx * 0.66 ? this.assets.sheet('fx_hurt') : null; // grows out of the ground
+      const worn = hs && this.assets.dye.marked(sh, b._i, hs, hs.at('hurt', b.hp < b.mx * 0.33 ? 1 : 0, (b.x + b.y) / T & 1));
+      if (worn) pen.cell(ctx, worn, b.x, by, false, 0, 0, 0, sc); else pen.put(ctx, sh, b._i, b.x, by, false, sc);
       if (b._fl) { ctx.globalAlpha = Math.min(1, b.hit / 0.15) * 0.7; pen.cell(ctx, b._fl, b.x, by, false, 0, 0, 0, sc); ctx.globalAlpha = 1; }
     }
     if (def.turret) this._turretHead(ctx, b, zombies, time, dt, sc);
@@ -647,7 +652,7 @@ export class Renderer {
     }
 
     const frac = b.hp / b.mx;
-    if (frac < 0.66 && def.blocks) this._damage(ctx, b, W, H, frac, time);
+    if (frac < 0.33 && def.blocks && !low) this._burning(ctx, b, time);
     if (frac < 0.999 || b.type === 'core') this._bar(ctx, b.x, top - 8, Math.max(24, b.w * 20), frac, frac > 0.5 ? '#7bd957' : frac > 0.25 ? '#ffc233' : '#ff5a5f');
     if (selected) {
       ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3 / scale; ctx.setLineDash([6 / scale, 5 / scale]);
@@ -709,29 +714,19 @@ export class Renderer {
     ctx.strokeStyle = '#f2fdff'; ctx.lineWidth = 1.3; ctx.stroke();
   }
 
-  /** Cracks once a building is hurt, and smoke and flames when it is close to falling. */
-  _damage(ctx, b, W, H, frac, time) {
-    const cx = b.x, cy = b.y - 6, R = Math.min(W, H) * 0.42, bad = frac < 0.33;
-    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    for (const [o, col, w] of [[0.7, 'rgba(255,255,255,0.35)', 1], [0, 'rgba(24,26,38,0.85)', 1.6]]) {
-      ctx.strokeStyle = col; ctx.lineWidth = w;
-      ctx.beginPath();
-      ctx.moveTo(cx - R + o, cy - R * 0.55 + o); ctx.lineTo(cx - R * 0.45 + o, cy - R * 0.15 + o); ctx.lineTo(cx - R * 0.2 + o, cy - R * 0.3 + o); ctx.lineTo(cx + R * 0.1 + o, cy + R * 0.2 + o); ctx.lineTo(cx - R * 0.05 + o, cy + R * 0.7 + o);
-      ctx.moveTo(cx - R * 0.45 + o, cy - R * 0.15 + o); ctx.lineTo(cx - R * 0.6 + o, cy + R * 0.4 + o);
-      if (bad) { ctx.moveTo(cx + R + o, cy + R * 0.25 + o); ctx.lineTo(cx + R * 0.55 + o, cy - R * 0.05 + o); ctx.lineTo(cx + R * 0.1 + o, cy + R * 0.2 + o); ctx.moveTo(cx + R * 0.55 + o, cy - R * 0.05 + o); ctx.lineTo(cx + R * 0.35 + o, cy - R * 0.8 + o); }
-      ctx.stroke();
-    }
-    if (!bad || this.quality === 'low') return;
-    const sh = this.assets.sheet('fx_small');
-    for (let i = 0; i < 2; i++) { // smoke rising
-      const t = (time * 0.6 + i / 2 + (b.x % 7) * 0.1) % 1;
-      ctx.globalAlpha = 0.75;
-      this.pen.put(ctx, sh, sh.at('smoke', i, Math.floor(t * 9)), cx + (i ? 6 : -5), cy - 8 - t * 30, false, 0.45 + t * 0.35);
+  /** Smoke and flames on a building that is close to falling. */
+  _burning(ctx, b, time) {
+    const cx = b.x, cy = b.y - 6, n = b.w * b.h > 1 ? 2 : 1, sh = this.assets.sheet('fx_small'), pen = this.pen;
+    b._seed ??= hashId(b.id);
+    for (let i = 0; i <= n; i++) { // smoke rising
+      const t = (time * 0.55 + i / (n + 1) + (b._seed % 17) / 17) % 1;
+      ctx.globalAlpha = 0.8 * Math.min(1, (1 - t) * 2.5);
+      pen.put(ctx, sh, sh.at('smoke', i & 1, Math.min(6, Math.floor(t * 7))), cx + (i - n / 2) * 13 + t * 5, cy - 10 - t * 34, false, 0.4 + t * 0.45);
     }
     ctx.globalAlpha = 1;
-    this.pen.put(ctx, sh, sh.at('fire', 0, Math.floor(time * 12 + b.x)), cx - R * 0.35, cy + 3, false, 0.42);
-    this._light(cx, cy, 70, '#ff9a3a', 0.5);
-    this.pen.world(ctx);
+    for (let i = 0; i < n; i++) pen.put(ctx, sh, sh.at('fire', 0, Math.floor(time * 12 + b._seed + i * 3) & 7), cx + (n > 1 ? i * 25 - 14 : -4), cy + (i ? 13 : 3), i > 0, i ? 0.42 : 0.56);
+    this._light(cx, cy, 90, '#ff9a3a', 0.65);
+    pen.world(ctx);
   }
 
   // ---- zombies ----------------------------------------------------------------------------------------------

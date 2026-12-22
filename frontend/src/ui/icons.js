@@ -1,11 +1,15 @@
+import pics from '../assets/art/icons.json';
+
 /**
- * The game's icon set: one consistent style (24×24 grid, chunky cartoon shapes, dark 1.8px outline,
- * fixed colours from the design tokens). Inline SVG, so icons are crisp at any size and work offline.
+ * The game's icon set. Things (weapons, resources, zombies, …) are little pictures rendered from the same
+ * models as the game art, all on one sheet (see `.i.pic` in main.css). Interface glyphs are inline SVG in
+ * a matching style: 24×24 grid, chunky cartoon shapes, dark 1.8px outline.
  *
- *   icon('wood')                 -> <svg class="i i-wood">…</svg>
+ *   icon('wood')                 -> <svg class="i pic i-wood">
  *   icon('gear', 'big')          -> extra class names
  *   iconHtml('gold')             -> markup string for static templates
  */
+const PICS = new Map(pics.names.map((n, i) => [n, `${((i % pics.cols) / (pics.cols - 1)) * 100}% ${(Math.floor(i / pics.cols) / (pics.rows - 1)) * 100}%`]));
 const O = '#1a2230'; // outline (matches --ink)
 const S = `stroke="${O}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"`;
 const L = (d, extra = '') => `<path d="${d}" fill="none" ${S} ${extra}/>`; // outline-only stroke
@@ -103,9 +107,11 @@ const ICONS = {
   ammo: F('M6 9.5a2 2 0 0 1 4 0V20H6ZM14 9.5a2 2 0 0 1 4 0V20h-4Z', '#f5c23a') + L('M6 16h4M14 16h4'),
 };
 
-export const ICON_NAMES = Object.keys(ICONS);
+export const ICON_NAMES = [...new Set([...Object.keys(ICONS), ...PICS.keys()])];
 
 export function iconHtml(name, cls = '') {
+  const at = PICS.get(name);
+  if (at) return `<svg class="i pic i-${name}${cls ? ` ${cls}` : ''}" style="background-position:${at}" aria-hidden="true" focusable="false"></svg>`;
   const body = ICONS[name] ?? ICONS.info;
   return `<svg class="i i-${name}${cls ? ` ${cls}` : ''}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${body}</svg>`;
 }
