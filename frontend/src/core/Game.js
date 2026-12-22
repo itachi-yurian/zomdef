@@ -440,7 +440,7 @@ export class Game {
   onNotice(n) {
     if (n.k === 'bag_full') toast(`🎒 Bag full — no room for more ${n.res}. Upgrade your bag in the inventory.`, 'warn', 3000);
     else if (n.k === 'infected') {
-      this.hud.flash('🦠 You got bitten — you are infected!', 'bad', 3000);
+      this.hud.flash('🦠 You got bitten! You are infected!', 'bad', 3000);
       toast(n.have ? `Use an antidote within ${n.t}s or you turn!` : `Find an antidote within ${n.t}s (houses, car wrecks) or you turn!`, 'bad', 5000);
       this.audio.play('hurt');
     } else if (n.k === 'vehicle_broken') { toast('💥 Your vehicle broke down! It repairs slowly while parked.', 'bad', 3000); this.audio.play('error'); }

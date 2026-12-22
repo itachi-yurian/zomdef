@@ -276,7 +276,7 @@ export class HUD {
     return el('button', { class: 'abtn', id, 'aria-label': label, title: key ? `${label} [${key}]` : label, onClick: fn }, icon(ic), el('small', { text: label }));
   }
 
-  destroy() { this.layer.replaceChildren(); document.body.classList.remove('touch-portrait'); }
+  destroy() { this._endAlert(); this.layer.replaceChildren(); document.body.classList.remove('touch-portrait'); }
 
   toggleChat(force) {
     const open = force === undefined ? this.chatPanel.hidden : force;
@@ -367,6 +367,13 @@ export class HUD {
     this.alert.className = `alert ${kind}`;
     this.alert.hidden = false;
     this._alertT = ms / 1000;
+    document.body.style.setProperty('--below-alert', `${this.alert.offsetTop + this.alert.offsetHeight + 8}px`); // the small messages (toasts) make room
+  }
+
+  _endAlert() {
+    this._alertT = 0;
+    this.alert.hidden = true;
+    document.body.style.removeProperty('--below-alert');
   }
 
   /** The whole world as a little cartoon map, painted once: roads, round trees, roofs, everything with a dark rim. */
@@ -427,7 +434,7 @@ export class HUD {
 
     this._logT = (this._logT ?? 0) + dt;
     if (this._logT > 1) { this._logT = 0; this._fadeLog(game.time); }
-    if (this._alertT > 0) { this._alertT -= dt; if (this._alertT <= 0) this.alert.hidden = true; }
+    if (this._alertT > 0) { this._alertT -= dt; if (this._alertT <= 0) this._endAlert(); }
 
     const charge = Math.round((me?.dashCharge ?? 1) * 20) / 20; // dash recharge, in 5% steps
     if (this._last.dash !== charge) {
