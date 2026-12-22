@@ -1,0 +1,98 @@
+"""Sheet definitions for survivors and vehicles (creatures live in bake.py)."""
+import math
+
+import people
+import vehicles
+from kit import *
+from weapons import WEAPONS
+
+D9 = [90 - i * 22.5 for i in range(9)]
+D17 = [90 - i * 11.25 for i in range(17)]
+MASKS = tuple(AOVS)
+GUNS = [w for w, d in WEAPONS.items() if d['hold'] in ('rifle', 'pistol', 'shoulder')]
+MELEE = [w for w, d in WEAPONS.items() if d['hold'] in ('slash', 'chop')]
+
+
+def put(cells, key, fn, deg, C, base):
+    def go(col, row):
+        fn().place(col, row, C, C, yaw_for_screen_angle(math.radians(deg)), base=base)
+    cells.append((key, go))
+
+
+def sheet(name, C, base, **k):
+    return dict(name=name, cells=[], cw=C, ch=C, base=base, ppu=2.0, low=1.25, **k)
+
+
+def legs_sheet():
+    s = sheet('p_legs', 48, 16)
+    for i, d in enumerate(D9):
+        for f in range(8):
+            put(s['cells'], 'run/%d/%d' % (i, f), lambda f=f: people.legs('run', f / 8), d, 48, 16)
+    for a in ('idle', 'sit', 'ride'):
+        for i, d in enumerate(D9):
+            put(s['cells'], '%s/%d/0' % (a, i), lambda a=a: people.legs(a, 0), d, 48, 16)
+    return s
+
+
+def head_sheet():
+    s = sheet('p_head', 56, 16, masks=MASKS)
+    for mood in ('brave', 'zombie', 'dizzy'):
+        for i, d in enumerate(D9):
+            put(s['cells'], '%s/%d/0' % (mood, i), lambda mood=mood: people.head(mood=mood), d, 56, 16)
+    for st in people.HAIRS:
+        for i, d in enumerate(D9):
+            put(s['cells'], '%s/%d/0' % (st, i), lambda st=st: people.hair_layer(st), d, 56, 16)
+    for st in ('short', 'ponytail'):
+        for i, d in enumerate(D9):
+            put(s['cells'], '%s_under/%d/0' % (st, i), lambda st=st: people.hair_layer(st, True), d, 56, 16)
+    return s
+
+
+def hats_sheet():
+    s = sheet('p_hats', 64, 16, masks=MASKS)
+    for h in people.HATS:
+        for i, d in enumerate(D9):
+            put(s['cells'], '%s/%d/0' % (h, i), lambda h=h: people.hat_layer(h), d, 64, 16)
+    return s
+
+
+def upper_sheet(w, armor):
+    C = 88 if w in ('sniper_rifle',) else 76
+    s = sheet('p_u_%s%s' % (w, '_a' if armor else ''), C, C * 0.36, masks=MASKS)
+    hold = WEAPONS[w]['hold'] if w in WEAPONS else w
+    B = C * 0.36
+    if hold in ('rifle', 'pistol', 'shoulder'):
+        for i, d in enumerate(D17):
+            put(s['cells'], 'hold/%d/0' % i, lambda: people.upper(w, 0, armor), d, C, B)
+    else:
+        n = {'slash': 6, 'chop': 6, 'throw': 4, 'claws': 6}[hold]
+        for i, d in enumerate(D9):
+            for f in range(n):
+                put(s['cells'], 'hold/%d/%d' % (i, f), lambda f=f: people.upper(w, f, armor), d, C, B)
+    return s
+
+
+def misc_sheet(armor):
+    s = sheet('p_u_misc%s' % ('_a' if armor else ''), 60, 20, masks=MASKS)
+    for a in ('drive', 'hurt', 'empty'):
+        for i, d in enumerate(D9):
+            put(s['cells'], '%s/%d/0' % (a, i), lambda a=a: people.upper(a, 0, armor), d, 60, 20)
+    return s
+
+
+def vehicle_sheet(kind):
+    fn, C = (vehicles.car, 104) if kind == 'car' else (vehicles.motorcycle, 84)
+    s = sheet('v_' + kind, C, C * 0.42, masks=('blade',), glass='front')
+    for layer in ('back', 'front'):
+        for i, d in enumerate(D9):
+            put(s['cells'], '%s/%d/0' % (layer, i), lambda d=d, layer=layer: fn(d, layer), d, C, C * 0.42)
+    return s
+
+
+def sheets():
+    s = {'p_legs': legs_sheet, 'p_head': head_sheet, 'p_hats': hats_sheet, 'v_car': lambda: vehicle_sheet('car'), 'v_motorcycle': lambda: vehicle_sheet('motorcycle')}
+    for a in (False, True):
+        s['p_u_misc' + ('_a' if a else '')] = lambda a=a: misc_sheet(a)
+        for w in GUNS + MELEE + ['grenade', 'claws']:
+            s['p_u_%s%s' % (w, '_a' if a else '')] = lambda w=w, a=a: upper_sheet(w, a)
+    return s

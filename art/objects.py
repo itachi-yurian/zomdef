@@ -1,0 +1,498 @@
+"""Small things: shells, projectiles, debris, rubble, the bomb, and the pictures used by the interface."""
+import bpy
+import numpy as np
+
+import people
+import raiders
+import vehicles
+import weapons
+import world as W
+import zombies
+import bosses
+from buildings import P, blk, gold, rivets, stone, wood
+from weapons import *
+
+
+# ---- game objects ----------------------------------------------------------------------------------
+def casing(red=False):
+    m = Model()
+    brass = mat('#f0bc3c', metal=0.45, rough=0.28, spec=0.8, ao=0.3, ao_dist=2, wear=0.5)
+    if red:
+        m.cyl(V(0, -2.6, 0), V(0, 3.4, 0), 1.75, 1.75, mat('#e2403a', rough=0.4, spec=0.5, ao=0.3), 0.3, 'b')
+        m.cyl(V(0, -4.0, 0), V(0, -2.2, 0), 1.95, 1.95, brass, 0.3, 'c')
+    else:
+        m.cyl(V(0, -3.4, 0), V(0, 3.0, 0), 1.35, 1.25, brass, 0.3, 'b')
+        m.cyl(V(0, -3.9, 0), V(0, -3.2, 0), 1.65, 1.65, brass, 0.2, 'c')
+        m.cyl(V(0, 2.6, 0), V(0, 3.1, 0), 0.9, 0.9, mat('#5a4218', ao=0), 0.1, '~h')
+    return m
+
+
+def bolt():
+    m = Model()
+    m.cyl(V(0, -10, 0), V(0, 8, 0), 0.75, 0.75, wood('#c98f55', 'y'), 0.2, 'shaft', 14)
+    m.add(lathe_mesh([(0, 0), (1.9, 0), (1.2, 2.4), (0, 5.4)], 4), steel('#e3ebf5'), aim_matrix(V(0, 7.4, 0), V(0, 12, 0)), 'tip')
+    red = mat('#ea4035', ao=0.2)
+    for a in (0, 120, 240):
+        m.push(R('Y', a))
+        m.prism([(0.4, -10.2), (3.0, -11.4), (3.0, -7.6), (0.4, -4.8)], 0.5, red, Matrix(((-1, 0, 0, 0), (0, -1, 0, 0), (0, 0, 1, -0.25), (0, 0, 0, 1))), 0.1, 'fl%d' % a)
+        m.pop()
+    return m
+
+
+def rocket():
+    m = Model()
+    olive = mat('#7f8f4a', rough=0.45, spec=0.4, ao=0.4, ao_dist=3, wear=0.5)
+    red = mat('#ea4035', rough=0.35, spec=0.6, coat=0.3, ao=0.35, wear=0.4)
+    m.cyl(V(0, -8, 0), V(0, 3.6, 0), 2.7, 2.7, olive, 0.4, 'b')
+    m.add(lathe_mesh([(0, 0), (2.9, 0), (3.3, 1.0), (2.9, 3.6), (1.7, 6.0), (0.6, 7.6), (0, 7.9)], 28, 2), red, aim_matrix(V(0, 3.0, 0), V(0, 9, 0)), 'n')
+    m.cyl(V(0, 1.6, 0), V(0, 3.2, 0), 2.95, 2.95, mat('#ffd04a', ao=0.2), 0.2, 'r')
+    for a in range(0, 360, 90):
+        m.push(R('Y', a + 45))
+        m.prism([(2.2, -9.4), (6.0, -10.6), (6.0, -7.4), (2.2, -3.2)], 0.9, red, Matrix(((-1, 0, 0, 0), (0, -1, 0, 0), (0, 0, 1, -0.45), (0, 0, 0, 1))), 0.2, 'f%d' % a)
+        m.pop()
+    m.cyl(V(0, -9.4, 0), V(0, -7.8, 0), 1.6, 2.2, mat('#3a4152', ao=0.2), 0.2, 'z')
+    m.ball(V(0, -9.5, 0), (1.5, 0.8, 1.5), glow('#ffc04a', 3), '~g', n=3)
+    return m
+
+
+def chip(kind, v):
+    m = Model()
+    if kind == 'wood':
+        c = wood(('#c98f55', '#a8703a')[v], 'y')
+        if v == 0:
+            m.prism([(-1.4, -5.0), (1.5, -4.2), (1.9, 3.0), (0.9, 5.6), (-0.4, 3.6), (-1.7, 4.6)], 1.5, c, T(0, 0, -0.7), 0.2, 'c')
+        else:
+            m.prism([(-1.1, -3.6), (0.8, -4.4), (1.3, 2.2), (-0.2, 4.4)], 1.5, c, T(0, 0, -0.7), 0.2, 'c')
+    elif kind == 'stone':
+        m.add(hull_mesh(5 + v, 12, 0.08), stone('#b4bdca', mottle_scale=0.4), S(3.1 - v * 0.8), 'c')
+    elif kind == 'metal':
+        m.prism([(-2.6, -2.2), (2.2, -2.8), (3.0, 1.4), (0.4, 2.8), (-2.4, 1.6)] if v == 0 else [(-1.0, -3.4), (1.2, -3.0), (0.9, 3.2), (-1.3, 2.6)], 0.9, steel('#b9c6d8'), T(0, 0, -0.4), 0.15, 'c')
+    else:
+        m.add(hull_mesh(15 + v, 14, 0.1), mat(('#7a5638', '#5f4430')[v], rough=0.95, ao=0.4, mottle=0.5, mottle_scale=0.5), S(3.0 - v * 0.9), 'c')
+    return m
+
+
+def rubble(kind, big):
+    """What is left of a destroyed structure: low, scattered pieces on a dusty patch."""
+    m = Model()
+    rng = random.Random(3 + big)
+    h = 28 if big else 14
+    m.add(cyl_mesh(1, 1, 1, 0.2, 40), mat('#8f7a62' if kind == 'wood' else '#8a8a90', rough=1, spec=0, mottle=0.6, mottle_scale=0.15, ao=0.3), T(0, 0, -0.35) @ S(h * 0.92, h * 0.92 * KY, 0.8), 'dust')
+    for i in range(16 if big else 7):
+        x, y = rng.uniform(-h, h) * 0.95, rng.uniform(-h, h) * 0.95
+        a = rng.uniform(0, 360)
+        if kind == 'wood':
+            L = rng.uniform(9, 17) * (1.25 if big else 1)
+            c = wood(rng.choice(('#c98f55', '#a8703a', '#8d5a31')), 'x')
+            m.prism([(-L / 2, -2.2), (L / 2 - 2, -2.4), (L / 2, -0.4), (L / 2 - 2.4, 0.6), (L / 2 - 0.8, 2.2), (-L / 2 + 1, 2.2), (-L / 2 - 1.2, 0.4)], 1.9, c, T(P(x, y, 0.2 + i * 0.12)) @ R('Z', a) @ R('Y', rng.uniform(-9, 9)), 0.25, 'p%d' % i)
+        elif kind == 'stone':
+            r = rng.uniform(2.4, 5.6) * (1.2 if big else 1)
+            m.add(hull_mesh(rng.randint(1, 9), 14, 0.08, squash=(1, 1, 0.7)), stone(rng.choice(('#b4bdca', '#9aa5b5', '#c4c4c8'))), T(P(x, y, r * 0.35)) @ R('Z', a) @ S(r), 'p%d' % i)
+        else:
+            r = rng.uniform(4, 8) * (1.2 if big else 1)
+            c = steel(rng.choice(('#a9b8cc', '#7d8ba3', '#c7d2e2')))
+            m.prism([(-r, -r * 0.7), (r * 0.8, -r * 0.8), (r, r * 0.4), (r * 0.1, r * 0.8), (-r * 0.8, r * 0.5)], 1.1, c, T(P(x, y, 0.4 + i * 0.1)) @ R('Z', a) @ R('X', rng.uniform(-14, 14)), 0.2, 'p%d' % i)
+    return m
+
+
+def c4(small=False):
+    m = Model()
+    red = mat('#e2403a', rough=0.45, spec=0.4, ao=0.5, ao_dist=3, wear=0.3)
+    for i in range(3):
+        x = (i - 1) * 5.0
+        m.cyl((x, -8, 3), (x, 8, 3), 2.6, 2.6, red, 0.5, 's%d' % i)
+        m.cyl((x, -8.6, 3), (x, -7.6, 3), 2.0, 2.0, mat('#f4e2c0', ao=0.2), 0.3, 'e%d' % i)
+    for y in (-4.4, 4.4):
+        m.box((0, y, 3.2), (16.2, 1.9, 6.4), mat('#3a4152', rough=0.6, ao=0.3), 0.6, None, 'tape%d' % y)
+    m.box((0, 0, 6.9), (9.4, 5.8, 3.0), mat('#4d5870', rough=0.5, spec=0.4, ao=0.4), 0.7, None, 'box')
+    m.box((-1.2, -0.4, 8.5), (5.4, 3.0, 0.5), glow('#ff5a4a', 1.6), 0.15, None, '~lcd')
+    m.ball((3.3, 0.9, 8.5), 0.8, glow('#7bff5a', 1.6), '~led', n=3)
+    m.tube([(4.4, 1, 7), (8, 3, 8.5), (7, 6.4, 5.4)], [0.5, 0.5, 0.5], mat('#ffd04a', ao=0), '~w1')
+    m.tube([(-4.4, 1, 7), (-8, 2, 8.8), (-6, 6.4, 5.4)], [0.5, 0.5, 0.5], mat('#4aa8ff', ao=0), '~w2')
+    return m
+
+
+# ---- pictures for the interface --------------------------------------------------------------------
+def fit(m, pre, size=57.0, pull=1.0):
+    """Scale and centre a posed model so that it fills a square picture of `size` units."""
+    lo, hi = Vector((1e9, 1e9)), Vector((-1e9, -1e9))
+    for me, ma, M, line in m.parts:
+        X = pre @ M
+        co = np.empty(len(me.vertices) * 3, np.float32)
+        me.vertices.foreach_get('co', co)
+        co = co.reshape(-1, 3)
+        A = np.array(X, dtype=np.float32)
+        w = co @ A[:3, :3].T + A[:3, 3]
+        sx, sy = w[:, 0], w[:, 1] * SE + w[:, 2] * CE
+        lo = Vector((min(lo.x, sx.min()), min(lo.y, sy.min())))
+        hi = Vector((max(hi.x, sx.max()), max(hi.y, sy.max())))
+    k = size / max(hi.x - lo.x, hi.y - lo.y) * pull
+    cx, cy = (lo.x + hi.x) / 2, (lo.y + hi.y) / 2
+    # move along the screen: x is x, up the screen is (0, SE, CE)
+    return T(-cx * k, -cy * k * SE, -cy * k * CE) @ S(k) @ pre
+
+
+def pose(elev=0, tilt=0, yaw=0):
+    """View a model from `elev` degrees above the horizon, turned by `yaw` and tilted in the picture."""
+    return R('X', elev - ELEV) @ R('Y', -tilt) @ R('Z', yaw)
+
+
+def side_view(m, tilt=32, elev=12, yaw=90):
+    return m, pose(elev, tilt, yaw)
+
+
+def gun(name, tilt=30):
+    m = Model()
+    weapons.WEAPONS[name]['build'](m)
+    return m, pose(14, tilt, 90)
+
+
+def coins(n=7, one=False):
+    m = Model()
+    g, d = gold('#ffc73a'), gold('#e89a1c')
+    if one:
+        m.cyl((0, 1.6, 0), (0, -1.6, 0), 10, 10, g, 0.7, 'c')
+        m.add(torus_mesh(8.0, 0.8, 44, 10), d, T(0, -1.6, 0) @ R('X', 90), '~r')
+        m.add(prism_mesh([(math.sin(i * math.pi / 5) * (5.4 if i % 2 == 0 else 2.5), math.cos(i * math.pi / 5) * (5.4 if i % 2 == 0 else 2.5)) for i in range(10)], 1.4, 0.3), gold('#ffe27a'), T(0, -1.0, 0) @ R('X', 90), '~s')
+        return m
+    rng = random.Random(2)
+    for (x, y, h) in ((-7.4, 0, 4), (6.4, 3.4, 6), (0.6, -7.4, 2)):
+        for i in range(h):
+            m.cyl((x + rng.uniform(-0.7, 0.7), y + rng.uniform(-0.7, 0.7), i * 3.0), (x + rng.uniform(-0.3, 0.3), y, i * 3.0 + 2.9), 6.6, 6.6, g, 0.6, 'c%d%d' % (x, i))
+        m.add(torus_mesh(4.9, 0.6, 36, 8), d, T(x, y, h * 3.0), '~r')
+    return m
+
+
+def logs():
+    m = Model()
+    cut, ring = mat('#f3cf92', rough=0.6, ao=0.3), mat('#d9a562', rough=0.6, ao=0.2)
+    for i, (x, z) in enumerate(((-5.6, 5), (5.6, 5), (0, 14.4))):
+        y = (-1, 1.5, 0)[i]
+        m.cyl((x, 13 + y, z), (x, -12 + y, z), 5.4, 5.4, wood(('#a8703a', '#b87d47', '#9a6232')[i], 'z'), 0.5, 'l%d' % i)
+        m.cyl((x, -11 + y, z), (x, -12.9 + y, z), 4.5, 4.5, cut, 0.3, 'e%d' % i)
+        for r in (3.0, 1.4):
+            m.add(torus_mesh(r, 0.32, 30, 6), ring, T(x, -12.9 + y, z) @ R('X', 90), '~r')
+    return m
+
+
+def ingots():
+    m = Model()
+    for i, (x, y, z) in enumerate(((-7.6, 0, 0), (7.6, 0, 0), (0, 0, 8.4))):
+        c = steel(('#a7b9d2', '#94a7c2', '#bccbe0')[i], wear=0.8)
+        m.box((x, y, z + 4), (13.6, 24, 7.6), c, 1.0, None, 'i%d' % i, 0.74, 0.86)
+        m.box((x, y, z + 7.5), (6.4, 13.5, 0.7), steel('#dbe6f4'), 0.2, None, '~s%d' % i)
+    return m
+
+
+def rounds(kind):
+    """Ammo pictures: a few rounds standing together."""
+    m = Model()
+    brass = mat('#f0bc3c', metal=0.45, rough=0.28, spec=0.8, ao=0.35, ao_dist=3, wear=0.5)
+    tip = {'pistol': '#d98a4a', 'rifle': '#d98a4a', 'sniper': '#c9d4e4'}.get(kind, '#d98a4a')
+    if kind in ('pistol', 'rifle', 'sniper'):
+        r, h, t = {'pistol': (4.0, 10, 6.0), 'rifle': (3.4, 17, 9.5), 'sniper': (4.3, 24, 13)}[kind]
+        spots = {'pistol': ((-9, 1.5), (0, -3), (9, 1.5)), 'rifle': ((-7.8, 1.5), (0, -2.5), (7.8, 1.5)), 'sniper': ((-5.4, 1), (5.4, -1))}[kind]
+        for i, (x, y) in enumerate(spots):
+            m.add(lathe_mesh([(0, 0), (r * 1.12, 0), (r * 1.12, 1.4), (r * 0.86, 1.9), (r, 2.6), (r, h - 2), (r * (1 if kind == 'pistol' else 0.72), h), (0, h)], 26), brass, T(x, y, 0), 'c%d' % i)
+            q = r * (0.94 if kind == 'pistol' else 0.66)
+            m.add(lathe_mesh([(0, 0), (q, 0), (q * 0.92, t * 0.45), (q * 0.5, t * 0.86), (0, t)], 24, 2), mat(tip, metal=0.35, rough=0.3, spec=0.7, ao=0.3), T(x, y, h - 0.4), 't%d' % i)
+    elif kind == 'shell':
+        for i, (x, y, a) in enumerate(((-6.4, 1, -7), (6.4, -1, 8))):
+            m.push(T(x, y, 0) @ R('Y', a))
+            m.cyl((0, 0, 6), (0, 0, 23), 5.0, 5.0, mat('#e2403a', rough=0.4, spec=0.5, ao=0.4), 0.8, 'b%d' % i)
+            m.cyl((0, 0, 0), (0, 0, 7), 5.5, 5.5, brass, 0.6, 'c%d' % i)
+            for z in (11, 15, 19):
+                m.add(torus_mesh(5.0, 0.35, 32, 6), mat('#b52a2a', ao=0), T(0, 0, z), '~g')
+            m.pop()
+    elif kind == 'bolt':
+        for i, a in enumerate((-20, 0, 20)):
+            m.merge(bolt(), T(0, i * 2.2, 0) @ R('Y', a) @ R('X', 90) @ S(1.35))
+    elif kind == 'fuel':
+        red = mat('#e2403a', rough=0.4, spec=0.5, ao=0.45, ao_dist=4, wear=0.5)
+        m.box((0, 0, 13), (22, 10, 24), red, 2.4, None, 'can')
+        m.box((-3.4, 0, 27.6), (12, 3.4, 2.6), red, 1.0, None, 'hd')
+        for x in (-8.6, 1.8):
+            m.box((x, 0, 26), (2.2, 3.2, 4), red, 0.6, None, 'hd')
+        m.cyl((7.6, 0, 24.4), (9.4, 0, 29.6), 2.4, 2.2, steel('#d5deea'), 0.4, 'cap')
+        for s in (-1, 1):
+            m.box((0, -5.2, 13), (22, 0.9, 1.8), mat('#b52a2a', ao=0.2), 0.3, R('Y', s * 42), '~x')
+        m.prism([(0, 5.6), (2.9, 1.0), (2.4, -2.6), (0, -4.2), (-2.4, -2.6), (-2.9, 1.0)], 0.8, mat('#ffd04a', ao=0.1), T(0, -5.6, 13) @ R('X', 90), 0.3, '~drop')
+    elif kind == 'rocket':
+        for i, (x, a) in enumerate(((-6, -10), (6, 10))):
+            m.merge(rocket(), T(x, i * 3, 0) @ R('Y', a) @ R('X', 90) @ S(1.6))
+    else:
+        for i, (x, y) in enumerate(((-6.4, 2), (6.4, 2), (0, -5))):
+            m.push(T(x, y, 0) @ S(1.6))
+            grenade(m)
+            m.pop()
+    return m
+
+
+def heart():
+    m = Model()
+    red = mat('#ff4d5a', rough=0.22, spec=0.8, coat=0.6, ao=0.35, ao_dist=5, subsurface=0.1)
+    pts = []
+    for i in range(48):
+        t = i / 48 * TAU
+        pts.append((16 * math.sin(t) ** 3, 13 * math.cos(t) - 5 * math.cos(2 * t) - 2 * math.cos(3 * t) - math.cos(4 * t)))
+    parts = [(sphere_mesh(4), T(s * 6.6, 0, 4.2) @ S(8.6, 5.8, 8.6)) for s in (-1, 1)] + [(prism_mesh([(a * 0.93, b * 0.93) for a, b in pts], 6, 2.4, 3), R('X', 90) @ T(0, 0, -3))]
+    parts += [(capsule_mesh(17, 7.4, 1.4), aim_matrix((s * 5.4, 0, 1.4), (0, 0, -15.2))) for s in (-1, 1)]
+    m.add(fused_mesh('ui_heart', parts, 0.7, 10), red, None, 'h')
+    m.ball((-8.4, -5.2, 7.6), (2.6, 1.3, 1.7), mat('#ffffff', emit=0.8, ao=0), '~hl', R('Y', 35), 3)
+    return m
+
+
+def shield_icon():
+    m = Model()
+    def shape(k):
+        return [(x * k, y * k) for x, y in ((-13, 14), (-6, 15.4), (0, 18), (6, 15.4), (13, 14), (13, 2), (9.6, -8), (0, -17), (-9.6, -8), (-13, 2))]
+    M = R('X', 90)
+    m.prism(shape(1), 5, steel('#c3d0e2'), M, 1.2, 'rim')
+    m.prism(shape(0.8), 2.4, mat('#3f8df0', rough=0.3, spec=0.6, coat=0.4, ao=0.35), T(0, -3.4, 0) @ M, 0.7, 'blue')
+    m.prism([(0, 13.6), (10.0, 11.2), (10.0, 1.6), (7.2, -6.2), (0, -13)], 0.8, mat('#6db4ff', rough=0.3, spec=0.6, ao=0.2), T(0, -5.5, 0) @ M, 0.3, 'blue')
+    m.prism([(math.sin(i * math.pi / 5) * (6.6 if i % 2 == 0 else 2.9), math.cos(i * math.pi / 5) * (6.6 if i % 2 == 0 else 2.9)) for i in range(10)], 1.6, gold('#ffd04a'), T(0, -6.2, 1.6) @ M, 0.4, 'star')
+    return m
+
+
+def backpack():
+    m = Model()
+    c, d = leather('#d9853f'), leather('#a85f2a')
+    m.soft((0, 0, 12), (12, 8, 13), c, 0.6, 0.7, taper=0.1, line='b')
+    m.soft((0, -3.0, 19.6), (12.4, 7.4, 6.4), d, 0.65, 0.7, line='flap')
+    m.soft((0, -8.0, 8.4), (8.0, 3.6, 6.0), d, 0.6, 0.75, line='pocket')
+    for x in (-5.4, 5.4):
+        m.box((x, -9.8, 15.4), (2.0, 1.6, 8.6), leather('#6b3f22'), 0.4, None, 'st%d' % x)
+        m.box((x, -11.0, 13.4), (3.2, 1.0, 2.6), gold(), 0.3, None, '~bk%d' % x)
+    m.tube([(-4, 0, 25), (-3, 0, 29), (3, 0, 29), (4, 0, 25)], [1.0, 1.0, 1.0, 1.0], leather('#6b3f22'), 'hd')
+    m.cyl((-10.6, 1, 27.2), (10.6, 1, 27.2), 3.9, 3.9, mat('#4fa46a', rough=0.8, ao=0.4), 1.4, 'roll')
+    return m
+
+
+def trophy():
+    m = Model()
+    g = gold('#ffc73a')
+    m.add(lathe_mesh([(0, 11), (3.4, 11.6), (8.6, 17), (10.8, 26), (11.4, 30), (10.0, 30), (9.4, 26), (0, 20)], 40, 2), g, None, 'cup')
+    m.add(lathe_mesh([(0, 3.6), (7.6, 3.6), (6.0, 5.6), (2.2, 7.4), (2.0, 11.6), (0, 11.6)], 36, 1), g, None, 'cup')
+    m.box((0, 0, 1.8), (17, 13, 3.8), wood('#8d5a31', 'x'), 0.9, None, 'base')
+    for s in (-1, 1):
+        m.tube([(s * 10.4, 0, 27.6), (s * 16.2, 0, 27.4), (s * 15.6, 0, 20.4), (s * 7.4, 0, 16.6)], [1.3, 1.5, 1.4, 1.0], g, 'h%d' % s)
+    m.prism([(math.sin(i * math.pi / 5) * (5 if i % 2 == 0 else 2.2), math.cos(i * math.pi / 5) * (5 if i % 2 == 0 else 2.2)) for i in range(10)], 1.6, mat('#ffffff', emit=0.25, ao=0), T(0, -10.6, 23.6) @ R('X', 98), 0.3, '~s')
+    return m
+
+
+def hammer_icon():
+    m = Model()
+    m.cyl((0, 0, -16), (0, 0, 12), 2.2, 2.0, wood('#c98f55'), 0.6, 'h')
+    m.box((0, 0, 14.6), (15, 9, 9), steel('#a9b8cc'), 1.3, None, 'hd')
+    m.box((9.0, 0, 14.6), (4, 10.6, 10.6), steel('#dbe6f4'), 1.0, None, 'f')
+    m.prism([(-7, 19), (-7, 10.4), (-16, 9.6), (-15.6, 11.6)], 5.4, steel('#dbe6f4'), T(0, 2.7, 0) @ R('X', 90), 0.6, 'claw')
+    m.cyl((0, 0, -16.6), (0, 0, -8), 2.7, 2.6, mat('#e2403a', ao=0.3), 0.7, 'gr')
+    return m
+
+
+def wrench_icon():
+    m = Model()
+    c = steel('#c3d0e2')
+    m.box((0, 0, -2), (5.2, 3.4, 24), c, 0.9, None, 'w')
+    m.prism([(-7.6, 9), (-8.2, 17), (-3.4, 21.4), (-3.4, 14), (3.4, 14), (3.4, 21.4), (8.2, 17), (7.6, 9), (3, 5.6), (-3, 5.6)], 4.6, c, T(0, 2.3, 0) @ R('X', 90), 0.7, 'w')
+    m.add(torus_mesh(4.6, 2.2, 32, 12), c, T(0, 0, -16.6) @ R('X', 90), 'w')
+    m.box((0, -1.6, -2), (2.4, 0.9, 16), mat('#e2403a', ao=0.2), 0.3, None, '~in')
+    return m
+
+
+def bomb_icon():
+    m = Model()
+    b = mat('#3f4860', rough=0.25, spec=0.8, coat=0.5, ao=0.35)
+    m.ball((0, 0, 0), 13, b, 'b')
+    m.cyl((5.4, 0, 9.6), (8.6, 0, 15), 4.2, 4.0, steel('#8b99b0'), 0.5, 'n')
+    m.tube([(8.2, 0, 14), (10.6, 0, 19), (15, 0, 20), (17.4, 0, 17)], [0.95, 0.9, 0.85, 0.8], mat('#d9b98a', ao=0.2), 'f')
+    for i in range(8):
+        a = i / 8 * TAU
+        spike(m, (17.4, 0, 17), (math.cos(a), 0, math.sin(a)), 1.4, 5.0 if i % 2 else 3.4, glow(('#ffb02e', '#ffe873')[i % 2], 2.0), '~fx')
+    m.ball((17.4, -0.6, 17), 2.2, glow('#fff6c9', 3), '~fx', n=3)
+    m.ball((-5.2, -10.2, 5.8), (2.6, 1.4, 1.9), mat('#ffffff', emit=0.7, ao=0), '~hl', R('Y', 35), 3)
+    return m
+
+
+def crown_icon():
+    m = Model()
+    g = gold('#ffc73a')
+    m.add(lathe_mesh([(9.6, 0), (12.4, 0), (12.8, 4), (13.4, 8), (12.2, 8), (11.4, 4)], 48), g, None, 'c')
+    for i in range(7):
+        a = i / 7 * TAU - math.pi / 2
+        d = Vector((math.cos(a), math.sin(a), 0))
+        m.add(lathe_mesh([(0, 0), (4.6, 0), (0.7, 11.6), (0, 11.6)], 4), g, T(d * 12.4 + Vector((0, 0, 6.6))) @ R('Z', math.degrees(a) + 45) @ S(1, 1, 1), 'c')
+        m.ball(d * 12.6 + Vector((0, 0, 19)), 2.0, mat(('#ff4d5a', '#4aa8ff', '#5fd068')[i % 3], rough=0.2, spec=0.8, coat=0.5, ao=0.2), 'g%d' % i, n=3)
+        m.ball(d * 13.0 + Vector((0, 0, 4)), 1.5, mat(('#4aa8ff', '#ff4d5a', '#ffffff')[i % 3], rough=0.2, spec=0.8, ao=0.2), '~j%d' % i, n=3)
+    return m
+
+
+def skull_icon():
+    m = Model()
+    b = bone_mat('#f6eed8')
+    parts = [(sphere_mesh(4), T(0, 0, 4) @ S(12.4, 11.6, 11)), (soft_mesh(0.6, 0.7), T(0, -3.4, -7.6) @ S(7.6, 6.8, 5.4)), (sphere_mesh(3), T(-8.6, -5, -2.4) @ S(4, 4, 3.4)), (sphere_mesh(3), T(8.6, -5, -2.4) @ S(4, 4, 3.4))]
+    m.add(fused_mesh('ui_skull', parts, 0.7, 6), b, None, 's')
+    k = ink_mat('#33263a')
+    for s in (-1, 1):
+        m.ball((s * 4.9, -9.6, 1.6), (3.7, 2.4, 4.0), k, '~e%d' % s, R('Y', s * 10))
+    m.prism([(0, 2.6), (1.9, -1.6), (-1.9, -1.6)], 2, k, T(0, -10.6, -4.6) @ R('X', 90), 0.4, '~n')
+    for x in (-3.6, 0, 3.6):
+        m.box((x, -10.0, -10.4), (0.7, 1.2, 4.4), k, 0.2, None, '~t')
+    return m
+
+
+def star_icon():
+    m = Model()
+    m.prism([(math.sin(i * math.pi / 5) * (17 if i % 2 == 0 else 8), math.cos(i * math.pi / 5) * (17 if i % 2 == 0 else 8)) for i in range(10)], 6, mat('#ffcf3a', rough=0.25, spec=0.7, coat=0.4, ao=0.35), R('X', 90), 2.2, 's')
+    m.ball((-4.6, -4.4, 5.4), (2.2, 1.0, 1.4), mat('#ffffff', emit=0.7, ao=0), '~hl', R('Y', 30), 3)
+    return m
+
+
+def syringe():
+    m = Model()
+    gl = mat('#dff6ff', rough=0.1, spec=0.9, coat=0.6, ao=0.1)
+    m.cyl((0, 0, -8), (0, 0, 9), 4.6, 4.6, gl, 0.6, 'g')
+    m.cyl((0, 0, -7.4), (0, 0, 4), 4.75, 4.75, mat('#4fe08a', rough=0.15, spec=0.9, emit=0.25, ao=0.1), 0.6, 'liq')
+    m.cyl((0, 0, -11.4), (0, 0, -8), 2.2, 4.4, steel('#c3d0e2'), 0.4, 'nz')
+    m.cyl((0, 0, -21), (0, 0, -11), 0.5, 0.8, steel('#e8f0fa'), 0.1, 'needle')
+    m.cyl((0, 0, 9), (0, 0, 10.6), 6.6, 6.6, mat('#f4f7fb', ao=0.3), 0.5, 'fl')
+    m.cyl((0, 0, 10), (0, 0, 17), 1.6, 1.6, steel('#c3d0e2'), 0.3, 'pl')
+    m.cyl((0, 0, 17), (0, 0, 18.8), 5.0, 5.0, mat('#e2403a', ao=0.3), 0.6, 'top')
+    for z in (-4, -0.6, 2.8, 6.2):
+        m.box((2.2, -4.6, z), (3.4, 0.5, 0.7), ink_mat('#33506a'), 0.1, None, '~m')
+    return m
+
+
+def medkit():
+    m = Model()
+    m.box((0, 0, 9), (27, 13, 18), mat('#f4f7fb', rough=0.4, spec=0.5, ao=0.45, wear=0.3), 2.4, None, 'b')
+    r = mat('#ea4035', rough=0.35, spec=0.5, ao=0.25)
+    m.box((0, -6.6, 9), (12, 1.2, 4), r, 0.4, None, 'x')
+    m.box((0, -6.6, 9), (4, 1.2, 12), r, 0.4, None, 'x')
+    m.tube([(-5, 0, 17.6), (-4.4, 0, 21.6), (4.4, 0, 21.6), (5, 0, 17.6)], [1.1] * 4, mat('#8b99b0', ao=0.2), 'h')
+    m.box((0, 0, 13.9), (27.3, 13.3, 1.0), mat('#c9d4e4', ao=0.2), 0.2, None, '~sl')
+    return m
+
+
+def vest_icon():
+    m = Model()
+    m.soft((0, 0, 11), (11, 7.0, 11.5), cloth('#4d5870'), 0.6, 0.8, line='b')
+    people.vest(m)
+    return m
+
+
+def swords_icon():
+    m = Model()
+    for i, s in enumerate((-1, 1)):
+        q = Model()
+        machete(q)
+        m.merge(q, T(0, i * 3.0, 0) @ R('Y', s * 42) @ R('X', 90) @ T(V(0, -9, 0)) if s > 0 else T(0, i * 3.0, 0) @ R('Y', s * 42) @ S(-1, 1, 1) @ R('X', 90) @ T(V(0, -9, 0)))
+    return m
+
+
+def lock_icon():
+    m = Model()
+    m.box((0, 0, 7), (22, 9, 17), gold('#ffc73a'), 2.0, None, 'b')
+    m.tube([(-6.6, 0, 13), (-6.6, 0, 21), (0, 0, 27.4), (6.6, 0, 21), (6.6, 0, 13)], [1.9] * 5, steel('#c3d0e2'), 'h')
+    m.ball((0, -4.6, 8.6), (2.4, 1.0, 2.4), ink_mat('#4a3212'), '~k', n=3)
+    m.box((0, -4.6, 4.8), (2.0, 1.0, 5), ink_mat('#4a3212'), 0.3, None, '~k')
+    return m
+
+
+def claws_icon():
+    m = Model()
+    sk = skin_mat('#8fbf6a')
+    m.limb((0, 2, -16), (0, 0, -4), 5.4, 4.6, sk, 'hand')
+    m.soft((0, 0, 1), (7.4, 4.4, 6.4), sk, 0.7, 0.8, line='hand')
+    for i, (x, a, L) in enumerate(((-6.0, -26, 9), (-2.0, -8, 11.5), (2.2, 8, 11.2), (6.0, 24, 9))):
+        d = Vector((math.sin(math.radians(a)), -0.25, math.cos(math.radians(a))))
+        p = Vector((x, -0.6, 5))
+        m.limb(p, p + d * L * 0.62, 2.3, 1.9, sk, 'hand')
+        spike(m, p + d * L * 0.62, (d + Vector((0, -0.6, 0))).normalized(), 1.8, 8.4, bone_mat(), 'c%d' % i)
+    d = Vector((-0.86, -0.3, 0.35))
+    m.limb((-5.6, -1, -1), Vector((-5.6, -1, -1)) + d * 6, 2.4, 1.9, sk, 'hand')
+    spike(m, Vector((-5.6, -1, -1)) + d * 6, d, 1.7, 6, bone_mat(), 'ct')
+    return m
+
+
+def creature(fn, *a):
+    return fn(*a), pose(26, 0, 14)
+
+
+CHARS = {'zombie': ('walker', 0), 'runner': ('runner', 0), 'brute': ('brute', 0), 'exploder': ('exploder', 0), 'crawler': ('crawler', 0), 'shielder': ('shielder', 0),
+         'splitter': ('splitter', 0), 'spitter': ('spitter', 0), 'screamer': ('screamer', 0), 'leaper': ('leaper', 0)}
+
+
+WARDS = [
+    dict(shirt='#2ec4b6', skin='#ffd7a8', hair='#7a5232', pants='#4a5d92', boots='#8a5530'),
+    dict(shirt='#ff5a5f', skin='#c98f5f', hair='#3a3a46', pants='#3f4a5e', boots='#5a3a24'),
+    dict(shirt='#ffc233', skin='#ffe2c2', hair='#c0582f', pants='#5a4a7a', boots='#6b4226'),
+    dict(shirt='#7bd957', skin='#a8714a', hair='#e0b04a', pants='#4a5d92', boots='#8a5530'),
+]
+
+
+def survivor(look=0, weapon='assault_rifle', hairdo='spiky', hat=None, frame=0, run=None, armor=False, mood='brave', kick=0.0):
+    """A whole survivor in real colours."""
+    m = Model()
+    o = people.WARD = WARDS[look % 4]
+    try:
+        m.merge(people.legs('run' if run is not None else 'idle', run or 0, o['pants'], o['boots']))
+        m.merge(people.upper(weapon, frame, armor, kick))
+        m.merge(people.head(mood=mood))
+        m.merge(people.hair_layer(hairdo, hat in people.FULL))
+        if hat:
+            m.merge(people.hat_layer(hat))
+    finally:
+        people.WARD = None
+    return m
+
+
+def icons():
+    """name -> fn() -> (model, pose)"""
+    I = {}
+    for w in weapons.WEAPONS:
+        if w == 'grenade':
+            I[w] = lambda: (rounds_one(), pose(14, 12, 20))
+        elif w in ('bat', 'crowbar', 'machete'):
+            I[w] = lambda w=w: gun(w, 45)
+        elif w in ('axe', 'pickaxe'):
+            I[w] = lambda w=w: gun(w, 50)
+        elif w == 'crossbow':
+            I[w] = lambda w=w: (gun(w)[0], pose(44, 26, 90))
+        else:
+            I[w] = lambda w=w: gun(w, {'sniper_rifle': 34, 'rocket_launcher': 32, 'pistol': 20}.get(w, 28))
+    for k in ('pistol', 'shell', 'rifle', 'sniper', 'bolt', 'grenade', 'fuel', 'rocket'):
+        I['ammo_' + k] = lambda k=k: (rounds(k), pose(18 if k not in ('bolt', 'rocket') else 0, 0, -16 if k not in ('bolt', 'rocket') else 0))
+    I['ammo'] = lambda: (rounds('rifle'), pose(18, 0, -16))
+    I.update({
+        'wood': lambda: (logs(), pose(24, 0, 38)), 'stone': lambda: (W.rock(1), pose(34, 0, 0)), 'iron': lambda: (ingots(), pose(30, 0, 34)), 'gold': lambda: (coins(), pose(36, 0, 0)),
+        'coin': lambda: (coins(one=True), pose(4, 8, -20)), 'heart': lambda: (heart(), pose(6, 0, 0)), 'shield': lambda: (shield_icon(), pose(4, 0, 0)), 'bag': lambda: (backpack(), pose(18, 0, 24)),
+        'trophy': lambda: (trophy(), pose(14, 0, 0)), 'hammer': lambda: (hammer_icon(), pose(16, -38, 18)), 'wrench': lambda: (wrench_icon(), pose(6, -40, 0)), 'bomb': lambda: (bomb_icon(), pose(4, 0, 0)),
+        'crown': lambda: (crown_icon(), pose(20, 0, 0)), 'skull': lambda: (skull_icon(), pose(4, 0, 12)), 'star': lambda: (star_icon(), pose(4, 0, 0)), 'antidote': lambda: (syringe(), pose(6, 45, 0)),
+        'medkit': lambda: (medkit(), pose(20, 0, 24)), 'armor': lambda: (vest_icon(), pose(12, 0, 0)), 'swords': lambda: (swords_icon(), pose(2, 0, 0)), 'lock': lambda: (lock_icon(), pose(10, 0, 16)),
+        'claws': lambda: (claws_icon(), pose(4, 0, 0)), 'crate': lambda: (W.crate(0, 0), pose(34, 0, 24)), 'c4': lambda: (c4(), pose(44, 0, 26)),
+        'car': lambda: (both(vehicles.car, 25), pose(34, 0, 0)), 'motorcycle': lambda: (both(vehicles.motorcycle, 12), pose(24, 0, 0)), 'survivor': lambda: (survivor(), pose(24, 0, 18)),
+    })
+    for n, (t, l) in CHARS.items():
+        I[n] = lambda t=t, l=l: creature(zombies.TYPES[t][0], l, 'walk', 0.08)
+    I['raider'] = lambda: creature(raiders.raider, 0, 'walk', 0.08)
+    for i in range(7):
+        I['boss%d' % i] = lambda i=i: creature(bosses.boss, i, 'walk', 0.08)
+    I['boss'] = I['boss1']
+    return I
+
+
+def rounds_one():
+    m = Model()
+    m.push(S(2))
+    grenade(m)
+    m.pop()
+    return m
+
+
+def both(fn, deg):
+    m = Model()
+    M = R('Z', yaw_for_screen_angle(math.radians(deg)))
+    m.merge(fn(deg, 'back'), M)
+    m.merge(fn(deg, 'front'), M)
+    return m

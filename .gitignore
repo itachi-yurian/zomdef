@@ -6,3 +6,4 @@ dist/
 *.log
 .vite/
 !frontend/.env.production
+__pycache__/
