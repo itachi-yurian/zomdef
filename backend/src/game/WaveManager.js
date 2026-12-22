@@ -33,6 +33,23 @@ export class WaveManager {
     this.stragT = 0; // how long only a few zombies have been left
     this.quiet = { t: 0, hp: 0 }; // how long nobody has fought with what is left of the wave
     this.plan = null; // the next wave's horde / raid directions, once decided
+    this.early = new Set(); // who has tapped "Start now" in this build phase
+  }
+
+  /** The people who decide about starting early. Bots don't mind, and who lost the connection holds nobody up. */
+  _voters() { return [...this.room.players.values()].filter((p) => p.team === this.team && !p.bot && p.connected && p.state !== 3); }
+
+  /** "Start now" (or, tapped again, not yet). */
+  vote(p, on) {
+    if (this.phase !== 'prep' || this.room.tutorial) return { ok: false, error: 'wave_running' };
+    if (on) this.early.add(p.id); else this.early.delete(p.id);
+    return { ok: true };
+  }
+
+  /** Once all agree, only a short countdown is left of the break. */
+  _early() {
+    const all = this._voters(), soon = this.room.cfg.earlySeconds;
+    if (this.timer > soon && all.length && all.every((p) => this.early.has(p.id))) this.timer = soon;
   }
 
   /** Decide (once per build phase) where the next wave's horde and raiders come from. */
@@ -67,6 +84,7 @@ export class WaveManager {
   update(dt) {
     const room = this.room;
     if (this.phase === 'prep') {
+      if (this.early.size) this._early();
       this.timer -= dt;
       if (room.tick_n % 20 === 0) this._mendCore(20 * dt);
       if (this.timer <= 0) this.start();
@@ -145,6 +163,7 @@ export class WaveManager {
     this.plan = null;
     this.wave++;
     this.phase = 'active';
+    this.early.clear();
     this.stragT = 0;
     this.quiet = { t: 0, hp: 0 };
     this.spec = this.specOf(this.wave);
@@ -221,8 +240,8 @@ export class WaveManager {
     room.rules.onWaveCleared?.(this.team, this.wave);
   }
 
-  /** Public info shown in the HUD. ph: 0 prep, 1 active */
-  info() {
+  /** Public info shown in the HUD (of `me`). ph: 0 prep, 1 active */
+  info(me = null) {
     const next = this.specOf(this.wave + 1);
     const left = this.queue.length + (this.room.teamCount.get(this.team) ?? 0);
     const out = {
@@ -240,6 +259,10 @@ export class WaveManager {
       const plan = this._planNext();
       if (plan.hd) out.hd = plan.hd;
       if (plan.rd) out.rd = plan.rd;
+      if (me && !this.room.tutorial && this.timer > this.room.cfg.earlySeconds) { // "Start now": how many have tapped it, of how many, and have you
+        const all = this._voters();
+        out.go = [all.filter((p) => this.early.has(p.id)).length, all.length, this.early.has(me.id) ? 1 : 0];
+      }
     }
     return out;
   }

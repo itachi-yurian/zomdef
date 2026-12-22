@@ -55,6 +55,7 @@ export const RULES = Object.freeze({
   // waves, with a minute without zombies before each of them: time to loot, farm and build
   firstPrepSeconds: 60,
   prepSeconds: 60,
+  earlySeconds: 3, // everybody has tapped "Start now": this long until the wave
   maxZombies: 170, // active zombies per match (also overridable via server config)
   waveClearGold: [1, 0.2], // base, per wave (each player, rounded down)
 

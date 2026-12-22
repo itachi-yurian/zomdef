@@ -131,6 +131,13 @@ describe('browser e2e', () => {
     await A.page.screenshot({ path: `${SHOTS}/game-alice.png` });
     await B.page.screenshot({ path: `${SHOTS}/game-bobby.png` });
 
+    // "Start now": both have to tap it, then the wave is a few seconds away
+    await A.page.click('#btn-start-wave');
+    await B.page.waitForFunction(() => document.querySelector('#btn-start-wave').textContent === 'Start now 1/2');
+    expect(await A.page.textContent('#btn-start-wave')).toBe('Ready 1/2');
+    await B.page.keyboard.press('g');
+    await A.page.waitForFunction(() => { const w = window.__zd.game.wave; return document.querySelector('#btn-start-wave').hidden && (w.ph === 1 || w.t <= 3); });
+
     // Refresh Bobby's page mid-match: he resumes the same match and character.
     const bId = b.me;
     await B.page.reload();

@@ -35,7 +35,7 @@ build a turret, survive a small wave); it can be skipped, and the button next to
   where Hazmats leave poison gas.
 * **Waves** are endless and grow: new kinds of zombies join until wave 15, hordes come from one side from wave 7, a boss
   every 5th wave and a big one with its own attack every 10th. After a boss everyone picks one of three **perks**. Before every
-  wave there is a free minute to loot, farm and build; the HUD, the minimap and arrows show where the next wave comes from.
+  wave there is a free minute to loot, farm and build (it is over as soon as everybody has tapped **Start now**); the HUD, the minimap and arrows show where the next wave comes from.
   In Co-op and Homes the waves are a little easier than in Versus (`ease` in `shared/gameConfig/rules.js`), and during the
   break everybody's health and the crystal slowly recover.
 * **Infection:** a bite can turn you into a zombie; an antidote heals it in time.
@@ -64,6 +64,7 @@ build a turret, survive a small wave); it can be skipped, and the button next to
 | Dash | Shift | **Dash** button (blue, next to Attack) |
 | Build | B, click to place (drag for walls), R rotate, right-click cancel | **Build** → pick → tap map → **Place** / Cancel |
 | Inspect building | right-click | tap it |
+| Start the wave now | G | **Start now** in the wave panel |
 | Menu | Esc | Menu button (top right) |
 
 ## Tests

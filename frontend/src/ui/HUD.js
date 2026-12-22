@@ -77,6 +77,8 @@ export class HUD {
     this.waveBar = el('i');
     this.waveComp = el('div', { class: 'w-comp' });
     this.waveIntel = el('div', { class: 'w-intel', hidden: true }); // build phase: where the next horde / raiders come from
+    this.goText = el('span');
+    this.goBtn = el('button', { class: 'btn small primary w-go', id: 'btn-start-wave', hidden: true, title: 'Start the wave now (G). It comes as soon as everybody has tapped it.', onClick: () => { this.goBtn.blur(); actions.startWave?.(); } }, this.goText);
     this.codeEl = el('b', { class: 'code', text: init.code });
     this.modeEl = el('span', { class: 'mode-label', text: init.tutorial ? 'Training' : `${init.ranked ? 'Ranked ' : ''}${MODE_RULES[init.mode]?.short ?? init.mode}${init.stage > 1 ? ` · W${init.stage}+` : ''}` });
     this.mode = init.mode;
@@ -85,6 +87,7 @@ export class HUD {
       el('div', { class: 'bar thin' }, this.waveBar),
       this.waveComp,
       this.waveIntel);
+    this.waveTitle.after(this.goBtn);
     this.roomTag = el('div', { class: 'hud-tc', title: MODE_RULES[init.mode]?.label }, this.modeEl, ...(init.tutorial ? [] : [el('span', { class: 'sep', text: '·' }), el('span', { text: 'Room ' }), this.codeEl]));
     this.top = el('div', { class: 'hud-top' }, this.wavePanel, this.roomTag);
 
@@ -209,6 +212,7 @@ export class HUD {
     document.body.classList.toggle('touch-portrait', narrow);
     if (narrow) { if (this.left.lastChild !== this.wavePanel) this.left.append(this.wavePanel); }
     else if (this.top.firstChild !== this.wavePanel) this.top.prepend(this.wavePanel);
+    if (narrow) this.wavePanel.append(this.goBtn); else this.waveTitle.after(this.goBtn); // in the first row the panel stays low
     this._placeNotes();
   }
 
@@ -593,6 +597,7 @@ export class HUD {
     this.wavePanel.hidden = false;
     this._countdown(w);
     this._intel(w);
+    this._go(w.go);
     const key = `${w.n}|${w.ph}|${w.t}|${w.left}|${w.total}|${w.boss}|${!!w.s}`;
     if (key === this._lastWaveKey) return;
     this._lastWaveKey = key;
@@ -623,6 +628,19 @@ export class HUD {
     if (rd) parts.push(el('span', { class: 'wi raid', title: 'Armed humans attack from this side' }, icon('pistol'), `${rd[3]} raiders`, el('span', { class: 'w-in', text: 'from' }), el('b', { text: COMPASS_SHORT[rd[2]] })));
     this.waveIntel.replaceChildren(...parts);
     this.waveIntel.hidden = !parts.length;
+  }
+
+  /** "Start now": there during the break, with how many have tapped it if you are not alone. */
+  _go(go) {
+    const key = String(go);
+    if (key === this._goKey) return;
+    this._goKey = key;
+    this.goBtn.hidden = !go;
+    if (!go) return;
+    const [n, of, mine] = go;
+    this.goText.textContent = (mine ? 'Ready' : 'Start now') + (of > 1 ? ` ${n}/${of}` : '');
+    this.goBtn.setAttribute('aria-pressed', String(!!mine));
+    this.goBtn.classList.toggle('primary', !mine);
   }
 
   _prepLen(w) { // remember the longest timer seen this prep phase so the bar drains smoothly

@@ -84,6 +84,7 @@ export class Game {
       chat: (i) => this.chat(i),
       say: (text) => this.say(text),
       pickPerk: (id) => this.pickPerk(id),
+      startWave: () => this.startWave(),
       ride: () => this.ride(),
       cure: () => this.cure(),
       dash: () => this.dash(),
@@ -481,6 +482,13 @@ export class Game {
     if (!res?.ok && res?.error === 'too_fast') toast('Slow down a little', 'info', 1200);
   }
 
+  /** "Start now", or take it back while the others still think about it. */
+  async startWave() {
+    if (!this.wave?.go) return;
+    const r = await this.act({ t: 'start', on: !this.wave.go[2] }, { silent: true });
+    if (r?.ok) this.audio.play('ready');
+  }
+
   async pickPerk(id) {
     const r = await this.act({ t: 'perk', id });
     if (r?.ok) { toast(`Ability: ${PERKS[id].name}`, 'good', 1800, null, null); this.audio.play('perk'); }
@@ -710,6 +718,7 @@ export class Game {
       case 'KeyT': this.hud.toggleChat(); return true;
       case 'Enter': this.hud.focusChatInput?.(); return true;
       case 'KeyV': this.ride(); return true;
+      case 'KeyG': this.startWave(); return true;
       case 'ShiftLeft': case 'ShiftRight': this.dash(); return true;
       default: return false;
     }

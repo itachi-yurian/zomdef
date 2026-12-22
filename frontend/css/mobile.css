@@ -96,6 +96,8 @@
   .touch #btn-pause { order: 2; }
   .touch .hud-top .hud-tc { display: none; } /* no room next to the map; the menu shows it too */
 }
+@media (max-width: 760px) and (orientation: landscape) { .touch .hud-top { left: calc(50% - 28px); } .touch .hud-top .w-intel .w-in { display: none; } } /* between the bag and the chat button */
+@media (max-width: 374px) and (max-height: 600px) { .touch .hud-left > .hud-wave .w-intel { display: none; } } /* room for "Start now"; the map and the arrows show it too */
 @media (max-width: 374px) {
   .touch { --stick: 116px; --stick-pad: 10px; --slot: 42px; --cluster-w: 176px; --hotbar-bottom: 196px; }
   .touch .hud-left { width: 136px; } .touch .bar.hp span { font-size: 9.5px; word-spacing: -2px; }

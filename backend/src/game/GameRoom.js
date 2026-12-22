@@ -621,7 +621,7 @@ export class GameRoom {
     const p = this.players.get(playerId);
     if (p && !this.over && a.t === 'spectate') return this.spectate(p, a.p);
     if (!p || this.over || p.state === PSTATE.ELIMINATED) return fail('not_in_match');
-    if (p.zombie && a.t !== 'perk') return fail('you_are_a_zombie');
+    if (p.zombie && a.t !== 'perk' && a.t !== 'start') return fail('you_are_a_zombie');
     switch (a.t) {
       case 'cure': return this.cure(p);
       case 'build': return this.buildings.place(p, a);
@@ -639,6 +639,7 @@ export class GameRoom {
       }
       case 'reload': return { ok: p.alive && this.combat.startReload(p) };
       case 'perk': return this.choosePerk(p, a.id);
+      case 'start': return this.waves.get(p.team)?.vote(p, a.on) ?? fail('no_waves');
       case 'buy': {
         if (!p.alive) return fail('not_alive');
         if (!this.craftingNear(p)) return fail(this.rules.shopOpen ? 'shop_closed' : 'need_crafting_station');
@@ -851,7 +852,7 @@ export class GameRoom {
       const snap = { t: this.tick_n, p: rows, a: acks, z, pr };
       const h = this.survivors.netRows(fx, fy, R2);
       if (h) snap.h = h;
-      if (wm) snap.w = wm.info();
+      if (wm) snap.w = wm.info(p);
       const m = this.rules.hud?.(p);
       if (m) snap.m = m;
       if (rv) snap.rv = rv;

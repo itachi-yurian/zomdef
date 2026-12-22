@@ -61,6 +61,7 @@ export const actionSchema = z.discriminatedUnion('t', [
   z.object({ t: z.literal('cure') }).strict(),
   z.object({ t: z.literal('perk'), id: buildType }).strict(),
   z.object({ t: z.literal('bag') }).strict(),
+  z.object({ t: z.literal('start'), on: z.boolean() }).strict(), // the next wave may come now (or not yet, after all)
   z.object({ t: z.literal('vehicle'), what: z.enum(['buy', 'ride']), item: buildType.optional() }).strict(),
   z.object({ t: z.literal('spectate'), p: z.string().min(1).max(64) }).strict(), // while dead: whose view to watch
 ]);

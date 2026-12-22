@@ -54,6 +54,7 @@
 .w-intel { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 6px; }
 .w-intel .wi { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px 2px 5px; border-radius: var(--r-pill); font: 900 var(--fs-xs, 11px)/1.2 var(--font); color: #fff; border: 2px solid var(--ink); }
 .w-intel .wi .i { width: 18px; height: 18px; }
+.w-go { align-self: center; min-height: 40px; padding: 4px 16px 8px; font-size: 14px; white-space: nowrap; }
 .w-intel .horde { background: #b8323a; }
 .w-intel .raid { background: #b8641e; }
 .hud-tc { padding: 3px 10px; border-radius: var(--r-pill); background: rgba(18, 26, 38, 0.7); font: 800 var(--fs-xs) var(--font); color: var(--text-2); white-space: nowrap; display: flex; gap: 4px; }
