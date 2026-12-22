@@ -29,7 +29,7 @@ describe('gameplay over the wire', () => {
     // co-op: a teammate may build from their own bag too (stand them in range first: spawn spots vary)
     const pb = game.players.get(b.session.id);
     pb.x = c.x + 150; pb.y = c.y + 60;
-    expect((await b.call('game:action', { t: 'build', type: 'wood_wall', tx: 82, ty: 75 })).ok).toBe(true);
+    expect(await b.call('game:action', { t: 'build', type: 'wood_wall', tx: 81, ty: 74 })).toMatchObject({ ok: true }); // (still on the plaza: further out a bush may be in the way)
   });
 
   it('rejects malformed or hostile actions and non-members', async () => {

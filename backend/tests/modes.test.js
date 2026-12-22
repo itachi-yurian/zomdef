@@ -247,6 +247,21 @@ describe('bomb defusal', () => {
     expect(rules.score.t).toBe(1);
   });
 
+  it('a blast that catches a whole team still counts as one round', () => {
+    for (const near of [[1], [0], [0, 1]]) { // the last defender, the last attacker, everyone
+      const { room, rules } = bombRoom();
+      const site = room.map.sites[0];
+      place(room, 0, site.x, site.y);
+      run(room, Math.ceil(BOMB.plantSeconds * 20) + 4, 'p0', { use: true });
+      expect(rules.bomb.state).toBe('planted');
+      const far = room.map.sites[1];
+      for (const i of [0, 1]) { if (near.includes(i)) place(room, i, rules.bomb.x + 20, rules.bomb.y); else place(room, i, far.x, far.y); P(room, i).invuln = 0; }
+      idle(room, Math.ceil(BOMB.bombSeconds * 20) + 4);
+      for (const i of near) expect(P(room, i).alive).toBe(false);
+      expect(rules.score).toEqual({ t: 1, ct: 0 });
+    }
+  });
+
   it('a defender can defuse the planted bomb', () => {
     const { room, rules } = bombRoom();
     const site = room.map.sites[1];

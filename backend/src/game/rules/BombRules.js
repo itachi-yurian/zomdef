@@ -233,13 +233,14 @@ export class BombRules extends GameRules {
   _explode() {
     const room = this.room, b = this.bomb, R = BOMB.blastRadius;
     b.state = 'exploded';
+    this.phase = 'blast'; // the blast decides the round: a team that dies in it is not counted out as well
     room.fx('boom', b.x, b.y, { r: 160, big: 1 });
     for (const p of [...room.players.values()]) {
       if (!p.alive) continue;
       const d = Math.hypot(p.x - b.x, p.y - b.y);
       if (d < R + PLAYER.radius) room.combat.damagePlayer(p, 250 * (1 - d / (R * 1.2)), null);
     }
-    this.phase = 'live'; // the blast decides the round whatever happened to the players
+    this.phase = 'live';
     this._roundOver('t', 'exploded');
   }
 
