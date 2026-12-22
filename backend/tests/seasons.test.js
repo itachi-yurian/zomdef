@@ -215,7 +215,7 @@ describe('over the wire', () => {
     expect(p.season).toMatchObject({ n: 1, tier: seasonTier(p.season.xp) });
     expect(p.seasonGot.map((r) => r.tier)).toEqual([1, 2, 3, 4, 5]);
     expect(p.owned).toContain('candy_red');
-    expect((await c.call('look:set', { hat: 'none', color: 'candy_red', skin: 'none', pet: 'drone_gift' })).look).toEqual({ hat: 'none', color: 'candy_red', skin: 'none', pet: 'dog' }); // the pet isn't theirs yet
+    expect((await c.call('look:set', { hat: 'none', color: 'candy_red', skin: 'none', pet: 'drone_gift' })).look).toEqual({ hat: 'none', color: 'candy_red', skin: 'none', pet: 'none' }); // the pet isn't theirs yet
     // the same progress on a new connection
     const d = await TestClient.connect(server.url, 'Gina', { progress: p.token });
     open.unshift(d);

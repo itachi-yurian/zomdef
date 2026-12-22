@@ -43,12 +43,15 @@ build a turret, survive a small wave); it can be skipped, and the button next to
   Free placement on a grid with a green/red preview, three levels, repair, demolish (half the cost back).
 * **15 weapons and tools**, bought and found; knockback, critical hits, kill combos and a **dash** with a moment of
   invulnerability. Your own shots and swings show at once; the server decides every hit.
+* **Classes** (from level 5): Medic, Engineer, Tank, Soldier or Demolisher. Each has something that is always on and a special move
+  with its own button. Pick one in the menu or the lobby before a match. There are none in Ranked (`shared/gameConfig/classes.js`).
 * **Pets:** a dog or a drone follows you, fetches the loot zombies leave behind and bites (or zaps) one of them now and then. All pets
-  are equally strong and leave players alone.
+  are equally strong and leave players alone. None is free: the first ones can be bought with coins from level 3, others need a higher
+  level (or are a reward). Whoever had pets before they were sold keeps them.
 * **Vehicles:** cars (a driver and three shooters) and motorcycles (two).
 * **Your character:** gender, one of nine skin tones, twelve hairdos and twelve hair colours, all free. Everybody starts with one made
   up by chance; change it under *Customize → You*.
-* **Looks** (hats, colours, weapon skins, pets) are earned: by level, by the best wave cleared, with coins, and on the monthly
+* **Looks** (hats, colours, weapon skins) and pets are earned: by level, by the best wave cleared, with coins, and on the monthly
   **season** track of 20 steps, which every match and challenge moves along. The rank in Ranked starts over each month, with coins for the
   rank reached. Looks never change how you play, and nothing costs real money.
 * **Together:** friends you can see online and invite into your lobby (or send anybody a link), clans with their own chat and leaderboard, quick phrases, emojis and typed chat in a match
@@ -62,6 +65,7 @@ build a turret, survive a small wave); it can be skipped, and the button next to
 | Quick chat | T | chat button (top right) |
 | Reload / Use | R / E | **Reload** / **Use** (hold to revive) |
 | Dash | Shift | **Dash** button (blue, next to Attack) |
+| Special move of your class | F | gold button next to Attack |
 | Build | B, click to place (drag for walls), R rotate, right-click cancel | **Build** → pick → tap map → **Place** / Cancel |
 | Inspect building | right-click | tap it |
 | Start the wave now | G | **Start now** in the wave panel |
@@ -79,7 +83,7 @@ npm run build       # production frontend build
   weapons, turrets, traps, zombies + flow-field navigation, exploders, bosses, waves, downed/revive/respawn,
   competitive PvP/raids/elimination), over-the-wire gameplay with 2+ clients, hostile-input rejection, rate limits,
   snapshot interest management, a 6-player socket load test (tick rate ≥ 17 Hz, snapshots ≥ 15/s per client,
-  junk spam survived), a CPU-time test, bots in every mode, the training match, seasons (guests and accounts), pets, characters,
+  junk spam survived), a CPU-time test, bots in every mode, the training match, seasons (guests and accounts), pets and what they cost, classes, characters,
   invitations between friends, and that every wave comes to an end.
 * SQL: the real migrations are executed in an in-process Postgres (**PGlite**): triggers, constraints, RLS
   (users can't write rewards/stats/inventory, can't read others' data, friend-request rules), the reward RPC
@@ -108,20 +112,20 @@ npm run build       # production frontend build
 ```
 shared/     code that MUST be identical on both sides
   constants/    tile size, tick rate, player stats, mode rules
-  gameConfig/   all rules and numbers (buildings, weapons, zombies, waves, maps, bots, pets, seasons, looks …), seeded RNG,
+  gameConfig/   all rules and numbers (buildings, weapons, zombies, waves, maps, bots, classes, pets, seasons, looks …), seeded RNG,
                 deterministic map generator, collision world, stepPlayer()
   schemas/      zod schemas for every client->server payload
 backend/src/
   server.js           Express (+/health) and Socket.IO, graceful shutdown
   auth/               guest sessions + private reconnect tokens, Supabase sign-in
   networking/         RoomManager (lobbies/matchmaking/reconnect), socket handlers, rate limiter
-  game/               GameRoom (authoritative simulation), GameLoop (fixed 20 Hz), Player, zombies, buildings, pets …
+  game/               GameRoom (authoritative simulation), GameLoop (fixed 20 Hz), Player, zombies, buildings, special moves, pets …
   game/bots/          computer players; game/rules/ what is different in each mode
   services/           accounts, seasons, rewards, database access
 frontend/src/
   core/               Game (loop), Renderer, Camera, InputManager, AssetManager (spritesheets, recolouring), Effects
   core/art/           drawing with the sheets: atlas loader, people and vehicles, recolouring, ground
-  core/Companions.js  pets and the loot they fetch
+  core/Companions.js  pets and the loot they fetch; core/Stays.js: healing circles and mini turrets
   core/MatchFx.js     what every moment of a match looks, sounds and feels like; core/fx/ has bosses, weather, particles
   core/audio/         the sound engine: mixer, files, the sound of a match, clicks of the interface
   assets/art/         the baked spritesheets (h = 2 px per world unit, l = 1.25 for phones) and their manifests
@@ -170,7 +174,7 @@ interest-managed per player, and one-shot state (buildings, nodes, waves, effect
 | 6 | Competitive: separate bases, raiding, elimination | ✅ |
 | 7 | Supabase auth, progression, friends, leaderboard, cosmetics | ✅ |
 | 8 | Audio, mobile controls, performance/load tests, deployment config | ✅ · ⚠ Docker image not built here (no daemon) |
-| later | Homes, Brawl and Bomb, vehicles, infection, ranked, clans, challenges, events, coin shop, new art, effects, sound and music, bots, training, four maps, seasons, pets | ✅ |
+| later | Homes, Brawl and Bomb, vehicles, infection, ranked, clans, challenges, events, coin shop, new art, effects, sound and music, bots, training, four maps, seasons, pets, classes | ✅ |
 
 ## What is verified — and what is NOT
 

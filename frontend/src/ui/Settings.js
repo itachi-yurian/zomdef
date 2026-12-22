@@ -126,7 +126,7 @@ export function openSettings(settings, { tab = 'audio' } = {}) {
       if ('vibrate' in navigator) rows.push(toggle('vibrate', 'Vibration', 'Short buzz when you take damage (Android)'));
       return [group('Touch controls', 'gamepad', ...rows),
         group('Keyboard & mouse', 'monitor', el('dl', { class: 'kv' },
-          ...[['Move', 'WASD / Arrows'], ['Aim / attack', 'Mouse / Left click, Space'], ['Weapons & tools', '1 – 8'], ['Use / revive / loot', 'E'], ['Dash', 'Shift'], ['Reload · Rotate', 'R'], ['Build menu', 'B'], ['Inventory', 'I or Tab'], ['Inspect building', 'Right click'], ['Zoom', 'Mouse wheel']]
+          ...[['Move', 'WASD / Arrows'], ['Aim / attack', 'Mouse / Left click, Space'], ['Weapons & tools', '1 – 8'], ['Use / revive / loot', 'E'], ['Dash', 'Shift'], ['Special move of your class', 'F'], ['Reload · Rotate', 'R'], ['Build menu', 'B'], ['Inventory', 'I or Tab'], ['Inspect building', 'Right click'], ['Zoom', 'Mouse wheel']]
             .flatMap(([k, v]) => [el('dt', { text: k }), el('dd', { text: v })])))];
     },
     app() {

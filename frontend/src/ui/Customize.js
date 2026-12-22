@@ -1,5 +1,5 @@
 import {
-  HATS, COLORS, SKINS, PETS, GENDERS, TONES, HAIRS, DYES, BODY_KINDS, DEFAULT_LOOK, sanitizeLook, lookUnlocked, lookShown, petInfo, bodyOf, randomBody, hairsFor, seasonAt, levelForXp, xpForLevel, PLAYER_COLORS,
+  HATS, COLORS, SKINS, PETS, GENDERS, TONES, HAIRS, DYES, BODY_KINDS, DEFAULT_LOOK, sanitizeLook, lookUnlocked, lookShown, petInfo, bodyOf, randomBody, hairsFor, seasonAt, levelForXp, xpForLevel, petsBefore, PLAYER_COLORS,
 } from '@zd/shared';
 import { el, modal, toast, errorText } from './dom.js';
 import { icon } from './icons.js';
@@ -14,6 +14,11 @@ import { Portrait, faceOf } from './portrait.js';
 const LOOK_KEY = 'zd.look';
 const XP_KEY = 'zd.xp';
 const PROGRESS_KEY = 'zd.progress';
+
+/** A guest's token from before pets were sold: the server turns the pets of its level into theirs at the next connection. */
+function beforePets(token) {
+  try { return !!token && !JSON.parse(atob(token.split('.')[0].replace(/-/g, '+').replace(/_/g, '/'))).p; } catch { return false; }
+}
 
 /**
  * Unlockable looks. Your level comes from the server: guests carry it in a server-signed token
@@ -35,7 +40,11 @@ export const progress = {
   shownLevel() { return levelForXp(this.accountXp ?? this.xp); },
   /** Coins and bought shop looks, as the server last said (accounts: from the database; guests: their signed token). */
   get coins() { return Math.max(0, Number(localStorage.getItem('zd.coins')) || 0); },
-  get owned() { try { const o = JSON.parse(localStorage.getItem('zd.owned')); return Array.isArray(o) ? o : []; } catch { return []; } },
+  get owned() {
+    let own = [];
+    try { const o = JSON.parse(localStorage.getItem('zd.owned')); if (Array.isArray(o)) own = o; } catch { /* nothing yet */ }
+    return this.accountXp === undefined && beforePets(this.token) ? [...new Set([...own, ...petsBefore(this.xp)])] : own;
+  },
   setShop(coins, owned) {
     if (Number.isFinite(coins)) localStorage.setItem('zd.coins', String(coins));
     if (Array.isArray(owned)) localStorage.setItem('zd.owned', JSON.stringify(owned));
@@ -44,9 +53,12 @@ export const progress = {
   get best() { return Math.max(0, Number(localStorage.getItem('zd.best')) || 0); },
 };
 
-/** Your look. Whoever has not chosen who they are yet gets a character by chance, and keeps it. */
+/**
+ * Your look. Whoever has not chosen who they are yet gets a character by chance, and keeps it. Until you choose a pet
+ * it is Rusty, but only if he is yours (that is checked wherever it matters).
+ */
 export function loadLook() {
-  let look = { ...DEFAULT_LOOK };
+  let look = { ...DEFAULT_LOOK, pet: 'dog' };
   try { Object.assign(look, JSON.parse(localStorage.getItem(LOOK_KEY))); } catch { /* start afresh */ }
   const body = bodyOf(look);
   if (Object.keys(body).length < Object.keys(BODY_KINDS).length) saveLook(look = { ...look, ...randomBody(Math.random, body) });
@@ -192,15 +204,17 @@ export function openCustomize({ onChange, onBuy, onSeason, tab = 'you' }) {
       el('button', { class: 'btn small', id: 'btn-surprise', onClick: () => be(randomBody()) }, icon('refresh'), 'Surprise me'));
   };
   const section = ([kind, title, list]) => el('div', { class: 'look-section' },
+    kind === 'pet' ? el('p', { class: 'look-note', text: 'A pet fetches loot and goes for zombies. They all help you equally well.' }) : null,
     el('div', { class: 'look-tiles', role: 'radiogroup', 'aria-label': title }, list.filter((it) => lookShown(it, month, progress.owned)).map((it) => {
       const locked = !lookUnlocked(it, level, best, progress.owned);
-      const forSale = locked && !!it.price; // a shop item you can try on and buy
+      const forSale = locked && !!it.price; // a shop item you can try on and buy...
+      const later = forSale && it.level > level; // ...once your level is high enough
       const toEarn = locked && it.season !== undefined; // opens the season page
       const need = it.gift ?? (it.wave ? `Clear wave ${it.wave}` : `Unlocks at level ${it.level}`);
       const on = trying ? trying.it === it : look[kind] === it.id;
       const tile = el('button', {
         class: `look-tile${on ? ' on' : ''}${locked ? ' locked' : ''}${it.price ? ' shop' : ''}${it.season === month ? ' season-look' : ''}`, role: 'radio', 'aria-checked': String(on),
-        'data-look': `${kind}:${it.id}`, disabled: locked && !forSale && !toEarn, title: forSale ? `${it.name}: ${it.price} coins` : locked ? need : it.wave ? `${it.name} (wave ${it.wave} reward)` : it.name,
+        'data-look': `${kind}:${it.id}`, disabled: locked && !forSale && !toEarn, title: forSale ? `${it.name}: ${later ? `level ${it.level} and ` : ''}${it.price} coins` : locked ? need : it.wave ? `${it.name} (wave ${it.wave} reward)` : it.name,
         onClick: () => {
           if (toEarn) { dialog.close(); onSeason?.(); return; }
           if (forSale) { trying = { kind, it }; render(); return; }
@@ -211,7 +225,8 @@ export function openCustomize({ onChange, onBuy, onSeason, tab = 'you' }) {
       kind === 'color' ? el('i', { class: 'swatch-dot', style: `background:${it.value ?? 'conic-gradient(#ff5a5f,#ffc233,#7bd957,#3ea6ff,#c77dff,#ff5a5f)'}` })
         : it.id === 'none' && kind !== 'skin' ? el('i', { class: 'look-pic none' }) : lookPicture(kind, it.id, look),
       el('b', { text: it.name }),
-      forSale ? el('small', { class: 'price' }, icon('coin'), String(it.price))
+      later ? icon('lock', 'later') : null,
+      forSale ? el('small', { class: 'price' }, later ? el('span', { text: `Lv ${it.level}` }) : null, icon('coin'), String(it.price))
         : locked ? el('small', {}, icon(it.season === undefined ? 'lock' : 'gift'), it.season !== undefined ? 'Season' : it.gift ? it.short : it.wave ? `Wave ${it.wave}` : `Lv ${it.level}`)
           : it.wave ? el('small', { class: 'wave-reward' }, icon('trophy'), `W${it.wave}`) : it.gift ? el('small', { class: 'wave-reward' }, icon(it.season === undefined ? 'star' : 'gift'), it.short) : it.price ? el('small', { class: 'owned', text: 'Owned' }) : null);
       return tile;
@@ -222,15 +237,15 @@ export function openCustomize({ onChange, onBuy, onSeason, tab = 'you' }) {
     me.set(faceOf(look, 1));
     head.querySelector('#coin-balance b').textContent = progress.coins.toLocaleString();
     if (trying) {
-      const short = trying.it.price - progress.coins;
-      buyBar.replaceChildren(el('span', { text: `Trying on: ${trying.it.name}` }),
-        short > 0 ? el('small', { class: 'muted', text: `${short} more coins needed — play matches to earn them` })
-          : el('button', { class: 'btn primary', id: 'btn-buy', disabled: buying, onClick: buy }, icon('coin'), `Buy for ${trying.it.price}`),
-        el('button', { class: 'btn small ghost', onClick: () => { trying = null; render(); }, text: 'Cancel' }));
+      const { it } = trying, short = it.price - progress.coins;
+      const why = it.level > level ? `From level ${it.level} on, for ${it.price} coins` : short > 0 ? `${short} more coins needed — play matches to earn them` : null;
+      buyBar.replaceChildren(el('span', {}, el('small', { text: 'Trying on' }), it.name),
+        why ? el('small', { class: 'muted', text: why }) : el('button', { class: 'btn primary', id: 'btn-buy', disabled: buying, onClick: buy }, 'Buy', icon('coin'), String(it.price)),
+        el('button', { class: 'btn small icon ghost', 'aria-label': 'Cancel', title: 'Cancel', onClick: () => { trying = null; render(); } }, icon('close')));
     } else buyBar.replaceChildren();
     const shown = trying ? { ...look, [trying.kind]: trying.it.id } : look;
-    body.replaceChildren(head, buyBar, el('div', { class: 'look-wrap' }, preview,
-      el('div', { class: 'look-lists' }, tabs(), tab === 'you' ? you() : section(KINDS.find(([k]) => k === tab)))));
+    body.replaceChildren(head, el('div', { class: 'look-wrap' }, preview,
+      el('div', { class: 'look-lists' }, tabs(), tab === 'you' ? you() : section(KINDS.find(([k]) => k === tab)))), buyBar);
     now = shown;
     if (at) body.querySelector(`[data-look="${at}"]`)?.focus({ preventScroll: true }); // (the tiles are new ones)
   };

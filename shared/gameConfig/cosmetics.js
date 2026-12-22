@@ -77,18 +77,18 @@ export const SKINS = [
 ];
 /**
  * Pets: a dog or a drone (`body`) in its own colours. They all help the same way (see pets.js), so which one you
- * take is a matter of taste.
+ * take is a matter of taste. None is free: reach its level, then buy it with coins (or earn one of the rewards).
  */
 export const PETS = [
   { id: 'none', name: 'No pet', level: 1 },
-  { id: 'dog', name: 'Rusty', level: 1, body: 'dog', coat: { hair: '#d08a45', skin: '#fff1dc', cloth: '#e5404b' } },
-  { id: 'dog_choco', name: 'Choco', level: 4, body: 'dog', coat: { hair: '#7a4d33', skin: '#d9ab7c', cloth: '#3ea6ff' } },
-  { id: 'drone', name: 'Buzz', level: 6, body: 'drone', coat: { hair: '#e9f0f8', skin: '#8fa3bd', cloth: '#ffb52e' } },
-  { id: 'drone_night', name: 'Night Eye', level: 13, body: 'drone', coat: { hair: '#434b5e', skin: '#232835', cloth: '#ff4d5e' } },
+  { id: 'dog', name: 'Rusty', level: 3, price: 100, body: 'dog', coat: { hair: '#d08a45', skin: '#fff1dc', cloth: '#e5404b' } },
+  { id: 'dog_choco', name: 'Choco', level: 3, price: 150, body: 'dog', coat: { hair: '#7a4d33', skin: '#d9ab7c', cloth: '#3ea6ff' } },
+  { id: 'drone', name: 'Buzz', level: 5, price: 300, body: 'drone', coat: { hair: '#e9f0f8', skin: '#8fa3bd', cloth: '#ffb52e' } },
+  { id: 'dog_shadow', name: 'Shadow', level: 8, price: 500, body: 'dog', coat: { hair: '#3a404e', skin: '#a9825c', cloth: '#ffc233' } },
+  { id: 'drone_neon', name: 'Neon', level: 12, price: 800, body: 'drone', coat: { hair: '#2a2f5c', skin: '#ff3fd2', cloth: '#1fd0ff' } },
+  { id: 'drone_night', name: 'Night Eye', level: 16, price: 1200, body: 'drone', coat: { hair: '#434b5e', skin: '#232835', cloth: '#ff4d5e' } },
+  { id: 'drone_gold', name: 'Goldie', level: 20, price: 2000, body: 'drone', coat: { hair: '#f7c848', skin: '#a8742a', cloth: '#fff1b8' } },
   { id: 'dog_undead', name: 'Undead Pup', level: 1, wave: 20, body: 'dog', coat: { hair: '#8fbf5a', skin: '#d5e3a8', cloth: '#7a4fd0' } },
-  { id: 'dog_shadow', name: 'Shadow', level: 1, price: 300, body: 'dog', coat: { hair: '#3a404e', skin: '#a9825c', cloth: '#ffc233' } },
-  { id: 'drone_neon', name: 'Neon', level: 1, price: 450, body: 'drone', coat: { hair: '#2a2f5c', skin: '#ff3fd2', cloth: '#1fd0ff' } },
-  { id: 'drone_gold', name: 'Goldie', level: 1, price: 800, body: 'drone', coat: { hair: '#f7c848', skin: '#a8742a', cloth: '#fff1b8' } },
   ...[
     { id: 'dog_husky', name: 'Husky', body: 'dog', coat: { hair: '#6f7f96', skin: '#f4f8ff', cloth: '#4fb6f2' } },
     { id: 'drone_love', name: 'Love Drone', body: 'drone', coat: { hair: '#ff86ad', skin: '#ffe3ec', cloth: '#e0243a' } },
@@ -105,6 +105,10 @@ export const PETS = [
   ].map(seasonal),
 ];
 export const LOOK_KINDS = { hat: HATS, color: COLORS, skin: SKINS, pet: PETS };
+
+/** These pets used to come with a level. Whoever had them when that ended keeps them (see ProgressTokens and AccountService). */
+const PETS_BEFORE = { dog: 1, dog_choco: 4, drone: 6, drone_night: 13 };
+export const petsBefore = (xp) => (xp > 0 ? Object.keys(PETS_BEFORE).filter((id) => PETS_BEFORE[id] <= levelForXp(xp)) : []);
 
 /**
  * Who you are under all that: free for everybody, and everything goes with everything. A hairdo's `for` only says
@@ -147,12 +151,12 @@ export function randomBody(rand = Math.random, body = {}) {
     gender, tone: any(TONES), hair: any(HAIRS.filter((h) => !h.rare && (h.for ?? gender) === gender)), dye: any(DYES.filter((d) => !d.rare)), ...body,
   };
 }
-export const DEFAULT_LOOK = Object.freeze({ hat: 'none', color: 'auto', skin: 'none', pet: 'dog' });
+export const DEFAULT_LOOK = Object.freeze({ hat: 'none', color: 'auto', skin: 'none', pet: 'none' });
 
-/** Every level item unlocked at exactly `level` (used for "new unlock" messages). */
+/** Every item you simply get at exactly `level` (used for "new unlock" messages). */
 export function unlocksAt(level) {
   const out = [];
-  for (const [kind, list] of Object.entries(LOOK_KINDS)) for (const it of list) if (it.level === level && !it.wave && !it.gift) out.push({ kind, id: it.id, name: it.name });
+  for (const [kind, list] of Object.entries(LOOK_KINDS)) for (const it of list) if (it.level === level && !it.wave && !it.gift && !it.price) out.push({ kind, id: it.id, name: it.name });
   return out;
 }
 
@@ -170,8 +174,10 @@ export const lookUnlocked = (it, level, cleared = 0, owned = []) =>
 /** Is this look worth showing in a list: season looks only while they can be earned, or once you have them. */
 export const lookShown = (it, month, owned = []) => it.season === undefined || it.season === month || owned.includes(it.id);
 
-/** Everything sold in the coin shop. */
-export const SHOP_ITEMS = Object.entries(LOOK_KINDS).flatMap(([kind, list]) => list.filter((it) => it.price).map((it) => ({ kind, id: it.id, name: it.name, price: it.price })));
+/** Everything sold in the coin shop, some of it only from a level on. */
+export const SHOP_ITEMS = Object.entries(LOOK_KINDS).flatMap(([kind, list]) => list.filter((it) => it.price).map((it) => ({ kind, id: it.id, name: it.name, price: it.price, level: it.level })));
+/** What you can buy from exactly `level` on. */
+export const shopAt = (level) => (level > 1 ? SHOP_ITEMS.filter((it) => it.level === level) : []);
 export const shopItem = (id) => SHOP_ITEMS.find((it) => it.id === id) ?? null;
 /** Every look by its id: {kind, id, name, …}. */
 const BY_ID = new Map(Object.entries(LOOK_KINDS).flatMap(([kind, list]) => list.map((it) => [it.id, { kind, ...it }])));

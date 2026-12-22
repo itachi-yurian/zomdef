@@ -102,6 +102,7 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
       const item = shopItem(d.id);
       if (!item) return { ok: false, error: 'unknown_item' };
       if ((session.owned ?? []).includes(item.id)) return { ok: false, error: 'already_owned' };
+      if (levelForXp(session.xp ?? 0) < item.level) return { ok: false, error: 'level_too_low' };
       if (session.accountId) return accounts ? accounts.buy(session, item) : { ok: false, error: 'accounts_unavailable' };
       if ((session.coins ?? 0) < item.price) return { ok: false, error: 'not_enough_coins' };
       session.coins -= item.price;
@@ -112,7 +113,7 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
     on('look:set', lookSchema, (d) => {
       const level = levelForXp(session.xp ?? 0);
       const was = JSON.stringify(session.look);
-      session.look = sanitizeLook(d, level, session.stage ?? 0, session.owned ?? []); // milestone looks need the wave cleared, shop looks bought
+      session.look = sanitizeLook({ pet: 'dog', ...d }, level, session.stage ?? 0, session.owned ?? []); // milestone looks need the wave cleared, shop looks bought (no word about a pet: the dog, if they have him)
       if (JSON.stringify(session.look) !== was) rooms.showLook(session);
       return { ok: true, look: session.look, level };
     });

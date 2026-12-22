@@ -25,8 +25,8 @@ describe('who you are (gender, skin tone, hair)', () => {
   });
 
   it('is free for everybody, and only what exists is kept', () => {
-    expect(sanitizeLook({ ...CLOTHES, ...ME }, 1)).toEqual({ ...CLOTHES, pet: 'dog', ...ME });
-    expect(sanitizeLook({ ...CLOTHES, gender: 'robot', tone: 'cocoa', hair: '__proto__', dye: 7 }, 99, 99, true)).toEqual({ ...CLOTHES, pet: 'dog', tone: 'cocoa' });
+    expect(sanitizeLook({ ...CLOTHES, ...ME }, 1)).toEqual({ ...CLOTHES, pet: 'none', ...ME });
+    expect(sanitizeLook({ ...CLOTHES, gender: 'robot', tone: 'cocoa', hair: '__proto__', dye: 7 }, 99, 99, true)).toEqual({ ...CLOTHES, pet: 'none', tone: 'cocoa' });
     expect(bodyOf(null)).toEqual({});
     expect(Object.keys(LOOK_KINDS)).toEqual(['hat', 'color', 'skin', 'pet']); // nothing of it is unlocked, sold or given
   });
@@ -117,6 +117,6 @@ describe('who you are, over the network', () => {
     const a = await join('Cat');
     expect((await a.call('look:set', { ...CLOTHES, tone: { $ne: 1 } })).error).toBe('invalid_request');
     expect((await a.call('look:set', { ...CLOTHES, shoes: 'red' })).error).toBe('invalid_request');
-    expect((await a.call('look:set', { ...CLOTHES, tone: 'plaid', gender: 'woman' })).look).toEqual({ ...CLOTHES, pet: 'dog', gender: 'woman' });
+    expect((await a.call('look:set', { ...CLOTHES, tone: 'plaid', gender: 'woman' })).look).toEqual({ ...CLOTHES, pet: 'none', gender: 'woman' });
   });
 });

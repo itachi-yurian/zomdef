@@ -27,7 +27,7 @@ import { openChallenges, challengeStore } from './ui/Challenges.js';
 import { openSeason, seasonStore } from './ui/Season.js';
 import { openClan, clanMessage } from './ui/Clan.js';
 import { trainingSeen, markTrainingSeen, offerTraining } from './ui/Tutorial.js';
-import { bodyOf, CLASSES, CLASS_IDS, CLASS_LEVEL, isNameAllowed, lookItem, rankFor, sanitizeLook, WAVE_REWARDS } from '@zd/shared';
+import { bodyOf, CLASSES, CLASS_IDS, CLASS_LEVEL, isNameAllowed, lookItem, rankFor, sanitizeLook, shopAt, WAVE_REWARDS } from '@zd/shared';
 
 /**
  * App controller: owns the socket, switches between menu / lobby / game screens and
@@ -232,7 +232,7 @@ class App {
   /** Tell the server which look we want; it checks the level and falls back to defaults for anything locked. */
   async sendLook(look) {
     if (!this.socket.socket?.connected) return;
-    const l = sanitizeLook(look, 999, 999, true), clothes = { hat: l.hat, color: l.color, skin: l.skin, ...(l.pet === 'dog' ? {} : { pet: l.pet }) }; // (the dog is what everyone has anyway)
+    const l = sanitizeLook(look, 999, 999, true), clothes = { hat: l.hat, color: l.color, skin: l.skin, pet: l.pet };
     const r = await this.socket.request('look:set', { ...clothes, ...bodyOf(l) });
     if (r.error === 'invalid_request') this.socket.request('look:set', clothes); // a server that does not know bodies yet
   }
@@ -251,7 +251,7 @@ class App {
     } });
   }
 
-  openCustomize() { openCustomize({ onChange: (look) => { this.sendLook(look); this.menu.setFace(faceOf(look)); }, onBuy: (id) => this.shopBuy(id), onSeason: () => this.openSeason() }); }
+  openCustomize(tab) { openCustomize({ tab, onChange: (look) => { this.sendLook(look); this.menu.setFace(faceOf(look)); }, onBuy: (id) => this.shopBuy(id), onSeason: () => this.openSeason() }); }
 
   /** Your place in the season, from the server ({n, xp, tier}, plus `rank` when your rank started over this month: told once). */
   setSeason(s) {
@@ -298,6 +298,9 @@ class App {
       if (classStore.id) this.sendClass();
       else setTimeout(() => toast(`⭐ Classes are open: ${CLASS_IDS.map((id) => CLASSES[id].name).join(', ')}`, 'good', 9000, { label: 'Pick one', onClick: () => this.openClasses() }, 'reward'), 4300);
     }
+    const pets = [];
+    for (let l = before + 1; l <= p.level; l++) pets.push(...shopAt(l).filter((it) => it.kind === 'pet' && !progress.owned.includes(it.id)));
+    if (pets.length) setTimeout(() => toast(`🐾 You can now buy ${pets.map((it) => `${it.name} (${it.price} coins)`).join(' or ')}`, 'good', 9000, { label: 'Look', onClick: () => this.openCustomize('pet') }, 'buy'), 5600);
     if (fromWave.length) setTimeout(() => toast(`🏆 Wave reward: ${fromWave.map((r) => r.name).join(', ')} — open Customize.`, 'good', 6500, null, 'reward'), 2600);
   }
 

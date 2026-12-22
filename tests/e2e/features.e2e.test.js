@@ -181,6 +181,61 @@ describe('new features in the browser', () => {
     await ctx.close();
   });
 
+  it('pets need a level and coins; classes open at level 5 (phone)', async () => {
+    const ctx = await browser.newContext({ ...devices['iPhone 13'] });
+    const page = await ctx.newPage();
+    watch(page, 'shop');
+    await page.goto(url);
+    const be = async (xp, coins) => {
+      await page.evaluate(([t, x, c]) => { sessionStorage.clear(); localStorage.setItem('zd.progress', t); localStorage.setItem('zd.xp', String(x)); localStorage.setItem('zd.coins', String(c)); }, [new ProgressTokens('e2e-secret').sign(xp, 0, coins), xp, coins]);
+      await page.reload();
+      await page.fill('#player-name', 'Pia');
+    };
+    const chosen = () => page.getAttribute('.look-tiles .on', 'data-look');
+    await be(3200, 130); // level 4
+    // the classes can be looked at, but not picked
+    expect(await page.textContent('#btn-class b')).toBe('From level 5');
+    await page.click('#btn-class');
+    expect(await page.locator('.dialog .cls-card').count()).toBe(5);
+    expect(await page.locator('.dialog button.cls-card').count()).toBe(0);
+    await page.keyboard.press('Escape');
+    await page.click('#btn-customize');
+    await page.click('.look-tabs [data-tab="pet"]');
+    expect(await chosen()).toBe('pet:none'); // nobody starts with one
+    await page.click('[data-look="pet:drone"]');
+    expect(await page.textContent('#buy-bar')).toMatch(/From level 5 on, for 300 coins/);
+    await page.click('[data-look="pet:dog_choco"]');
+    expect(await page.textContent('#buy-bar')).toMatch(/20 more coins needed/);
+    await page.click('[data-look="pet:dog"]');
+    const box = await page.locator('#btn-buy').boundingBox();
+    expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize().height); // always in sight
+    await page.click('#btn-buy');
+    await page.waitForFunction(() => /Owned/.test(document.querySelector('[data-look="pet:dog"]').textContent));
+    expect(await chosen()).toBe('pet:dog');
+    expect(await page.textContent('#coin-balance')).toBe('30');
+    await page.screenshot({ path: `${SHOTS}/f8-pets-phone.png` });
+    await page.keyboard.press('Escape');
+    expect([...backend.sessions.byId.values()].at(-1)).toMatchObject({ coins: 30, owned: ['dog'], look: { pet: 'dog' } });
+    // level 5: pick one, and it is what the lobby and the match know
+    await be(6000, 0);
+    await page.click('#btn-class');
+    await page.click('[data-class="medic"]');
+    expect(await page.textContent('#btn-class b')).toBe('Medic');
+    await page.click('#btn-create');
+    await page.waitForSelector('#btn-start:not([disabled])');
+    expect(await page.textContent('#btn-my-class')).toMatch(/Medic/);
+    const code = (await page.textContent('#room-code')).trim();
+    await page.click('#btn-start');
+    await page.waitForSelector('#btn-special:visible');
+    const game = backend.rooms.rooms.get(code).game;
+    expect([...game.players.values()][0].cls).toBe('medic');
+    await page.waitForFunction(() => !document.querySelector('.curtain'));
+    await page.tap('#btn-special');
+    await page.waitForFunction(() => /\b(on|cooling)\b/.test(document.querySelector('#btn-special').className));
+    expect(problems).toEqual([]);
+    await ctx.close();
+  });
+
   it('perk cards fit an iPhone in landscape', async () => {
     const ctx = await browser.newContext({ ...devices['iPhone 13 landscape'] });
     const page = await ctx.newPage();

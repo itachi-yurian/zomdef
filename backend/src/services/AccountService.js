@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { levelForXp, unlocksAt, waveUnlocks, rankDelta, rankFor, STAGE_MODES, ROOM_STATUS, isNameAllowed, ownable } from '@zd/shared';
+import { levelForXp, unlocksAt, waveUnlocks, rankDelta, rankFor, STAGE_MODES, ROOM_STATUS, isNameAllowed, ownable, petsBefore } from '@zd/shared';
 import { SupabaseRepo } from './SupabaseRepo.js';
 import { wonFairly } from './rewards.js';
 
 const INVITE_WAITS = 15 * 60e3; // so long an invite waits for a friend who isn't there
+const PETS_KEPT = 'pets_kept'; // the marker of an account that was asked which pets it had before they were sold
 
 /**
  * Glue between the game server and an account repository: turns a finished match into
@@ -28,13 +29,26 @@ export class AccountService {
   /** Everything the session needs to know about an account that just signed in. */
   async signIn(session) {
     const { seasons } = this, oops = (e) => { console.error('[seasons] could not load the season of', session.accountId, e.message); return []; };
-    const [got] = await Promise.all([seasons ? seasons.load(session).catch(oops) : [], this.refreshLook(session)]);
+    const [got, known, asked] = await Promise.all([
+      seasons ? seasons.load(session).catch(oops) : [], this.refreshLook(session), this.repo.getMark(session.accountId, PETS_KEPT).catch(() => 1), // (can't tell: next time)
+    ]);
+    if (known && !asked) await this._keepPets(session);
     if (!seasons) return;
     try {
       const paid = await seasons.rank(session);
       if (got.length || paid) await this.refreshPurse(session);
     } catch (e) { oops(e); }
     seasons.sweep(); // (goes on in the background, once per season)
+  }
+
+  /** Pets used to come with the level: whoever had some before they were sold keeps them (once per account). */
+  async _keepPets(session) {
+    const id = session.accountId, had = petsBefore(session.xp);
+    try {
+      for (const pet of had) await this.repo.buyItem(id, pet, 0);
+      await this.repo.moveMark(id, PETS_KEPT, 0, 1);
+      if (had.length) await this._owned(session);
+    } catch (e) { console.error('[accounts] could not hand over the pets of', id, e.message); }
   }
 
   /** RoomManager hook: `results` is built by the server's GameRoom. */
@@ -90,9 +104,9 @@ export class AccountService {
     });
   }
 
-  /** Copies the equipped colour onto the session; the match uses it when players are created. */
+  /** Copies the equipped colour, the level and what they own onto the session. Returns whether the account could be read. */
   async refreshLook(session) {
-    if (!session.accountId) return;
+    if (!session.accountId) return false;
     const p = await this.repo.getProfile(session.accountId);
     session.color = p?.cosmetics.find((c) => c.kind === 'color' && c.equipped)?.value ?? null;
     session.xp = Math.max(0, Number(p?.progression?.xp) || 0); // unlocks looks the same way as guest progress
@@ -103,6 +117,7 @@ export class AccountService {
     await this.refreshClan(session);
     await this.refreshChampion();
     session.champ = !!session.clanTag && session.clanTag === this.champion;
+    return !!p;
   }
 
   /** Coins and owned looks again, after the server gave some. */
