@@ -18,7 +18,7 @@ function canvas(w, h, draw, opts) {
   return c;
 }
 
-const ALWAYS = ['t_grass', 't_dirt', 'w_plaza', 'fx_small', 'fx_goo', 'fx_ground', 'fx_boom', 'fx_obj', 'fx_hurt', 'p_legs', 'p_head', 'p_u_misc', 'w_nature', 'w_decal'];
+const ALWAYS = ['t_grass', 't_dirt', 'w_plaza', 'fx_small', 'fx_goo', 'fx_ground', 'fx_boom', 'fx_obj', 'fx_hurt', 'p_legs', 'p_head', 'p_u_misc', 'w_nature', 'w_left', 'w_decal'];
 
 export class AssetManager {
   constructor() {

@@ -103,6 +103,19 @@ def nature():
     return s
 
 
+def leftovers():
+    """Stumps and rubble: shown where a tree or rock was, until it is back."""
+    s = sheet('w_left', (64, 52), 19, shadow=(84, 64, 24))
+    put(s, 'tree/leafy0', lambda: W.stump('leafy', 0))
+    put(s, 'tree/leafy1', lambda: W.stump('leafy', 1))
+    put(s, 'tree/pine0', lambda: W.stump('pine', 0))
+    put(s, 'rock/0', lambda: W.broken_rock(0))
+    put(s, 'rock/1', lambda: W.broken_rock(1))
+    put(s, 'iron/0', lambda: W.broken_rock(0, 'iron'))
+    put(s, 'gold/0', lambda: W.broken_rock(1, 'gold'))
+    return s
+
+
 def big():
     s = sheet('w_big', (150, 176), 78, shadow=(210, 190, 84))
     put(s, 'nest', W.nest)
@@ -196,7 +209,7 @@ def icons():
 
 
 def sheets():
-    s = {'b_walls': walls, 'b_gates': gates, 'b_struct': structures, 'w_nature': nature, 'w_big': big, 'w_fence': fences, 'w_decal': decals, 'fx_obj': objects, 'fx_rubble': rubble, 'ui_icons': icons}
+    s = {'b_walls': walls, 'b_gates': gates, 'b_struct': structures, 'w_nature': nature, 'w_left': leftovers, 'w_big': big, 'w_fence': fences, 'w_decal': decals, 'fx_obj': objects, 'fx_rubble': rubble, 'ui_icons': icons}
     for k in B.TURRETS:
         s['b_head_' + k] = lambda k=k: heads(k)
     for v in range(3):

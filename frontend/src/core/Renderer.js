@@ -29,6 +29,12 @@ export function tierFor(quality, px, now = '') {
   return quality === 'low' || px < (now === 'h' ? 1.4 : now === 'l' ? 1.7 : 1.5) ? 'l' : 'h';
 }
 
+/** Has someone built where this tree or rock stood? Then its stump or rubble is gone. */
+const builtOn = (world, x, y) => {
+  for (let i = 0; i < 4; i++) if (world.occ.has(Math.floor((y + (i & 2 ? 9 : -9)) / T) * MAP_TILES + Math.floor((x + (i & 1 ? 13 : -13)) / T))) return true;
+  return false;
+};
+
 /** Something of the map that never moves: a sprite, where it stands and where it sorts. */
 class Prop {
   constructor(o, sheet, frame, { x = o.x, y = o.y, sortY = y, ext = 60, kind = 0, open = null } = {}) {
@@ -36,6 +42,8 @@ class Prop {
     this.x = x; this.y = y; this.sortY = sortY; this.ext = ext; this._k = kind;
     this.sh = null; this.i = -1; this.si = -1; this.oi = -1; this.osi = -1; // sprite, shadow; the same after it was searched
     this.fade = 1;
+    this.left = null; // what stays when it is chopped down or mined: a frame of w_left
+    this.li = -1;
   }
 
   /** Its sheet, or null while that is loading. */
@@ -86,6 +94,7 @@ export class Renderer {
     this._shadePen = new Pen();
     this.houses = [];
     this.props = [];
+    this.gone = []; // trees and rocks in view that are down at the moment
     for (const o of map.objects) this._prop(o);
   }
 
@@ -99,6 +108,7 @@ export class Renderer {
         const kind = o.id % 13 === 0 ? 'autumn' : o.id % 3 === 0 ? 'pine' : 'leafy';
         const p = add('w_nature', `canopy/${kind}${(o.variant ?? 0) % (kind === 'leafy' ? 3 : 2)}`, { ext: 80, kind: 4 });
         p.trunk = `trunk/${kind === 'pine' ? 'pine' : 'leafy'}`;
+        p.left = kind === 'pine' ? 'tree/pine0' : `tree/leafy${o.id % 2}`;
         break;
       }
       case 'crate': add('w_nature', `crate/${v}`, { ext: 40, open: `crate/${v}o` }); break;
@@ -131,7 +141,10 @@ export class Renderer {
         base.roof = add(S, `roof/${size}`, { sortY: o.y + H / 2, ext, kind: 6 });
         break;
       }
-      default: add('w_nature', `${o.kind}/${v}`, { ext: 50 }); // rock, iron, gold, bush
+      default: { // rock, iron, gold, bush
+        const p = add('w_nature', `${o.kind}/${v}`, { ext: 50 });
+        if (o.kind !== 'bush') p.left = `${o.kind}/${o.kind === 'rock' ? o.id % 2 : 0}`;
+      }
     }
   }
 
@@ -188,6 +201,7 @@ export class Renderer {
     this._me = me;
     this._gather(list, camera, scene, dt);
     this._shadeAll(ctx, camera, list);
+    if (this.gone.length) this._leftovers(ctx);
     pen.world(ctx);
     if (scene.showGrid) this._grid(ctx, camera);
     if (this.map.sites?.length) this._sites(ctx, camera, scene.mode, time);
@@ -223,7 +237,8 @@ export class Renderer {
   _gather(list, camera, scene, dt) {
     const { world, players, zombies, humans, localId, time } = scene;
     list.length = 0;
-    for (const it of this.props) if (camera.sees(it.x, it.y, it.ext) && !world.isDead(it.o.id)) list.push(it);
+    this.gone.length = 0;
+    for (const it of this.props) if (camera.sees(it.x, it.y, it.ext)) { if (!world.isDead(it.o.id)) list.push(it); else if (it.left && !builtOn(world, it.x, it.y)) this.gone.push(it); }
     if (humans) for (const h of humans) { if (!camera.sees(h.x, h.y, 70)) continue; h._k = 3; h.sortY = h.y; this._poseHuman(h, false, time); list.push(h); }
     for (const b of world.buildings.values()) {
       if (!camera.sees(b.x, b.y, 90)) continue;
@@ -544,6 +559,18 @@ export class Renderer {
     const k = o.kind, hp = world.nodeHp.get(o.id);
     if (k === 'nest') { if (this.quality !== 'low') { this.pen.world(ctx); this._nestGlow(ctx, o, time); } } else if (!searched && (k === 'crate' || k === 'wreck' || k === 'iron' || k === 'gold')) this._glint(ctx, o, time);
     if (hp !== undefined && hp > 0) { this.pen.world(ctx); this._bar(ctx, o.x, o.y - 38, 26, hp / 100, '#7bd957'); }
+  }
+
+  /** Stumps, rubble and chips where trees and rocks were taken, until they are back. */
+  _leftovers(ctx) {
+    const sh = this.assets.sheet('w_left', 1), pen = this.pen;
+    if (sh.img === null) return;
+    for (const it of this.gone) {
+      if (it.li < 0) { it.li = sh.id(it.left); it.lsi = sh.id(`${it.left}#s`); }
+      const flip = it.o.id % 4 > 1;
+      ctx.globalAlpha = SHADE; pen.put(ctx, sh, it.lsi, it.x, it.y, false, 2); ctx.globalAlpha = 1;
+      pen.put(ctx, sh, it.li, it.x, it.y, flip);
+    }
   }
 
   _tree(ctx, it, me, time, world, dt) {

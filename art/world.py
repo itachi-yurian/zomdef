@@ -53,6 +53,56 @@ def trunk(kind):
     return m
 
 
+def stump(kind, look=0):
+    """What a felled tree leaves behind."""
+    m = Model()
+    pine = kind == 'pine'
+    r, H = (4.8, 6.4) if pine else (6.2, 7.6)
+    bark = mat('#8a5a3a' if not pine else '#7a4e36', rough=0.85, spec=0.15, grain=('#4a2f20', 0.5, 'z', 0.85), ao=0.6, ao_dist=4, wear=0.4, bump=0.5, bump_scale=0.5)
+
+    def build():
+        p = [(lathe_mesh([(0, 0), (r * 1.55, 0), (r * 1.2, 2.4), (r * 1.02, 4.6), (r, H), (0, H)], 24), Matrix.Identity(4))]
+        for i in range(5):
+            a = TAU * i / 5 + 0.5 + look
+            d = Vector((math.cos(a), math.sin(a), 0)) * (r / 5.6)
+            p.append((tube_mesh([d * 3 + Vector((0, 0, 4.6)), d * 7.6 + Vector((0, 0, 2.6)), d * 11.8 + Vector((0, 0, 0.6)), d * 14.4 + Vector((0, 0, -1))], [3.2, 2.8, 1.9, 0.8], 10), Matrix.Identity(4)))
+        return p
+    m.add(fused('stump%d%d' % (pine, look), build, 0.6, 3), bark, None, 'stump')
+    pale, ring = mat('#f0cf96', rough=0.75, spec=0.15, ao=0.15), mat('#cf9d60', rough=0.8, spec=0.1, ao=0.1)
+    for i, (k, ma) in enumerate(((0.9, pale), (0.66, ring), (0.55, pale), (0.31, ring), (0.2, pale))):  # year rings
+        m.add(lathe_mesh([(0, 0), (r * k, 0), (r * k, 0.5), (0, 0.5)], 24), ma, T(P(0, 0, H - 0.25 + i * 0.1)), '~cut')
+    m.add(prism_mesh([(-1.6, -0.5), (1.9, -0.9), (1.5, 0.8), (-1.4, 0.7)], 3.4, 0.2), pale, T(P(-r * 0.62, -r * 0.3, H - 0.4)) @ R('Y', -12), '~splinter')
+    rng = random.Random(7 + look * 5 + pine)
+    for i in range(5):  # chips
+        a, d = rng.uniform(0.15, 0.95) * math.pi, rng.uniform(12, 18)
+        m.add(prism_mesh([(-1.5, -0.8), (1.7, -0.6), (1.3, 0.9), (-1.2, 0.7)], 0.8, 0.15), pale, T(P(d * math.cos(a), d * math.sin(a) * 0.7, 0.3)) @ R('Z', rng.uniform(0, 360)) @ S(rng.uniform(0.9, 1.5)), '~chip%d' % i)
+    if look and not pine:  # a branch left lying
+        m.limb(P(9, 9, 1.4), P(22, 4, 1.8), 1.5, 0.9, bark, 'branch')
+        m.limb(P(16, 6.4, 1.7), P(19.5, 11, 2.4), 0.9, 0.5, bark, 'branch')
+        leaf_ball(m, P(22.5, 4.5, 2.6), 3.6, LEAF['leafy1'], 3, '~twig', 40, 0.62, 0.3)
+    for i, (x, y, s_) in enumerate(((-11, 6, 6), (10, 7, 5.2) if not look else (-6, 11, 5), (2, 11, 5.4))):
+        grass(m, x, y, s_, i + look)
+    return m
+
+
+def broken_rock(look, ore=None):
+    """What a mined rock leaves behind."""
+    m = Model()
+    c = {None: '#a3aebf', 'iron': '#5c6c8a', 'gold': '#84694f'}[ore]
+    rng = random.Random(31 + look * 7 + sum(map(ord, ore or '')))
+    spots = [((-6, -1, 4.6), (4.5, 1.5, 5.4), (-1, 6.5, 3.4), (12, 6, 2.8), (-13, 6, 2.6), (9, -4, 2.8)), ((6, 0, 4.8), (-5, 3, 5.0), (1, -4, 3.6), (13, 7, 2.6), (-12, -2, 2.8), (3, 9, 2.6))][look % 2]
+    for i, (x, y, r) in enumerate(spots):
+        m.add(hull_mesh(60 + i + look * 9, 16, 0.09, (1.15, 1, 0.72), 0.3, 0.16), stone(light(c, 0.1) if i % 2 else c, wear=0.7, mottle=0.5), T(P(x, y, r * 0.3)) @ R('Z', rng.uniform(0, 360)) @ S(r), 'br%d' % i)
+    pebbles_ring(m, look * 3 + 9, 6, 9, 19, (light(c, 0.08), dark(c, 0.08)))
+    if ore:
+        nug = mat('#ff8a3a', metal=0.2, rough=0.28, spec=0.7, ao=0.25, wear=0.6, emit=0.12) if ore == 'iron' else mat('#ffc21f', metal=0.3, rough=0.2, spec=0.8, ao=0.25, wear=0.8, emit=0.2)
+        for i, (x, y, u) in enumerate(((3.5, 4.5, 2.6), (-7, 3.4, 2.2), (10, 9, 0.8))):
+            m.add(hull_mesh(45 + i, 12, 0.14), nug, T(P(x, y, u)) @ S(1.7 - i * 0.2), '~nug%d' % i)
+    for i, (x, y, s_) in enumerate(((-15, 9, 5), (10, 12, 4.6))):
+        grass(m, x, y, s_, i + look)
+    return m
+
+
 def canopy(name):
     m = Model()
     cols = LEAF[name]
