@@ -10,6 +10,7 @@ import { Renderer } from './Renderer.js';
 import { InputManager } from './InputManager.js';
 import { Effects } from './Effects.js';
 import { MatchFx } from './MatchFx.js';
+import { Companions } from './Companions.js';
 import { MatchAudio } from './audio/MatchAudio.js';
 import { LocalCombat } from '../systems/LocalCombat.js';
 import { Interpolation, rideAlong } from '../multiplayer/Interpolation.js';
@@ -152,7 +153,8 @@ export class Game {
     this._dashReq = 0; // input steps left that carry the dash flag
     this._calm = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     this.fx = new MatchFx(this); // what everything that happens looks, sounds and feels like
-    this.scene = { look: this.fx.look, humans: this.humans, world: this.cw, players: this.drawPlayers, zombies: this.zombies, projectiles: this.projectiles, tracers: this.lc.tracers, effects: this.effects, preview: null, selected: null, localId: this.me, time: 0, showGrid: false };
+    this.mates = new Companions(this); // pets, and the loot they fetch
+    this.scene = { look: this.fx.look, mates: this.mates, humans: this.humans, world: this.cw, players: this.drawPlayers, zombies: this.zombies, projectiles: this.projectiles, tracers: this.lc.tracers, effects: this.effects, preview: null, selected: null, localId: this.me, time: 0, showGrid: false };
 
     this.offs = [
       socket.on('match:snapshot', (s) => this.onSnapshot(s)),
@@ -201,6 +203,7 @@ export class Game {
     this.you = init.youState ?? this.you;
     if (this.you) this.lc.sync(this.you);
     this.zombies.clear(); this.projectiles.clear(); this.lc.tracers.length = 0;
+    this.mates.fill(init.drops);
     for (const p of init.players) if (!this.entities.has(p.id)) this.entities.set(p.id, new ClientPlayer(p, this.entities.size));
   }
 
@@ -364,6 +367,9 @@ export class Game {
         }
         case 'chat': this.onChat(e); break;
         case 'fx': this.onFx(e); break;
+        case 'drop': this.mates.drop(e); break;
+        case 'dropx': this.mates.gone(e); break;
+        case 'petgo': this.mates.go(e); break;
         case 'tut': this.hud.coach?.cheer(e.s); break;
         case 'turned': {
           const mine = e.id === this.me, name = this.entities.get(e.id)?.name ?? 'A player';
@@ -545,6 +551,7 @@ export class Game {
     });
     this.fx.over(won);
     this._showRewards();
+    this._showSeason();
   }
 
   /** Server-computed account rewards (signed-in players only), shown on the scoreboard. */
@@ -553,12 +560,14 @@ export class Game {
     if (r?.gift) this.trained?.show(r.gift); else this._showRewards();
   }
 
-  /** How far the match moved you along the season's reward track. */
-  onSeason(view, got) {
+  /** How far the match moved you along the season's reward track (may come before the scoreboard is open). */
+  onSeason(view, got) { this.season = { view, got }; this._showSeason(); }
+
+  _showSeason() {
     const card = this.root.querySelector('.results-card');
-    if (!card || card.querySelector('.season-gain')) return;
-    card.querySelector('.dialog-body > .row').before(seasonGain(view, got));
-    if (got.length) this.audio.play('reward', { delay: 2.4 });
+    if (!this.season || !card || card.querySelector('.season-gain')) return;
+    card.querySelector('.dialog-body > .row').before(seasonGain(this.season.view, this.season.got));
+    if (this.season.got.length) this.audio.play('reward', { delay: 2.4 });
   }
 
   _showRewards() {
@@ -783,6 +792,7 @@ export class Game {
       this.fx.launched(pr);
     }
     this._updateEntities(dt);
+    this.mates.update(dt);
     this.effects.update(dt);
     this.lc.update(dt);
     for (const b of this.cw.buildings.values()) if (b.hit > 0) b.hit -= dt;

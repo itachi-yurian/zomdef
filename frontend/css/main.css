@@ -685,7 +685,8 @@ table.lb th.sorted, table.lb td.sorted { color: var(--accent); }
   .season-info h3 { font-size: 25px; } .season-info p { font-size: 12px; line-height: 1.25; } .season-info .lvl-badge { width: 52px; height: 52px; } .season-info .lvl-badge b { font-size: 21px; }
   .season-track { grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.7fr); gap: 5px; } .season-step { min-height: 74px; } .season-track .season-step b { font-size: 12px; }
 }
-@media (max-height: 520px) and (min-width: 560px) { .season-top { grid-template-columns: 210px minmax(0, 1fr); } .look-preview.season-preview { height: 170px; } .season-info h3 { font-size: 26px; } }
+@media (min-width: 560px) { .season-gain { flex-direction: row; align-items: center; } .season-gain .season-bar { flex: 1; min-width: 0; } .season-got { flex: 0 0 auto; max-width: 60%; justify-content: flex-end; } }
+@media (max-height: 520px) and (min-width: 560px) { .season-gain { padding: 4px 12px 6px; } .season-got .season-step { min-height: 58px; padding: 4px 8px; } .season-got .season-step .i { width: 24px; height: 24px; } .season-got .look-pic { width: 50px; height: 34px; } .season-got .swatch-dot { width: 22px; height: 22px; margin: 0; } .season-top { grid-template-columns: 210px minmax(0, 1fr); } .look-preview.season-preview { height: 170px; } .season-info h3 { font-size: 26px; } }
 
 /* ---- clans ---- */
 .clan .tag-field { width: 90px; flex: none; text-transform: uppercase; text-align: center; letter-spacing: 0.1em; }

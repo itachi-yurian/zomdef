@@ -7,7 +7,7 @@
  *   reach  how much further than usual it carries
  *   duck   [how far the music steps back 0..1, for how long]
  */
-export const VOICES = { me: 9, shot: 6, turret: 4, hit: 5, imp: 5, zv: 4, zc: 4, die: 5, boom: 5, boss: 4, world: 6, step: 4, ui: 5, jingle: 2 };
+export const VOICES = { me: 9, shot: 6, turret: 4, hit: 5, imp: 5, zv: 4, zc: 4, die: 5, boom: 5, boss: 4, world: 6, step: 4, ui: 5, pet: 2, jingle: 2 };
 
 const DEFAULT = { cat: 'world', prio: 4, gap: 0.04, jit: 0.03, reach: 1 };
 const MIX = new Map();
@@ -51,6 +51,9 @@ set('chilled', { cat: 'me', prio: 7, gap: 0.5, jit: 0.04 });
 set('chop mine mine_metal', { cat: 'hit', prio: 7, gap: 0.06, jit: 0.05 });
 set('tree_fall rock_break', { cat: 'world', prio: 5, gap: 0.15, jit: 0.04, reach: 1.4 });
 set('pop pickup coin', { cat: 'me', prio: 6, gap: 0.045, jit: 0.02 });
+set('drop', { cat: 'world', prio: 3, gap: 0.08, jit: 0.05 });
+set('pet_bark pet_growl pet_yip', { cat: 'pet', prio: 3, gap: 0.25, jit: 0.05 });
+set('pet_zap pet_chirp', { cat: 'pet', prio: 3, gap: 0.12, jit: 0.05 });
 set('loot loot_rare heal level perk revive respawn found', { cat: 'me', prio: 8, gap: 0.2, jit: 0 });
 set('step_grass step_dirt step_wood step_snow step_sand step_road step_water', { cat: 'step', prio: 0, gap: 0.05, jit: 0.1 });
 set('forage', { cat: 'step', prio: 1, gap: 0.14, jit: 0.1 }); // brushing through a bush
@@ -73,4 +76,4 @@ export const MIXED = [...MIX.keys()];
 /** How loud each track plays (they are all baked to the same loudness; the menu's has nothing to compete with). */
 export const TRACK_VOL = { menu: 1.5, calm: 1.05, snow: 1.25, desert: 1.05, city: 1.15, battle: 1, boss: 1.45, bigboss: 1.65, versus: 1 };
 /** Tracks start at one of this many equal sections, a different one each time, so a match does not always open the same way. */
-export const SECTIONS = { menu: 1, calm: 3, snow: 3, desert: 3, city: 3, battle: 4, boss: 1, bigboss: 1, versus: 4 };
+export const SECTIONS = { menu: 1, calm: 3, snow: 4, desert: 4, city: 3, battle: 4, boss: 1, bigboss: 1, versus: 4 };

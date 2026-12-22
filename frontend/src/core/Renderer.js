@@ -1,9 +1,10 @@
-import { TILE_SIZE, MAP_TILES, WORLD_SIZE, ZOMBIES, ZOMBIE_BY_ID, BUILDINGS, turretStats } from '@zd/shared';
+import { TILE_SIZE, MAP_TILES, WORLD_SIZE, ZOMBIES, ZOMBIE_BY_ID, BUILDINGS, DROPS, turretStats } from '@zd/shared';
 import { Pen, dir8, row8, flip8, dir16, row16, flip16, dir32, row32, flip32, angle32 } from './art/sheets.js';
 import { flatInk } from './art/dye.js';
 import { Ghosts } from './art/ghosts.js';
 import { LOOKS, LIFT, INK, SEEN_DEPTH, TURRET_PIVOT, tallness, gooColor, bodyPoint } from './art/looks.js';
 import { drawPerson, drawVehicle, seatOf } from './art/people.js';
+import { HOVER, drawPet } from './art/pets.js';
 import { Ground, pondDepth } from './art/terrain.js';
 import { worldOf, treeLook } from './art/worlds.js';
 import { BOSS } from './fx/bosses.js';
@@ -226,6 +227,8 @@ export class Renderer {
         case 2: this._zombie(ctx, it, time, s); break;
         case 3: this._player(ctx, it, localId === it.id, time, s); break;
         case 4: this._tree(ctx, it, me, time, world, dt); break;
+        case 7: this._pet(ctx, it); break;
+        case 8: this._loot(ctx, it, time); break;
         case 5: { const sh = it.art(art); if (sh) pen.upper(ctx, sh, it.i, it.x, it.y, false, 34 - it.o.h / 2); break; } // the back wall
         default: this._roof(ctx, it, dt);
       }
@@ -266,6 +269,7 @@ export class Renderer {
       list.push(z);
     }
     for (const z of this.dying) if (camera.sees(z.x, z.y, 90)) { z._k = 2; z.sortY = z.y; this._poseZombie(z, time, dt); list.push(z); }
+    scene.mates?.gather(list, camera);
     for (const p of players) if (p.vehicle && !p.seated) { p._crew ??= [null, null, null, null]; p._crew[0] = p; p._crew[1] = p._crew[2] = p._crew[3] = null; }
     for (const p of players) {
       p._driver = null;
@@ -312,6 +316,8 @@ export class Renderer {
           if (it.vehicle && it.state === 0) this._blob(g, pen, it.x, it.y, it.vehicle === 2 ? 52 : 38, it.vehicle === 2 ? 28 : 15, it.aim);
           else this._blob(g, pen, it.x + 1.5, it.y + 1.5, 15.5, 14.5, 0);
           break;
+        case 7: if (soft) this._blob(g, pen, it.x, it.y + 1, it.dog ? 11 : 9, it.dog ? 9 : 7, 0); break;
+        case 8: if (soft) this._blob(g, pen, it.x, it.y + 1, 9, 7, 0); break;
         default:
       }
     }
@@ -1100,6 +1106,27 @@ export class Renderer {
       const sh = art.sheet('fx_small');
       for (let i = 0; i < 3; i++) { const k = (time * 0.8 + i / 3) % 1; pen.put(ctx, sh, sh.at('acid', 0, Math.floor(time * 10) + i), p.x - 9 + i * 9, p.y - 26 - k * 20, false, 0.5 * (1 - k) + 0.12); }
     }
+  }
+
+  /** A pet, with whatever it is bringing back: in the dog's mouth, or hanging under the drone. */
+  _pet(ctx, q) {
+    const it = q.has, s = Math.sin(q.aim), y = q.y - q.z;
+    q.has = null;
+    const carry = () => { this.pen.world(ctx); if (q.dog) this.assets.icon(ctx, DROPS[it.d].icon, q.x + Math.cos(q.aim) * 13, y - 11 + s * 7, 13); else this.assets.icon(ctx, DROPS[it.d].icon, q.x, y - HOVER + 13, 15); };
+    if (it && q.dog && s < -0.2) carry();
+    drawPet(this.pen, ctx, this.assets, q, q.x, y);
+    if (it && !(q.dog && s < -0.2)) carry();
+  }
+
+  /** Loot on the ground: it hops out, bobs, and blinks before it is gone. */
+  _loot(ctx, d, time) {
+    const age = time - d.born, left = d.until - time, pop = Math.min(1, age * 5), hop = age < 0.45 ? Math.sin((age / 0.45) * Math.PI) * 16 : 0, y = d.y - 9 - hop - Math.sin(time * 3.2 + d.id) * 1.6;
+    if (left < 0) return;
+    this.pen.world(ctx);
+    if (this.quality !== 'low') this._glow(ctx, d.x, y, 21, '#fff0b8', 0.42 + Math.sin(time * 4 + d.id) * 0.1);
+    ctx.globalAlpha = left < 5 ? 0.45 + 0.55 * Math.abs(Math.sin(left * 5)) : 1;
+    this.assets.icon(ctx, DROPS[d.d].icon, d.x, y, 21 * pop);
+    ctx.globalAlpha = 1;
   }
 
   _pack(ctx, p, d, time) {

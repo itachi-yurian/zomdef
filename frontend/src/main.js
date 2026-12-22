@@ -182,7 +182,8 @@ class App {
   /** Tell the server which look we want; it checks the level and falls back to defaults for anything locked. */
   sendLook(look) {
     if (!this.socket.socket?.connected) return;
-    this.socket.request('look:set', sanitizeLook(look, 999, 999, true));
+    const { pet, ...rest } = sanitizeLook(look, 999, 999, true);
+    this.socket.request('look:set', pet === 'dog' ? rest : { ...rest, pet }); // (the dog is what everyone has anyway)
   }
 
   openCustomize() { openCustomize({ onChange: (look) => { this.sendLook(look); this.menu.setFace(faceOf(look)); }, onBuy: (id) => this.shopBuy(id), onSeason: () => this.openSeason() }); }

@@ -19,6 +19,8 @@ export class GamePlayer {
     this.color = color;
     this.hat = look.hat;
     this.skin = look.skin;
+    this.pet = look.pet ?? 'none'; // the dog or drone at your side (see Pets.js)
+    this.petCd = 1; // until it can do something again
     this.team = team; // 'coop' or the player's own id (competitive)
     this.accountId = accountId;
     this.x = x;

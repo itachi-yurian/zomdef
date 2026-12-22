@@ -1031,6 +1031,9 @@ const ON = {
     if (e.item) m.a.later(0.35, 'pickup', { vol: 0.8 });
   },
 
+  // ---- pets ----
+  pet(m, e) { m.g.mates.strike(e); },
+
   // ---- people ----
   dash(m, e, near) {
     const who = m.g.entities.get(e.p);

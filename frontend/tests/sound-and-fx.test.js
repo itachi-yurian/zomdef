@@ -148,7 +148,7 @@ describe('what a match looks like', () => {
       effects.setQuality?.(quality, quality !== 'low');
       const zombie = (id, type) => ({ id, x: x + id, y, row: [id, type, x, y, 80, 0, 0, 0], aim: 0, gait: 0, type: ZOMBIE_BY_ID[type] }), person = (id, dx) => Object.assign(new ClientPlayer({ id, name: id, team: 'coop' }, 0), { x: x + dx, y }), me = person('a', 0);
       const g = {
-        init: { seed: 5, mode: 'coop' }, settings: { quality, particles: quality !== 'low', shake: true }, time: 5, me: 'a', myTeam: 'coop', night: 1, camera: { x, y, scale: 1, worldViewW: 900, worldViewH: 500 }, map, cw, effects, audio: any(), renderer: any(), hud: any(),
+        init: { seed: 5, mode: 'coop' }, settings: { quality, particles: quality !== 'low', shake: true }, time: 5, me: 'a', myTeam: 'coop', night: 1, camera: { x, y, scale: 1, worldViewW: 900, worldViewH: 500 }, map, cw, effects, audio: any(), mates: any(), renderer: any(), hud: any(),
         entities: new Map([['a', me], ['b', person('b', 60)]]), zombies: new Map([[1, zombie(1, 0)], [2, zombie(2, 4)], [3, zombie(3, 3)]]), humans: [], humanEnts: new Map([[7, { hurt: 0 }]]), drawPlayers: [me], projectiles: new Map(), lc: new Proxy({ tracers: [], hits: [], mag: new Map() }, { get: (t, k) => t[k] ?? (() => undefined) }), wave: { n: 10, ph: 1, boss: true, t: 0 }, you: { hp: 50, maxHp: 100, st: 0, cur: 'pistol' },
       };
       const fx = g.fx = new MatchFx(g);

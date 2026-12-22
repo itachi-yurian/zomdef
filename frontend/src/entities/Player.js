@@ -26,6 +26,7 @@ export class ClientPlayer {
     this.bot = !!info.bot; // played by the server
     this.hat = info.hat ?? 'none'; // unlockable looks
     this.wskin = info.skin ?? 'none';
+    this.pet = info.pet ?? 'none'; // the dog or drone at their side (see core/Companions.js)
     this.chat = null; // {text, until} speech bubble
     Object.assign(this, faceFor(index));
     this.hurt = 0; // seconds of hit blink left

@@ -12,6 +12,7 @@ import { BuildingSystem } from './BuildingSystem.js';
 import { ResourceManager, ResourcePool } from './ResourceManager.js';
 import { ZombieSystem } from './ZombieSystem.js';
 import { Survivors } from './Survivors.js';
+import { Pets } from './Pets.js';
 import { BotSystem } from './bots/BotSystem.js';
 import { CoopRules } from './rules/CoopRules.js';
 import { CompetitiveRules } from './rules/CompetitiveRules.js';
@@ -97,6 +98,7 @@ export class GameRoom {
     this.resources = new ResourceManager(this);
     this.zsys = new ZombieSystem(this);
     this.survivors = new Survivors(this);
+    this.pets = new Pets(this);
 
     members.forEach((m, i) => this._addPlayer(m, i));
     this.rules.setup();
@@ -339,6 +341,7 @@ export class GameRoom {
       if (src.alive && src.mods.vampire > 0 && src.health < src.maxHealth) { src.health = Math.min(src.maxHealth, src.health + src.mods.vampire); src.dirty = true; }
       src.kills++;
       this.addXp(src, Math.round(T.xp * (1 + (z.dmgMult - 1) * 0.5)));
+      this.pets.left(z);
       if (z.type === 'boss') src.bossKills++;
       if (this.rng() < src.mods.ammoDrop) this._dropAmmo(src);
       if (z.lastHand === src.id) { // a kill with your own weapon: chain them into a combo
@@ -694,11 +697,12 @@ export class GameRoom {
       tickRate: this.tickRate,
       worldSize: WORLD_SIZE,
       you: forPlayerId,
-      players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, color: p.color, team: p.team, hat: p.hat, skin: p.skin, lv: p.lv, tag: p.tag, champ: p.champ || undefined, bot: p.bot || undefined })),
+      players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, color: p.color, team: p.team, hat: p.hat, skin: p.skin, pet: p.pet, lv: p.lv, tag: p.tag, champ: p.champ || undefined, bot: p.bot || undefined })),
       tick: this.tick_n,
       buildings: this.buildings.netList(),
       ...this.resources.snapshotState(),
       searched: me ? this.resources.searchedBy(me) : [],
+      drops: this.pets.netDrops(),
       youState: me ? me.toYou(this.poolOf(me), this.poolOf(me)?.slots ?? 0) : null,
       over: this.over,
     };
@@ -725,6 +729,7 @@ export class GameRoom {
     this.survivors.update(TICK_DT);
     this.buildings.update(TICK_DT);
     this.combat.update(TICK_DT);
+    this.pets.update(TICK_DT);
     this.resources.update();
 
     this._broadcast();
