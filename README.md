@@ -110,8 +110,9 @@ backend/src/
   networking/         RoomManager (lobbies/matchmaking/reconnect), socket handlers, rate limiter
   game/               GameRoom (authoritative simulation), GameLoop (fixed 20 Hz), Player
 frontend/src/
-  core/               Game (loop), Renderer, Camera, InputManager, AssetManager (sprite cache), Effects
-  core/art/           code-drawn art: characters, buildings, nature, terrain
+  core/               Game (loop), Renderer, Camera, InputManager, AssetManager (spritesheets, recolouring), Effects
+  core/art/           drawing with the sheets: atlas loader, people and vehicles, recolouring, ground
+  assets/art/         the baked spritesheets (h = 2 px per world unit, l = 1.25 for phones) and their manifests
   multiplayer/        SocketClient, Interpolation, Prediction
   ui/                 MainMenu, Lobby, HUD, Settings, dom helpers
   entities/           client view-models
@@ -210,8 +211,22 @@ The game is an installable Progressive Web App (`frontend/public/manifest.webman
   (HMAC with `PROGRESS_SECRET`). Set `PROGRESS_SECRET` to a long random value on the backend so guest levels survive
   server restarts; if it is missing the server makes a random one at boot (and warns).
 
+## Art
+Everything on the map is a small 3D model written in Python (`art/`), rendered with ink outlines and packed into WebP
+spritesheets in two resolutions. The game loads a sheet the first time it needs it; survivors are baked in neutral grey and
+coloured in the browser (`core/art/dye.js`), so outfits, skins and team colours cost no extra files.
+
+To change something: edit the model (`people.py`, `zombies.py`, `bosses.py`, `buildings.py`, `world.py`, `fx.py`, …), then
+```
+pip install "bpy==4.5.*" numpy scipy pillow fonttools openexr   # Python 3.11
+cd art
+ART_OUT=/tmp/art python bake.py z_walker_0 b_struct        # render the sheets that changed
+python pack.py /tmp/art ../frontend/src/assets/art z_walker_0 b_struct
+```
+The names of the sheets are the file names in `frontend/src/assets/art/h`.
+
 ## Known limitations
-* Art is drawn in code when the game loads (`frontend/src/core/art/`), in one cartoon style; there are no hand-made image files yet (see `frontend/public/assets/README.md`). Sound effects and music are synthesized with WebAudio (music: calm between waves, battle and boss tracks during them).
+* The art is modelled in Blender's Python module and baked into spritesheets (see *Art* above); there is no hand-painted source. Sound effects and music are synthesized with WebAudio (music: calm between waves, battle and boss tracks during them).
 * The free Render server sleeps when idle; the menu wakes it on page load and waits for it.
 * Rooms and sessions live in server memory (single instance); a restart drops all matches.
 * Players don't collide with each other; no profanity filter; no chat; no in-game shop for real money (by design).
