@@ -66,8 +66,9 @@ export class MenuScene {
     this.assets.bank.setTier(tierFor(q, Math.min(MAX_DPR[q], window.devicePixelRatio || 1) * cam.scale, ''));
   }
 
-  /** Everything the menu shows is there: fade it in, then fetch what a match may need later on. */
-  _whenSettled() {
+  /** Everything the menu shows is there (the ground is painted piece by piece): fade it in, then fetch what a match may need later on. */
+  async _whenSettled() {
+    for (let i = 0; i < 120 && !this.renderer.settled(this.camera); i++) { if (!this.animated) this.draw(0); await new Promise((r) => { setTimeout(r, 50); }); }
     this.host.classList.add('ready');
     clearTimeout(this._later);
     this._later = setTimeout(() => { for (const n of this.assets.extras()) this.assets.sheet(n, 5); }, 2500);

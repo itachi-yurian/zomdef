@@ -150,6 +150,13 @@ export async function openFriends(app) {
   const name = el('input', { class: 'field', id: 'friend-name', placeholder: 'Add by username', maxlength: 16 });
   const refresh = async () => {
     const r = await app.accountRequest('friends:list');
+    if (r.error === 'not_signed_in') {
+      body.replaceChildren(
+        el('p', { text: 'Add players by name, see who is online and invite them into your room.' }),
+        el('p', { class: 'muted', text: 'Friends are saved on your account. Sign in to use this.' }),
+        el('button', { class: 'btn primary block', id: 'friends-signin', onClick: () => { m.close(); openAccount(app); } }, icon('user'), 'Sign in'));
+      return;
+    }
     if (!r.ok) { body.replaceChildren(el('p', { text: err(r.error) })); return; }
     const act = async (ev, u) => { const x = await app.accountRequest(ev, { username: u }); if (!x.ok) toast(err(x.error), 'bad'); refresh(); };
     const inRoom = !!app.room && !app.game;
