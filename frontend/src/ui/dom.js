@@ -133,6 +133,7 @@ const ERRORS = {
   cannot_friend_self: "That's you!",
   no_request: 'No pending request from that player.',
   not_unlocked: 'Not unlocked yet.',
+  level_too_low: 'Your level is too low for that.',
   accounts_unavailable: 'Accounts are not enabled on this server.',
   not_in_room: 'Make or join a room first, then invite.',
   empty: 'Type a message first.',

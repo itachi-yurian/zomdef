@@ -12,27 +12,27 @@ export const CLASSES = {
   medic: {
     name: 'Medic', icon: 'medkit', tint: '#3ecf6a', text: 'Revives friends twice as fast',
     mods: { revive: 2 },
-    move: { name: 'Healing Circle', short: 'Heal', icon: 'heart', text: 'Heals everyone near you for 8 seconds', cooldown: 30, seconds: 8, radius: 130, heal: 0.05 }, // (share of the full health per second)
+    move: { name: 'Healing Circle', short: 'Heal', icon: 'heart', text: 'Heals everyone near you for 8\u00a0s', cooldown: 30, seconds: 8, radius: 130, heal: 0.05 }, // (share of the full health per second)
   },
   engineer: {
-    name: 'Engineer', icon: 'hammer', tint: '#ffb52e', text: 'Building costs 25% less, and a repair also mends what stands around it',
+    name: 'Engineer', icon: 'hammer', tint: '#ffb52e', text: 'Builds 25% cheaper, and repairs mend what is around, too',
     mods: { build: 0.75, mend: 0.4 },
-    move: { name: 'Mini Turret', short: 'Turret', icon: 'mini_turret', text: 'Drops a little turret that shoots for 20 seconds', cooldown: 40, seconds: 20, damage: 12, interval: 0.3, range: 260, speed: 640, spread: 0.05, vsPlayers: 0.5 },
+    move: { name: 'Mini Turret', short: 'Turret', icon: 'mini_turret', text: 'Drops a little turret that shoots for 20\u00a0s', cooldown: 40, seconds: 20, damage: 12, interval: 0.3, range: 260, speed: 640, spread: 0.05, vsPlayers: 0.5 },
   },
   tank: {
-    name: 'Tank', icon: 'shield', tint: '#4aa3ff', text: '30% more health, but runs a little slower',
+    name: 'Tank', icon: 'shield', tint: '#4aa3ff', text: '30% more health, but a little slower',
     mods: { hp: 1.3, speed: 0.92 },
-    move: { name: 'Shield', short: 'Shield', icon: 'shield', text: 'Takes much less damage for 5 seconds, and the zombies go for you', cooldown: 25, seconds: 5, armor: 0.25, taunt: 340 },
+    move: { name: 'Shield', short: 'Shield', icon: 'shield', text: 'Hardly any damage for 5\u00a0s, and the zombies go for you', cooldown: 25, seconds: 5, armor: 0.25, taunt: 340 },
   },
   soldier: {
-    name: 'Soldier', icon: 'assault_rifle', tint: '#ff5d4d', text: 'Reloads 25% faster and carries 50% more ammo',
+    name: 'Soldier', icon: 'assault_rifle', tint: '#ff5d4d', text: 'Reloads 25% faster, carries 50% more ammo',
     mods: { reload: 0.75, ammo: 1.5 },
-    move: { name: 'Rage', short: 'Rage', icon: 'rage', text: 'Reloads at once and shoots twice as fast for 6 seconds', cooldown: 30, seconds: 6, interval: 0.5 },
+    move: { name: 'Rage', short: 'Rage', icon: 'rage', text: 'Reloads at once and shoots twice as fast for 6\u00a0s', cooldown: 30, seconds: 6, interval: 0.5 },
   },
   demolisher: {
-    name: 'Demolisher', icon: 'grenade', tint: '#b07cff', text: 'Your mines, grenades and rockets blow up 30% bigger',
+    name: 'Demolisher', icon: 'grenade', tint: '#b07cff', text: 'Mines, grenades and rockets blow up 30% bigger',
     mods: { blast: 1.3 },
-    move: { name: 'Sticky Bomb', short: 'Bomb', icon: 'bomb', text: 'Throws a bomb that sticks to what it hits, then blows up', cooldown: 20, damage: 220, radius: 120, kb: 90, range: 300, speed: 460, fuse: 1.3, vsPlayers: 0.4 },
+    move: { name: 'Sticky Bomb', short: 'Bomb', icon: 'bomb', text: 'Throws a bomb that sticks to what it hits and blows up', cooldown: 20, damage: 220, radius: 120, kb: 90, range: 300, speed: 460, fuse: 1.3, vsPlayers: 0.4 },
   },
 };
 export const CLASS_IDS = Object.keys(CLASSES);

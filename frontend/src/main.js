@@ -21,12 +21,13 @@ import { AccountClient } from './auth/AccountClient.js';
 import { openAccount, openProfile, openLeaderboard } from './ui/AccountUI.js';
 import { openFriends, askName, copyText, FriendCards } from './ui/Friends.js';
 import { openCustomize, loadLook, progress } from './ui/Customize.js';
+import { openClasses, classStore } from './ui/ClassPicker.js';
 import { faceOf } from './ui/portrait.js';
 import { openChallenges, challengeStore } from './ui/Challenges.js';
 import { openSeason, seasonStore } from './ui/Season.js';
 import { openClan, clanMessage } from './ui/Clan.js';
 import { trainingSeen, markTrainingSeen, offerTraining } from './ui/Tutorial.js';
-import { bodyOf, isNameAllowed, lookItem, rankFor, sanitizeLook, WAVE_REWARDS } from '@zd/shared';
+import { bodyOf, CLASSES, CLASS_IDS, CLASS_LEVEL, isNameAllowed, lookItem, rankFor, sanitizeLook, WAVE_REWARDS } from '@zd/shared';
 
 /**
  * App controller: owns the socket, switches between menu / lobby / game screens and
@@ -70,6 +71,7 @@ class App {
       onChallenges: () => this.openChallenges(),
       onSeason: () => this.openSeason(),
       onClan: () => openClan(this),
+      onClass: () => this.openClasses(),
     });
     this.menu.setLevel(progress.shownLevel());
     this.menu.setFace(faceOf(loadLook()));
@@ -84,6 +86,7 @@ class App {
       onInvite: () => openFriends(this),
       onCopy: copyText,
       onCustomize: () => this.openCustomize(),
+      onClass: () => this.openClasses(),
       isFriend: (name) => this.friends.some((f) => f.username.toLowerCase() === name.toLowerCase()), // (or asked)
       canFriend: () => this.account.signedIn,
       onAddFriend: (name) => this.addFriend(name),
@@ -120,6 +123,9 @@ class App {
       progress.setShop(sess.coins, sess.owned);
       this.setSeason(sess.season);
       this.sendLook(loadLook());
+      this.hasClasses = 'cls' in sess; // (an old server has none)
+      this.menu.setClass(this.hasClasses);
+      if (sess.cls !== classStore.id) this.sendClass();
       this.socket.request('challenges:get').then((r) => { if (r?.ok) { challengeStore.save(r.token); this.menu.setChallenges(r); } }).catch(() => {});
     });
     s.on('challenges', (c) => { // after a match: new progress, maybe some finished
@@ -231,6 +237,20 @@ class App {
     if (r.error === 'invalid_request') this.socket.request('look:set', clothes); // a server that does not know bodies yet
   }
 
+  /** Tell the server which class we play from the next match on (it checks the level). */
+  sendClass() {
+    if (this.hasClasses && classStore.id && progress.shownLevel() >= CLASS_LEVEL && this.socket.socket?.connected) this.socket.request('class:set', { id: classStore.id });
+  }
+
+  openClasses() {
+    openClasses({ cls: classStore.id, level: progress.shownLevel(), onPick: (id) => {
+      classStore.set(id);
+      this.menu.setClass();
+      this.sendClass();
+      this.audio.play('perk');
+    } });
+  }
+
   openCustomize() { openCustomize({ onChange: (look) => { this.sendLook(look); this.menu.setFace(faceOf(look)); }, onBuy: (id) => this.shopBuy(id), onSeason: () => this.openSeason() }); }
 
   /** Your place in the season, from the server ({n, xp, tier}, plus `rank` when your rank started over this month: told once). */
@@ -273,6 +293,10 @@ class App {
     if (p.level > before) {
       const names = p.unlocked?.filter((u) => !fromWave.some((r) => r.id === u.id && r.kind === u.kind)).map((u) => u.name) ?? [];
       toast(`Level ${p.level}!${names.length ? ` Unlocked: ${names.join(', ')} — open Customize.` : ''}`, 'good', 6000, null, 'reward');
+    }
+    if (this.hasClasses && before < CLASS_LEVEL && p.level >= CLASS_LEVEL) {
+      if (classStore.id) this.sendClass();
+      else setTimeout(() => toast(`⭐ Classes are open: ${CLASS_IDS.map((id) => CLASSES[id].name).join(', ')}`, 'good', 9000, { label: 'Pick one', onClick: () => this.openClasses() }, 'reward'), 4300);
     }
     if (fromWave.length) setTimeout(() => toast(`🏆 Wave reward: ${fromWave.map((r) => r.name).join(', ')} — open Customize.`, 'good', 6500, null, 'reward'), 2600);
   }

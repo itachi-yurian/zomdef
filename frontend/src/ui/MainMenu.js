@@ -2,6 +2,7 @@ import { el, modal, errorText } from './dom.js';
 import { MODE_RULES, STAGE_MODES, SEASON_TIERS, eventAt, nextEvent, seasonOf } from '@zd/shared';
 import { stagePicker } from './StagePicker.js';
 import { mapButton, mapInfo } from './MapPicker.js';
+import { classButton, classStore } from './ClassPicker.js';
 import { seasonStore, seasonStep, timeLeft } from './Season.js';
 import { openSettings } from './Settings.js';
 import { icon } from './icons.js';
@@ -19,9 +20,9 @@ const MODES = Object.fromEntries(['coop', 'homes', 'competitive', 'brawl', 'bomb
  * behind them (MenuScene); the title and PLAY share the open middle with it.
  */
 export class MainMenu {
-  constructor(root, { onQuick, onCreate, onJoin, onBrowse, onAccount, onFriends, onLeaderboard, onStats, onSettings, onCustomize, onChallenges, onSeason, onClan, onTraining, settings, name }) {
+  constructor(root, { onQuick, onCreate, onJoin, onBrowse, onAccount, onFriends, onLeaderboard, onStats, onSettings, onCustomize, onChallenges, onSeason, onClan, onTraining, onClass, settings, name }) {
     this.root = root;
-    this.api = { onQuick, onCreate, onJoin, onBrowse, onAccount, onFriends, onLeaderboard, onStats, onSettings, onCustomize, onChallenges, onSeason, onClan, onTraining };
+    this.api = { onQuick, onCreate, onJoin, onBrowse, onAccount, onFriends, onLeaderboard, onStats, onSettings, onCustomize, onChallenges, onSeason, onClan, onTraining, onClass };
     this.settings = settings;
     this.mode = MODES[localStorage.getItem('zd.mode')] ? localStorage.getItem('zd.mode') : 'coop';
     // who you play with: people only, people and bots, or people on the ladder
@@ -46,6 +47,8 @@ export class MainMenu {
     this.stage = Math.max(1, Number(localStorage.getItem('zd.stage')) || 1);
     this.stageBox = el('div', { class: 'stage-box', id: 'stage-box' });
     this.mapBox = el('div', { class: 'map-row' });
+    this.level = 1;
+    this.classes = true; // (until a server turns out not to know them)
     this.setMap(localStorage.getItem('zd.map'));
     this.chSub = el('small', { class: 'ch-sub', text: 'Daily and weekly goals for bonus XP' });
     this.chBtn = el('button', { class: 'btn block ch-btn', id: 'btn-challenges', onClick: () => this.api.onChallenges?.() },
@@ -195,8 +198,18 @@ export class MainMenu {
   setMap(id) {
     this.map = mapInfo(id).id;
     localStorage.setItem('zd.map', this.map);
-    this.mapBox.replaceChildren(mapButton({ id: 'btn-map', theme: this.map, onPick: (m) => this.setMap(m) }));
+    this._renderPicks();
   }
+
+  /** What you play on and as what, side by side. */
+  _renderPicks() {
+    this.mapBox.classList.toggle('two', this.classes);
+    this.mapBox.replaceChildren(mapButton({ id: 'btn-map', theme: this.map, onPick: (m) => this.setMap(m) }),
+      ...(this.classes ? [classButton({ id: 'btn-class', cls: classStore.id, level: this.level, ranked: this.queue === 'ranked', onClick: () => this.api.onClass?.() })] : []));
+  }
+
+  /** Another class was picked; `known`: whether the server has classes at all. */
+  setClass(known = this.classes) { this.classes = known; this._renderPicks(); }
 
   setQueue(q) {
     this.queue = ['bots', 'ranked'].includes(q) ? q : 'classic';
@@ -206,6 +219,7 @@ export class MainMenu {
     this.playText.textContent = ranked ? 'PLAY RANKED' : 'PLAY';
     this.playBtn.classList.toggle('ranked', ranked);
     this._playLabel();
+    this._renderPicks();
   }
 
   _playLabel() {
@@ -264,6 +278,8 @@ export class MainMenu {
     let b = this.customizeBtn.querySelector('.lvl-pip');
     if (!b) { b = el('b', { class: 'lvl-pip' }); this.customizeBtn.append(b); }
     b.textContent = `Lv ${level}`;
+    this.level = level;
+    this._renderPicks();
   }
 }
 
