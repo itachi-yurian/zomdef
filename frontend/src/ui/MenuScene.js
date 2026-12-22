@@ -9,9 +9,11 @@ import { LIFT, TURRET_BARREL } from '../core/art/looks.js';
 import { graphicsLevel } from './Settings.js';
 
 const MAX_DPR = { low: 1, medium: 1.5, high: 2 }; // as in Game.applyGraphics
-const SQUAD = [ // who defends the menu base: tile offset from the centre, weapon, hat and colour
-  { x: -2.2, y: 2.4, w: 'assault_rifle', hat: 'cap', c: 0 }, { x: 1.6, y: -2.6, w: 'shotgun', hat: 'none', c: 1 },
-  { x: 0.4, y: 3.0, w: 'smg', hat: 'none', c: 2 }, { x: -2.6, y: -1.4, w: 'sniper_rifle', hat: 'cowboy', c: 3 },
+const SQUAD = [ // who defends the menu base: tile offset from the centre, weapon, colour and looks
+  { x: -2.2, y: 2.4, w: 'assault_rifle', c: 0, look: { hat: 'cap', gender: 'woman', tone: 'honey', hair: 'ponytail', dye: 'auburn' } },
+  { x: 1.6, y: -2.6, w: 'shotgun', c: 1, look: { hat: 'none', gender: 'man', tone: 'chestnut', hair: 'beard', dye: 'black' } },
+  { x: 0.4, y: 3.0, w: 'smg', c: 2, look: { hat: 'none', gender: 'woman', tone: 'cocoa', hair: 'curly', dye: 'dark_brown' } },
+  { x: -2.6, y: -1.4, w: 'sniper_rifle', c: 3, look: { hat: 'cowboy', gender: 'man', tone: 'light', hair: 'short', dye: 'blond' } },
 ];
 const turn = (a) => a - Math.round(a / (Math.PI * 2)) * Math.PI * 2;
 
@@ -49,7 +51,7 @@ export class MenuScene {
     this._base(c);
     this.zombies = new Map();
     this.players = SQUAD.map((s, i) => {
-      const p = new ClientPlayer({ id: `m${i}`, name: '', color: PLAYER_COLORS[s.c], hat: s.hat, skin: 'none' }, i);
+      const p = new ClientPlayer({ id: `m${i}`, name: '', color: PLAYER_COLORS[s.c], skin: 'none', ...s.look }, i);
       p.x = this.center.x + s.x * TILE_SIZE; p.y = this.center.y + s.y * TILE_SIZE;
       p.wi = WEAPON_ORDER.indexOf(s.w); p.cd = i * 0.4; p.aim = i * 1.6;
       return p;

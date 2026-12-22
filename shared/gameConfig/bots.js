@@ -1,4 +1,5 @@
 import { createRng, hashString } from './rng.js';
+import { randomBody } from './cosmetics.js';
 
 /**
  * Bots: computer players that fill empty seats. Always optional (off until the room's leader switches
@@ -21,9 +22,9 @@ export const BOT_NAMES = [
   'Sprocket', 'Noodle', 'Buster', 'Echo', 'Tango', 'Maple', 'Pickles', 'Comet', 'Domino', 'Marble', 'Tinker', 'Clover',
 ];
 
-/** The bots of a room: always the same names for the same room code, so the lobby and the match agree. */
+/** The bots of a room: always the same names and bodies for the same room code, so the lobby and the match agree. */
 export function botRoster(code, n) {
   const rng = createRng(hashString(`bots:${code}`)).next, names = [...BOT_NAMES];
   for (let i = names.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [names[i], names[j]] = [names[j], names[i]]; }
-  return Array.from({ length: Math.min(n, names.length) }, (_, i) => ({ id: `bot${i + 1}`, name: names[i] }));
+  return Array.from({ length: Math.min(n, names.length) }, (_, i) => ({ id: `bot${i + 1}`, name: names[i], look: randomBody(rng) }));
 }

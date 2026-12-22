@@ -1,12 +1,22 @@
-import { WEAPON_ORDER } from '@zd/shared';
+import { WEAPON_ORDER, HAIRS, toneValue, dyeValue } from '@zd/shared';
 
 const STEP = 40; // world units one run cycle (two steps) covers
 const wrap = (a) => a - Math.round(a / (Math.PI * 2)) * Math.PI * 2;
 const HAIR = ['#7a5232', '#e0b04a', '#3a3a46', '#c0582f', '#7a5ab0', '#2f7fb8'];
 const SKIN = ['#ffd7a8', '#e8b68a', '#c98f5f', '#ffe2c2', '#a8714a', '#f3c79c'];
 
-/** The face someone gets for their seat in the room: hair, skin and hairdo (short, spiky, ponytail, beanie). */
-export const faceFor = (seat) => ({ hair: HAIR[seat % HAIR.length], skin: SKIN[(seat * 5 + 2) % SKIN.length], style: (seat * 3 + 1) % 4 });
+const SEAT_HAIR = ['short', 'spiky', 'ponytail', 'beanie'];
+
+/**
+ * Somebody's face: what they chose in `look` ({gender, tone, hair, dye}), and for whatever is missing there
+ * (an old version of the game knows none of it) what goes with their seat in the room.
+ */
+export const faceFor = (seat, look) => ({
+  hair: dyeValue(look?.dye) ?? HAIR[seat % HAIR.length],
+  skin: toneValue(look?.tone) ?? SKIN[(seat * 5 + 2) % SKIN.length],
+  style: HAIRS.some((h) => h.id === look?.hair) ? look.hair : SEAT_HAIR[(seat * 3 + 1) % 4],
+  woman: look?.gender === 'woman',
+});
 
 /** Client-side view model of a player (what the renderer draws). Reused every frame. */
 export class ClientPlayer {
@@ -28,7 +38,7 @@ export class ClientPlayer {
     this.wskin = info.skin ?? 'none';
     this.pet = info.pet ?? 'none'; // the dog or drone at their side (see core/Companions.js)
     this.chat = null; // {text, until} speech bubble
-    Object.assign(this, faceFor(index));
+    Object.assign(this, faceFor(index, info)); // hair and skin colour, hairdo, a man or a woman
     this.hurt = 0; // seconds of hit blink left
     this.kick = 0; // gun recoil 1 -> 0
     this.swing = 0; // melee swing 1 -> 0

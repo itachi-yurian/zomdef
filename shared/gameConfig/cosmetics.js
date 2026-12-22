@@ -105,6 +105,48 @@ export const PETS = [
   ].map(seasonal),
 ];
 export const LOOK_KINDS = { hat: HATS, color: COLORS, skin: SKINS, pet: PETS };
+
+/**
+ * Who you are under all that: free for everybody, and everything goes with everything. A hairdo's `for` only says
+ * whom it is offered to first, and `rare` hair colours are left out when a character is made up by chance.
+ */
+export const GENDERS = [{ id: 'man', name: 'Male' }, { id: 'woman', name: 'Female' }];
+export const TONES = [
+  { id: 'porcelain', name: 'Porcelain', value: '#ffe8d6' }, { id: 'light', name: 'Light', value: '#ffd7a8' }, { id: 'peach', name: 'Peach', value: '#f3c79c' },
+  { id: 'honey', name: 'Honey', value: '#e3ad7c' }, { id: 'tan', name: 'Tan', value: '#cf955f' }, { id: 'bronze', name: 'Bronze', value: '#b07848' },
+  { id: 'chestnut', name: 'Chestnut', value: '#8f5c3a' }, { id: 'cocoa', name: 'Cocoa', value: '#6f4630' }, { id: 'espresso', name: 'Espresso', value: '#523528' },
+];
+export const HAIRS = [
+  { id: 'short', name: 'Short', for: 'man' }, { id: 'spiky', name: 'Spiky', for: 'man' }, { id: 'buzz', name: 'Buzz Cut', for: 'man' }, { id: 'beard', name: 'Beard', for: 'man' },
+  { id: 'long', name: 'Long', for: 'woman' }, { id: 'ponytail', name: 'Ponytail', for: 'woman' }, { id: 'bun', name: 'Bun', for: 'woman' }, { id: 'bob', name: 'Bob', for: 'woman' }, { id: 'pigtails', name: 'Pigtails', for: 'woman' },
+  { id: 'curly', name: 'Curly' }, { id: 'beanie', name: 'Beanie' }, { id: 'bald', name: 'Bald', for: 'man', rare: true },
+];
+export const DYES = [
+  { id: 'black', name: 'Black', value: '#34343f' }, { id: 'dark_brown', name: 'Dark Brown', value: '#523829' }, { id: 'brown', name: 'Brown', value: '#7a5232' }, { id: 'auburn', name: 'Auburn', value: '#99452a' },
+  { id: 'ginger', name: 'Ginger', value: '#d3702f' }, { id: 'blond', name: 'Blond', value: '#e0b04a' }, { id: 'platinum', name: 'Platinum', value: '#f2e3b8' }, { id: 'silver', name: 'Silver', value: '#a9b1bd', rare: true },
+  { id: 'cherry', name: 'Cherry', value: '#c9283c', rare: true }, { id: 'candy', name: 'Candy Pink', value: '#ff7fb5', rare: true }, { id: 'grape', name: 'Grape', value: '#7a5ab0', rare: true }, { id: 'ocean', name: 'Ocean', value: '#2f8fc8', rare: true },
+];
+export const BODY_KINDS = { gender: GENDERS, tone: TONES, hair: HAIRS, dye: DYES };
+export const toneValue = (id) => TONES.find((t) => t.id === id)?.value ?? null;
+export const dyeValue = (id) => DYES.find((d) => d.id === id)?.value ?? null;
+/** The hairdos that go best with a gender come first. */
+export const hairsFor = (gender) => [...HAIRS].sort((a, b) => ((b.for ?? gender) === gender) - ((a.for ?? gender) === gender));
+
+/** The body part of a look: only what exists. Whoever never chose (or plays an old version of the game) has none of it. */
+export function bodyOf(look) {
+  const out = {};
+  for (const [kind, list] of Object.entries(BODY_KINDS)) if (list.some((x) => x.id === look?.[kind])) out[kind] = look[kind];
+  return out;
+}
+
+/** A character made up by chance (`rand`: 0..1), keeping what `body` already says. */
+export function randomBody(rand = Math.random, body = {}) {
+  const any = (list) => list[Math.min(list.length - 1, Math.floor(rand() * list.length))].id;
+  const gender = body.gender ?? any(GENDERS);
+  return {
+    gender, tone: any(TONES), hair: any(HAIRS.filter((h) => !h.rare && (h.for ?? gender) === gender)), dye: any(DYES.filter((d) => !d.rare)), ...body,
+  };
+}
 export const DEFAULT_LOOK = Object.freeze({ hat: 'none', color: 'auto', skin: 'none', pet: 'dog' });
 
 /** Every level item unlocked at exactly `level` (used for "new unlock" messages). */
@@ -137,7 +179,7 @@ export const lookItem = (id) => BY_ID.get(id) ?? null;
 /** Can this be on somebody's list of owned looks (bought or given)? */
 export const ownable = (id) => !!(BY_ID.get(id)?.price || BY_ID.get(id)?.gift);
 
-/** Keeps only items that exist and are unlocked; anything else falls back to the default. */
+/** Keeps only items that exist and are unlocked; anything else falls back to the default (and a body nobody chose stays unknown). */
 export function sanitizeLook(look, level, cleared = 0, owned = []) {
   const out = { ...DEFAULT_LOOK };
   if (!look || typeof look !== 'object') return out;
@@ -145,7 +187,7 @@ export function sanitizeLook(look, level, cleared = 0, owned = []) {
     const it = list.find((x) => x.id === look[kind]);
     if (it && lookUnlocked(it, level, cleared, owned)) out[kind] = it.id;
   }
-  return out;
+  return Object.assign(out, bodyOf(look));
 }
 export const colorValue = (id) => COLORS.find((c) => c.id === id)?.value ?? null;
 export const petInfo = (id) => PETS.find((p) => p.id === id && p.body) ?? null;

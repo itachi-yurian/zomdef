@@ -8,6 +8,8 @@ import { WSKINS } from './looks.js';
  */
 const PAGE = 1024, MAX_PAGES = 7, PAD = 2;
 const PURE = 0.8; // this brightness of the neutral sprite is the pure colour; brighter is a highlight
+/** The same for people's skin and hair: they were baked lighter, and a dark tone has to stay one. */
+export const PURE_BODY = 0.9;
 
 export class Dye {
   constructor() {
@@ -103,13 +105,13 @@ export class Dye {
 export function rgb(hex) { const n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
 
 const inkCache = new Map();
-/** Colour sets are made once: `cloth`, `skin`, `hair` are hex colours, `gun` the id of a weapon skin. */
-export function inks({ cloth, skin, hair, gun } = {}) {
-  const key = `${cloth ?? ''}${skin ?? ''}${hair ?? ''}${gun ?? ''}`;
+/** Colour sets are made once: `cloth`, `skin`, `hair` are hex colours (`pure`: see PURE_BODY), `gun` the id of a weapon skin. */
+export function inks({ cloth, skin, hair, gun, pure = PURE } = {}) {
+  const key = `${cloth ?? ''}${skin ?? ''}${hair ?? ''}${gun ?? ''}${pure}`;
   let k = inkCache.get(key);
   if (!k) {
     const W = WSKINS[gun], of = (c) => (c ? rgb(c) : null);
-    k = { key, all: null, map: [null, of(cloth), of(skin), of(hair), of(W?.metal), of(W?.wood), of(W?.blade)], dot: of(W?.dot), dot2: of(W?.dot2 ?? W?.dot), print: W?.print ?? 'none' };
+    k = { key, pure, all: null, map: [null, of(cloth), of(skin), of(hair), of(W?.metal), of(W?.wood), of(W?.blade)], dot: of(W?.dot), dot2: of(W?.dot2 ?? W?.dot), print: W?.print ?? 'none' };
     inkCache.set(key, k);
   }
   return k;
@@ -137,7 +139,7 @@ function recolour(d, w, h, sh, X, Y, ink) {
         v = 0.4 + lum * 0.95;
         const ps = dot ? printed(print, x / sh.s, y / sh.s) : 0;
         if (ps) c = ps === 2 ? dot2 : dot;
-      } else v = lum / PURE;
+      } else v = lum / (id > 1 ? ink.pure : PURE);
       if (v <= 1) { const m = v ** 1.05; d[q] = c[0] * m; d[q + 1] = c[1] * m; d[q + 2] = c[2] * m; } else {
         const t = Math.min(1, (v - 1) * 1.6);
         d[q] = c[0] + (255 - c[0]) * t; d[q + 1] = c[1] + (255 - c[1]) * t; d[q + 2] = c[2] + (255 - c[2]) * t;

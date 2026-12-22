@@ -244,7 +244,19 @@ def skull(m, material, line='head'):
 
 
 def face(m, mood='brave', brow='#4a3222'):
+    """'brave', 'brave_f' (a woman's: lashes, finer brows, lips), 'dizzy' or 'zombie'."""
     ink = ink_mat('#1d2233')
+    if mood == 'brave_f':
+        for sx in (-1, 1):
+            m.soft(V(sx * 3.5, 7.75, 0.4), (1.5, 1.0, 2.2), ink, 0.95, 0.95, rot=R('Z', sx * 20), line='~eye')
+            m.ball(V(sx * 3.5 - 0.4, 8.8, 1.3), 0.78, glow('#ffffff', 1.4), '~eye', n=3)
+            for (x0, f0, u0), (x1, f1, u1) in (((4.4, 7.7, 1.6), (6.5, 6.8, 2.8)), ((4.7, 7.5, 0.6), (6.8, 6.5, 1.1))):
+                m.limb(V(sx * x0, f0, u0), V(sx * x1, f1, u1), 0.4, 0.18, ink, '~eye')
+            m.tube([V(sx * 2.3, 7.9, 5.3), V(sx * 4.0, 7.4, 5.9), V(sx * 5.8, 6.4, 5.0)], [0.22, 0.34, 0.16], ink_mat(brow), '~brow')
+            m.soft(V(sx * 5.7, 6.5, -2.1), (1.7, 0.7, 1.1), mat('#ff8f8f', ao=0, rough=0.8), 0.95, 0.95, rot=R('Z', sx * 38), line='~cheek')
+        lip = mat('#d8435a', ao=0, rough=0.45, spec=0.4)
+        m.tube([V(-1.8, 7.95, -3.6), V(-0.7, 8.4, -4.25), V(0.7, 8.4, -4.25), V(1.8, 7.95, -3.6)], [0.34, 0.72, 0.72, 0.34], lip, '~mouth')
+        return
     if mood == 'zombie':
         for sx in (-1, 1):
             eye(m, V(sx * 3.8, 7.0, 1.0), 2.7, look=(-sx * 0.15, 0.3), white='#fff3a6', pupil='#c4121f')
@@ -290,7 +302,45 @@ def holdout():
     return m
 
 
-HAIRS = ['short', 'spiky', 'ponytail', 'beanie']
+HAIRS = ['short', 'spiky', 'ponytail', 'beanie', 'long', 'bun', 'bob', 'pigtails', 'curly', 'buzz', 'beard']
+UNDER = ['short', 'ponytail', 'long', 'bob', 'pigtails', 'curly', 'beard']  # what shows below a hat (the others look like 'short' there)
+FRINGE = [(-5.6, 5.2, 5.8, 4.6, -0.6, 0.5, 2.5), (-1.0, 6.4, 6.9, 4.4, -0.9, 0.5, 2.6), (4.0, 5.7, 6.2, 4.6, 0.8, 0.5, 2.6)]
+CAP = (V(0, -1.6, 2.6), (9.7, 8.6, 7.6))
+
+
+def strand(pts, radii, seg=12):
+    """A tapering lock of hair through (side, forward, up) points, ready to be melted into the rest."""
+    return tube_mesh([tuple(V(*q)) for q in pts], radii, seg), Matrix.Identity(4)
+
+
+def locks(style, under=False):
+    """The parts of a hairdo that hang down or stick out."""
+    p = []
+    if style == 'long':
+        p = [(soft_mesh(0.8, 0.86, 0.1), T(V(0, -5.8, -5.0)) @ S(9.4, 4.2, 10.6)), strand([(0, -7.4, -9.0), (0, -9.0, -14.6), (0.6, -9.2, -18.6)], [3.6, 3.0, 0.4])]
+        for x in (-1, 1):
+            p.append(strand([(x * 8.4, 0.8, 3.6), (x * 10.0, 1.6, -3.4), (x * 9.7, 2.8, -9.6), (x * 8.4, 3.2, -14.4)], [2.2, 2.5, 2.1, 0.4]))
+            p.append(strand([(x * 5.0, -6.4, -8.0), (x * 5.6, -8.2, -13.4), (x * 4.4, -8.6, -17.4)], [3.4, 2.8, 0.4]))
+    elif style == 'bob':
+        p = [(soft_mesh(0.7, 0.86), T(V(0, -3.0, -2.4)) @ S(10.2, 7.0, 7.0))]
+        for x in (-1, 1):
+            p.append(strand([(x * 8.8, 2.0, 3.4), (x * 10.0, 3.0, -2.8), (x * 8.8, 5.4, -7.8)], [2.2, 2.6, 0.6]))
+    elif style == 'pigtails':
+        p = [strand([(x * 8.6, -3.0, 5.0), (x * 13.2, -3.4, 5.6), (x * 15.4, -3.2, 0.0), (x * 13.8, -2.2, -7.4)], [1.9, 3.3, 3.1, 0.4], 14) for x in (-1, 1)]
+    elif style == 'curly':
+        for r, n, u in ((10.2, 9, -3.4), (10.8, 11, 0.6), (10.4, 11, 4.8)) if under else ((10.2, 9, -3.0), (10.8, 11, 1.4), (10.6, 11, 6.2), (8.4, 9, 10.6), (3.8, 4, 13.6)):
+            for i in range(n):
+                a = TAU * (i + 0.5 * (n % 2)) / n
+                x, f = r * math.sin(a), r * 0.9 * math.cos(a) - 2.0
+                if f > 3.0 and (under or u < 6):
+                    continue
+                p.append((sphere_mesh(3), T(V(x, f, u + (0.9 if f > 5 else 0))) @ S(3.5, 3.5, 3.3)))
+    elif style == 'beard':
+        p = [(soft_mesh(0.8, 0.9), T(V(0, 6.0, -7.4)) @ S(6.2, 3.2, 2.9)), strand([(0, 7.6, -8.0), (0, 8.4, -11.0), (0, 7.8, -13.2)], [3.6, 2.6, 0.4])]
+        for x in (-1, 1):
+            p.append(strand([(x * 8.7, 1.4, 1.6), (x * 8.8, 3.6, -3.6), (x * 5.6, 6.6, -7.4), (0, 7.8, -8.6)], [1.2, 2.0, 2.6, 2.7]))
+            p.append(strand([(0, 8.7, -2.1), (x * 2.2, 8.7, -2.4), (x * 4.6, 7.6, -4.2)], [0.8, 1.1, 0.4], 10))
+    return p
 
 
 def hair_layer(style, under=False):
@@ -305,10 +355,12 @@ def hair_layer(style, under=False):
                 p.append((tube_mesh([(x, -0.6, 1.0), (x * 1.03, -1.6, -2.4), (x * 0.98, -1.4, -5.0)], [1.8, 1.6, 0.4], 10), Matrix.Identity(4)))
             for x in (-5, 0, 5):
                 p.append((tube_mesh([(x, 7.0, 0), (x * 1.05, 8.6, -4.0), (x * 1.1, 8.8, -6.6)], [2.4, 2.0, 0.4], 10), Matrix.Identity(4)))
-            return p
-        m.add(fused('manunder', low, 0.55, 3), h, None, 'hair')
+            return p + locks(style, True)
+        m.add(fused('manunder' + ('' if style in ('short', 'ponytail') else style), low, 0.55, 3), h, None, 'hair')
         if style == 'ponytail':
             pony(m, h)
+        elif style == 'pigtails':
+            ties(m)
     elif style == 'short':
         hair(m, 'manshort', None, (V(0, -1.6, 2.6), (9.7, 8.6, 7.6)), [(-5.4, 5.6, 4.2, 4.4, 0.7, 0.5, 2.7), (-1.4, 6.8, 5.0, 4.8, 0.8, 0.6, 2.9), (3.0, 6.4, 4.8, 4.6, 0.9, 0.5, 2.7), (6.6, 3.6, 3.4, 4.0, 0.7, 0.4, 2.4), (-7.4, 1.4, 3.0, 3.6, -0.6, 0.3, 2.2),
                                                                                    (2.0, -6.2, 6.4, 3.8, 0.3, -0.8, 2.6), (-3.4, -5.8, 6.2, 3.8, -0.4, -0.8, 2.6)], material=h)
@@ -320,6 +372,33 @@ def hair_layer(style, under=False):
         for sx in (-1, 1):
             m.tube([V(sx * 8.4, 2.6, 3.0), V(sx * 9.5, 2.4, -1.4), V(sx * 8.6, 2.6, -5.0)], [1.7, 1.4, 0.3], h, 'hair')
         pony(m, h)
+    elif style == 'buzz':
+        m.add(soft_mesh(0.9, 0.94), h, T(V(0, -0.95, 2.05)) @ S(9.15, 8.45, 8.1), 'hair')
+    elif style in ('long', 'bun', 'bob', 'pigtails', 'curly', 'beard'):
+        tufts = {
+            'bob': [],
+            'curly': [],
+            'beard': [(-5.4, 5.6, 4.2, 4.4, 0.7, 0.5, 2.7), (-1.4, 6.8, 5.0, 4.8, 0.8, 0.6, 2.9), (3.0, 6.4, 4.8, 4.6, 0.9, 0.5, 2.7), (6.6, 3.6, 3.4, 3.6, 0.8, 0.2, 2.4), (0, -3.0, 8.6, 4.0, 0.5, -0.3, 3.0)],
+        }.get(style, FRINGE)
+
+        def whole():
+            c, r = (V(0, -2.6, 5.2), (10.4, 8.8, 9.2)) if style == 'curly' else CAP
+            p = [(soft_mesh(0.85, 0.9), T(c) @ S(*r))] + locks(style)
+            for s, f, u, L, ls, lf, w in tufts:
+                p.append(strand([(s, f, u), (s + ls * L * 0.6, f + lf * L * 0.6, u + L * 0.55), (s + ls * L * 1.35, f + lf * L * 1.35, u + L * 0.72)], [w, w * 0.85, 0.3]))
+            if style == 'bob':  # a straight fringe
+                p += [strand([(x, 4.6, 8.2 - abs(x) * 0.25), (x * 1.04, 7.9 - abs(x) * 0.22, 6.2), (x * 1.06, 8.9 - abs(x) * 0.3, 3.4)], [2.4, 2.1, 1.0]) for x in (-6.4, -3.3, 0, 3.3, 6.4)]
+            if style == 'bun':
+                p.append((sphere_mesh(3), T(V(0, -6.4, 11.6)) @ S(5.2, 5.0, 4.6)))
+            return p
+        m.add(fused('manhair_' + style, whole, 0.55, 2), h, None, 'hair')
+        if style == 'bun':
+            m.add(torus_mesh(3.6, 1.0, 30, 10), mat('#ffc93c', ao=0.2), T(V(0, -4.6, 9.0)) @ R('X', 28), '~tie')
+        if style in ('bun', 'pigtails'):
+            for sx in (-1, 1):
+                m.tube([V(sx * 8.4, 2.6, 3.0), V(sx * 9.5, 2.4, -1.4), V(sx * 8.6, 2.6, -5.0)], [1.6, 1.3, 0.3], h, 'hair')
+        if style == 'pigtails':
+            ties(m)
     else:  # beanie in the shirt colour, hair peeking out below
         b, bd = shirt_t(0.62), shirt_t(0.36)
         m.soft(V(0, -1.0, 3.4), (9.8, 9.2, 8.4), b, 0.85, 0.94, flat=0.94, line='beanie')
@@ -329,6 +408,11 @@ def hair_layer(style, under=False):
             m.tube([V(x * 5.0, 7.4, 2.6), V(x * 6.6, 7.4, 0.0), V(x * 8.0, 5.2, -1.6)], [1.4, 1.2, 0.3], h, 'hair')
     m.pop()
     return m
+
+
+def ties(m):
+    for sx in (-1, 1):
+        m.add(torus_mesh(2.1, 0.85, 24, 8), mat('#ff5a7a', ao=0.2), T(V(sx * 9.9, -3.1, 5.3)) @ R('Y', 90), '~tie%d' % sx)
 
 
 def pony(m, h):

@@ -26,7 +26,7 @@ import { openChallenges, challengeStore } from './ui/Challenges.js';
 import { openSeason, seasonStore } from './ui/Season.js';
 import { openClan, clanMessage } from './ui/Clan.js';
 import { trainingSeen, markTrainingSeen, offerTraining } from './ui/Tutorial.js';
-import { isNameAllowed, lookItem, rankFor, sanitizeLook, WAVE_REWARDS } from '@zd/shared';
+import { bodyOf, isNameAllowed, lookItem, rankFor, sanitizeLook, WAVE_REWARDS } from '@zd/shared';
 
 /**
  * App controller: owns the socket, switches between menu / lobby / game screens and
@@ -223,10 +223,11 @@ class App {
   }
 
   /** Tell the server which look we want; it checks the level and falls back to defaults for anything locked. */
-  sendLook(look) {
+  async sendLook(look) {
     if (!this.socket.socket?.connected) return;
-    const { pet, ...rest } = sanitizeLook(look, 999, 999, true);
-    this.socket.request('look:set', pet === 'dog' ? rest : { ...rest, pet }); // (the dog is what everyone has anyway)
+    const l = sanitizeLook(look, 999, 999, true), clothes = { hat: l.hat, color: l.color, skin: l.skin, ...(l.pet === 'dog' ? {} : { pet: l.pet }) }; // (the dog is what everyone has anyway)
+    const r = await this.socket.request('look:set', { ...clothes, ...bodyOf(l) });
+    if (r.error === 'invalid_request') this.socket.request('look:set', clothes); // a server that does not know bodies yet
   }
 
   openCustomize() { openCustomize({ onChange: (look) => { this.sendLook(look); this.menu.setFace(faceOf(look)); }, onBuy: (id) => this.shopBuy(id), onSeason: () => this.openSeason() }); }

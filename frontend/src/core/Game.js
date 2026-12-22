@@ -2,7 +2,7 @@ import { rankBadge } from '../ui/AccountUI.js';
 import logoUrl from '../assets/art/logo.webp';
 import {
   BOSS_VARIANTS, EVENTS, isBossWave, isBigBossWave, generateMap, mapChecksum, TICK_MS, WORLD_SIZE, TILE_SIZE, MAP_TILES, BUILDINGS, buildingSize, RULES, WEAPON_ORDER, WEAPONS, RES, QUICK_CHAT, isEmojiChat, PERKS,
-  VEHICLES, VEHICLE_ORDER, BOMB, DASH, ZOMBIE_BY_ID, COMPASS, COMPASS_SHORT, WAVE_ORDER, bossVariantFor, CHILL, THEMES,
+  VEHICLES, VEHICLE_ORDER, BOMB, DASH, ZOMBIE_BY_ID, COMPASS, COMPASS_SHORT, WAVE_ORDER, bossVariantFor, CHILL, THEMES, createRng, randomBody,
 } from '@zd/shared';
 import { getAssets } from './AssetManager.js';
 import { Camera } from './Camera.js';
@@ -981,7 +981,7 @@ export class Game {
     for (const [id, h] of this.humanRows) {
       let ent = this.humanEnts.get(id);
       if (!ent) {
-        ent = new ClientPlayer({ id: `h${id}`, name: 'Survivor', color: '#8a9aa8', hat: id % 2 ? 'bandana' : 'cap' }, id);
+        ent = new ClientPlayer({ id: `h${id}`, name: 'Survivor', color: '#8a9aa8', hat: id % 2 ? 'bandana' : 'cap', ...randomBody(createRng(id).next) }, id);
         ent.human = true;
         this.humanEnts.set(id, ent);
       }

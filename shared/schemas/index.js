@@ -68,7 +68,10 @@ export const actionSchema = z.discriminatedUnion('t', [
 export const saySchema = z.object({ text: z.string().trim().min(1).max(80) }).strict();
 export const chatSchema = z.object({ i: z.number().int().min(0).max(63) }).strict();
 const lookId = z.string().regex(/^[a-z_]{2,20}$/);
-export const lookSchema = z.object({ hat: lookId, color: lookId, skin: lookId, pet: lookId.optional() }).strict();
+export const lookSchema = z.object({
+  hat: lookId, color: lookId, skin: lookId, pet: lookId.optional(),
+  gender: lookId.optional(), tone: lookId.optional(), hair: lookId.optional(), dye: lookId.optional(), // who you are (see BODY_KINDS)
+}).strict();
 
 // ---- accounts (phase 7) --------------------------------------------------------------------------
 export const clanTagSchema = z.string().trim().toUpperCase().regex(/^[A-Z0-9]{2,4}$/, 'Tag must be 2-4 letters or numbers');

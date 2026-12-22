@@ -698,7 +698,7 @@ export class GameRoom {
       tickRate: this.tickRate,
       worldSize: WORLD_SIZE,
       you: forPlayerId,
-      players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, color: p.color, team: p.team, hat: p.hat, skin: p.skin, pet: p.pet, lv: p.lv, tag: p.tag, champ: p.champ || undefined, bot: p.bot || undefined })),
+      players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, color: p.color, team: p.team, hat: p.hat, skin: p.skin, pet: p.pet, ...p.body, lv: p.lv, tag: p.tag, champ: p.champ || undefined, bot: p.bot || undefined })),
       tick: this.tick_n,
       buildings: this.buildings.netList(),
       ...this.resources.snapshotState(),

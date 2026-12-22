@@ -34,8 +34,10 @@ build a turret, survive a small wave); it can be skipped, and the button next to
   *Green Forest*; *Frozen North*, where Frostbiters chill you; *Dead Desert*, where Burrowers dig under your walls; *Ruined City*,
   where Hazmats leave poison gas.
 * **Waves** are endless and grow: new kinds of zombies join until wave 15, hordes come from one side from wave 7, a boss
-  every 5th wave and a big one with its own attack every 10th. After a boss everyone picks one of three **perks**. While you
-  build, the HUD, the minimap and arrows show where the next wave comes from.
+  every 5th wave and a big one with its own attack every 10th. After a boss everyone picks one of three **perks**. Before every
+  wave there is a free minute to loot, farm and build; the HUD, the minimap and arrows show where the next wave comes from.
+  In Co-op and Homes the waves are a little easier than in Versus (`ease` in `shared/gameConfig/rules.js`), and during the
+  break everybody's health and the crystal slowly recover.
 * **Infection:** a bite can turn you into a zombie; an antidote heals it in time.
 * **18 buildings:** walls, gates, traps, landmines, turrets, frost tower, generator, storage, crafting and repair stations.
   Free placement on a grid with a green/red preview, three levels, repair, demolish (half the cost back).
@@ -44,10 +46,12 @@ build a turret, survive a small wave); it can be skipped, and the button next to
 * **Pets:** a dog or a drone follows you, fetches the loot zombies leave behind and bites (or zaps) one of them now and then. All pets
   are equally strong and leave players alone.
 * **Vehicles:** cars (a driver and three shooters) and motorcycles (two).
+* **Your character:** gender, one of nine skin tones, twelve hairdos and twelve hair colours, all free. Everybody starts with one made
+  up by chance; change it under *Customize → You*.
 * **Looks** (hats, colours, weapon skins, pets) are earned: by level, by the best wave cleared, with coins, and on the monthly
   **season** track of 20 steps, which every match and challenge moves along. The rank in Ranked starts over each month, with coins for the
   rank reached. Looks never change how you play, and nothing costs real money.
-* **Together:** friends and invitations, clans with their own chat and leaderboard, quick phrases, emojis and typed chat in a match
+* **Together:** friends you can see online and invite into your lobby (or send anybody a link), clans with their own chat and leaderboard, quick phrases, emojis and typed chat in a match
   (with a word filter, also for names), daily and weekly challenges, and events on the weekend and on some weekdays.
 
 | | PC | Mobile |
@@ -65,7 +69,7 @@ build a turret, survive a small wave); it can be skipped, and the button next to
 ## Tests
 
 ```bash
-npm test            # unit + Socket.IO integration + SQL tests   (350+ tests)
+npm test            # unit + Socket.IO integration + SQL tests   (380+ tests)
 npm run test:e2e    # real Chromium (Playwright) against the real server
 npm run build       # production frontend build
 ```
@@ -74,7 +78,8 @@ npm run build       # production frontend build
   weapons, turrets, traps, zombies + flow-field navigation, exploders, bosses, waves, downed/revive/respawn,
   competitive PvP/raids/elimination), over-the-wire gameplay with 2+ clients, hostile-input rejection, rate limits,
   snapshot interest management, a 6-player socket load test (tick rate ≥ 17 Hz, snapshots ≥ 15/s per client,
-  junk spam survived), a CPU-time test, bots in every mode, the training match, seasons (guests and accounts) and pets.
+  junk spam survived), a CPU-time test, bots in every mode, the training match, seasons (guests and accounts), pets, characters,
+  invitations between friends, and that every wave comes to an end.
 * SQL: the real migrations are executed in an in-process Postgres (**PGlite**): triggers, constraints, RLS
   (users can't write rewards/stats/inventory, can't read others' data, friend-request rules), the reward RPC
   (idempotent, capped, service-role only) and parity of the Node reward rules with the SQL.
@@ -89,11 +94,13 @@ npm run build       # production frontend build
   worker registration, the cache holds only same-origin app files (never Socket.IO/auth), the menu still loads
   offline, Settings → Application on desktop Chromium / iPhone Safari UA / a simulated `beforeinstallprompt`;
   menu → lobby → match at 320×568, 360×640, 375×667, 390×844, 414×896, 430×932, 844×390 and 667×375 with no
-  horizontal scroll and every HUD button on screen and ≥ 40 px; the pre-wave countdown ticks down and hides.
+  horizontal scroll and every HUD button on screen and ≥ 40 px; the pre-wave countdown ticks down in the wave panel.
 * e2e (phone): rotating mid-match (portrait → landscape → portrait) re-lays out the HUD and canvas; the Effects,
   Shadows and joystick-sensitivity settings change the running game; an invite link opened in the home-screen app
   joins the right room; losing the connection mid-match shows "reconnecting" and resumes the same match; results,
   account, friends and leaderboard fit a 360×640 screen.
+* e2e (friends): asking and accepting, an invitation that reaches a friend in the menu, one that waits until they open the game,
+  the link without an account, and a leader who leaves the app for a while to send it.
 
 ## Architecture
 

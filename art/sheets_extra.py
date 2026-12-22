@@ -37,13 +37,13 @@ def legs_sheet():
 
 def head_sheet():
     s = sheet('p_head', 56, 16, masks=MASKS)
-    for mood in ('brave', 'zombie', 'dizzy'):
+    for mood in ('brave', 'brave_f', 'zombie', 'dizzy'):
         for i, d in enumerate(D9):
             put(s['cells'], '%s/%d/0' % (mood, i), lambda mood=mood: people.head(mood=mood), d, 56, 16)
     for st in people.HAIRS:
         for i, d in enumerate(D9):
             put(s['cells'], '%s/%d/0' % (st, i), lambda st=st: people.hair_layer(st), d, 56, 16)
-    for st in ('short', 'ponytail'):
+    for st in people.UNDER:
         for i, d in enumerate(D9):
             put(s['cells'], '%s_under/%d/0' % (st, i), lambda st=st: people.hair_layer(st, True), d, 56, 16)
     return s
@@ -88,11 +88,11 @@ def hero_sheet():
     put(s['cells'], 'legs', lambda: people.legs('idle', 0), d, C, B)
     for w in ('empty', 'assault_rifle', 'claws'):
         put(s['cells'], 'body/' + w, lambda w=w: people.upper(w), d, C, B)
-    for mood in ('brave', 'zombie', 'dizzy'):
+    for mood in ('brave', 'brave_f', 'zombie', 'dizzy'):
         put(s['cells'], 'head/' + mood, lambda mood=mood: people.head(mood=mood), d, C, B)
     for st in people.HAIRS:
         put(s['cells'], 'hair/' + st, lambda st=st: people.hair_layer(st), d, C, B)
-    for st in ('short', 'ponytail'):
+    for st in people.UNDER:
         put(s['cells'], 'hair/%s_under' % st, lambda st=st: people.hair_layer(st, True), d, C, B)
     for h in people.HATS:
         put(s['cells'], 'hat/' + h, lambda h=h: people.hat_layer(h), d, C, B)

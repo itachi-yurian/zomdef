@@ -73,12 +73,18 @@ export class RoomManager {
       forestOnly: !this._knowsMaps(room) || undefined,
       members: [...room.members.entries()].map(([id, m]) => {
         const s = this.sessions.get(id);
-        return { id, name: s?.username ?? '?', ready: id === room.leaderId ? true : m.ready, connected: !!s?.connected, lv: levelForXp(s?.xp ?? 0), rp: room.ranked ? s?.rp ?? 0 : undefined, acc: s?.accountId ? true : undefined };
+        return { id, name: s?.username ?? '?', ready: id === room.leaderId ? true : m.ready, connected: !!s?.connected, lv: levelForXp(s?.xp ?? 0), rp: room.ranked ? s?.rp ?? 0 : undefined, acc: s?.accountId ? true : undefined, look: s?.look ?? undefined };
       }),
     };
   }
 
   _broadcast(room) { this.net.toRoom(room.code, 'room:state', this.lobbyState(room)); }
+
+  /** Somebody changed their looks: the others in their lobby see it. */
+  showLook(session) {
+    const room = this._room(session);
+    if (room?.status === ROOM_STATUS.LOBBY) this._broadcast(room);
+  }
 
   // ---- lobby actions -----------------------------------------------------
   createRoom(session, { mode, isPrivate, ranked = false, stage = 1, bots = false, tutorial = false, theme = 'random' }) {

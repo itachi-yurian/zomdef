@@ -37,7 +37,12 @@ export function gooColor(type, look = 0) {
 /** Hats that press the hair flat (the rest sit on top of it). */
 export const FULL_HATS = new Set(['helmet', 'viking', 'miner', 'cowboy', 'chef_hat', 'pirate_hat', 'wizard_hat', 'cap', 'bandana',
   'cadet', 'lucky_hat', 'straw_hat', 'captain_hat', 'grad_cap', 'pumpkin_head', 'fox_hat', 'santa_hat']);
-export const HAIRDOS = ['short', 'spiky', 'ponytail', 'beanie'];
+const FLAT = new Set(['short', 'ponytail', 'long', 'bob', 'pigtails', 'curly', 'beard']); // hairdos of which something of their own shows below such a hat
+/** The sprite of a hairdo, or of what is left of it below a hat that presses it flat. '' = nothing to draw. */
+export function hairSprite(style, flat) {
+  if (style === 'bald') return '';
+  return !flat || style === 'buzz' ? style : FLAT.has(style) ? `${style}_under` : 'short_under';
+}
 
 /** Weapon skins: colours for metal, wood and blade parts, plus the one or two colours of a pattern printed over them. */
 export const WSKINS = {

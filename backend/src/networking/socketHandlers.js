@@ -110,7 +110,9 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
     // Looks are checked against the level the SERVER knows; locked items fall back to the default.
     on('look:set', lookSchema, (d) => {
       const level = levelForXp(session.xp ?? 0);
+      const was = JSON.stringify(session.look);
       session.look = sanitizeLook(d, level, session.stage ?? 0, session.owned ?? []); // milestone looks need the wave cleared, shop looks bought
+      if (JSON.stringify(session.look) !== was) rooms.showLook(session);
       return { ok: true, look: session.look, level };
     });
 

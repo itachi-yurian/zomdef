@@ -63,6 +63,7 @@ describe('new features in the browser', () => {
     await page.waitForSelector('#btn-play:visible');
     // not asked again, and the cap is there
     await page.click('#btn-customize');
+    await page.click('.look-tabs [data-tab="hat"]');
     expect(await page.locator('[data-look="hat:cadet"]').isEnabled()).toBe(true);
     await page.keyboard.press('Escape');
     await page.click('#btn-play');
@@ -87,11 +88,11 @@ describe('new features in the browser', () => {
     watch(page, 'desk');
     // a player who has earned level 21 picks some looks first
     await page.goto(url);
-    await page.evaluate((t) => { localStorage.setItem('zd.progress', t); localStorage.setItem('zd.xp', '250000'); localStorage.setItem('zd.look', JSON.stringify({ hat: 'viking', color: 'navy', skin: 'gold' })); }, new ProgressTokens('e2e-secret').sign(250000));
+    await page.evaluate((t) => { localStorage.setItem('zd.progress', t); localStorage.setItem('zd.xp', '250000'); localStorage.setItem('zd.look', JSON.stringify({ hat: 'viking', color: 'navy', skin: 'gold', gender: 'woman', tone: 'cocoa', hair: 'long', dye: 'ginger' })); }, new ProgressTokens('e2e-secret').sign(250000));
     const room = await soloCoop(page, 'Looker');
     const me = [...room.players.values()][0];
     expect(me).toMatchObject({ hat: 'viking', skin: 'gold', color: '#3d5afe' });
-    expect(await page.evaluate(() => { const g = window.__zd.game, p = g.entities.get(g.me); return [p.hat, p.wskin]; })).toEqual(['viking', 'gold']);
+    expect(await page.evaluate(() => { const g = window.__zd.game, p = g.entities.get(g.me); return [p.hat, p.wskin, p.woman, p.style, p.skin, p.hair]; })).toEqual(['viking', 'gold', true, 'long', '#6f4630', '#d3702f']);
 
     // zombies of the three new types in front of the player
     for (const [t, dx, dy] of [['crawler', 120, -60], ['shielder', 150, 0], ['splitter', 130, 70]]) { const z = room.zsys.spawn(t, 'coop', me.x + dx, me.y + dy); z.aim = Math.PI; z.cd = 99; }
@@ -140,7 +141,7 @@ describe('new features in the browser', () => {
     await ctx.close();
   });
 
-  it('Customize screen: level, locked items, choosing a look (phone)', async () => {
+  it('Customize screen: who you are, level, locked items, choosing a look (phone)', async () => {
     const ctx = await browser.newContext({ ...devices['iPhone 13'] });
     const page = await ctx.newPage();
     watch(page, 'phone');
@@ -150,6 +151,24 @@ describe('new features in the browser', () => {
     expect(await page.textContent('#btn-customize .lvl-pip')).toBe('Lv 4');
     await page.click('#btn-customize');
     await page.waitForSelector('.customize');
+    // you: a character made up by chance until you choose; nothing of it is locked
+    const look = () => page.evaluate(() => JSON.parse(localStorage.getItem('zd.look')));
+    expect(Object.keys(await look())).toEqual(expect.arrayContaining(['gender', 'tone', 'hair', 'dye']));
+    expect(await page.locator('.look-you button[disabled]').count()).toBe(0);
+    await page.click('[data-look="gender:man"]');
+    await page.click('[data-look="hair:beard"]');
+    await page.click('[data-look="gender:woman"]');
+    expect((await look()).hair).not.toBe('beard'); // …a typical hairdo comes with it, and yours is back when you change your mind
+    await page.click('[data-look="gender:man"]');
+    expect(await look()).toMatchObject({ gender: 'man', hair: 'beard' });
+    await page.click('[data-look="gender:woman"]');
+    await page.click('[data-look="tone:espresso"]');
+    await page.click('[data-look="hair:pigtails"]');
+    await page.click('[data-look="dye:candy"]');
+    expect(await page.getAttribute('[data-look="tone:espresso"]', 'aria-checked')).toBe('true');
+    expect(await look()).toMatchObject({ gender: 'woman', tone: 'espresso', hair: 'pigtails', dye: 'candy' });
+    await page.screenshot({ path: `${SHOTS}/f5-character-phone.png` });
+    await page.click('.look-tabs [data-tab="hat"]');
     expect(await page.locator('.look-tile.locked').count()).toBeGreaterThan(5);
     expect(await page.isDisabled('[data-look="hat:crown"]')).toBe(true);
     await page.click('[data-look="hat:bandana"]');
@@ -157,7 +176,7 @@ describe('new features in the browser', () => {
     await page.click('[data-look="color:teal"]');
     await page.waitForTimeout(150);
     await page.screenshot({ path: `${SHOTS}/f5-customize-phone.png` });
-    expect(JSON.parse(await page.evaluate(() => localStorage.getItem('zd.look')))).toMatchObject({ hat: 'bandana', color: 'teal' });
+    expect(JSON.parse(await page.evaluate(() => localStorage.getItem('zd.look')))).toMatchObject({ hat: 'bandana', color: 'teal', gender: 'woman', hair: 'pigtails' });
     expect(problems).toEqual([]);
     await ctx.close();
   });

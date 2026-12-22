@@ -1,8 +1,8 @@
-import { seasonAt, seasonOf, seasonTrack, seasonXpFor, seasonRankStart, rankFor, lookItem, DEFAULT_LOOK, MONTHS, SEASON_TIERS, SEASON_EXTRA_XP, SEASON_EXTRA_COINS, SEASON_RANK_COINS } from '@zd/shared';
+import { seasonAt, seasonOf, seasonTrack, seasonXpFor, seasonRankStart, rankFor, lookItem, bodyOf, DEFAULT_LOOK, MONTHS, SEASON_TIERS, SEASON_EXTRA_XP, SEASON_EXTRA_COINS, SEASON_RANK_COINS } from '@zd/shared';
 import { el, modal } from './dom.js';
 import { icon } from './icons.js';
 import { rankBadge } from './AccountUI.js';
-import { lookPicture, runPreview } from './Customize.js';
+import { loadLook, lookPicture, runPreview } from './Customize.js';
 
 const KEY = 'zd.season';
 const KIND = { color: 'Colour', skin: 'Weapon skin', pet: 'Pet', hat: 'Hat' };
@@ -35,8 +35,8 @@ function prize(r, look) {
   return [r.kind === 'color' ? el('i', { class: 'swatch-dot', style: `background:${it.value}` }) : lookPicture(r.kind, r.item, look), el('b', { text: it.name }), el('small', { text: KIND[r.kind] })];
 }
 
-/** The looks of a season, all worn at once. */
-const outfit = (s) => ({ ...DEFAULT_LOOK, ...s.looks });
+/** The looks of a season, all worn at once (by you). */
+const outfit = (s) => ({ ...DEFAULT_LOOK, ...bodyOf(loadLook()), ...s.looks });
 
 /**
  * The season page. `view` is your place on the track, `rp` your rank points (null for guests),

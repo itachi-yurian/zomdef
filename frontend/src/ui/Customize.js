@@ -1,4 +1,6 @@
-import { HATS, COLORS, SKINS, PETS, DEFAULT_LOOK, sanitizeLook, lookUnlocked, lookShown, petInfo, seasonAt, levelForXp, xpForLevel, PLAYER_COLORS } from '@zd/shared';
+import {
+  HATS, COLORS, SKINS, PETS, GENDERS, TONES, HAIRS, DYES, BODY_KINDS, DEFAULT_LOOK, sanitizeLook, lookUnlocked, lookShown, petInfo, bodyOf, randomBody, hairsFor, seasonAt, levelForXp, xpForLevel, PLAYER_COLORS,
+} from '@zd/shared';
 import { el, modal, toast, errorText } from './dom.js';
 import { icon } from './icons.js';
 import { getAssets } from '../core/AssetManager.js';
@@ -7,6 +9,7 @@ import { drawPetPicture } from '../core/art/pets.js';
 import { inks } from '../core/art/dye.js';
 import { Pen } from '../core/art/sheets.js';
 import { faceFor } from '../entities/Player.js';
+import { Portrait, faceOf } from './portrait.js';
 
 const LOOK_KEY = 'zd.look';
 const XP_KEY = 'zd.xp';
@@ -41,13 +44,17 @@ export const progress = {
   get best() { return Math.max(0, Number(localStorage.getItem('zd.best')) || 0); },
 };
 
+/** Your look. Whoever has not chosen who they are yet gets a character by chance, and keeps it. */
 export function loadLook() {
-  try { return { ...DEFAULT_LOOK, ...JSON.parse(localStorage.getItem(LOOK_KEY)) }; } catch { return { ...DEFAULT_LOOK }; }
+  let look = { ...DEFAULT_LOOK };
+  try { Object.assign(look, JSON.parse(localStorage.getItem(LOOK_KEY))); } catch { /* start afresh */ }
+  const body = bodyOf(look);
+  if (Object.keys(body).length < Object.keys(BODY_KINDS).length) saveLook(look = { ...look, ...randomBody(Math.random, body) });
+  return look;
 }
 function saveLook(look) { localStorage.setItem(LOOK_KEY, JSON.stringify(look)); }
 
-const FACE = faceFor(1);
-const dress = (p, look) => { p.color = COLORS.find((c) => c.id === look.color)?.value ?? PLAYER_COLORS[1]; p.hat = look.hat; p.wskin = look.skin; };
+const dress = (p, look) => Object.assign(p, faceFor(1, look), { color: COLORS.find((c) => c.id === look.color)?.value ?? PLAYER_COLORS[1], hat: look.hat, wskin: look.skin });
 
 /**
  * The character preview: you and your pet from close by, and next to that (`runner`) the way you run around in a
@@ -55,7 +62,7 @@ const dress = (p, look) => { p.color = COLORS.find((c) => c.id === look.color)?.
  */
 export function runPreview(canvas, getLook, { runner = true } = {}) {
   const g = canvas.getContext('2d'), art = getAssets(), pen = new Pen(), calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  const hero = { ...FACE, zombie: false }, small = { ...FACE, weapon: 'axe', moving: true, gait: 0, legA: 0, aim: 0, kick: 0, swing: 0, zombie: false, armor: false };
+  const hero = { zombie: false }, small = { weapon: 'axe', moving: true, gait: 0, legA: 0, aim: 0, kick: 0, swing: 0, zombie: false, armor: false };
   let last = performance.now(), t = 0;
   const stage = (rx, ry) => { // the round patch of sand you stand on
     pen.world(g);
@@ -99,8 +106,7 @@ export function runPreview(canvas, getLook, { runner = true } = {}) {
 
 /** A small picture of a hat, a weapon skin or a pet, cut from the close-up sprites (empty until they are loaded). */
 export function lookPicture(kind, id, look) {
-  const c = el('canvas', { class: 'look-pic', width: 132, height: 96, 'aria-hidden': 'true' }), art = getAssets(), p = { ...FACE };
-  dress(p, look);
+  const c = el('canvas', { class: 'look-pic', width: 132, height: 96, 'aria-hidden': 'true' }), art = getAssets(), p = dress({}, look);
   const paint = (tries) => {
     const sh = art.sheet('p_hero', 1);
     if (!sh.ready) { if (tries > 0) setTimeout(() => paint(tries - 1), 300); return; }
@@ -115,20 +121,33 @@ export function lookPicture(kind, id, look) {
   return c;
 }
 
-const KINDS = [['hat', 'Hats', HATS, 'cadet'], ['color', 'Colours', COLORS, 'shirt'], ['skin', 'Weapons', SKINS, 'assault_rifle'], ['pet', 'Pets', PETS, 'dog']];
+/** A small picture of a head without a hat (empty until the sprites are loaded). */
+function headPicture(look) {
+  const c = el('canvas', { class: 'look-pic head', width: 132, height: 112, 'aria-hidden': 'true' }), pen = new Pen();
+  const paint = (tries) => {
+    pen.view(2.95, 64, 128); // from the top of a bun to the end of long hair
+    if (!drawHero(pen, c.getContext('2d'), getAssets(), dress({}, { ...look, hat: 'none' }), 0, 0, { body: '' }) && tries > 0) setTimeout(() => paint(tries - 1), 300);
+  };
+  paint(40);
+  return c;
+}
+
+const KINDS = [['you', 'You'], ['hat', 'Hats', HATS, 'cadet'], ['color', 'Colours', COLORS, 'shirt'], ['skin', 'Weapons', SKINS, 'assault_rifle'], ['pet', 'Pets', PETS, 'dog']];
 
 /**
- * Opens the Customize dialog. `onChange(look)` is called with every (server-safe) change;
+ * Opens the Customize dialog on `tab`. `onChange(look)` is called with every (server-safe) change;
  * `onBuy(id)` asks the server to buy a shop look ({ok, coins, owned} back);
  * `onSeason()` opens the season page (for a look of this season that you do not have yet).
  */
-export function openCustomize({ onChange, onBuy, onSeason, tab = 'hat' }) {
+export function openCustomize({ onChange, onBuy, onSeason, tab = 'you' }) {
   const level = progress.shownLevel(), xp = progress.accountXp ?? progress.xp;
   const best = progress.best, { month } = seasonAt();
   let look = sanitizeLook(loadLook(), level, best, progress.owned);
   let trying = null; // a shop item being tried on: {kind, it}
   let buying = false;
   let now = look; // what the preview shows
+  const hairs = {}; // the hairdo of each gender, for when you change your mind
+  const me = new Portrait();
   const preview = el('canvas', { class: 'look-preview', 'aria-label': 'Character preview' });
   const next = xpForLevel(level + 1), cur = xpForLevel(level);
   const head = el('div', { class: 'look-level' },
@@ -150,7 +169,28 @@ export function openCustomize({ onChange, onBuy, onSeason, tab = 'hat' }) {
     render();
   };
   const tabs = () => el('div', { class: 'tabs look-tabs', role: 'tablist' }, KINDS.map(([k, title, , ic]) =>
-    el('button', { class: `tab${k === tab ? ' on' : ''}`, role: 'tab', 'aria-selected': String(k === tab), 'data-tab': k, onClick: () => { tab = k; render(); } }, icon(ic), el('span', { text: title }))));
+    el('button', { class: `tab${k === tab ? ' on' : ''}`, role: 'tab', 'aria-selected': String(k === tab), 'data-tab': k, onClick: () => { tab = k; render(); } }, k === 'you' ? me.node : icon(ic), el('span', { text: title }))));
+  // who you are: all of it free, and it goes with everything
+  const be = (part) => { look = { ...look, ...part }; saveLook(look); render(); onChange?.(look); };
+  const beTile = (kind, it, part, cls = '') => el('button', {
+    class: `look-tile${cls}${look[kind] === it.id ? ' on' : ''}`, role: 'radio', 'aria-checked': String(look[kind] === it.id), 'data-look': `${kind}:${it.id}`, onClick: () => be(part),
+  }, headPicture({ ...look, ...part }), el('b', { text: it.name }));
+  const beDot = (kind, it) => el('button', {
+    class: `look-dot${look[kind] === it.id ? ' on' : ''}`, role: 'radio', 'aria-checked': String(look[kind] === it.id), 'aria-label': it.name, title: it.name, 'data-look': `${kind}:${it.id}`, onClick: () => be({ [kind]: it.id }),
+  }, el('i', { class: 'swatch-dot', style: `background:${it.value}` }));
+  const group = (title, chosen, cls, nodes) => el('div', { class: 'look-group' }, // what there is to choose from, under a heading with your choice next to it
+    el('h4', {}, title, chosen ? el('small', { text: chosen }) : null), el('div', { class: cls, role: 'radiogroup', 'aria-label': title }, nodes));
+  const nameOf = (list, kind) => list.find((it) => it.id === look[kind])?.name;
+  const you = () => {
+    const hairOf = (g) => (g === look.gender ? look.hair : hairs[g] ?? ((HAIRS.find((h) => h.id === look.hair)?.for ?? g) === g ? look.hair : hairsFor(g)[0].id));
+    hairs[look.gender] = look.hair;
+    return el('div', { class: 'look-section look-you' },
+      group('Gender', '', 'look-tiles two', GENDERS.map((g) => beTile('gender', g, { gender: g.id, hair: hairOf(g.id) }, ' big'))),
+      group('Skin tone', nameOf(TONES, 'tone'), 'look-dots five', TONES.map((t) => beDot('tone', t))),
+      group('Hair', nameOf(HAIRS, 'hair'), 'look-tiles', hairsFor(look.gender).map((h) => beTile('hair', h, { hair: h.id }))),
+      group('Hair colour', nameOf(DYES, 'dye'), 'look-dots', DYES.map((d) => beDot('dye', d))),
+      el('button', { class: 'btn small', id: 'btn-surprise', onClick: () => be(randomBody()) }, icon('refresh'), 'Surprise me'));
+  };
   const section = ([kind, title, list]) => el('div', { class: 'look-section' },
     el('div', { class: 'look-tiles', role: 'radiogroup', 'aria-label': title }, list.filter((it) => lookShown(it, month, progress.owned)).map((it) => {
       const locked = !lookUnlocked(it, level, best, progress.owned);
@@ -178,6 +218,8 @@ export function openCustomize({ onChange, onBuy, onSeason, tab = 'hat' }) {
     })));
   const body = el('div', { class: 'customize' });
   const render = () => {
+    const at = body.contains(document.activeElement) ? document.activeElement.dataset.look : null;
+    me.set(faceOf(look, 1));
     head.querySelector('#coin-balance b').textContent = progress.coins.toLocaleString();
     if (trying) {
       const short = trying.it.price - progress.coins;
@@ -188,8 +230,9 @@ export function openCustomize({ onChange, onBuy, onSeason, tab = 'hat' }) {
     } else buyBar.replaceChildren();
     const shown = trying ? { ...look, [trying.kind]: trying.it.id } : look;
     body.replaceChildren(head, buyBar, el('div', { class: 'look-wrap' }, preview,
-      el('div', { class: 'look-lists' }, tabs(), section(KINDS.find(([k]) => k === tab)))));
+      el('div', { class: 'look-lists' }, tabs(), tab === 'you' ? you() : section(KINDS.find(([k]) => k === tab)))));
     now = shown;
+    if (at) body.querySelector(`[data-look="${at}"]`)?.focus({ preventScroll: true }); // (the tiles are new ones)
   };
   render();
   const dialog = modal('Customize', body, { wide: true });

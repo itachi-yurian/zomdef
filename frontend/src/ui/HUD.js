@@ -421,7 +421,7 @@ export class HUD {
       this.nameEl.textContent = me.name;
       this.swatch.style.setProperty('--team', me.color);
     }
-    if (me) this.face.set({ color: me.color, hat: me.hat, hair: me.hair, skin: me.skin, style: me.style, zombie: me.zombie, mood: !me.zombie && (me.state === 1 || me.hp < me.maxHp * 0.3) ? 'dizzy' : 'brave' });
+    if (me) this.face.set({ color: me.color, hat: me.hat, hair: me.hair, skin: me.skin, style: me.style, woman: me.woman, zombie: me.zombie, mood: !me.zombie && (me.state === 1 || me.hp < me.maxHp * 0.3) ? 'dizzy' : 'brave' });
     if (you) this._you(you, game);
     if (this.coach) { this._wave(game.wave); this.coach.card.classList.toggle('up', this.wavePanel.hidden); if (game.modeInfo) this.coach.update(game.modeInfo, game); } else if (game.modeInfo) this._modePanel(game.modeInfo, game); else this._wave(game.wave);
 

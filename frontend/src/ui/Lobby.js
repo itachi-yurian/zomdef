@@ -18,10 +18,10 @@ export class Lobby {
     root.replaceChildren(this.bg, this.main);
   }
 
-  /** A member's picture (kept between renders, so it never flickers). Only your own look is known here. */
+  /** A member's picture (kept between renders, so it never flickers). */
   _face(m, i, mine) {
     this.faces ??= new Map();
-    const who = { ...faceOf(mine ? loadLook() : null, i), ...(m.color ? { color: m.color } : {}) };
+    const who = faceOf(mine ? loadLook() : m.look, i);
     let f = this.faces.get(m.id);
     if (!f) { f = new Portrait(who); this.faces.set(m.id, f); } else f.set(who);
     return f.node;

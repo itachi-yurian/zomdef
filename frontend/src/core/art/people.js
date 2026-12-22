@@ -1,6 +1,6 @@
 import { dir16, row16, flip16, dir32, row32, flip32, angle32 } from './sheets.js';
-import { inks } from './dye.js';
-import { GUNS, HAIRDOS, FULL_HATS, LIFT, SEEN_HEIGHT, bodyPoint, swingFrames } from './looks.js';
+import { inks, PURE_BODY } from './dye.js';
+import { GUNS, hairSprite, FULL_HATS, LIFT, SEEN_HEIGHT, bodyPoint, swingFrames } from './looks.js';
 
 /**
  * SURVIVORS
@@ -8,6 +8,9 @@ import { GUNS, HAIRDOS, FULL_HATS, LIFT, SEEN_HEIGHT, bodyPoint, swingFrames } f
  * The body aims in 32 (guns) or 16 directions while the legs run wherever the feet go; shirt, skin,
  * hair and weapon parts are recoloured per player.
  */
+
+/** Which face somebody makes. */
+const faceSprite = (p, down) => (p.zombie ? 'zombie' : down || p.mood === 'dizzy' ? 'dizzy' : p.woman ? 'brave_f' : 'brave');
 
 /** What the infection does to your looks. */
 const TURNED = { skin: '#8fbf6a', hair: '#4f6b35', color: '#7d8a6c' };
@@ -50,7 +53,7 @@ export function drawPerson(pen, ctx, art, p, x, y, { pose = 'stand', legs = true
 
   // upper body
   const weapon = z ? 'claws' : p.weapon ?? 'pistol', gun = GUNS.has(weapon);
-  const ink = inks({ cloth, skin, gun: p.wskin });
+  const pure = PURE_BODY, ink = inks({ cloth, skin, gun: p.wskin, pure });
   let sh = null;
   if (pose === 'stand' || pose === 'sit') {
     sh = art.upper(weapon, p.armor);
@@ -76,12 +79,9 @@ export function drawPerson(pen, ctx, art, p, x, y, { pose = 'stand', legs = true
   if (!hs.ready) return;
   if (still && !down) uy -= bob * 0.3;
   if (down) uy += 3.6; // slumped
-  const hat = z || !p.hat || p.hat === 'none' ? null : p.hat, style = HAIRDOS[p.style ?? 0] ?? 'short';
-  pen.cell(ctx, dye.cell(hs, hs.at(z ? 'zombie' : down || p.mood === 'dizzy' ? 'dizzy' : 'brave', row, 0), inks({ skin })), x, uy, flip);
-  if (hat && FULL_HATS.has(hat)) { // the hat presses the hair flat
-    const under = style === 'ponytail' ? 'ponytail_under' : 'short_under';
-    pen.cell(ctx, dye.cell(hs, hs.at(under, row, 0), inks({ hair })), x, uy, flip);
-  } else pen.cell(ctx, dye.cell(hs, hs.at(style, row, 0), inks({ hair, cloth })), x, uy, flip);
+  const hat = z || !p.hat || p.hat === 'none' ? null : p.hat, does = hairSprite(p.style ?? 'short', hat && FULL_HATS.has(hat));
+  pen.cell(ctx, dye.cell(hs, hs.at(faceSprite(p, down), row, 0), inks({ skin, pure })), x, uy, flip);
+  if (does) pen.cell(ctx, dye.cell(hs, hs.at(does, row, 0), inks(does === 'beanie' ? { hair, cloth, pure } : { hair, pure })), x, uy, flip);
   if (hat) {
     const ht = art.sheet('p_hats');
     if (ht.ready) pen.cell(ctx, dye.cell(ht, ht.at(hat, row, 0), inks({ cloth })), x, uy, flip);
@@ -90,18 +90,18 @@ export function drawPerson(pen, ctx, art, p, x, y, { pose = 'stand', legs = true
 
 /**
  * A close-up of a survivor looking a little to the right (sheet p_hero): portraits and the wardrobe.
- * `body`: 'empty' or 'assault_rifle'. Returns false while the pictures are loading.
+ * `body`: 'empty', 'assault_rifle' or '' (just the head). Returns false while the pictures are loading.
  */
 export function drawHero(pen, ctx, art, p, x, y, { body = 'empty', legs = false, bob = 0 } = {}) {
   const sh = art.sheet('p_hero');
   if (!sh.ready) return false;
   const z = p.zombie, skin = z ? TURNED.skin : p.skin, hair = z ? TURNED.hair : p.hair, cloth = z ? TURNED.color : p.color;
-  const put = (name, ink, up) => { const i = sh.id(name); if (i >= 0) pen.cell(ctx, art.dye.cell(sh, i, inks(ink)), x, y - up, false); };
-  const hat = z || !p.hat || p.hat === 'none' ? null : p.hat, style = HAIRDOS[p.style ?? 0] ?? 'short';
+  const put = (name, ink, up) => { const i = sh.id(name); if (i >= 0) pen.cell(ctx, art.dye.cell(sh, i, inks({ ...ink, pure: PURE_BODY })), x, y - up, false); };
+  const hat = z || !p.hat || p.hat === 'none' ? null : p.hat, does = hairSprite(p.style ?? 'short', hat && FULL_HATS.has(hat));
   if (legs) put('legs', {}, 0);
-  put(`body/${z ? 'claws' : body}`, { cloth, skin, gun: p.wskin }, bob);
-  put(`head/${z ? 'zombie' : p.mood === 'dizzy' ? 'dizzy' : 'brave'}`, { skin }, bob * 1.3);
-  put(`hair/${hat && FULL_HATS.has(hat) ? (style === 'ponytail' ? 'ponytail_under' : 'short_under') : style}`, { hair, cloth }, bob * 1.3);
+  if (body) put(`body/${z ? 'claws' : body}`, { cloth, skin, gun: p.wskin }, bob);
+  put(`head/${faceSprite(p)}`, { skin }, bob * 1.3);
+  if (does) put(`hair/${does}`, { hair, cloth }, bob * 1.3);
   if (hat) put(`hat/${hat}`, { cloth }, bob * 1.3);
   return true;
 }

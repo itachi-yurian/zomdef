@@ -1,4 +1,4 @@
-import { NET, WEAPONS, WEAPON_ORDER, STARTING_WEAPONS, STARTING_RESERVE, levelBonuses, levelForXp, xpForLevel, perkMods, DEFAULT_LOOK, VEHICLES, VEHICLE_ORDER, RULES, CHILL } from '@zd/shared';
+import { NET, WEAPONS, WEAPON_ORDER, STARTING_WEAPONS, STARTING_RESERVE, levelBonuses, levelForXp, xpForLevel, perkMods, DEFAULT_LOOK, bodyOf, VEHICLES, VEHICLE_ORDER, RULES, CHILL } from '@zd/shared';
 
 const MATCH_XP_CAP = 5000;
 
@@ -19,6 +19,7 @@ export class GamePlayer {
     this.color = color;
     this.hat = look.hat;
     this.skin = look.skin;
+    this.body = bodyOf(look); // {gender, tone, hair, dye}: only for the eyes
     this.pet = look.pet ?? 'none'; // the dog or drone at your side (see Pets.js)
     this.petCd = 1; // until it can do something again
     this.team = team; // 'coop' or the player's own id (competitive)
