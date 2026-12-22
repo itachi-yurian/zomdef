@@ -44,7 +44,7 @@ export class Pets {
     if (d.d === 'medkit') return p.health < p.maxHealth;
     if (d.d !== 'ammo') return (this.room.poolOf(p)?.room(d.d) ?? 0) > 0;
     const w = p.weapon.ammo;
-    return p.reserve.pistol < AMMO.pistol.max || (!!w && p.reserve[w] < AMMO[w].max);
+    return p.reserve.pistol < p.ammoMax('pistol') || (!!w && p.reserve[w] < p.ammoMax(w));
   }
 
   take(p, d, pet = false) {
@@ -52,10 +52,10 @@ export class Pets {
     let got = n, res = d.d;
     if (d.d === 'medkit') p.health = Math.min(p.maxHealth, p.health + n);
     else if (d.d === 'ammo') {
-      const w = p.weapon.ammo && p.weapon.ammo !== 'pistol' && p.reserve[p.weapon.ammo] < AMMO[p.weapon.ammo].max ? p.weapon.ammo : 'pistol';
+      const w = p.weapon.ammo && p.weapon.ammo !== 'pistol' && p.reserve[p.weapon.ammo] < p.ammoMax(p.weapon.ammo) ? p.weapon.ammo : 'pistol';
       got = w === 'pistol' ? n : Math.max(1, Math.round(AMMO[w].pack / 4)); // for the gun in your hand
       const before = p.reserve[w];
-      p.reserve[w] = Math.min(AMMO[w].max, before + got);
+      p.addAmmo(w, got);
       got = p.reserve[w] - before;
       res = w;
     } else got = this.room.resources.give(p, d.d, n);

@@ -1,4 +1,4 @@
-import { NET, WEAPONS, WEAPON_ORDER, STARTING_WEAPONS, STARTING_RESERVE, levelBonuses, levelForXp, xpForLevel, perkMods, DEFAULT_LOOK, bodyOf, VEHICLES, VEHICLE_ORDER, RULES, CHILL } from '@zd/shared';
+import { NET, WEAPONS, WEAPON_ORDER, STARTING_WEAPONS, STARTING_RESERVE, AMMO, levelBonuses, levelForXp, xpForLevel, playerMods, CLASSES, DEFAULT_LOOK, bodyOf, VEHICLES, VEHICLE_ORDER, RULES, CHILL } from '@zd/shared';
 
 const MATCH_XP_CAP = 5000;
 
@@ -6,7 +6,7 @@ export const PSTATE = { ALIVE: 0, DOWNED: 1, DEAD: 2, ELIMINATED: 3 };
 
 /** Server-side player entity. Clients never write to any of these fields. */
 export class GamePlayer {
-  constructor({ id, name, color, x, y, team, accountId = null, look = DEFAULT_LOOK, xp = 0, tag = null, champ = false, bot = false }) {
+  constructor({ id, name, color, x, y, team, accountId = null, look = DEFAULT_LOOK, xp = 0, tag = null, champ = false, bot = false, cls = null }) {
     this.id = id;
     this.name = name;
     this.bot = bot; // played by the server (see bots/): fills an empty seat
@@ -31,16 +31,21 @@ export class GamePlayer {
     this.moving = false;
     this.state = PSTATE.ALIVE;
 
-    this.level = this.lv;
-    this.maxHealth = levelBonuses(this.level).maxHp;
-    this.health = this.maxHealth;
-    this.dmgMult = 1;
+    // class (see shared/classes and ClassMoves): its special move is ready again after `moveCd` seconds, and works for `moveLeft`
+    this.cls = CLASSES[cls] ? cls : null;
+    this.moveCd = 0;
+    this.moveLeft = 0;
 
     // perks: stacks owned, the current offer (ids) and how many picks are still owed
     this.perks = {};
     this.perkOffer = null;
     this.perkPending = 0;
-    this.mods = perkMods({});
+    this.mods = playerMods({}, this.cls);
+
+    this.level = this.lv;
+    this.maxHealth = Math.round(levelBonuses(this.level).maxHp * this.mods.hp);
+    this.health = this.maxHealth;
+    this.dmgMult = 1;
     this.lastHurt = -Infinity;
     this.chatAt = -Infinity;
     this.sayAt = -Infinity;
@@ -72,7 +77,7 @@ export class GamePlayer {
     this.owned = [...STARTING_WEAPONS];
     this.weapons = new Map(STARTING_WEAPONS.map((w) => [w, { mag: WEAPONS[w].magazine ?? 0 }]));
     this.cur = 'pistol';
-    this.reserve = { ...STARTING_RESERVE };
+    this.reserve = Object.fromEntries(Object.entries(STARTING_RESERVE).map(([k, n]) => [k, Math.round(n * this.mods.ammo)]));
     this.attackCd = 0;
     this.reloadLeft = 0;
     // dash (see DASH in shared/movement): ticks left, cooldown ticks, direction
@@ -115,9 +120,17 @@ export class GamePlayer {
     // Movement budget in ticks: refills 1/tick, capped. Caps the long-run command rate at
     // exactly the tick rate, so flooding the socket cannot make a player move faster.
     this.budget = 0;
+    this.setSpeed();
   }
 
   get weapon() { return WEAPONS[this.cur]; }
+  /** The special move that is working right now ('tank' behind the shield, 'soldier' in a rage), or null. */
+  get move() { return this.moveLeft > 0 ? this.cls : null; }
+  /** What the time between two attacks is multiplied with. */
+  get pace() { return this.mods.interval * (this.move === 'soldier' ? CLASSES.soldier.move.interval : 1); }
+  /** How much ammo of a kind fits in the pockets. */
+  ammoMax(kind) { return Math.round(AMMO[kind].max * this.mods.ammo); }
+  addAmmo(kind, n) { this.reserve[kind] = Math.max(this.reserve[kind], Math.min(this.ammoMax(kind), this.reserve[kind] + n)); }
 
   /** Get on (or off, with null) a vehicle this player owns. Use room.setRide so passengers get off too. */
   ride(id) {
@@ -128,9 +141,9 @@ export class GamePlayer {
     this.dirty = true;
     return true;
   }
-  /** How fast we move right now: on wheels, as a zombie, or with cold legs. The client works it out the same way. */
+  /** How fast we move right now: on wheels, as a zombie, in heavy armor (Tank), or with cold legs. The client works it out the same way. */
   setSpeed() {
-    this.speedMult = this.riding ? VEHICLES[this.riding].speed : (this.zombie ? RULES.zombieSpeed : 1) * (this.chill > 0 ? CHILL.mult : 1);
+    this.speedMult = this.riding ? VEHICLES[this.riding].speed : (this.zombie ? RULES.zombieSpeed : this.mods.speed) * (this.chill > 0 ? CHILL.mult : 1);
     this.dirty = true;
   }
   get alive() { return this.state === PSTATE.ALIVE; }
@@ -157,10 +170,10 @@ export class GamePlayer {
     return leveled;
   }
 
-  /** Re-derives max health and damage from level + perks. Any max-HP gain is also healed, plus `healFrac` of max. */
+  /** Re-derives max health and damage from level + perks + class. Any max-HP gain is also healed, plus `healFrac` of max. */
   recalc(healFrac = 0) {
     const b = levelBonuses(this.level);
-    this.mods = perkMods(this.perks);
+    this.mods = playerMods(this.perks, this.cls);
     const maxHp = Math.round(b.maxHp * this.mods.hp * (this.zombie ? RULES.zombieHpMult : 1));
     const gain = maxHp - this.maxHealth;
     this.maxHealth = maxHp;
@@ -185,7 +198,8 @@ export class GamePlayer {
   /**
    * Public (network) representation: [id,x,y,aim,hp,flags,weaponIdx]. flags: bit0 connected, bit1 moving,
    * bits2-3 state, bits4-5 vehicle (0 none, else VEHICLE_ORDER index + 1), bit6 turned zombie, bit7 infected,
-   * bit8 passenger, bit9 carries the bomb, bit10 armor, bit11 dashing, bit12 chilled.
+   * bit8 passenger, bit9 carries the bomb, bit10 armor, bit11 dashing, bit12 chilled, bit13 behind the Tank's shield,
+   * bit14 in the Soldier's rage.
    */
   toNet() {
     return [
@@ -196,7 +210,7 @@ export class GamePlayer {
       Math.max(0, Math.round(this.health)),
       (this.connected ? 1 : 0) | (this.moving ? 2 : 0) | (this.state << 2) | ((this.riding ? VEHICLE_ORDER.indexOf(this.riding) + 1 : 0) << 4)
         | (this.zombie ? 64 : 0) | (this.infected > 0 ? 128 : 0) | (this.seatOf ? 256 : 0) | (this.bomb ? 512 : 0) | (this.armor ? 1024 : 0)
-        | (this.dashT > 0 ? 2048 : 0) | (this.chill > 0 ? 4096 : 0),
+        | (this.dashT > 0 ? 2048 : 0) | (this.chill > 0 ? 4096 : 0) | (this.move === 'tank' ? 8192 : this.move === 'soldier' ? 16384 : 0),
       WEAPON_ORDER.indexOf(this.cur),
     ];
   }
@@ -213,6 +227,7 @@ export class GamePlayer {
       zombie: this.zombie,
       zl: Math.ceil(this.zombieLeft),
       cold: this.chill > 0 || undefined,
+      cls: this.cls ? { id: this.cls, cd: Math.round(this.moveCd * 10) / 10, on: Math.round(this.moveLeft * 10) / 10 } : undefined,
       gear: { ...this.gear },
       money: this.money,
       armor: this.armor,

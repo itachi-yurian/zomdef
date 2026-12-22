@@ -60,6 +60,8 @@ export class BombRules extends GameRules {
     this.plant = { id: null, t: 0 };
     this.defuse = { id: null, t: 0 };
     this.result = null;
+    room.classes.clear();
+    room.combat.projectiles.length = 0;
     for (const p of room.players.values()) {
       const died = p.state !== PSTATE.ALIVE;
       if (died && this.round > 1) this.loadout(p); // you lose what you had when you die
@@ -72,7 +74,7 @@ export class BombRules extends GameRules {
         const w = WEAPONS[id];
         if (!w.ammo) continue;
         slot.mag = w.magazine;
-        p.reserve[w.ammo] = Math.min(AMMO[w.ammo].max, Math.max(p.reserve[w.ammo], AMMO[w.ammo].pack * 2));
+        p.addAmmo(w.ammo, Math.max(0, AMMO[w.ammo].pack * 2 - p.reserve[w.ammo]));
       }
       const sp = this.spawnPoint(0, p.id);
       p.x = sp.x; p.y = sp.y;
@@ -100,14 +102,14 @@ export class BombRules extends GameRules {
     } else if (a.what === 'ammo') {
       const am = AMMO[a.item];
       if (!am) return fail('not_for_sale');
-      if (p.reserve[a.item] >= am.max) return fail('ammo_full');
-      p.reserve[a.item] = am.max;
+      if (p.reserve[a.item] >= p.ammoMax(a.item)) return fail('ammo_full');
+      p.reserve[a.item] = p.ammoMax(a.item);
     } else {
       const w = WEAPONS[a.item];
       if (!w) return fail('not_for_sale');
       if (p.weapons.has(a.item)) return fail('already_owned');
       p.giveWeapon(a.item);
-      if (w.ammo) p.reserve[w.ammo] = AMMO[w.ammo].max;
+      if (w.ammo) p.reserve[w.ammo] = p.ammoMax(w.ammo);
       p.cur = a.item;
     }
     p.money -= price;

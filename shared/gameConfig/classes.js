@@ -1,0 +1,56 @@
+import { perkMods } from './perks.js';
+import { levelForXp } from './cosmetics.js';
+
+/**
+ * Classes: what you are good at. From level CLASS_LEVEL on you pick one before a match. Each has something that is
+ * always on (`mods`, see playerMods) and a special move with a button of its own (`move`), which is ready again
+ * `cooldown` seconds after it was used. There are none in Ranked, where everybody is the same, and in the training.
+ */
+export const CLASS_LEVEL = 5;
+
+export const CLASSES = {
+  medic: {
+    name: 'Medic', icon: 'medkit', tint: '#3ecf6a', text: 'Revives friends twice as fast',
+    mods: { revive: 2 },
+    move: { name: 'Healing Circle', short: 'Heal', icon: 'heart', text: 'Heals everyone near you for 8 seconds', cooldown: 30, seconds: 8, radius: 130, heal: 0.05 }, // (share of the full health per second)
+  },
+  engineer: {
+    name: 'Engineer', icon: 'hammer', tint: '#ffb52e', text: 'Building costs 25% less, and a repair also mends what stands around it',
+    mods: { build: 0.75, mend: 0.4 },
+    move: { name: 'Mini Turret', short: 'Turret', icon: 'basic_turret', text: 'Drops a little turret that shoots for 20 seconds', cooldown: 40, seconds: 20, damage: 12, interval: 0.3, range: 260, speed: 640, spread: 0.05, vsPlayers: 0.5 },
+  },
+  tank: {
+    name: 'Tank', icon: 'shield', tint: '#4aa3ff', text: '30% more health, but runs a little slower',
+    mods: { hp: 1.3, speed: 0.92 },
+    move: { name: 'Shield', short: 'Shield', icon: 'shield', text: 'Takes much less damage for 5 seconds, and the zombies go for you', cooldown: 25, seconds: 5, armor: 0.25, taunt: 340 },
+  },
+  soldier: {
+    name: 'Soldier', icon: 'assault_rifle', tint: '#ff5d4d', text: 'Reloads 25% faster and carries 50% more ammo',
+    mods: { reload: 0.75, ammo: 1.5 },
+    move: { name: 'Rage', short: 'Rage', icon: 'ammo', text: 'Reloads at once and shoots twice as fast for 6 seconds', cooldown: 30, seconds: 6, interval: 0.5 },
+  },
+  demolisher: {
+    name: 'Demolisher', icon: 'grenade', tint: '#b07cff', text: 'Your mines, grenades and rockets blow up 30% bigger',
+    mods: { blast: 1.3 },
+    move: { name: 'Sticky Bomb', short: 'Bomb', icon: 'bomb', text: 'Throws a bomb that sticks to what it hits, then blows up', cooldown: 20, damage: 220, radius: 120, kb: 90, range: 300, speed: 460, fuse: 1.3, vsPlayers: 0.4 },
+  },
+};
+export const CLASS_IDS = Object.keys(CLASSES);
+/** An Engineer's repair mends the buildings this close to the repaired one, too. */
+export const MEND_RADIUS = 110;
+
+const PLAIN = { hp: 1, speed: 1, reload: 1, ammo: 1, blast: 1, revive: 1, build: 1, mend: 0 };
+/** What a class changes about you (without one: nothing). */
+export const classMods = (cls) => ({ ...PLAIN, ...CLASSES[cls]?.mods });
+
+/** Everything that changes how a player plays: the wave abilities they picked ({id: count}) and their class. */
+export function playerMods(perks = {}, cls = null) {
+  const m = perkMods(perks), c = classMods(cls);
+  return { ...m, ...c, hp: m.hp * c.hp, reload: m.reload * c.reload };
+}
+
+/** The class somebody with this much xp plays: what they picked, once their level allows one. */
+export const classFor = (id, xp) => (CLASS_IDS.includes(id) && levelForXp(xp ?? 0) >= CLASS_LEVEL ? id : null);
+
+/** A price for somebody who pays `k` times the usual: whole pieces, and at least one of everything it takes. */
+export const costFor = (cost, k = 1) => (!cost || k === 1 ? cost : Object.fromEntries(Object.entries(cost).map(([r, n]) => [r, n > 0 ? Math.max(1, Math.round(n * k)) : 0])));

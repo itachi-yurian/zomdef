@@ -13,6 +13,7 @@ import { ResourceManager, ResourcePool } from './ResourceManager.js';
 import { ZombieSystem } from './ZombieSystem.js';
 import { Survivors } from './Survivors.js';
 import { Pets } from './Pets.js';
+import { ClassMoves } from './ClassMoves.js';
 import { BotSystem } from './bots/BotSystem.js';
 import { CoopRules } from './rules/CoopRules.js';
 import { CompetitiveRules } from './rules/CompetitiveRules.js';
@@ -29,7 +30,7 @@ const BUDGET_CAP = 3; // ticks of movement a player may "bank" to ride out netwo
 const MAX_PER_TICK = 3;
 const VIEW_RADIUS = 950; // interest management: entities further than this are not sent
 const MAX_FX = 80;
-const PROJ_KIND = { bullet: 0, flame: 1, spit: 2, bolt: 3, grenade: 4, rocket: 5, fireball: 6 };
+const PROJ_KIND = { bullet: 0, flame: 1, spit: 2, bolt: 3, grenade: 4, rocket: 5, fireball: 6, sticky: 4 }; // (a sticky bomb is a grenade with one more mark in its row)
 const SAY_COOLDOWN = 2.5; // seconds between typed messages
 const fail = (error) => ({ ok: false, error });
 
@@ -100,6 +101,7 @@ export class GameRoom {
     this.zsys = new ZombieSystem(this);
     this.survivors = new Survivors(this);
     this.pets = new Pets(this);
+    this.classes = new ClassMoves(this);
 
     members.forEach((m, i) => this._addPlayer(m, i));
     this.rules.setup();
@@ -135,7 +137,7 @@ export class GameRoom {
   _addPlayer(m, index) {
     const team = this.rules.teamFor(m, index);
     const look = sanitizeLook(m.look, 999, 999, true); // already checked against the player's level and waves by the lobby
-    const p = new GamePlayer({ id: m.id, name: m.name, color: this._colorFor(m, index), x: 0, y: 0, team, accountId: m.accountId ?? null, look, xp: m.xp ?? 0, tag: typeof m.tag === 'string' ? m.tag : null, champ: !!m.champ, bot: !!m.bot });
+    const p = new GamePlayer({ id: m.id, name: m.name, color: this._colorFor(m, index), x: 0, y: 0, team, accountId: m.accountId ?? null, look, xp: m.xp ?? 0, tag: typeof m.tag === 'string' ? m.tag : null, champ: !!m.champ, bot: !!m.bot, cls: this.ranked || this.tutorial ? null : m.cls });
     this.players.set(p.id, p);
     if (this.stage > 1) { // a late start comes with a bigger bag and materials to build with
       const kit = stageKit(this.stage);
@@ -263,6 +265,7 @@ export class GameRoom {
     p.reloadLeft = 0;
     p.cur = 'claws';
     p.chill = 0;
+    p.moveLeft = 0;
     p.speedMult = this.cfg.zombieSpeed;
     p.recalc();
     p.health = p.maxHealth;
@@ -276,7 +279,7 @@ export class GameRoom {
   _unturn(p) {
     p.zombie = false;
     p.zombieLeft = 0;
-    p.speedMult = 1;
+    p.setSpeed();
     p.cur = p.weapons.has('pistol') ? 'pistol' : p.owned[0];
     p.recalc();
     p.dirty = true;
@@ -364,10 +367,9 @@ export class GameRoom {
 
   /** Ammo pickup from a kill: some pistol ammo, plus ammo for the weapon in hand. */
   _dropAmmo(p) {
-    const give = (kind, n) => { if (p.reserve[kind] !== undefined) p.reserve[kind] = Math.min(AMMO[kind].max, p.reserve[kind] + n); };
-    give('pistol', 6);
+    p.addAmmo('pistol', 6);
     const w = p.weapon;
-    if (w.ammo && w.ammo !== 'pistol') give(w.ammo, Math.max(1, Math.round(AMMO[w.ammo].pack / 5)));
+    if (w.ammo && w.ammo !== 'pistol') p.addAmmo(w.ammo, Math.max(1, Math.round(AMMO[w.ammo].pack / 5)));
     p.dirty = true;
   }
 
@@ -624,6 +626,7 @@ export class GameRoom {
     if (p.zombie && a.t !== 'perk' && a.t !== 'start') return fail('you_are_a_zombie');
     switch (a.t) {
       case 'cure': return this.cure(p);
+      case 'special': return this.classes.use(p);
       case 'build': return this.buildings.place(p, a);
       case 'upgrade': return this.buildings.upgrade(p, a.id);
       case 'repair': return this.buildings.repair(p, a.id);
@@ -662,15 +665,15 @@ export class GameRoom {
           if (!pool.can(w.cost)) return fail('cannot_afford');
           pool.spend(w.cost);
           p.giveWeapon(a.item);
-          if (w.ammo) p.reserve[w.ammo] = Math.min(AMMO[w.ammo].max, p.reserve[w.ammo] + AMMO[w.ammo].pack);
+          if (w.ammo) p.addAmmo(w.ammo, AMMO[w.ammo].pack);
           return { ok: true };
         }
         const am = AMMO[a.item];
         if (!am) return fail('not_for_sale');
-        if (p.reserve[a.item] >= am.max) return fail('ammo_full');
+        if (p.reserve[a.item] >= p.ammoMax(a.item)) return fail('ammo_full');
         if (!pool.can(am.cost)) return fail('cannot_afford');
         pool.spend(am.cost);
-        p.reserve[a.item] = Math.min(am.max, p.reserve[a.item] + am.pack);
+        p.addAmmo(a.item, am.pack);
         p.dirty = true;
         return { ok: true };
       }
@@ -699,12 +702,13 @@ export class GameRoom {
       tickRate: this.tickRate,
       worldSize: WORLD_SIZE,
       you: forPlayerId,
-      players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, color: p.color, team: p.team, hat: p.hat, skin: p.skin, pet: p.pet, ...p.body, lv: p.lv, tag: p.tag, champ: p.champ || undefined, bot: p.bot || undefined })),
+      players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, color: p.color, team: p.team, hat: p.hat, skin: p.skin, pet: p.pet, ...p.body, lv: p.lv, tag: p.tag, champ: p.champ || undefined, bot: p.bot || undefined, cls: p.cls || undefined })),
       tick: this.tick_n,
       buildings: this.buildings.netList(),
       ...this.resources.snapshotState(),
       searched: me ? this.resources.searchedBy(me) : [],
       drops: this.pets.netDrops(),
+      stays: this.classes.netList(),
       youState: me ? me.toYou(this.poolOf(me), this.poolOf(me)?.slots ?? 0) : null,
       over: this.over,
     };
@@ -732,6 +736,7 @@ export class GameRoom {
     this.buildings.update(TICK_DT);
     this.combat.update(TICK_DT);
     this.pets.update(TICK_DT);
+    this.classes.update(TICK_DT);
     this.resources.update();
 
     this._broadcast();
@@ -764,6 +769,7 @@ export class GameRoom {
     }
     if (p.state === PSTATE.ELIMINATED) return;
     this._infectionTick(p, TICK_DT);
+    if (p.cls) this.classes.tick(p, TICK_DT);
     if (p.chill > 0 && ((p.chill -= TICK_DT) <= 0 || !p.alive)) { p.chill = 0; p.setSpeed(); }
     if (p.seatOf && (!p.alive || !this.players.get(p.seatOf)?.riding)) this.unseat(p);
     if (p.riding && !p.alive) this.setRide(p, null);
@@ -845,7 +851,7 @@ export class GameRoom {
         const dx = b.x - fx, dy = b.y - fy;
         if (dx * dx + dy * dy > R2) continue;
         const row = [b.id, PROJ_KIND[b.kind], Math.round(b.x * 10) / 10, Math.round(b.y * 10) / 10, Math.round(b.angle * 10) / 10];
-        if (b.hand && b.ownerId === p.id) row.push(1); // yours: your client shows its own copy of it
+        if (b.kind === 'sticky') row.push(0, 1); else if (b.hand && b.ownerId === p.id) row.push(1); // yours: your client shows its own copy of it
         pr.push(row);
       }
       const wm = this.waves.get(p.team);

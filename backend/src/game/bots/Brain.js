@@ -80,6 +80,7 @@ export class Brain {
       this.upkeep(now);
       this.decide(now);
       this.arm(now);
+      this.special();
     }
     this._act(cmd, now);
     p.enqueue(cmd);
@@ -166,6 +167,20 @@ export class Brain {
       const mag = p.weapons.get(p.cur).mag;
       if (mag < w.magazine * 0.5 && (!this.foe || this.foe.d > 330)) this.act1({ t: 'reload' });
     }
+  }
+
+  /** The special move of its class, when there is something to gain from it. */
+  special() {
+    const p = this.p, f = this.foe;
+    if (!p.cls || p.zombie || p.riding || p.moveCd > 0) return;
+    const close = !!f && f.los && f.d < 300, tough = close && (f.kind === 'p' || f.ref.type === 'boss');
+    const hurt = (q) => q.alive && !q.zombie && q.health < q.maxHealth * 0.6;
+    const good = p.cls === 'medic' ? [...this.room.players.values()].some((q) => hurt(q) && !this.room.hostile(p, q) && dist(p, q) < 120)
+      : p.cls === 'tank' ? this.crowd.n >= 3 || (hurt(p) && close)
+        : p.cls === 'engineer' ? tough || this.crowd.n >= 2
+          : p.cls === 'soldier' ? p.weapon.type === 'ranged' && (tough || this.crowd.n >= 3)
+            : close && f.d > 80 && f.d < 280 && (tough || this.crowdAt(f.ref) >= 3) && Math.abs(wrap(Math.atan2(f.ref.y - p.y, f.ref.x - p.x) - this.aim)) < 0.25; // (a bomb has to be aimed)
+    if (good) this.act1({ t: 'special' });
   }
 
   ammoFor(id) { const w = WEAPONS[id]; return w.type === 'melee' ? Infinity : this.p.weapons.get(id).mag + this.p.reserve[w.ammo]; }

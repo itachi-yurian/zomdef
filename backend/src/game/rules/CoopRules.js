@@ -82,7 +82,7 @@ export class CoopRules extends GameRules {
     room.fx('respawn', p.x, p.y, { p: p.id });
   }
 
-  /** Holding `use` next to a downed teammate for `reviveSeconds` revives them. */
+  /** Holding `use` next to a downed teammate for `reviveSeconds` revives them (a Medic is quicker). */
   _revive(dt) {
     const room = this.room;
     for (const p of room.players.values()) {
@@ -94,7 +94,7 @@ export class CoopRules extends GameRules {
       }
       if (!target) { p.reviveTarget = null; p.reviveProgress = 0; continue; }
       if (p.reviveTarget !== target.id) { p.reviveTarget = target.id; p.reviveProgress = 0; }
-      p.reviveProgress += dt;
+      p.reviveProgress += dt * p.mods.revive;
       room.rv.set(target.id, p.reviveProgress / RULES.reviveSeconds);
       if (p.reviveProgress >= RULES.reviveSeconds) {
         this.restore(target, RULES.reviveHpFraction);

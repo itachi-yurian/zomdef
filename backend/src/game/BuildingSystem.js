@@ -1,5 +1,5 @@
 import {
-  BUILDINGS, TILE_SIZE, MAP_TILES, RULES, checkPlacement, buildingHp, upgradeCost, repairCost, refundOf, turretStats, MAX_BUILDING_LEVEL,
+  BUILDINGS, TILE_SIZE, MAP_TILES, RULES, checkPlacement, buildingHp, upgradeCost, repairCost, refundOf, turretStats, MAX_BUILDING_LEVEL, costFor, MEND_RADIUS,
 } from '@zd/shared';
 import { PSTATE } from './Player.js';
 
@@ -84,8 +84,8 @@ export class BuildingSystem {
     const res = this.check(p, { type, tx, ty, rot });
     if (!res.ok) return fail(res.reason);
     if (Math.hypot(res.x - p.x, res.y - p.y) > RULES.buildRange) return fail('too_far');
-    const pool = room.poolOf(p);
-    if (!pool.can(def.build)) return fail('cannot_afford');
+    const pool = room.poolOf(p), cost = costFor(def.build, p.mods.build); // (an Engineer pays less)
+    if (!pool.can(cost)) return fail('cannot_afford');
     if (def.blocks) {
       const x0 = res.x - (res.w * TILE_SIZE) / 2, x1 = res.x + (res.w * TILE_SIZE) / 2;
       const y0 = res.y - (res.h * TILE_SIZE) / 2, y1 = res.y + (res.h * TILE_SIZE) / 2;
@@ -99,7 +99,7 @@ export class BuildingSystem {
         if ((z.x - nx) ** 2 + (z.y - ny) ** 2 < (z.radius + 2) ** 2) return fail('zombie_in_the_way');
       }
     }
-    pool.spend(def.build);
+    pool.spend(cost);
     const b = this._create(type, room.teamOf(p), p.id, tx, ty, rot, res.w, res.h, res.x, res.y);
     if (type === 'storage') room.recomputeCaps();
     p.built++;
@@ -122,7 +122,7 @@ export class BuildingSystem {
     const [b, err] = this._manage(p, id);
     if (err) return err;
     if (b.type === 'core') return fail('not_upgradable');
-    const cost = upgradeCost(b.type, b.level);
+    const cost = costFor(upgradeCost(b.type, b.level), p.mods.build);
     if (!cost) return fail('max_level');
     const pool = this.room.poolOf(p);
     if (!pool.can(cost)) return fail('cannot_afford');
@@ -141,18 +141,20 @@ export class BuildingSystem {
   repair(p, id) {
     const [b, err] = this._manage(p, id);
     if (err) return err;
-    const cost = repairCost(b.type, b.hp, b.maxHp);
+    const cost = costFor(repairCost(b.type, b.hp, b.maxHp), p.mods.build);
     if (!cost) return fail('full_health');
-    if (b.type === 'core') { // the core repairs with wood+stone (its build cost is empty)
-      cost.wood = Math.ceil(((b.maxHp - b.hp) / b.maxHp) * 60) || 1;
-      cost.stone = Math.ceil(((b.maxHp - b.hp) / b.maxHp) * 40);
-    }
     const pool = this.room.poolOf(p);
     if (!pool.can(cost)) return fail('cannot_afford');
     pool.spend(cost);
     b.hp = b.maxHp;
     this._emitUpdate(b);
     this.room.fx('repair', b.x, b.y, {});
+    if (p.mods.mend) for (const o of this.list.values()) { // an Engineer's repair is good for everything around it, except the crystal
+      if (o === b || o.team !== b.team || o.type === 'core' || o.hp >= o.maxHp || Math.hypot(o.x - b.x, o.y - b.y) > MEND_RADIUS) continue;
+      o.hp = Math.min(o.maxHp, o.hp + o.maxHp * p.mods.mend);
+      this._emitUpdate(o);
+      this.room.fx('repair', o.x, o.y, {});
+    }
     return { ok: true };
   }
 
@@ -333,7 +335,7 @@ export class BuildingSystem {
     if (!hit) for (const q of room.players.values()) if (q.alive && room.hostileTo(b.team, q) && Math.hypot(q.x - b.x, q.y - b.y) < 22) { hit = true; break; }
     if (!hit) return;
     this.remove(b, 'spent');
-    room.combat.explode({ x: b.x, y: b.y, aoe: m.radius[b.level - 1], damage: m.damage[b.level - 1], ownerId: b.ownerId, team: b.team });
+    room.combat.explode({ x: b.x, y: b.y, aoe: m.radius[b.level - 1] * (room.players.get(b.ownerId)?.mods.blast ?? 1), damage: m.damage[b.level - 1], ownerId: b.ownerId, team: b.team });
   }
 
   /** A frost tower sends out a cold pulse that slows every zombie around it. Bosses shrug off half of it. */

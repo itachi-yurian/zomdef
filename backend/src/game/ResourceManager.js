@@ -134,7 +134,7 @@ export class ResourceManager {
     if (rng() < 0.7) add('stone', 4 + Math.floor(rng() * 8));
     if (rng() < (indoor ? 0.45 : 0.25)) add('iron', 2 + Math.floor(rng() * (indoor ? 6 : 4)));
     if (rng() < (indoor ? 0.08 : 0.04)) add('gold', 1 + Math.floor(rng() * 2));
-    const ammo = (kind, n) => { if (p.reserve[kind] === undefined) return; const before = p.reserve[kind]; p.reserve[kind] = Math.min(AMMO[kind].max, before + n); if (p.reserve[kind] > before) found.push([kind, p.reserve[kind] - before]); };
+    const ammo = (kind, n) => { if (p.reserve[kind] === undefined) return; const before = p.reserve[kind]; p.addAmmo(kind, n); if (p.reserve[kind] > before) found.push([kind, p.reserve[kind] - before]); };
     if (rng() < 0.6) ammo('pistol', 8 + Math.floor(rng() * 10));
     const w = p.weapon;
     if (w.ammo && w.ammo !== 'pistol' && rng() < 0.4) ammo(w.ammo, Math.max(1, Math.round(AMMO[w.ammo].pack / 3)));
@@ -163,7 +163,7 @@ export class ResourceManager {
     if (rng() < 0.5) add('stone', 2 + Math.floor(rng() * 5)); // glass and bits of engine block
     if (rng() < 0.3) add('wood', 3 + Math.floor(rng() * 6)); // seats and a pallet in the boot
     if (rng() < 0.05) add('gold', 1);
-    const ammo = (kind, n) => { if (p.reserve[kind] === undefined) return; const before = p.reserve[kind]; p.reserve[kind] = Math.min(AMMO[kind].max, before + n); if (p.reserve[kind] > before) found.push([kind, p.reserve[kind] - before]); };
+    const ammo = (kind, n) => { if (p.reserve[kind] === undefined) return; const before = p.reserve[kind]; p.addAmmo(kind, n); if (p.reserve[kind] > before) found.push([kind, p.reserve[kind] - before]); };
     if (rng() < 0.55) ammo('fuel', 20 + Math.floor(rng() * 30));
     if (rng() < 0.45) ammo('pistol', 10 + Math.floor(rng() * 12));
     if (rng() < 0.2) ammo(rng() < 0.5 ? 'shell' : 'rifle', 8 + Math.floor(rng() * 10));

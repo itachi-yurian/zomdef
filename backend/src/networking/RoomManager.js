@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { GAME_MODES, MODE_RULES, ROOM_STATUS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, colorValue, levelForXp, STAGE_MODES, stageCap, clampStage, eventAt, botRoster, BOT_FILL, BOT_SKILLS, DEFAULT_BOT_SKILL, TUTORIAL, pickTheme } from '@zd/shared';
+import { GAME_MODES, MODE_RULES, ROOM_STATUS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, colorValue, levelForXp, STAGE_MODES, stageCap, clampStage, eventAt, botRoster, BOT_FILL, BOT_SKILLS, DEFAULT_BOT_SKILL, TUTORIAL, pickTheme, classFor } from '@zd/shared';
 import { GameRoom } from '../game/GameRoom.js';
 import { botMembers } from '../game/bots/roster.js';
 
@@ -73,14 +73,17 @@ export class RoomManager {
       forestOnly: !this._knowsMaps(room) || undefined,
       members: [...room.members.entries()].map(([id, m]) => {
         const s = this.sessions.get(id);
-        return { id, name: s?.username ?? '?', ready: id === room.leaderId ? true : m.ready, connected: !!s?.connected, lv: levelForXp(s?.xp ?? 0), rp: room.ranked ? s?.rp ?? 0 : undefined, acc: s?.accountId ? true : undefined, look: s?.look ?? undefined };
+        return { id, name: s?.username ?? '?', ready: id === room.leaderId ? true : m.ready, connected: !!s?.connected, lv: levelForXp(s?.xp ?? 0), rp: room.ranked ? s?.rp ?? 0 : undefined, acc: s?.accountId ? true : undefined, look: s?.look ?? undefined, cls: this._classOf(room, s) ?? undefined };
       }),
     };
   }
 
   _broadcast(room) { this.net.toRoom(room.code, 'room:state', this.lobbyState(room)); }
 
-  /** Somebody changed their looks: the others in their lobby see it. */
+  /** The class somebody plays in this room: none in Ranked, where everybody is the same, and in the training. */
+  _classOf(room, s) { return room.ranked || room.tutorial || !s ? null : classFor(s.cls, s.xp); }
+
+  /** Somebody changed their looks or their class: the others in their lobby see it. */
   showLook(session) {
     const room = this._room(session);
     if (room?.status === ROOM_STATUS.LOBBY) this._broadcast(room);
@@ -271,7 +274,7 @@ export class RoomManager {
     const seed = room.tutorial ? TUTORIAL.seed : randomInt(1, 2 ** 31);
     const members = [...room.members.keys()].map((id) => {
       const s = this.sessions.get(id);
-      return { id, name: s.username, accountId: s.accountId, color: colorValue(s.look?.color) ?? s.color ?? null, look: s.look ?? null, xp: s.xp ?? 0, tag: s.accountId ? s.clanTag ?? null : null, champ: !!(s.accountId && s.champ) };
+      return { id, name: s.username, accountId: s.accountId, color: colorValue(s.look?.color) ?? s.color ?? null, look: s.look ?? null, xp: s.xp ?? 0, tag: s.accountId ? s.clanTag ?? null : null, champ: !!(s.accountId && s.champ), cls: this._classOf(room, s) };
     });
     if (bots) {
       const extra = botMembers(room.code, bots, seed, members);

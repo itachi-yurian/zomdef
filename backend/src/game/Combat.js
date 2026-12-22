@@ -1,4 +1,4 @@
-import { WEAPONS, ZOMBIES, PLAYER, TILE_SIZE, CRIT_MULT } from '@zd/shared';
+import { WEAPONS, ZOMBIES, PLAYER, TILE_SIZE, CRIT_MULT, CLASSES } from '@zd/shared';
 import { PSTATE } from './Player.js';
 
 const MAX_FX_PER_TICK = 80;
@@ -45,19 +45,19 @@ export class Combat {
     if (!p.fire || !p.alive || p.attackCd > 0 || p.reloadLeft > 0) return;
     const w = p.weapon;
     if (w.type === 'melee') {
-      p.attackCd = w.interval * p.mods.interval;
+      p.attackCd = w.interval * p.pace;
       this.melee(p, w);
       return;
     }
     const slot = p.weapons.get(p.cur);
     if (slot.mag <= 0) { this.startReload(p); return; }
     slot.mag--;
-    p.attackCd = w.interval * p.mods.interval;
+    p.attackCd = w.interval * p.pace;
     p.dirty = true;
     const dmg = w.damage * p.dmgMult;
     for (let i = 0; i < w.pellets; i++) {
       const ang = p.aim + (this.room.rng() - 0.5) * 2 * w.spread;
-      this.spawn({ kind: w.proj ?? 'bullet', x: p.x + Math.cos(p.aim) * 16, y: p.y + Math.sin(p.aim) * 16, angle: ang, speed: w.speed, range: w.range, damage: dmg, ownerId: p.id, team: p.team, pierce: w.pierce ?? false, aoe: w.aoe ?? 0, kb: w.kb ?? 0, crit: p.zombie ? 0 : w.crit ?? 0, hand: true });
+      this.spawn({ kind: w.proj ?? 'bullet', x: p.x + Math.cos(p.aim) * 16, y: p.y + Math.sin(p.aim) * 16, angle: ang, speed: w.speed, range: w.range, damage: dmg, ownerId: p.id, team: p.team, pierce: w.pierce ?? false, aoe: (w.aoe ?? 0) * p.mods.blast, kb: w.kb ?? 0, crit: p.zombie ? 0 : w.crit ?? 0, hand: true });
     }
     this.room.fx('shot', p.x, p.y, { a: p.aim, w: p.cur, p: p.id });
     if (slot.mag === 0) this.startReload(p);
@@ -99,11 +99,12 @@ export class Combat {
   // ---- projectiles --------------------------------------------------------------
   /** `pierce`: true = passes through everything, a number = passes through that many extra targets. `aoe`: explodes with this radius. */
   /** `kb`: knockback on zombies; `crit`: crit chance on zombies; `hand`: fired by a player (not a turret, trap or survivor). */
-  spawn({ kind, x, y, angle, speed, range, damage, bDamage = null, ownerId = null, team, pierce = false, hostile = false, aoe = 0, kb = 0, crit = 0, hand = false }) {
+  /** `vs`: how much of the damage players take; `fuse`: sticks to whatever it hits and explodes this many seconds later. */
+  spawn({ kind, x, y, angle, speed, range, damage, bDamage = null, ownerId = null, team, pierce = false, hostile = false, aoe = 0, kb = 0, crit = 0, hand = false, vs = 1, fuse = 0 }) {
     this.projectiles.push({
       id: this.room.nextId(), kind, x, y, angle, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
       speed, left: range, damage, bDamage, ownerId, team, pierce: !!pierce, pl: pierce === true ? Infinity : (pierce | 0), hostile, aoe,
-      hits: pierce ? new Set() : null, age: 0, kb, crit, hand,
+      hits: pierce ? new Set() : null, age: 0, kb, crit, hand, vs, fuse, on: null, stuck: false,
     });
   }
 
@@ -112,6 +113,7 @@ export class Combat {
     const list = this.projectiles;
     for (let i = list.length - 1; i >= 0; i--) {
       const pr = list[i];
+      if (pr.stuck) { if (this._fused(pr, dt)) { list.splice(i, 1); this.explode(pr); } continue; }
       const step = Math.min(pr.left, pr.speed * dt);
       const n = Math.max(1, Math.ceil(step / 10)); // sample every <=10 units: no tunnelling through 24-unit zombies
       const sx = (pr.vx / pr.speed) * (step / n), sy = (pr.vy / pr.speed) * (step / n);
@@ -129,10 +131,25 @@ export class Combat {
       pr.left -= step;
       pr.age += dt;
       if (dead || pr.left <= 0.01) {
+        if (pr.fuse) { this._stick(pr); continue; }
         list.splice(i, 1);
         if (pr.aoe) this.explode(pr);
       }
     }
+  }
+
+  /** A sticky bomb has hit something (or the ground): it holds on to it, and the fuse burns. */
+  _stick(pr) {
+    pr.stuck = true;
+    if (pr.on) { pr.dx = (pr.x - pr.on.x) * 0.7; pr.dy = (pr.y - pr.on.y) * 0.7; }
+    this.room.fx('stick', pr.x, pr.y, { t: pr.fuse });
+  }
+
+  /** @returns {boolean} true when it goes off */
+  _fused(pr, dt) {
+    if (pr.on && (pr.on.dead || pr.on.under || pr.on.alive === false)) pr.on = null; // it falls off
+    if (pr.on) { pr.x = pr.on.x + pr.dx; pr.y = pr.on.y + pr.dy; }
+    return (pr.fuse -= dt) <= 0;
   }
 
   /** @returns {boolean} true if the projectile is consumed */
@@ -155,7 +172,7 @@ export class Combat {
       if (consumed || z.dead) return;
       if (pr.hits?.has(z.id)) return;
       if (Math.hypot(z.x - pr.x, z.y - pr.y) < z.radius + 3) {
-        if (pr.aoe) { consumed = true; return; } // grenades burst on contact; the blast does the damage
+        if (pr.aoe) { consumed = true; pr.on = z; return; } // grenades burst on contact; the blast does the damage
         pr.hits?.add(z.id);
         const crit = pr.crit > 0 && room.rng() < pr.crit;
         this.damageZombie(z, pr.damage * (crit ? CRIT_MULT : 1), pr.ownerId, pr.angle + Math.PI, { kb: pr.kb, crit, hand: pr.hand });
@@ -168,9 +185,9 @@ export class Combat {
       if (pr.hits?.has(q.id)) continue;
       {
         if (Math.hypot(q.x - pr.x, q.y - pr.y) < PLAYER.radius + 3) {
-          if (pr.aoe) return true;
+          if (pr.aoe) { pr.on = q; return true; }
           pr.hits?.add(q.id);
-          this.damagePlayer(q, pr.damage, pr.ownerId);
+          this.damagePlayer(q, pr.damage * pr.vs, pr.ownerId);
           if (pr.pl > 0) pr.pl--; else return true;
         }
       }
@@ -202,7 +219,7 @@ export class Combat {
     for (const q of room.players.values()) {
       if (!q.alive || !room.hostileTo(pr.team, q)) continue;
       const d = Math.hypot(q.x - pr.x, q.y - pr.y);
-      if (d < R + PLAYER.radius) this.damagePlayer(q, fall(d, PLAYER.radius), pr.ownerId);
+      if (d < R + PLAYER.radius) this.damagePlayer(q, fall(d, PLAYER.radius) * (pr.vs ?? 1), pr.ownerId);
     }
     if (!room.rules.pvp) return;
     for (const b of [...room.buildings.list.values()]) {
@@ -277,7 +294,7 @@ export class Combat {
 
   damagePlayer(p, amount, sourceId) {
     if (!p.alive || p.invuln > 0 || amount <= 0) return;
-    amount *= (p.mods?.armor ?? 1) * (p.armor ? this.room.armorMult : 1);
+    amount *= (p.mods?.armor ?? 1) * (p.armor ? this.room.armorMult : 1) * (p.move === 'tank' ? CLASSES.tank.move.armor : 1);
     amount = this.room.absorbForVehicle(p, amount);
     if (amount <= 0) return;
     p.health -= amount;

@@ -152,7 +152,7 @@ export class Architect {
     for (const b of this.mine()) {
       const f = b.hp / b.maxHp - (b.type === 'core' ? 0.15 : 0);
       if (f >= bs || this.taken(`fix:${b.id}`, p.id)) continue;
-      const cost = b.type === 'core' ? { wood: Math.ceil((1 - b.hp / b.maxHp) * 60) || 1, stone: Math.ceil((1 - b.hp / b.maxHp) * 40) } : repairCost(b.type, b.hp, b.maxHp);
+      const cost = repairCost(b.type, b.hp, b.maxHp);
       if (!cost || !pool.can(cost)) continue;
       bs = f; best = b;
     }

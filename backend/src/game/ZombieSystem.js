@@ -1,4 +1,4 @@
-import { ZOMBIES, ZOMBIE_BY_ID, BOSS_VARIANTS, BOSS_ABILITY, PLAYER, TILE_SIZE, MAP_TILES, SOLID_KINDS, WORLD_SIZE } from '@zd/shared';
+import { ZOMBIES, ZOMBIE_BY_ID, BOSS_VARIANTS, BOSS_ABILITY, PLAYER, TILE_SIZE, MAP_TILES, SOLID_KINDS, WORLD_SIZE, CLASSES } from '@zd/shared';
 import { FlowField, buildBlockedTiles } from './FlowField.js';
 import { Pockets } from './Pockets.js';
 
@@ -181,6 +181,11 @@ export class ZombieSystem {
   /** Players a zombie goes after: living humans of its team (team '*' hunts everybody). Turned players are left alone. */
   preys(z, p) { return p.alive && !p.zombie && (z.team === '*' || p.team === z.team); }
 
+  /** A Tank behind the shield, close by: this one has their attention, whoever else is around. */
+  _lured(z, p) {
+    return p.move === 'tank' && p.alive && (this.preys(z, p) || !this.room.rules.pvp) && Math.hypot(p.x - z.x, p.y - z.y) < CLASSES.tank.move.taunt;
+  }
+
   /** Closest player (or survivor) of the zombie's team within its aggro range. */
   _pickTarget(z, T) {
     const room = this.room;
@@ -191,7 +196,10 @@ export class ZombieSystem {
       const score = T.prefersWeak ? d * (0.4 + p.health / p.maxHealth) : d;
       if (score < bs) { bs = score; best = p; }
     };
-    for (const p of room.players.values()) if (this.preys(z, p)) consider(p);
+    for (const p of room.players.values()) {
+      if (this._lured(z, p)) { z.tp = p; return; }
+      if (this.preys(z, p)) consider(p);
+    }
     if (z.team !== '*') room.survivors.forEachAlive(z.team, consider);
     z.tp = best;
   }

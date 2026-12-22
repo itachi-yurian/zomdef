@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { levelForXp, sanitizeLook, normalizeChallenges, challengeView, shopItem, filterChat, seasonAt } from '@zd/shared';
+import { levelForXp, sanitizeLook, normalizeChallenges, challengeView, shopItem, filterChat, seasonAt, CLASS_LEVEL } from '@zd/shared';
 import {
-  chatSchema, saySchema, lookSchema, leaderboardSchema, friendNameSchema, clanCreateSchema, clanJoinSchema, clanBoardSchema, clanChatSchema, shopBuySchema, friendInviteSchema, friendDeclineSchema, equipSchema, createRoomSchema, joinRoomSchema, actionSchema, quickMatchSchema, listRoomsSchema, readySchema, setModeSchema, setStageSchema, setThemeSchema, setBotsSchema, inputSchema,
+  chatSchema, saySchema, lookSchema, leaderboardSchema, friendNameSchema, clanCreateSchema, clanJoinSchema, clanBoardSchema, clanChatSchema, shopBuySchema, classSchema, friendInviteSchema, friendDeclineSchema, equipSchema, createRoomSchema, joinRoomSchema, actionSchema, quickMatchSchema, listRoomsSchema, readySchema, setModeSchema, setStageSchema, setThemeSchema, setBotsSchema, inputSchema,
 } from '@zd/shared/schemas';
 import { RateLimiter, SOCKET_RATE_RULES } from './RateLimiter.js';
 import { RoomManager } from './RoomManager.js';
@@ -44,6 +44,7 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
       id: session.id, token: session.token, username: session.username, signedIn: !!session.accountId, room: session.roomCode ?? null,
       xp, level: levelForXp(xp), rp: session.accountId ? session.rp ?? 0 : null, stage: session.stage ?? 0, progress: !session.accountId && progress ? progress.signSession(session) : null,
       coins: session.coins ?? 0, owned: session.owned ?? [], season: seasons?.view(session) ?? null,
+      cls: session.cls, // (that this is here at all tells the client that there are classes)
     });
 
     if (session.accountId) accounts?.welcome(session);
@@ -114,6 +115,14 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
       session.look = sanitizeLook(d, level, session.stage ?? 0, session.owned ?? []); // milestone looks need the wave cleared, shop looks bought
       if (JSON.stringify(session.look) !== was) rooms.showLook(session);
       return { ok: true, look: session.look, level };
+    });
+
+    // The class to play from the next match on.
+    on('class:set', classSchema, (d) => {
+      if (levelForXp(session.xp ?? 0) < CLASS_LEVEL) return { ok: false, error: 'level_too_low' };
+      const cls = d.id === 'none' ? null : d.id;
+      if (cls !== session.cls) { session.cls = cls; rooms.showLook(session); }
+      return { ok: true, cls };
     });
 
     // Accounts (always answered; guests / servers without a database get {ok:false,error}).

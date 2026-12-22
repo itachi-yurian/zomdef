@@ -48,10 +48,11 @@ export function investedCost(type, level) {
   for (let l = 1; l < level; l++) for (const [k, v] of Object.entries(BUILDINGS[type].upgrade[l - 1])) total[k] = (total[k] ?? 0) + v;
   return total;
 }
-/** Repair costs half of the build cost, scaled by missing health (at least 1 of the first resource). */
+/** Repair costs half of the build cost, scaled by missing health (at least 1 of the first resource). The core, which nobody built, takes wood and stone. */
 export function repairCost(type, hp, maxHp) {
-  const missing = 1 - hp / maxHp;
+  const missing = (maxHp - hp) / maxHp;
   if (missing <= 0) return null;
+  if (type === 'core') return { wood: Math.ceil(missing * 60) || 1, stone: Math.ceil(missing * 40) };
   const cost = {};
   const base = BUILDINGS[type].build;
   for (const [k, v] of Object.entries(base)) cost[k] = Math.max(0, Math.ceil(v * 0.5 * missing));

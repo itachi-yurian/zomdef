@@ -22,6 +22,7 @@ export class SessionStore {
       accountId: extra.accountId ?? null, // Supabase user id once authenticated (phase 7)
       xp: 0, // lifetime xp (guests: from their signed progress token; accounts: from the profile)
       look: null, // chosen hat / colour / skin, checked against the level
+      cls: null, // the class they want to play (once their level allows it, see classFor)
     };
     this.byId.set(session.id, session);
     this.byToken.set(session.token, session);
