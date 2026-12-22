@@ -55,7 +55,7 @@ export class Lobby {
         m.rp !== undefined && m.rp !== null ? rankBadge(m.rp, 'small') : null,
         m.id === myId ? el('em', { class: 'you', text: '(you)' }) : null),
       el('span', { class: `pill ${m.connected ? (m.ready ? 'good' : '') : 'bad'}`, text: !m.connected ? 'Offline' : m.ready ? 'Ready' : 'Not ready' })));
-    for (let i = st.members.length; i < st.capacity; i++) members.push(el('li', { class: 'member empty' }, el('span', { class: 'avatar', text: '+' }), el('span', { class: 'mname muted', text: 'Waiting for player…' })));
+    for (let i = st.members.length; i < st.capacity; i++) members.push(el('li', { class: 'member empty' }, el('span', { class: 'avatar', text: '+' }), el('span', { class: 'mname muted', text: 'Open seat' })));
 
     let startHint = '';
     if (isLeader) startHint = !enoughPlayers ? `Need at least ${st.minPlayers} players` : !allReady ? 'Waiting for everyone to be ready' : 'Everyone is ready!';
@@ -63,6 +63,7 @@ export class Lobby {
     this.main.replaceChildren(
       el('section', { class: 'menu-card panel lobby-card lobby', 'aria-label': 'Lobby' },
         el('h2', { class: 'sign', text: st.isPrivate ? 'Private room' : 'Public room' }),
+        el('div', { class: 'lobby-side' }, // (two columns on a phone held sideways, one everywhere else)
         el('div', { class: 'lobby-head' },
           el('div', { class: 'stack', style: 'gap:6px' },
             el('div', { class: 'row', style: 'gap:6px' },
@@ -77,14 +78,15 @@ export class Lobby {
         STAGE_MODES.has(st.mode) ? el('div', { class: 'stage-box', id: 'lobby-stage' },
           el('div', { class: 'stage-head' }, el('span', { class: 'label', text: `Start at wave ${st.stage}` }),
             el('small', { class: 'muted', text: isLeader ? (st.stageMax > 1 ? (st.ranked ? 'Ranked: waves everyone has cleared' : 'Waves you have cleared') : 'Clear waves to unlock later starts') : 'The leader picks' })),
-          isLeader && st.stageMax > 1 ? stagePicker({ stage: st.stage, max: st.stageMax, onPick: (n) => n !== st.stage && this.api.onStage?.(n) }) : null) : null,
-        el('div', { class: 'row', style: 'justify-content:space-between' },
+          isLeader && st.stageMax > 1 ? stagePicker({ stage: st.stage, max: st.stageMax, onPick: (n) => n !== st.stage && this.api.onStage?.(n) }) : null) : null),
+        el('div', { class: 'lobby-side' },
+        el('div', { class: 'row crew-head', style: 'justify-content:space-between' },
           el('span', { class: 'label', text: 'Players' }), el('span', { class: 'label', text: `${readyCount}/${connected} ready` })),
         el('ul', { class: 'members', id: 'members' }, members),
-        el('div', { class: 'row' },
+        el('div', { class: 'row lobby-acts' },
           el('button', { class: 'btn info', id: 'btn-invite', onClick: invite }, icon('link'), 'Invite'),
           el('button', { class: 'btn', id: 'btn-invite-friends', onClick: () => this.api.onFriends?.() }, icon('users'), 'Friends'),
-          el('button', { class: 'btn danger', id: 'btn-leave', onClick: () => this.api.onLeave() }, icon('logout'), 'Leave')),
+          el('button', { class: 'btn danger', id: 'btn-leave', onClick: () => this.api.onLeave() }, icon('logout'), 'Leave'))),
         isLeader
           ? el('button', { class: 'btn primary big block col', id: 'btn-start', disabled: !(enoughPlayers && allReady), onClick: () => this.api.onStart() }, el('span', { text: 'START MATCH' }), el('small', { text: startHint }))
           : el('button', { class: `btn big block col ${me?.ready ? '' : 'primary'}`, id: 'btn-ready', 'aria-pressed': String(!!me?.ready), onClick: () => this.api.onReady(!me?.ready) },

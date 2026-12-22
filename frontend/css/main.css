@@ -354,6 +354,8 @@ input[type="range"]:focus-visible { outline: 3px solid var(--accent); outline-of
 
 /* lobby */
 .lobby-card { width: min(560px, 100%); padding: 0 20px 20px; gap: var(--s3); }
+.lobby-side { display: contents; }
+.lobby-acts { flex-wrap: nowrap; } .lobby-acts > .btn { flex: 1 1 0; min-width: 0; padding-left: 8px; padding-right: 8px; }
 @media (min-width: 1000px) { #screen-lobby .menu-wrap { justify-items: end; padding-right: max(5vw, calc((100vw - 1500px) / 2)); } }
 .lobby-head { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); }
 .code-box { min-width: 0; display: flex; align-items: center; gap: var(--s2); padding: 7px 8px 7px 14px; }
@@ -455,7 +457,7 @@ table.lb tr:nth-child(2) td:first-child { color: var(--res-gold); } table.lb tr:
   .dialog-body { padding: 14px 12px calc(16px + var(--safe-b)); }
   .stats-grid { grid-template-columns: repeat(2, 1fr); }
   .room-code { font-size: 32px; }
-  .lobby-card { margin-top: 24px; padding: 0 14px 14px; }
+  .lobby-card { margin-top: 24px; padding: 0 14px 14px; } .lobby-card > .btn.big { position: sticky; bottom: calc(8px + var(--safe-b)); z-index: 2; } /* START stays in reach however long the list is */
   .lobby-head { flex-direction: column; align-items: stretch; } .code-box { justify-content: space-between; }
   .members { grid-template-columns: repeat(2, minmax(0, 1fr)); } .member:not(.empty) { grid-column: 1 / -1; }
   .member.empty { min-height: 44px; padding: 4px 8px; gap: 8px; } .member.empty .avatar { width: 28px; height: 28px; font-size: 15px; } .member.empty .mname { font-size: 12px; }
@@ -489,7 +491,12 @@ table.lb tr:nth-child(2) td:first-child { color: var(--res-gold); } table.lb tr:
   .overlay { place-items: center; padding: calc(8px + var(--safe-t)) calc(8px + var(--safe-r)) calc(8px + var(--safe-b)) calc(8px + var(--safe-l)); }
   .dialog, .dialog.wide { width: min(620px, 100%); max-height: calc(100dvh - 40px); margin-top: 22px; border-radius: 20px; border-image: var(--ui-panel) 66 fill / 20px; padding-bottom: 7px; }
   .dialog-head h2 { min-height: 44px; font-size: 20px; } .dialog-head .btn.icon { top: 1px; }
-  .lobby-card { margin-top: 0; padding: 12px 14px 14px; } .lobby-head { flex-direction: row; align-items: center; } .members { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); } .member { min-height: 50px; }
+  .lobby-card { width: min(880px, 100%); height: calc(100dvh - 14px - var(--safe-t) - var(--safe-b)); margin-top: 0; padding: 12px 14px 12px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; gap: 8px 16px; }
+  .lobby-side { display: flex; flex-direction: column; gap: 9px; min-height: 0; } .lobby-side:nth-of-type(1) { grid-row: 1 / -1; } .lobby-card > .btn.big { grid-column: 2; }
+  .lobby-head { flex-direction: column; align-items: stretch; gap: 8px; } .code-box { justify-content: space-between; } .room-code { font-size: 30px; } .lobby .mode-pick .seg { font-size: 13px; }
+  .crew-head { padding: 2px 12px 0 6px; }
+  .members { grid-template-columns: minmax(0, 1fr); align-content: start; flex: 1 1 0; min-height: 0; overflow-y: auto; } .member { min-height: 48px; } .member .portrait { width: 36px; height: 36px; }
+  .lvl-pip { top: -9px; right: calc(50% - 40px); }
 }
 @media (pointer: coarse) {
   .btn.small { min-height: var(--tap-sm); } .btn.small.icon { width: var(--tap-sm); }

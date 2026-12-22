@@ -1,4 +1,4 @@
-import { WORLD_SIZE, TILE_SIZE, MAP_TILES, TERRAIN, MODE_RULES, RES, WEAPONS, AMMO, ZOMBIES, WAVE_ORDER, QUICK_CHAT, isEmojiChat, PERKS, slotsUsed, bagRoom } from '@zd/shared';
+import { WORLD_SIZE, TILE_SIZE, MAP_TILES, TERRAIN, MODE_RULES, BOMB, RES, WEAPONS, AMMO, ZOMBIES, WAVE_ORDER, QUICK_CHAT, isEmojiChat, PERKS, slotsUsed, bagRoom } from '@zd/shared';
 import { el } from './dom.js';
 import { openSettings } from './Settings.js';
 import { icon, iconHtml, pictured, ZOMBIE_ICONS, PERK_ICONS } from './icons.js';
@@ -472,7 +472,7 @@ export class HUD {
       if (m.ph === 1) sub = m.w ? `${m.w === game.myTeam ? 'You won the round' : 'Round lost'}` : 'Next round…';
       else if (m.b === 'planted') { sub = `Bomb at ${m.site}: ${m.t}s`; cls = 'boss'; }
       else sub = `${fmtTime(m.t)}${m.buy ? ` · buy ${m.buy}s` : ''} · ${m.al[mine]} vs ${m.al[1 - mine]}`;
-      frac = m.b === 'planted' ? m.t / 35 : 0;
+      frac = m.ph === 1 ? 0 : m.t / (m.b === 'planted' ? BOMB.bombSeconds : BOMB.roundSeconds);
       this._set('wcomp', this.waveComp, 'text', game.myTeam === 't' ? `You: ${names.t ?? 'Attackers'} — plant the bomb` : `You: ${names.ct ?? 'Defenders'} — protect the sites`);
     } else {
       const rank = m.top.findIndex(([id]) => id === game.me);
@@ -484,7 +484,8 @@ export class HUD {
     }
     this._set('wtitle', this.waveTitle, 'text', title);
     this._set('wsub', this.waveSub, 'text', sub);
-    this._set('wbar', this.waveBar, 'width', `${Math.round(frac * 100)}%`);
+    this._set('wbar', this.waveBar, 'width', `${Math.round(Math.min(1, frac) * 100)}%`);
+    this.waveBar.classList.toggle('prep', cls !== 'boss'); // blue: time running; red: the bomb
     this.wavePanel.classList.toggle('boss', cls === 'boss');
     this.wavePanel.classList.remove('prep', 'soon');
   }

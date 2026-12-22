@@ -57,7 +57,7 @@ def hats_sheet():
 
 
 def upper_sheet(w, armor):
-    C = 88 if w in ('sniper_rifle',) else 76
+    C = 88 if w in ('sniper_rifle', 'axe', 'bat') else 76  # long things need a wider cell
     s = sheet('p_u_%s%s' % (w, '_a' if armor else ''), C, C * 0.36, masks=MASKS)
     hold = WEAPONS[w]['hold'] if w in WEAPONS else w
     B = C * 0.36
