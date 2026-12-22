@@ -42,6 +42,9 @@ async function openPlayer(name, opts = {}) {
   return { ctx, page, name };
 }
 
+/** The loading curtain is gone: the art is there and the player is placed. */
+const ready = (page) => page.waitForSelector('.curtain', { state: 'detached', timeout: 60000 });
+
 const gameState = (page) => page.evaluate(() => {
   const g = window.__zd.game;
   if (!g) return null;
@@ -96,6 +99,7 @@ describe('browser e2e', () => {
     for (const p of [A.page, B.page]) await p.waitForSelector('#game-canvas', { state: 'visible' });
     await A.page.waitForFunction(() => window.__zd.game?.prediction && window.__zd.game.entities.size === 2);
     await B.page.waitForFunction(() => window.__zd.game?.prediction && window.__zd.game.entities.size === 2);
+    await Promise.all([ready(A.page), ready(B.page)]);
     await A.page.waitForTimeout(500);
 
     const before = await gameState(A.page);
@@ -123,6 +127,7 @@ describe('browser e2e', () => {
     const bId = b.me;
     await B.page.reload();
     await B.page.waitForFunction(() => window.__zd.game?.prediction && window.__zd.game.entities.size === 2, null, { timeout: 15000 });
+    await ready(B.page);
     const b2 = await gameState(B.page);
     expect(b2.me).toBe(bId);
     // and his inputs are accepted again (seq continued)
@@ -171,6 +176,7 @@ describe('browser e2e', () => {
     await A.page.screenshot({ path: `${SHOTS}/mobile-lobby.png` });
     await A.page.click('#btn-start'); // solo coop allowed (min 1)
     await A.page.waitForFunction(() => window.__zd.game?.prediction);
+    await ready(A.page);
     await A.page.waitForTimeout(400);
     const before = await gameState(A.page);
 

@@ -5,14 +5,15 @@ import { icon, iconHtml, pictured, ZOMBIE_ICONS, PERK_ICONS } from './icons.js';
 import { Portrait } from './portrait.js';
 import { RES_NAME } from './format.js';
 
-const OBJ_COLORS = { tree: '#2b8a3e', rock: '#8d97a2', iron: '#ff9d4d', gold: '#ffd34d', house: '#b9a68a', hwall: '#7a4a32', ruin: '#74736c', nest: '#8a4fd1', wreck: '#c4553a', fence: '#6f5436' };
+const ROOF_COLORS = ['#6f97cf', '#d9694a', '#d9b063']; // the three houses, as their roofs look
+const WRECK_COLORS = ['#d9d2bd', '#d86250', '#5b8fcb'];
 const MARK_COLORS = { horde: '#ff3b3b', raid: '#ff8a3c', surv: '#7be8ff' };
 const COMPASS_SHORT = ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE']; // same order as the shared COMPASS
 const Z_ORDER = WAVE_ORDER; // same order as the server's wave counts
 export const slotKey = (i) => String((i + 1) % 10); // hotbar keys 1-9, then 0
-const MINI = 160; // minimap backing resolution (CSS scales it per layout)
+const MINI = 288; // minimap backing resolution (CSS scales it per layout)
 const MINI_VIEW = 2400; // the minimap shows this much of the world around you (the full map is twice as wide)
-const TERRAIN_RES = 480; // pixels of the whole-world minimap image
+const TERRAIN_RES = 864; // pixels of the whole-world minimap image
 const COUNTDOWN_FROM = 10; // big centre-screen countdown for the last N seconds before a wave
 const fmtTime = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
@@ -76,7 +77,7 @@ export class HUD {
     this.modeEl = el('span', { class: 'mode-label', text: `${init.ranked ? 'Ranked ' : ''}${MODE_RULES[init.mode]?.short ?? init.mode}${init.stage > 1 ? ` · W${init.stage}+` : ''}` });
     this.mode = init.mode;
     this.wavePanel = el('div', { class: 'hud-wave panel glass', id: 'hud-wave', role: 'status' },
-      el('div', { class: 'w-row' }, icon('zombie'), this.waveTitle, this.waveSub),
+      el('div', { class: 'w-row' }, icon({ bomb: 'bomb', brawl: 'skull' }[init.mode] ?? 'zombie'), this.waveTitle, this.waveSub),
       el('div', { class: 'bar thin' }, this.waveBar),
       this.waveComp,
       this.waveIntel);
@@ -368,25 +369,30 @@ export class HUD {
     this._alertT = ms / 1000;
   }
 
-  /** Static terrain + objects rendered once to an offscreen canvas at minimap resolution. */
+  /** The whole world as a little cartoon map, painted once: roads, round trees, roofs, everything with a dark rim. */
   _terrainImage() {
-    const S = TERRAIN_RES, k = S / WORLD_SIZE;
+    const S = TERRAIN_RES, k = S / WORLD_SIZE, TAU = Math.PI * 2, INK = '#1f3a26';
     const c = document.createElement('canvas');
     c.width = c.height = S;
     const g = c.getContext('2d');
-    const cell = (TILE_SIZE * k) + 0.6;
-    for (let y = 0; y < MAP_TILES; y++)
-      for (let x = 0; x < MAP_TILES; x++) {
-        g.fillStyle = this.map.tiles[y * MAP_TILES + x] === TERRAIN.DIRT ? '#c9a06a' : '#5fae43';
-        g.fillRect(x * TILE_SIZE * k, y * TILE_SIZE * k, cell, cell);
-      }
-    for (const o of this.map.objects) {
-      if (!OBJ_COLORS[o.kind]) continue;
-      g.fillStyle = OBJ_COLORS[o.kind];
-      if (o.w) { g.fillRect((o.x - o.w / 2) * k, (o.y - o.h / 2) * k, Math.max(1, o.w * k), Math.max(1, o.h * k)); continue; }
-      const s = Math.max(1.6, o.r * 2 * k);
-      g.fillRect(o.x * k - s / 2, o.y * k - s / 2, s, s);
+    g.fillStyle = '#63b544'; g.fillRect(0, 0, S, S);
+    const dots = (list, r, color, dy = 0) => { g.fillStyle = color; g.beginPath(); for (const o of list) { g.moveTo(o.x * k + r, o.y * k + dy); g.arc(o.x * k, o.y * k + dy, r, 0, TAU); } g.fill(); };
+    const roads = [], by = {};
+    for (let y = 0; y < MAP_TILES; y++) for (let x = 0; x < MAP_TILES; x++) if (this.map.tiles[y * MAP_TILES + x] === TERRAIN.DIRT) roads.push({ x: (x + 0.5) * TILE_SIZE, y: (y + 0.5) * TILE_SIZE });
+    for (const o of this.map.objects) (by[o.kind] ??= []).push(o);
+    dots(roads, 24 * k + 0.9, '#4a8a33'); dots(roads, 24 * k, '#d6ab74');
+    const box = (o, w, h, fill, rim = INK) => { g.fillStyle = rim; g.fillRect((o.x - w / 2) * k - 1, (o.y - h / 2) * k - 1, w * k + 2, h * k + 2); g.fillStyle = fill; g.fillRect((o.x - w / 2) * k, (o.y - h / 2) * k, w * k, h * k); };
+    for (const o of by.ruin ?? []) box(o, o.w, o.h, '#b9b5a6', '#55564f');
+    for (const o of by.fence ?? []) { g.fillStyle = '#7a5a3a'; g.fillRect((o.x - (o.w ?? 32) / 2) * k, (o.y - (o.h ?? 32) / 2) * k, Math.max(1.5, (o.w ?? 32) * k), Math.max(1.5, (o.h ?? 32) * k)); }
+    for (const [kind, color] of [['rock', '#b3bcc6'], ['iron', '#ff9d4d'], ['gold', '#ffd34d']]) { dots(by[kind] ?? [], 3.3, '#3c4a4a'); dots(by[kind] ?? [], 2.3, color); }
+    for (const o of by.wreck ?? []) box(o, o.w ?? 60, o.h ?? 34, WRECK_COLORS[o.variant ?? 0]);
+    for (const o of by.house ?? []) {
+      box(o, o.w, o.h, ROOF_COLORS[o.variant ?? 0]);
+      g.fillStyle = 'rgba(255,255,255,0.28)'; g.fillRect((o.x - o.w / 2) * k, (o.y - o.h / 2) * k, o.w * k, (o.h * k) / 2.6); // the lit half of the roof
     }
+    dots(by.nest ?? [], 6.2, '#2a1c40'); dots(by.nest ?? [], 5, '#8d5fc4'); dots(by.nest ?? [], 2.4, '#b8f04c');
+    const trees = by.tree ?? [];
+    dots(trees, 4.4, INK, 0.5); dots(trees, 3.5, '#2f8f3f'); dots(trees, 1.6, '#66c04a', -1.1);
     return c;
   }
 
@@ -656,72 +662,74 @@ export class HUD {
   }
 
   _minimap(game) {
-    const g = this.mctx, k = MINI / MINI_VIEW, me = game.entities.get(game.me);
+    const g = this.mctx, k = MINI / MINI_VIEW, u = MINI / 160, me = game.entities.get(game.me);
     // a window of the world around you (the arena in Bomb), so the big map stays big
     const a = this.map.arena;
     const cx = a ? (a.x0 + a.x1) / 2 : Math.max(MINI_VIEW / 2, Math.min(WORLD_SIZE - MINI_VIEW / 2, me?.x ?? WORLD_SIZE / 2));
     const cy = a ? (a.y0 + a.y1) / 2 : Math.max(MINI_VIEW / 2, Math.min(WORLD_SIZE - MINI_VIEW / 2, me?.y ?? WORLD_SIZE / 2));
     const ox = cx - MINI_VIEW / 2, oy = cy - MINI_VIEW / 2, tk = TERRAIN_RES / WORLD_SIZE;
-    g.fillStyle = '#3f7d2f'; g.fillRect(0, 0, MINI, MINI);
+    g.fillStyle = '#31503a'; g.fillRect(0, 0, MINI, MINI);
     g.drawImage(this.terrain, ox * tk, oy * tk, MINI_VIEW * tk, MINI_VIEW * tk, 0, 0, MINI, MINI);
     g.save(); g.translate(-ox * k, -oy * k);
     for (const st of this.map.sites ?? []) {
-      g.strokeStyle = '#ffd34d'; g.lineWidth = 1.5; g.beginPath(); g.arc(st.x * k, st.y * k, st.r * k, 0, 7); g.stroke();
-      g.fillStyle = '#ffd34d'; g.font = '900 11px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(st.name, st.x * k, st.y * k);
+      g.strokeStyle = '#ffd34d'; g.lineWidth = 1.5 * u; g.beginPath(); g.arc(st.x * k, st.y * k, st.r * k, 0, 7); g.stroke();
+      g.fillStyle = '#ffd34d'; g.font = `900 ${11 * u}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(st.name, st.x * k, st.y * k);
     }
     const m = game.modeInfo;
-    if (m?.bx !== null && m?.bx !== undefined) { g.fillStyle = (game.time * 3) % 1 < 0.5 ? '#ff3b3b' : '#fff'; g.fillRect(m.bx * k - 3, m.by * k - 3, 6, 6); }
+    if (m?.bx !== null && m?.bx !== undefined) { g.fillStyle = (game.time * 3) % 1 < 0.5 ? '#ff3b3b' : '#fff'; g.fillRect(m.bx * k - 3 * u, m.by * k - 3 * u, 6 * u, 6 * u); }
     for (const b of game.cw.buildings.values()) {
-      g.fillStyle = b.type === 'core' ? '#ffd34d' : b.team === game.myTeam ? '#f4efe0' : '#ff9a9a';
-      const s = Math.max(2, b.w * TILE_SIZE * k);
+      const s = Math.max(2 * u, b.w * TILE_SIZE * k), mine = b.team === game.myTeam;
+      if (b.type === 'core') { g.beginPath(); g.arc(b.x * k, b.y * k, 4.2 * u, 0, 7); g.fillStyle = mine ? '#6fe0ff' : '#ff7a70'; g.fill(); g.lineWidth = 1.3 * u; g.strokeStyle = '#1a2230'; g.stroke(); continue; }
+      g.fillStyle = mine ? '#f4efe0' : '#ff9a9a';
       g.fillRect(b.x * k - s / 2, b.y * k - s / 2, s, s);
     }
-    g.fillStyle = '#ff3b3b';
-    for (const z of game.zombies.values()) g.fillRect(z.x * k - 1.2, z.y * k - 1.2, 2.6, 2.6);
+    for (const [r, color] of [[1.9, '#5a0f16'], [1.35, '#ff4a4a']]) {
+      g.fillStyle = color; g.beginPath();
+      for (const z of game.zombies.values()) { g.moveTo((z.x * k) + r * u, z.y * k); g.arc(z.x * k, z.y * k, r * u, 0, 7); }
+      g.fill();
+    }
     const pulse = 0.5 + 0.5 * Math.sin(game.time * 6);
     for (const [x, y] of game.wave?.s ?? []) { // the last zombies of the wave, revealed
       g.beginPath();
-      g.arc(x * k, y * k, 3 + pulse * 4, 0, 7);
+      g.arc(x * k, y * k, (3 + pulse * 4) * u, 0, 7);
       g.fillStyle = 'rgba(255,59,59,0.35)';
       g.fill();
       g.strokeStyle = '#ff3b3b';
-      g.lineWidth = 2;
+      g.lineWidth = 2 * u;
       g.stroke();
     }
     if (game.wave?.ph === 0) { // build phase: where the next horde / raiders will come in (pinned to the map's edge)
       for (const [t, color] of [[game.wave.hd, MARK_COLORS.horde], [game.wave.rd, MARK_COLORS.raid]]) {
         if (!t) continue;
-        const px = Math.max(ox + 6 / k, Math.min(ox + MINI_VIEW - 6 / k, t[0])), py = Math.max(oy + 6 / k, Math.min(oy + MINI_VIEW - 6 / k, t[1]));
+        const px = Math.max(ox + (6 * u) / k, Math.min(ox + MINI_VIEW - (6 * u) / k, t[0])), py = Math.max(oy + (6 * u) / k, Math.min(oy + MINI_VIEW - (6 * u) / k, t[1]));
         g.beginPath();
-        g.arc(px * k, py * k, 3.5 + pulse * 2.5, 0, 7);
+        g.arc(px * k, py * k, (3.5 + pulse * 2.5) * u, 0, 7);
         g.fillStyle = color; g.globalAlpha = 0.85; g.fill(); g.globalAlpha = 1;
-        g.lineWidth = 1.5; g.strokeStyle = '#1a2230'; g.stroke();
+        g.lineWidth = 1.5 * u; g.strokeStyle = '#1a2230'; g.stroke();
       }
     }
     for (const m of this.markers ?? []) {
       if (m.until < game.time) continue;
       g.beginPath();
-      g.arc(m.x * k, m.y * k, 3 + pulse * 3, 0, 7);
+      g.arc(m.x * k, m.y * k, (3 + pulse * 3) * u, 0, 7);
       g.strokeStyle = MARK_COLORS[m.kind];
-      g.lineWidth = 2;
+      g.lineWidth = 2 * u;
       g.stroke();
     }
     g.fillStyle = '#7be8ff';
-    for (const h of game.humans ?? []) g.fillRect(h.x * k - 1.6, h.y * k - 1.6, 3.2, 3.2);
+    for (const h of game.humans ?? []) g.fillRect(h.x * k - 1.6 * u, h.y * k - 1.6 * u, 3.2 * u, 3.2 * u);
     const cam = game.camera;
     g.strokeStyle = 'rgba(255,255,255,0.85)';
-    g.lineWidth = 1.5;
+    g.lineWidth = 1.2 * u;
     g.strokeRect((cam.x - cam.worldViewW / 2) * k, (cam.y - cam.worldViewH / 2) * k, cam.worldViewW * k, cam.worldViewH * k);
     for (const p of game.drawPlayers) {
       // enemies stay off your map in the PvP modes: find them yourself
       if (p.id !== game.me && ((this.mode === 'bomb' && p.team !== game.myTeam) || this.mode === 'brawl')) continue;
       g.beginPath();
-      g.arc(p.x * k, p.y * k, p.id === game.me ? 4 : 3.2, 0, 7);
-      g.fillStyle = p.color;
-      g.fill();
-      g.lineWidth = 1.4;
-      g.strokeStyle = p.zombie ? '#5fae3a' : '#1a2230';
-      g.stroke();
+      const r = (p.id === game.me ? 4.4 : 3.4) * u;
+      g.arc(p.x * k, p.y * k, r + 1.5 * u, 0, 7); g.fillStyle = p.zombie ? '#3f7d2a' : '#1a2230'; g.fill();
+      g.beginPath(); g.arc(p.x * k, p.y * k, r, 0, 7); g.fillStyle = '#fff'; g.fill();
+      g.beginPath(); g.arc(p.x * k, p.y * k, r - 1.1 * u, 0, 7); g.fillStyle = p.color; g.fill();
     }
     g.restore();
   }

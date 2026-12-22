@@ -69,6 +69,9 @@ export class Sheet {
   }
 }
 
+/** Without a connection only what the service worker has kept can be loaded. */
+const stored = async (u) => { try { return !!(await caches.match(u)); } catch { return false; } };
+
 export class SheetBank {
   constructor() {
     this.tier = 'h';
@@ -79,6 +82,8 @@ export class SheetBank {
     this.bytes = 0;
     this.now = 0; // seconds, set by the renderer every frame
     this.budget = 420e6; // decoded pixels to keep before sheets nobody draws are let go
+    this.parked = new Set(); // could not be loaded without a connection
+    globalThis.addEventListener?.('online', () => { const l = [...this.parked]; this.parked.clear(); for (const sh of l) { sh.waited = false; sh.retryAt = 0; if (!sh.img && !sh.want) this._ask(sh, 1); } });
   }
 
   /** Switch resolution: sheets keep drawing what they have until the other one is there. */
@@ -134,6 +139,10 @@ export class SheetBank {
     try {
       const m = sh.name.startsWith('t_') ? TEXTURE : (await this._manifest(tier))[sh.name]; // ground textures have no frames
       if (!m) throw new Error(`no manifest entry: ${sh.name}`);
+      if (navigator.onLine === false && !sh.waited && !(await stored(url(tier, sh.name)))) { // wait for the connection (or, as browsers can be wrong about it, 10 s)
+        sh.want = ''; sh.waited = true; sh.retryAt = performance.now() + 10000; this.parked.add(sh); sh._ok(false);
+        return;
+      }
       const [img, mask] = await Promise.all([decode(url(tier, sh.name)), m.m ? decode(url(tier, `${sh.name}.m`)) : null]);
       if (sh.want !== tier) { img.close?.(); mask?.close?.(); return; } // the resolution changed meanwhile
       const old = sh.img;
@@ -144,6 +153,7 @@ export class SheetBank {
       this.bytes += img.width * img.height * 4 - sh.bytes;
       sh.bytes = img.width * img.height * 4;
       old?.close?.();
+      sh.waited = false; this.parked.delete(sh);
       sh._ok(true);
       if (this.bytes > this.budget) this._trim();
     } catch (e) {

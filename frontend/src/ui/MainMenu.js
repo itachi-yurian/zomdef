@@ -61,7 +61,7 @@ export class MainMenu {
 
     this.bg = el('div', { class: 'menu-bg' });
     const logo = el('img', { src: logoUrl, alt: '', width: 1116, height: 653, draggable: 'false', fetchpriority: 'high' });
-    this.title = el('h1', { class: 'menu-title' }, logo, el('span', { class: 'sr-only', text: 'ZOMBIE DEFENSE' }));
+    this.title = el('h1', { class: 'menu-title' }, logo, el('span', { class: 'sr-only', text: 'ZOMBIE DEFENSE' }), el('span', { class: 'slogan', text: 'BUILD. SURVIVE. DEFEND. CONQUER.' }));
     this.modeCard = el('section', { class: 'menu-card panel mode-panel', 'aria-label': 'Game mode' },
       el('h2', { class: 'sign', text: 'Game mode' }),
       el('div', { class: 'mode-cards', role: 'group', 'aria-label': 'Game mode' }, this.modeBtns),

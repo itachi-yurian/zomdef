@@ -149,6 +149,7 @@
 .state-overlay p { font: 800 var(--fs-md) var(--font); padding: 6px 14px; border-radius: var(--r-pill); background: rgba(18, 26, 38, 0.78); }
 
 /* ---------- bottom sheets: build menu, inventory, inspect ---------- */
+.panel.sheet, .panel.inspect { border-radius: 20px; border-image: var(--ui-panel) 66 fill / 22px; background: #222d42; background-clip: padding-box; box-shadow: 0 8px 22px rgba(8, 14, 26, 0.45); } /* solid, unlike the rest of the HUD */
 .sheet { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(96px + var(--safe-b)); width: min(620px, calc(100vw - 24px)); max-height: min(62vh, 520px); display: flex; flex-direction: column; padding: 7px; z-index: 6; animation: sheet-in var(--t-slow) var(--ease-out); }
 @keyframes sheet-in { from { transform: translate(-50%, 24px); opacity: 0; } }
 .sheet-head { position: relative; display: flex; justify-content: center; align-items: center; flex: 0 0 auto; margin: -30px 30px 0; }

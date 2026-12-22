@@ -17,7 +17,7 @@
 
 /* ---- top bar ---- */
 .touch .hud-left { width: 172px; gap: 6px; left: calc(8px + var(--safe-l)); top: calc(8px + var(--safe-t)); }
-.touch .panel.glass { border-image-width: 13px; }
+.touch .panel.glass:not(.sheet):not(.inspect) { border-image-width: 13px; }
 .touch .hud-card { padding: 7px 10px 7px 9px; gap: 9px; }
 .touch .swatch .portrait { width: 38px; height: 38px; }
 .touch .lvl { min-width: 20px; height: 20px; font-size: 11px; right: -7px; bottom: -6px; }

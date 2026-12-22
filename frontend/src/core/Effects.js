@@ -20,7 +20,7 @@ export class Effects {
   add(kind, x, y, ttl, data = null) {
     if (this.low && DECOR.has(kind) && !data?.keep) return null;
     const e = this.pool.pop() ?? {};
-    e.kind = kind; e.x = x; e.y = y; e.age = 0; e.ttl = ttl; e.data = data; e.down = GROUND.has(kind);
+    e.kind = kind; e.x = x; e.y = y; e.age = 0; e.ttl = ttl; e.data = data; e.down = GROUND.has(kind) || !!data?.down;
     this.list.push(e);
     if (this.list.length > 300) this.pool.push(this.list.shift());
     return e;
@@ -51,6 +51,7 @@ export class Effects {
           ctx.beginPath(); ctx.arc(e.x, e.y, r, 0, TAU); ctx.stroke();
           break;
         }
+        case 'dust': this._dust(ctx, pen, art.sheet('fx_small'), e, t); pen.world(ctx); break;
         case 'disc': {
           const r = d.r * (0.5 + 0.7 * Math.sqrt(t));
           ctx.globalAlpha = (1 - t) * 0.8;
@@ -172,7 +173,7 @@ export class Effects {
           pen.put(ctx, small, small.at(d.kind ?? 'dust', d.row ?? 0, f), e.x + (d.dx ?? 0) * t, e.y - (d.lift ?? 0) - (d.up ?? 0) * t, !!d.flip, d.size ?? 1);
           break;
         }
-        case 'dust': this._dust(ctx, pen, small, e, t); break;
+        case 'dust': if (!e.down) this._dust(ctx, pen, small, e, t); break;
         case 'debris': { // chips thrown out, tumbling, bouncing and lying there for a moment
           const n = d.n ?? 6, sz = (d.size ?? 3) / 3, u = Math.min(1, t / 0.62), out = 1 - (1 - u) ** 2;
           ctx.globalAlpha = t < 0.78 ? 1 : (1 - t) / 0.22;
@@ -271,15 +272,16 @@ export class Effects {
     ctx.globalAlpha = 1;
   }
 
-  /** Clouds rolling outwards (slams, collapsing buildings, a dash). */
+  /** Clouds rolling outwards (slams, collapsing buildings, a dash). `down`: along the ground, so nobody is hidden; `from`: where the ring starts. */
   _dust(ctx, pen, sh, e, t) {
     const d = e.data, R = d.r, kind = d.kind ?? 'dust', n = R < 13 ? 1 : R < 32 ? 4 : R < 80 ? 7 : 11, sz = R < 13 ? R / 20 : R / (n === 4 ? 40 : n === 7 ? 46 : 58);
-    ctx.globalAlpha = 0.94;
+    const from = d.from ?? 0.24, k = d.k ?? 1;
+    ctx.globalAlpha = d.a ?? 0.94;
     for (let i = 0; i < n; i++) {
       const q = ((i * 53 + 17) % 13) / 13, u = (t - q * 0.16) / (0.84 - q * 0.1);
       if (u < 0 || u >= 1) continue;
-      const a = (i / n) * TAU + (d.seed ?? 0) + q * 0.5, r = n === 1 ? 0 : R * (0.24 + 0.62 * (1 - (1 - u) ** 2)) * (0.8 + 0.35 * q);
-      pen.put(ctx, sh, sh.at(kind, i & 1, Math.floor(u * 9)), e.x + Math.cos(a) * r, e.y + Math.sin(a) * r * SEEN_DEPTH - u * 5 - (d.lift ?? 0), (i & 2) > 0, sz * (0.8 + 0.5 * q));
+      const a = (i / n) * TAU + (d.seed ?? 0) + q * 0.5, r = n === 1 ? 0 : R * (from + (0.86 - from) * (1 - (1 - u) ** 2)) * (0.8 + 0.35 * q);
+      pen.put(ctx, sh, sh.at(kind, i & 1, Math.floor(u * 9)), e.x + Math.cos(a) * r, e.y + Math.sin(a) * r * SEEN_DEPTH - u * 5 - (d.lift ?? 0), (i & 2) > 0, sz * k * (0.8 + 0.5 * q));
     }
     ctx.globalAlpha = 1;
   }

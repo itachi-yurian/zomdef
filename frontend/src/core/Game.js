@@ -783,7 +783,7 @@ export class Game {
         break;
       case 'slam': // boss ground slam
         fx.add('ring', e.x, e.y, 0.5, { color: '#ff5a5f', r: e.r });
-        fx.add('dust', e.x, e.y, 0.9, { r: e.r, seed: e.y });
+        fx.add('dust', e.x, e.y, 0.9, { r: e.r, seed: e.y, down: true, from: 0.5 });
         fx.add('debris', e.x, e.y, 1, { mat: 'dirt', n: 12, size: 4.4, r: e.r * 0.85, seed: e.x });
         if (near) { this.renderer.addScorch(e.x, e.y, e.r * 0.8, true); this._shakeAt(e.x, e.y, 0.8); a.play('slam'); }
         break;
@@ -797,7 +797,7 @@ export class Game {
         break;
       case 'dig': fx.add('dust', e.x, e.y, 0.9, { r: 60, seed: e.z }); fx.add('debris', e.x, e.y, 0.9, { mat: 'dirt', n: 12, size: 4.5, r: 55, seed: e.y }); if (near) a.play('gather'); break;
       case 'erupt':
-        fx.add('dust', e.x, e.y, 0.9, { r: e.r, seed: e.y });
+        fx.add('dust', e.x, e.y, 0.9, { r: e.r, seed: e.y, down: true, from: 0.4 });
         fx.add('debris', e.x, e.y, 1.1, { mat: 'dirt', n: 16, size: 5, r: e.r, seed: e.x });
         fx.add('ring', e.x, e.y, 0.5, { color: '#ff5a5f', r: e.r });
         if (near) { this.renderer.addScorch(e.x, e.y, e.r * 0.8, true); this._shakeAt(e.x, e.y, 1); a.play('slam'); }
@@ -808,7 +808,7 @@ export class Game {
       case 'spark': fx.add('spark', e.x, e.y, 0.3, { seed: e.x, color: '#fff3a8' }); break;
       case 'frost':
         fx.add('ring', e.x, e.y, 0.7, { color: '#9fe6ff', r: e.r });
-        if (near) { fx.add('dust', e.x, e.y, 0.8, { r: e.r * 0.8, kind: 'snow', seed: e.x + e.y }); a.play('frost'); }
+        if (near) { fx.add('dust', e.x, e.y, 0.7, { r: e.r * 0.9, kind: 'snow', seed: e.x + e.y, down: true, from: 0.45, a: 0.42, k: 0.7 }); a.play('frost'); }
         break;
       case 'spike': case 'zap': fx.add('spark', e.x, e.y, 0.3, { seed: e.y, color: e.f === 'zap' ? '#7be8ff' : '#ffd0a0' }); break;
       case 'gather':
