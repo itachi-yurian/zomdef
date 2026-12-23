@@ -30,6 +30,8 @@ export const bossVariantFor = (w) => {
 export const isHordeWave = (w) => w >= RULES.hordeFirstWave && (w - RULES.hordeFirstWave) % RULES.hordeEvery === 0;
 /** Wave abilities (perks) are handed out after every boss wave. */
 export const givesAbility = (w) => isBossWave(w);
+/** How many abilities you get for the bosses you skip when you start at wave `stage`. */
+export const skippedAbilities = (stage) => { let n = 0; for (let w = 1; w < stage; w++) if (givesAbility(w)) n++; return n; };
 
 const playerScale = (players) => 0.7 + 0.3 * players;
 /** Nothing made easier (see RULES.ease). */

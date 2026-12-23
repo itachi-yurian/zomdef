@@ -1,7 +1,7 @@
 import {
   generateMap, mapChecksum, CollisionWorld, stepPlayer, TICK_DT, PLAYER_COLORS, GAME_MODES, WORLD_SIZE, SOLID_KINDS, RULES,
   ZOMBIES, WEAPONS, AMMO, createRng, BUILDINGS, canAfford, MODE_RULES, PLAYER, PERKS, rollPerkOffer, QUICK_CHAT, QUICK_CHAT_COOLDOWN,
-  sanitizeLook, DECOR_KINDS, BOT_SKILLS, DEFAULT_BOT_SKILL, XP, zombieXp, BAG, bagSlots, STAGE_MODES, stageKit, MAX_STAGE, VEHICLES, VEHICLE_ABSORB, VEHICLE_REGEN, filterChat, RES_NAMES, GEAR, BOMB, ZOMBIE_MODES,
+  sanitizeLook, DECOR_KINDS, BOT_SKILLS, DEFAULT_BOT_SKILL, XP, zombieXp, BAG, bagSlots, STAGE_MODES, stageKit, MAX_STAGE, VEHICLES, VEHICLE_ABSORB, VEHICLE_REGEN, filterChat, RES_NAMES, GEAR, BOMB, ZOMBIE_MODES, skippedAbilities,
   tickDash, DASH, COMBO, comboXp, THEMES, CHILL, NO_EASE, isEven,
 } from '@zd/shared';
 import { GamePlayer, PSTATE } from './Player.js';
@@ -141,10 +141,11 @@ export class GameRoom {
     const look = sanitizeLook(m.look, 999, 999, true); // already checked against the player's level and waves by the lobby
     const p = new GamePlayer({ id: m.id, name: m.name, color: this._colorFor(m, index), x: 0, y: 0, team, accountId: m.accountId ?? null, look, xp: m.xp ?? 0, tag: typeof m.tag === 'string' ? m.tag : null, champ: !!m.champ, bot: !!m.bot, cls: this.ranked || this.tutorial ? null : m.cls, even: this.even });
     this.players.set(p.id, p);
-    if (this.stage > 1) { // a late start comes with a bigger bag and materials to build with
+    if (this.stage > 1) { // a late start comes with a bigger bag, materials to build with and the abilities of the bosses before it
       const kit = stageKit(this.stage);
       p.bagLv = kit.bagLv;
       this.pools.set(p.id, new ResourcePool(kit.res, bagSlots(kit.bagLv)));
+      for (let n = skippedAbilities(this.stage); n > 0; n--) this.offerPerk(p);
     } else this.pools.set(p.id, new ResourcePool(this.rules.startResources ?? this.cfg.startResources, bagSlots(1)));
     this.rules.loadout?.(p);
     return p;

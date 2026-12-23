@@ -1,5 +1,11 @@
-import { isBossWave } from '@zd/shared';
+import { RULES, isBossWave, skippedAbilities } from '@zd/shared';
 import { el } from './dom.js';
+
+/** What a match that starts at a later wave gives you ('' for wave 1). */
+export function lateStart(stage) {
+  const n = skippedAbilities(stage);
+  return stage > 1 ? `${RULES.latePrepSeconds / 60} min to build, materials${n ? `, ${n} abilit${n > 1 ? 'ies' : 'y'}` : ''}` : '';
+}
 
 /**
  * "Start at wave" picker: a row of the waves you have cleared, scrolling sideways when there are

@@ -210,7 +210,7 @@ export class Game {
     this.you = init.youState ?? this.you;
     this._youT = this.time;
     if (this.you) this.lc.sync(this.you);
-    this.zombies.clear(); this.projectiles.clear(); this.lc.tracers.length = 0;
+    this.zombies.clear(); this.projectiles.clear(); this.lc.tracers.length = 0; this.lc.due.length = 0;
     this.mates.fill(init.drops);
     this.stays.fill(init.stays);
     for (const p of init.players) if (!this.entities.has(p.id)) this.entities.set(p.id, new ClientPlayer(p, this.entities.size));

@@ -25,7 +25,7 @@ export class WaveManager {
     this.team = team;
     this.wave = Math.max(0, (room.stage ?? 1) - 1); // last started wave (a later stage skips the ones before)
     this.phase = 'prep';
-    this.timer = room.cfg.firstPrepSeconds;
+    this.timer = this.wave ? room.cfg.latePrepSeconds : room.cfg.firstPrepSeconds;
     this.queue = []; // [{t: type, at: {x,y}|null}] — popped from the end
     this.spawnCd = 0;
     this.spec = null;

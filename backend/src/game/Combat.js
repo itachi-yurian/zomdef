@@ -1,4 +1,4 @@
-import { WEAPONS, ZOMBIES, PLAYER, TILE_SIZE, CRIT_MULT, CLASSES } from '@zd/shared';
+import { WEAPONS, ZOMBIES, PLAYER, TILE_SIZE, CRIT_MULT, CLASSES, ATTACKS_PER_TICK } from '@zd/shared';
 import { PSTATE } from './Player.js';
 
 const MAX_FX_PER_TICK = 80;
@@ -28,7 +28,6 @@ export class Combat {
   }
 
   updatePlayer(p, dt) {
-    p.attackCd = Math.max(0, p.attackCd - dt);
     if (p.reloadLeft > 0) {
       p.reloadLeft -= dt;
       if (p.reloadLeft <= 0) {
@@ -42,17 +41,24 @@ export class Combat {
         p.dirty = true;
       }
     }
-    if (!p.fire || !p.alive || p.attackCd > 0 || p.reloadLeft > 0) return;
+    // every attack that falls into this tick (the fastest guns: sometimes two), so a weapon is exactly as fast as it says
+    for (let n = 0; n < ATTACKS_PER_TICK && p.attackCd < dt - 1e-6; n++) if (!this._attack(p)) break;
+    p.attackCd = Math.max(0, p.attackCd - dt);
+  }
+
+  /** One attack with what `p` holds, if they want to and can. */
+  _attack(p) {
+    if (!p.fire || !p.alive || p.reloadLeft > 0) return false;
     const w = p.weapon;
     if (w.type === 'melee') {
-      p.attackCd = w.interval * p.pace;
+      p.attackCd += w.interval * p.pace;
       this.melee(p, w);
-      return;
+      return true;
     }
     const slot = p.weapons.get(p.cur);
-    if (slot.mag <= 0) { this.startReload(p); return; }
+    if (slot.mag <= 0) { this.startReload(p); return false; }
     slot.mag--;
-    p.attackCd = w.interval * p.pace;
+    p.attackCd += w.interval * p.pace;
     p.dirty = true;
     const dmg = w.damage * p.dmgMult;
     for (let i = 0; i < w.pellets; i++) {
@@ -61,6 +67,7 @@ export class Combat {
     }
     this.room.fx('shot', p.x, p.y, { a: p.aim, w: p.cur, p: p.id });
     if (slot.mag === 0) this.startReload(p);
+    return true;
   }
 
   // ---- melee (also gathers resources) -----------------------------------------------

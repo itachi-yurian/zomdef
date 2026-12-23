@@ -1,6 +1,6 @@
 import { el, modal, errorText } from './dom.js';
 import { MODE_RULES, STAGE_MODES, SEASON_TIERS, eventAt, nextEvent, seasonOf } from '@zd/shared';
-import { stagePicker } from './StagePicker.js';
+import { lateStart, stagePicker } from './StagePicker.js';
 import { mapButton, mapInfo } from './MapPicker.js';
 import { classButton, classStore } from './ClassPicker.js';
 import { seasonStore, seasonStep, timeLeft } from './Season.js';
@@ -189,7 +189,7 @@ export class MainMenu {
     this.stageBox.classList.toggle('only', max <= 1);
     this.stageBox.replaceChildren(
       el('div', { class: `stage-head${max > 1 ? '' : ' only'}` }, max > 1 ? el('span', { class: 'label', text: 'Start at wave' }) : null,
-        el('small', { class: 'muted', text: this.bestStage ? `Best cleared: wave ${this.bestStage}` : 'Clear waves to unlock later starts' })),
+        el('small', { class: 'muted', text: lateStart(stage) || (this.bestStage ? `Best cleared: wave ${this.bestStage}` : 'Clear waves to unlock later starts') })),
       // (replaceChildren would print a null as text: only pass the picker when there is one)
       ...(max > 1 ? [stagePicker({ stage, max, onPick: (n) => { this.stage = n; localStorage.setItem('zd.stage', String(n)); this._renderStage(); } })] : []));
   }

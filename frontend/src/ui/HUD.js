@@ -69,6 +69,7 @@ export class HUD {
     this.left = el('div', { class: 'hud-left' }, card, res, this.moneyEl, this.infBtn);
 
     // ---- top-centre: wave status -------------------------------------------------------------
+    this.stage = init.stage ?? 1;
     this.waveTitle = el('b', { class: 'w-title', text: 'Wave 1' });
     this.waveSub = el('span', { class: 'w-sub' });
     this.cdNum = el('b', { class: 'cd-num' }); // the last seconds before a wave, in the panel itself: nothing pops up over the game
@@ -379,7 +380,7 @@ export class HUD {
     const have = perks.have ?? {};
     this.perkBox.replaceChildren(
       el('div', { class: 'perk-head' },
-        el('b', { text: perks.pending > 1 ? `Choose a wave ability (${perks.pending} to pick)` : 'Boss defeated! Choose a wave ability' }),
+        el('b', { text: this._skipped() ? `For the boss${perks.pending > 1 ? `es you skipped: pick ${perks.pending} abilities` : ' you skipped: pick an ability'}` : perks.pending > 1 ? `Choose a wave ability (${perks.pending} to pick)` : 'Boss defeated! Choose a wave ability' }),
         el('button', { class: 'btn small ghost', onClick: () => { this._perkLater = true; this._perkKey = ''; } }, 'Later')),
       el('div', { class: 'perk-cards' }, offer.map((id) => {
         const P = PERKS[id], n = have[id] ?? 0;
@@ -388,6 +389,9 @@ export class HUD {
           el('span', { class: 'perk-stack', text: n ? `${n}/${P.max} → ${n + 1}/${P.max}` : `new · max ${P.max}` }));
       })));
   }
+
+  /** Before the first wave of a match that starts at a later one. */
+  _skipped() { const w = this.wave; return this.stage > 1 && (!w || (w.ph === 0 && w.n === this.stage)); }
 
   togglePause(force) {
     setOpen(this.pause, force === undefined ? this.pause.hidden : !!force);
@@ -643,6 +647,7 @@ export class HUD {
   }
 
   _wave(w) {
+    this.wave = w;
     if (!w) { this.wavePanel.hidden = true; return; }
     this.wavePanel.hidden = false;
     this._countdown(w);

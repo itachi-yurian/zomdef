@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { WEAPONS, ZOMBIES, DASH, COMBO, comboXp, CRIT_MULT, TICK_DT, PLAYER, stepPlayer, tickDash } from '@zd/shared';
+import { WEAPONS, ZOMBIES, DASH, COMBO, comboXp, CRIT_MULT, TICK_DT, PLAYER, stepPlayer, tickDash, turretStats } from '@zd/shared';
 import { makeRoom, P, step, run, idle, place, core, zombieOf, act } from './gameplay.helpers.js';
 import { LocalCombat } from '../../frontend/src/systems/LocalCombat.js';
 
@@ -218,8 +218,79 @@ function fakeGame(you) {
   return g;
 }
 
+describe('every weapon is exactly as fast as it says', () => {
+  /** Attacks in the first `ticks` ticks with the trigger held (it never has to reload). */
+  const attacks = (id, ticks, perks = {}, rage = false) => {
+    const room = makeRoom('coop', 1, {}, 42, rage ? [{ cls: 'soldier' }] : []), p = P(room);
+    p.giveWeapon(id);
+    for (const [k, n] of Object.entries(perks)) for (let i = 0; i < n; i++) p.addPerk(k);
+    act(room, 0, { t: 'weapon', w: id });
+    idle(room, 6);
+    const per = [];
+    for (let t = 0; t < ticks; t++) {
+      if (p.weapons.get(id)) p.weapons.get(id).mag = 9;
+      if (rage) p.moveLeft = 9;
+      const before = room.events.length;
+      step(room, 'p0', { aim: 0, fire: true });
+      per.push(room.events.slice(before).filter((e) => e.k === 'fx' && (e.f === 'shot' || e.f === 'swing') && e.p === 'p0').length);
+    }
+    return { n: per.reduce((a, x) => a + x, 0), per, pace: p.pace };
+  };
+
+  for (const [id, w] of Object.entries(WEAPONS)) {
+    if (w.zombie) continue;
+    it(`${id}: one every ${w.interval} s`, () => {
+      const secs = 20, { n } = attacks(id, secs / TICK_DT);
+      expect(Math.abs(n - secs / w.interval)).toBeLessThanOrEqual(1.001);
+    });
+  }
+
+  it('Trigger Happy counts from the first pick on, and the fastest guns can fire twice in a tick', () => {
+    const base = attacks('smg', 400).n;
+    for (const n of [1, 2, 3]) expect(attacks('smg', 400, { rapid: n }).n / base).toBeCloseTo(1 / 0.85 ** n, 1);
+    const wild = attacks('flamethrower', 400, { rapid: 3 }, true);
+    expect(wild.pace).toBeLessThan(0.4);
+    expect(wild.n).toBeCloseTo(20 / (WEAPONS.flamethrower.interval * wild.pace), -1);
+    expect(Math.max(...wild.per)).toBeGreaterThan(1);
+  });
+
+  it('nobody gets shots for the time they waited', () => {
+    const room = makeRoom('coop', 1), p = P(room);
+    idle(room, 100);
+    run(room, 1, 'p0', { fire: true });
+    expect(p.weapons.get('pistol').mag).toBe(WEAPONS.pistol.magazine - 1);
+    run(room, 6, 'p0', { fire: true });
+    expect(p.weapons.get('pistol').mag).toBe(WEAPONS.pistol.magazine - 1);
+    run(room, 1, 'p0', { fire: true });
+    expect(p.weapons.get('pistol').mag).toBe(WEAPONS.pistol.magazine - 2);
+  });
+
+  for (const [type, level] of [['machine_gun_turret', 2], ['flame_turret', 3], ['basic_turret', 3]]) {
+    it(`${type}, level ${level}: so is a turret`, () => {
+      const room = makeRoom('coop', 1), c = spot(room), t = turretStats(type, level);
+      const b = { id: 9, type, level, x: c.x, y: c.y, cool: 0, team: 'coop', ownerId: 'p0' };
+      const z = zombieOf(room, 'walker', c.x + 60, c.y);
+      z.hp = 1e9;
+      let n = 0;
+      room.combat.spawn = () => { n++; };
+      room.zhash.clear(); room.zhash.insert(z);
+      for (let i = 0; i < 400; i++) room.buildings._turret(b, {}, TICK_DT);
+      expect(Math.abs(n - 20 / t.interval)).toBeLessThanOrEqual(1.001);
+    });
+  }
+});
+
 describe('instant local shots', () => {
-  for (const id of ['pistol', 'smg', 'shotgun', 'bat']) {
+  /** What the client does: a step, then the frames until the next one. Returns the attacks it made. */
+  const clientStep = (g, lc, fire = true) => {
+    const n = lc.shots.length + lc.swings.length;
+    lc.step(fire, 0, 0, 0);
+    const made = lc.shots.length + lc.swings.length - n;
+    for (let i = 0; i < 5; i++) { g.time += TICK_DT / 5; lc.update(TICK_DT / 5); }
+    return made;
+  };
+
+  for (const id of ['pistol', 'smg', 'assault_rifle', 'flamethrower', 'shotgun', 'bat', 'axe']) {
     it(`${id}: the client fires on exactly the server's ticks while the trigger is held`, () => {
       const room = makeRoom('coop', 1), p = P(room);
       if (!p.weapons.has(id)) p.giveWeapon(id);
@@ -231,19 +302,29 @@ describe('instant local shots', () => {
       const g = fakeGame({ st: 0, cur: id, mags: { [id]: mag }, reserve: { ...p.reserve }, perks: { have: {} }, veh: {} });
       const lc = new LocalCombat(g);
       lc.sync(g.you);
-      for (let t = 0; t < 60; t++) { // one magazine
+      for (let t = 0; t < 60 && !(WEAPONS[id].magazine && server.length >= mag); t++) { // (at most) one magazine
         const before = room.events.length;
         step(room, 'p0', { aim: 0, fire: true });
-        if (room.events.slice(before).some((e) => e.k === 'fx' && (e.f === 'shot' || e.f === 'swing') && e.p === 'p0')) server.push(t);
-        const n = g.shots + g.swings;
-        g.time += TICK_DT;
-        lc.step(true, 0, 0, 0);
-        if (g.shots + g.swings > n) client.push(t);
+        for (const e of room.events.slice(before)) if (e.k === 'fx' && (e.f === 'shot' || e.f === 'swing') && e.p === 'p0') server.push(t);
+        for (let n = clientStep(g, lc); n > 0; n--) client.push(t);
       }
       expect(server.length).toBeGreaterThan(2);
       expect(client).toEqual(server);
+      expect(g.shots + g.swings).toBe(client.length); // all of them were to be seen
     });
   }
+
+  it('you see and hear a fast gun in an even rhythm, the first shot at once', () => {
+    const you = { st: 0, cur: 'smg', mags: { smg: 32 }, reserve: { pistol: 50 }, perks: { have: {} }, veh: {} };
+    const g = fakeGame(you), lc = new LocalCombat(g), at = [];
+    g.localShot = () => at.push(g.time);
+    lc.sync(you);
+    lc.step(true, 0, 0, 0);
+    expect(at).toEqual([0]);
+    for (let f = 1; f < 200; f++) { g.time = f / 200; lc.update(1 / 200); if (f % 10 === 0) lc.step(true, 0, 0, 0); }
+    expect(at.length).toBe(13);
+    for (let i = 1; i < at.length; i++) expect(at[i] - at[i - 1]).toBeCloseTo(WEAPONS.smg.interval, 1.9);
+  });
 
   it('through a reload (server updates arriving 2 ticks late): never fires while reloading, then picks up again', () => {
     const room = makeRoom('coop', 1), p = P(room), id = 'smg';
@@ -261,10 +342,7 @@ describe('instant local shots', () => {
       if (room.events.slice(before).some((e) => e.k === 'fx' && e.f === 'shot')) server.push(t);
       inbox.push({ at: t + 2, you: youOf() });
       while (inbox.length && inbox[0].at <= t) { g.you = inbox.shift().you; lc.sync(g.you); }
-      const n = g.shots;
-      g.time += TICK_DT;
-      lc.step(true, 0, 0, 0);
-      if (g.shots > n) client.push(t);
+      if (clientStep(g, lc)) client.push(t);
     }
     const firstMag = server.slice(0, WEAPONS.smg.magazine);
     expect(client.slice(0, firstMag.length)).toEqual(firstMag);
@@ -281,7 +359,7 @@ describe('instant local shots', () => {
     const you = { st: 0, cur: 'pistol', mags: { pistol: 12 }, reserve: { pistol: 50 }, perks: { have: {} }, veh: {} };
     const g = fakeGame(you), lc = new LocalCombat(g);
     lc.sync(you);
-    while (g.shots < 3) { g.time += TICK_DT; lc.step(true, 0, 0, 0); } // one burst
+    while (g.shots < 3) clientStep(g, lc); // one burst
     expect(lc.mag.get('pistol')).toBe(9);
     lc.sync({ ...you, mags: { pistol: 11 } }); // the server is a shot or two behind us
     expect(lc.mag.get('pistol')).toBe(9);

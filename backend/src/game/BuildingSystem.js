@@ -303,8 +303,9 @@ export class BuildingSystem {
   }
 
   _turret(b, def, dt) {
+    const due = b.cool < dt - 1e-6; // its next shot falls into this tick
     b.cool -= dt;
-    if (b.cool > 0) return;
+    if (!due) return;
     const st = turretStats(b.type, b.level);
     const room = this.room;
     let best = null, bd = st.range;
@@ -317,10 +318,10 @@ export class BuildingSystem {
       const d = Math.hypot(q.x - b.x, q.y - b.y);
       if (d < bd) { bd = d; best = q; }
     }
-    if (!best) return;
+    if (!best) { b.cool = Math.max(0, b.cool); return; }
     // lead the target a little for fast zombies
     const ang = Math.atan2(best.y - b.y, best.x - b.x) + (Math.random() - 0.5) * 2 * st.spread;
-    b.cool = st.interval;
+    b.cool += st.interval;
     room.combat.spawn({
       kind: st.kind, x: b.x + Math.cos(ang) * 22, y: b.y + Math.sin(ang) * 22, angle: ang,
       speed: st.speed, range: st.range, damage: st.damage * this._power(b), ownerId: b.ownerId, team: b.team, pierce: st.kind === 'flame',

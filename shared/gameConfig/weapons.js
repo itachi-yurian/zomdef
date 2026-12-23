@@ -29,6 +29,8 @@ export const WEAPONS = {
   machete: { name: 'Machete', type: 'melee', damage: 34, kb: 30, crit: 0.15, interval: 0.36, range: 58, arc: 1.7, cost: { wood: 30, iron: 10 }, icon: '🗡️', gather: { tree: { dmg: 26, yield: 3 } } },
 };
 export const CRIT_MULT = 2;
+/** Weapons keep their exact rhythm although the game moves in ticks: the fastest ones fire more than once in some. */
+export const ATTACKS_PER_TICK = 4;
 /** Kill combos: kills less than `window` seconds apart chain up; from `from` kills on each kill gives bonus XP. */
 export const COMBO = Object.freeze({ window: 2.5, from: 3, xpEvery: 3, xpMax: 5 });
 export const comboXp = (n) => (n >= COMBO.from ? Math.min(COMBO.xpMax, Math.floor(n / COMBO.xpEvery)) : 0);

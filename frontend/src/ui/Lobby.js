@@ -2,7 +2,7 @@ import { el } from './dom.js';
 import { sound } from '../core/audio/bus.js';
 import { rankBadge } from './AccountUI.js';
 import { MODE_RULES, STAGE_MODES, BOT_SKILLS, CLASS_LEVEL } from '@zd/shared';
-import { stagePicker } from './StagePicker.js';
+import { lateStart, stagePicker } from './StagePicker.js';
 import { mapButton } from './MapPicker.js';
 import { classChip } from './ClassPicker.js';
 import { icon } from './icons.js';
@@ -114,7 +114,7 @@ export class Lobby {
         st.theme ? mapButton({ id: 'lobby-map', theme: st.theme, onPick: isLeader ? (m) => this.api.onMap?.(m) : null, hint: st.forestOnly && st.theme !== 'forest' ? 'Somebody has an old version: this match is in the Green Forest' : '' }) : null,
         STAGE_MODES.has(st.mode) ? el('div', { class: 'stage-box', id: 'lobby-stage' },
           el('div', { class: 'stage-head' }, el('span', { class: 'label', text: `Start at wave ${st.stage}` }),
-            el('small', { class: 'muted', text: isLeader ? (st.stageMax > 1 ? (st.ranked ? 'Ranked: waves everyone has cleared' : 'Waves you have cleared') : 'Clear waves to unlock later starts') : 'The leader picks' })),
+            el('small', { class: 'muted', text: lateStart(st.stage) || (isLeader ? (st.stageMax > 1 ? (st.ranked ? 'Ranked: waves everyone has cleared' : 'Waves you have cleared') : 'Clear waves to unlock later starts') : 'The leader picks') })),
           isLeader && st.stageMax > 1 ? stagePicker({ stage: st.stage, max: st.stageMax, onPick: (n) => n !== st.stage && this.api.onStage?.(n) }) : null) : null,
         st.bots ? this._bots(st, isLeader) : null),
         el('div', { class: 'lobby-side' },
