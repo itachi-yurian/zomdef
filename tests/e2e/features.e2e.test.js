@@ -3,6 +3,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createServer } from 'vite';
 import { createGameServer } from '../../backend/src/server.js';
 import { ProgressTokens } from '../../backend/src/auth/ProgressTokens.js';
+import { LEVELS_WITH_LOOKS, levelCoinsBetween, levelForXp, xpForLevel } from '../../shared/index.js';
 
 const require = createRequire(import.meta.url);
 const { chromium, devices } = require('playwright');
@@ -187,7 +188,7 @@ describe('new features in the browser', () => {
     watch(page, 'shop');
     await page.goto(url);
     const be = async (xp, coins) => {
-      await page.evaluate(([t, x, c]) => { sessionStorage.clear(); localStorage.setItem('zd.progress', t); localStorage.setItem('zd.xp', String(x)); localStorage.setItem('zd.coins', String(c)); }, [new ProgressTokens('e2e-secret').sign(xp, 0, coins), xp, coins]);
+      await page.evaluate(([t, x, c]) => { sessionStorage.clear(); localStorage.setItem('zd.progress', t); localStorage.setItem('zd.xp', String(x)); localStorage.setItem('zd.coins', String(c)); }, [new ProgressTokens('e2e-secret').sign(xp, 0, coins, [], null, levelForXp(xp)), xp, coins]); // (paid for their levels)
       await page.reload();
       await page.fill('#player-name', 'Pia');
     };
@@ -232,6 +233,53 @@ describe('new features in the browser', () => {
     await page.waitForFunction(() => !document.querySelector('.curtain'));
     await page.tap('#btn-special');
     await page.waitForFunction(() => /\b(on|cooling)\b/.test(document.querySelector('#btn-special').className));
+    expect(problems).toEqual([]);
+    await ctx.close();
+  });
+
+  it('levels: coins for the ones from before, once, and a page that shows what every one gives (phone)', async () => {
+    const ctx = await browser.newContext({ ...devices['iPhone 13'] });
+    const page = await ctx.newPage();
+    watch(page, 'levels');
+    await page.goto(url);
+    const xp = xpForLevel(9) + 100;
+    await page.evaluate(([t, x]) => { localStorage.setItem('zd.progress', t); localStorage.setItem('zd.xp', String(x)); localStorage.setItem('zd.coins', '10'); }, [new ProgressTokens('e2e-secret').sign(xp, 0, 10), xp]);
+    await page.reload();
+    await page.fill('#player-name', 'Lena');
+    await page.tap('#btn-levels-mini');
+    await page.waitForSelector('.lv-track');
+    expect(await page.locator('.lv-step').count()).toBe(LEVELS_WITH_LOOKS - 1);
+    expect([await page.locator('.lv-step.got').count(), await page.getAttribute('.lv-step.next', 'data-level')]).toEqual([8, '10']);
+    expect(await page.locator('.lv-step img, .lv-step canvas, .lv-step i').count()).toBeGreaterThan(LEVELS_WITH_LOOKS);
+    const box = await page.locator('.dialog').boundingBox(), vp = page.viewportSize();
+    expect([box.x >= 0, box.x + box.width <= vp.width, box.y + box.height <= vp.height + 1]).toEqual([true, true, true]);
+    await page.keyboard.press('Escape');
+    // the first time the server knows them it pays for the levels they have, and says so
+    const coins = 10 + levelCoinsBetween(1, 9);
+    await page.click('#btn-challenges');
+    await page.waitForSelector(`.toast:has-text("+${levelCoinsBetween(1, 9)}")`);
+    expect(await page.evaluate(() => localStorage.getItem('zd.coins'))).toBe(String(coins));
+    await page.keyboard.press('Escape');
+    await page.click('.toast button');
+    await page.waitForSelector('.lv-track');
+    await page.screenshot({ path: `${SHOTS}/f9-levels-phone.png` });
+    // the other ways to the page and from it
+    await page.click('.lv-end button');
+    await page.waitForSelector('.look-tabs');
+    await page.click('#btn-all-levels');
+    await page.waitForSelector('.lv-track');
+    await page.keyboard.press('Escape');
+    await page.click('#btn-stats');
+    await page.click('.dialog button:has-text("What every level gives")');
+    await page.waitForSelector('.lv-track');
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => sessionStorage.clear()); // somebody who comes back another day
+    await page.reload();
+    await page.click('#btn-challenges');
+    await page.waitForFunction(() => window.__zd.socket.online);
+    await page.waitForTimeout(300);
+    expect(await page.locator('.toast').count()).toBe(0);
+    expect([...backend.sessions.byId.values()].at(-1)).toMatchObject({ coins, paid: 9 });
     expect(problems).toEqual([]);
     await ctx.close();
   });

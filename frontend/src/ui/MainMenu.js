@@ -21,9 +21,9 @@ const MODES = Object.fromEntries(['coop', 'homes', 'competitive', 'brawl', 'bomb
  * behind them (MenuScene); the title and PLAY share the open middle with it.
  */
 export class MainMenu {
-  constructor(root, { onQuick, onCreate, onJoin, onBrowse, onAccount, onFriends, onLeaderboard, onStats, onSettings, onCustomize, onChallenges, onSeason, onClan, onTraining, onClass, settings, name }) {
+  constructor(root, { onQuick, onCreate, onJoin, onBrowse, onAccount, onFriends, onLeaderboard, onStats, onSettings, onCustomize, onChallenges, onSeason, onClan, onTraining, onClass, onLevels, settings, name }) {
     this.root = root;
-    this.api = { onQuick, onCreate, onJoin, onBrowse, onAccount, onFriends, onLeaderboard, onStats, onSettings, onCustomize, onChallenges, onSeason, onClan, onTraining, onClass };
+    this.api = { onQuick, onCreate, onJoin, onBrowse, onAccount, onFriends, onLeaderboard, onStats, onSettings, onCustomize, onChallenges, onSeason, onClan, onTraining, onClass, onLevels };
     this.settings = settings;
     this.mode = MODES[localStorage.getItem('zd.mode')] ? localStorage.getItem('zd.mode') : 'coop';
     // who you play with: people only, people and bots, or people on the ladder
