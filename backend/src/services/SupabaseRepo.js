@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { levelForXp, xpForLevel } from '@zd/shared';
+import { rewardFor } from './rewards.js';
 
 /**
  * Supabase-backed account repository. Uses the SERVICE ROLE key, so it must only ever run on
@@ -32,6 +33,9 @@ export class SupabaseRepo {
       p_kills: d.kills, p_deaths: d.deaths, p_built: d.built, p_gathered: d.gathered, p_revives: d.revives, p_boss_kills: d.bossKills, p_xp: d.xp,
     });
     if (error) throw new Error(error.message);
+    if (data?.applied) {
+      try { data.xp = await this._restOfXp(userId, key, data.xp, rewardFor(d).xp); } catch (e) { console.error('[accounts] could not add all the xp of', userId, e.message); }
+    }
     // Levels follow the game's current curve (shared levelForXp). The stored column is kept in step
     // here so the leaderboard agrees even if the database still has an older level formula.
     try {
@@ -43,6 +47,25 @@ export class SupabaseRepo {
       }
     } catch (e) { console.error('[accounts] could not sync level', e.message); }
     return data;
+  }
+
+  /**
+   * The database function saves up to 5,000 xp a match. The rest of a long match, double xp or a finished challenge is
+   * added here: to the player, then to the match history (the season and the clan race count from there).
+   * Only after a match was saved for the first time, so never twice. Returns the xp the match has brought.
+   */
+  async _restOfXp(userId, key, saved, xp) {
+    if (!(xp > saved)) return saved;
+    for (let i = 0; i < 6; i++) {
+      const { data: g, error } = await this.db.from('player_progression').select('xp').eq('user_id', userId).maybeSingle();
+      if (error || !g) throw new Error(error?.message ?? 'no progression');
+      const { data } = await this.db.from('player_progression').update({ xp: Number(g.xp) + xp - saved }).eq('user_id', userId).eq('xp', g.xp).select('xp');
+      if (!data?.length) continue; // it changed at this very moment
+      const { error: e } = await this.db.from('match_history').update({ xp_earned: xp }).eq('match_key', key).eq('user_id', userId);
+      if (e) console.error('[accounts] could not note all the xp of a match', e.message);
+      return xp;
+    }
+    throw new Error('the xp kept changing');
   }
 
   /** Ranked result (idempotent per match key): returns the player's new rank points. */

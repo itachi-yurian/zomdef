@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
-import { PGlite } from '@electric-sql/pglite';
-import { readFileSync } from 'node:fs';
+import { XP, levelForXp } from '@zd/shared';
 import { startServer, TestClient, sleep } from './helpers.js';
+import { pgClient } from './pgrest.helpers.js';
 import { MemoryRepo } from '../src/services/MemoryRepo.js';
+import { SupabaseRepo } from '../src/services/SupabaseRepo.js';
 import { AccountService } from '../src/services/AccountService.js';
 import { SessionStore } from '../src/auth/SessionStore.js';
 
@@ -141,36 +142,89 @@ describe('leaderboard, friends and cosmetics', () => {
   });
 });
 
-describe('rules parity: MemoryRepo vs the SQL migration', () => {
+describe('the most xp a match can bring', () => {
+  it('is what you earned by playing; double xp and finished challenges come on top, for guests and accounts', async () => {
+    const max = repo.register('Maxi'), [a, b] = [await signIn(max.token), await TestClient.connect(server.url, 'Guest')];
+    clients.push(b);
+    const { room } = await a.call('lobby:create', { mode: 'coop', isPrivate: true });
+    await b.call('lobby:join', { code: room.code });
+    await b.call('lobby:ready', { ready: true });
+    await a.call('lobby:start');
+    await Promise.all([a, b].map((c) => c.waitFor('match:init')));
+    const { game } = server.rooms.rooms.get(room.code);
+    game.special = { id: 'double_xp', name: 'Double XP', xp: 2 };
+    for (const p of game.players.values()) {
+      game.addXp(p, XP.match - 10); game.addXp(p, 500);
+      expect(p.xpEarned).toBe(XP.match);
+      Object.assign(p, { kills: 5000, built: 5000, gathered: 50000, revives: 500, bossKills: 100 });
+    }
+    game.buildings.damage(game.buildings.coreOf('coop'), 1e7, null);
+    for (const c of [a, b]) {
+      const { done } = await c.waitFor('challenges', (x) => x.done);
+      expect(done.length).toBeGreaterThan(1);
+      const extra = done.reduce((n, d) => n + d.xp, 0), all = XP.match * 2 + extra;
+      const p = await c.waitFor('progress', (x) => x.gained > 0);
+      expect(p.gained).toBe(all);
+      expect(p.xp).toBe(all);
+      expect(p.season.xp).toBeGreaterThanOrEqual(all);
+    }
+    expect((await repo.getProfile(max.id)).history[0].xp_earned).toBeGreaterThan(XP.match * 2);
+  });
+});
+
+describe('rules parity: MemoryRepo vs SupabaseRepo on the real migrations', () => {
+  const match = (o) => ({ mode: 'coop', duration: 90, place: 1, deaths: 0, built: 1, gathered: 1, revives: 0, bossKills: 0, wave: 1, kills: 0, won: false, xp: 0, ...o });
+  let pg, sql;
+  beforeAll(async () => { pg = await pgClient(); sql = new SupabaseRepo({ client: pg }); });
+  afterAll(async () => { await pg.db.close(); });
+
   it('produces identical xp / coins / level / unlocks for the same inputs', async () => {
-    const db = new PGlite();
-    await db.exec(`
-      create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
-      create schema auth; create table auth.users (id uuid primary key, raw_user_meta_data jsonb default '{}'::jsonb);
-      create function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;
-    `);
-    await db.exec(readFileSync(new URL('../../supabase/migrations/0001_init.sql', import.meta.url), 'utf8'));
-    await db.exec(readFileSync(new URL('../../supabase/migrations/0002_level_curve.sql', import.meta.url), 'utf8'));
     const mem = new MemoryRepo();
     const m = mem.register('Parity');
-    const uid = '44444444-4444-4444-4444-444444444444';
-    await db.exec(`insert into auth.users (id, raw_user_meta_data) values ('${uid}', '{"username":"Parity"}')`);
+    const uid = await pg.user('44444444-4444-4444-4444-444444444444', 'Parity');
     const cases = [
       { wave: 1, kills: 3, won: false, xp: 20 }, { wave: 8, kills: 41, won: true, xp: 700 }, { wave: 30, kills: 400, won: true, xp: 9000 },
-      { wave: 12, kills: 100, won: false, xp: 1500 }, { wave: 200, kills: 5000, won: true, xp: 4000 },
+      { wave: 12, kills: 100, won: false, xp: 1500 }, { wave: 25, kills: 900, won: true, xp: XP.match * 2 + 2000 }, { wave: 200, kills: 5000, won: true, xp: 4000 }, { wave: 1, xp: 1e9 }, { wave: 1, xp: -5 },
     ];
-    let i = 0;
-    for (const c of cases) {
-      const d = { mode: 'coop', duration: 90, place: 1, deaths: 0, built: 1, gathered: 1, revives: 0, bossKills: 0, ...c };
-      const a = await mem.applyMatchResult(m.id, `k${i}`, d);
-      const s = (await db.query('select public.apply_match_result($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) as r', [uid, `k${i}`, 'coop', d.wave, d.duration, d.won, d.place, d.kills, d.deaths, d.built, d.gathered, d.revives, d.bossKills, d.xp])).rows[0].r;
-      expect({ xp: s.xp, coins: s.coins, level: s.level, up: s.leveled_up }).toEqual({ xp: a.xp, coins: a.coins, level: a.level, up: a.leveled_up });
-      i++;
+    for (const [i, c] of cases.entries()) {
+      const want = await mem.applyMatchResult(m.id, `k${i}`, match(c));
+      expect(await sql.applyMatchResult(uid, `k${i}`, match(c)), JSON.stringify(c)).toEqual(want);
     }
-    const sqlCos = (await db.query('select cosmetic_id from player_cosmetics where user_id = $1 order by 1', [uid])).rows.map((r) => r.cosmetic_id);
-    const memCos = (await mem.getProfile(m.id)).cosmetics.map((c) => c.id).sort();
-    expect(memCos).toEqual(sqlCos);
-    await db.close();
+    const [a, b] = [await mem.getProfile(m.id), await sql.getProfile(uid)];
+    expect([b.progression.xp, b.progression.coins, b.progression.level]).toEqual([a.progression.xp, a.progression.coins, a.progression.level]);
+    expect(await sql.xpSince(uid, 0)).toBe(await mem.xpSince(m.id, 0));
+    expect(b.cosmetics.map((c) => c.id).sort()).toEqual(a.cosmetics.map((c) => c.id).sort());
+  });
+
+  it('a match can bring more than the 5,000 xp the database function saves: once, and the season and the clan race count it too', async () => {
+    const uid = await pg.user('55555555-5555-5555-5555-555555555555', 'Bigmatch');
+    expect((await sql.createClan(uid, 'Big Match', 'BIGM')).ok).toBe(true);
+    const r = await sql.applyMatchResult(uid, 'big', match({ wave: 20, xp: 12600 }));
+    expect(r).toMatchObject({ applied: true, xp: 12600, level: levelForXp(12600), leveled_up: true });
+    for (let i = 0; i < 2; i++) expect((await sql.applyMatchResult(uid, 'big', match({ wave: 20, xp: 12600 }))).applied).toBe(false); // sent again: nothing more
+    expect((await sql.getProfile(uid)).progression.xp).toBe(12600);
+    expect(await sql.xpSince(uid, 0)).toBe(12600);
+    expect((await pg.from('clan_weekly').select('tag, xp')).data).toEqual([{ tag: 'BIGM', xp: 12600 }]);
+  });
+
+  it('adds the rest of the xp even if something else changes it at the same moment', async () => {
+    const uid = await pg.user('66666666-6666-6666-6666-666666666666', 'Busy');
+    let pokes = 0;
+    const busy = { ...pg, from: (table) => {
+      const q = pg.from(table);
+      if (table !== 'player_progression') return q;
+      const update = q.update.bind(q);
+      q.update = (row) => { // another match of theirs is saved between reading and writing
+        const u = update(row), go = u._go.bind(u);
+        if ('xp' in row && pokes < 2) u._go = async () => { pokes++; await pg.db.query('update public.player_progression set xp = xp + 100 where user_id = $1', [uid]); return go(); };
+        return u;
+      };
+      return q;
+    } };
+    const r = await new SupabaseRepo({ client: busy }).applyMatchResult(uid, 'busy', match({ xp: 7000 }));
+    expect(pokes).toBe(2);
+    expect(r.xp).toBe(7000);
+    expect((await sql.getProfile(uid)).progression.xp).toBe(7200);
   });
 });
 
