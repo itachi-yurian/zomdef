@@ -87,6 +87,7 @@ describe('PWA (production build)', () => {
     expect(cached.every((u) => u.startsWith(new URL(url).origin))).toBe(true);
     expect(cached.some((u) => /socket\.io|supabase|\/api\//.test(u))).toBe(false);
 
+    const seen = problems.length;
     await ctx.setOffline(true);
     await page.reload();
     await page.waitForSelector('#btn-play');
@@ -94,6 +95,8 @@ describe('PWA (production build)', () => {
     // an unknown page while offline shows the offline fallback, not the browser's error page
     await page.goto(url + 'some/missing/page');
     expect(await page.textContent('body')).toMatch(/offline|Zombie Defense/i);
+    // (the browser logs every download that is not kept yet)
+    problems.splice(seen, problems.length - seen, ...problems.slice(seen).filter((p) => !/ERR_INTERNET_DISCONNECTED|ERR_FAILED/.test(p)));
     await ctx.setOffline(false);
     await ctx.close();
   });
