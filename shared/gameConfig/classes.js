@@ -10,9 +10,9 @@ export const CLASS_LEVEL = 5;
 
 export const CLASSES = {
   medic: {
-    name: 'Medic', icon: 'medkit', tint: '#3ecf6a', text: 'Revives friends twice as fast',
-    mods: { revive: 2 },
-    move: { name: 'Healing Circle', short: 'Heal', icon: 'heart', text: 'Heals everyone near you for 8\u00a0s', cooldown: 30, seconds: 8, radius: 130, heal: 0.05 }, // (share of the full health per second)
+    name: 'Medic', icon: 'medkit', tint: '#3ecf6a', text: 'Revives friends twice as fast, and heals slowly all the time',
+    mods: { revive: 2, regen: 2 },
+    move: { name: 'Healing Circle', short: 'Heal', icon: 'heart', text: 'For 8\u00a0s it heals everyone in it and burns zombies', cooldown: 30, seconds: 8, radius: 130, heal: 0.06, burn: 20 }, // (each second: a share of the full health, damage)
   },
   engineer: {
     name: 'Engineer', icon: 'hammer', tint: '#ffb52e', text: 'Builds 25% cheaper, and repairs mend what is around, too',
@@ -20,13 +20,13 @@ export const CLASSES = {
     move: { name: 'Mini Turret', short: 'Turret', icon: 'mini_turret', text: 'Drops a little turret that shoots for 20\u00a0s', cooldown: 40, seconds: 20, damage: 12, interval: 0.3, range: 260, speed: 640, spread: 0.05, vsPlayers: 0.5 },
   },
   tank: {
-    name: 'Tank', icon: 'shield', tint: '#4aa3ff', text: '30% more health, but a little slower',
-    mods: { hp: 1.3, speed: 0.92 },
-    move: { name: 'Shield', short: 'Shield', icon: 'shield', text: 'Hardly any damage for 5\u00a0s, and the zombies go for you', cooldown: 25, seconds: 5, armor: 0.25, taunt: 340 },
+    name: 'Tank', icon: 'shield', tint: '#4aa3ff', text: '30% more health, but a tiny bit slower',
+    mods: { hp: 1.3, speed: 0.96 },
+    move: { name: 'Shield', short: 'Shield', icon: 'shield', text: 'Hardly any damage for 5\u00a0s. Zombies go for you, and biting you hurts them', cooldown: 25, seconds: 5, armor: 0.25, taunt: 340, thorns: 25 },
   },
   soldier: {
-    name: 'Soldier', icon: 'assault_rifle', tint: '#ff5d4d', text: 'Reloads 25% faster, carries 50% more ammo',
-    mods: { reload: 0.75, ammo: 1.5 },
+    name: 'Soldier', icon: 'assault_rifle', tint: '#ff5d4d', text: '10% more damage, reloads 25% faster, carries 50% more ammo',
+    mods: { dmg: 1.1, reload: 0.75, ammo: 1.5 },
     move: { name: 'Rage', short: 'Rage', icon: 'rage', text: 'Reloads at once and shoots twice as fast for 6\u00a0s', cooldown: 30, seconds: 6, interval: 0.5 },
   },
   demolisher: {
@@ -39,16 +39,16 @@ export const CLASS_IDS = Object.keys(CLASSES);
 /** An Engineer's repair mends the buildings this close to the repaired one, too. */
 export const MEND_RADIUS = 110;
 
-const PLAIN = { hp: 1, speed: 1, dmg: 1, reload: 1, ammo: 1, blast: 1, revive: 1, build: 1, mend: 0, regen: 0 };
+const PLAIN = { hp: 1, speed: 1, dmg: 1, armor: 1, reload: 1, ammo: 1, blast: 1, revive: 1, build: 1, mend: 0, regen: 0 };
 /** What a class leaves alone where everybody is to be equally strong (see isEven): a level 1 player has no class yet. */
-const SAME = { hp: 1, speed: 1, dmg: 1 };
+const SAME = { hp: 1, speed: 1, dmg: 1, armor: 1, regen: 0 };
 /** What a class changes about you (without one: nothing). */
 export const classMods = (cls, even = false) => ({ ...PLAIN, ...CLASSES[cls]?.mods, ...(even && SAME) });
 
 /** Everything that changes how a player plays: the wave abilities they picked ({id: count}) and their class. */
 export function playerMods(perks = {}, cls = null, even = false) {
   const m = perkMods(perks), c = classMods(cls, even);
-  return { ...m, ...c, hp: m.hp * c.hp, dmg: m.dmg * c.dmg, reload: m.reload * c.reload, regen: m.regen + c.regen };
+  return { ...m, ...c, hp: m.hp * c.hp, dmg: m.dmg * c.dmg, armor: m.armor * c.armor, reload: m.reload * c.reload, regen: m.regen + c.regen };
 }
 
 /** The class somebody with this much xp plays: what they picked, once their level allows one. */

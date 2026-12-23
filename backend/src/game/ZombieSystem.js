@@ -227,6 +227,7 @@ export class ZombieSystem {
   _hurt(t, amount, z = null) {
     if (t.isAlly) { this.room.survivors.damage(t, amount); return; }
     this.room.combat.damagePlayer(t, amount, null);
+    if (z && t.move === 'tank') this.room.combat.damageZombie(z, CLASSES.tank.move.thorns * t.dmgMult, t.id, Math.atan2(t.y - z.y, t.x - z.x), { kb: 26 }); // it bites into the shield
     if (z && ZOMBIES[z.type].chill) this.room.chill(t);
     if (z && !ZOMBIES[z.type].human && z.type !== 'boss') this.room.maybeInfect(t);
   }

@@ -175,7 +175,7 @@ export class Brain {
     if (!p.cls || p.zombie || p.riding || p.moveCd > 0) return;
     const close = !!f && f.los && f.d < 300, tough = close && (f.kind === 'p' || f.ref.type === 'boss');
     const hurt = (q) => q.alive && !q.zombie && q.health < q.maxHealth * 0.6;
-    const good = p.cls === 'medic' ? [...this.room.players.values()].some((q) => hurt(q) && !this.room.hostile(p, q) && dist(p, q) < 120)
+    const good = p.cls === 'medic' ? this.crowd.n >= 3 || [...this.room.players.values()].some((q) => hurt(q) && !this.room.hostile(p, q) && dist(p, q) < 120)
       : p.cls === 'tank' ? this.crowd.n >= 3 || (hurt(p) && close)
         : p.cls === 'engineer' ? tough || this.crowd.n >= 2
           : p.cls === 'soldier' ? p.weapon.type === 'ranged' && (tough || this.crowd.n >= 3)

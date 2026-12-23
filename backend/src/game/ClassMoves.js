@@ -36,7 +36,7 @@ export class ClassMoves {
   }
 
   /** A healing circle where they stand, for everybody on their side. */
-  medic(p, m) { this._stay({ k: 'heal', x: p.x, y: p.y, left: m.seconds, r: m.radius, heal: m.heal, next: 0 }, p); }
+  medic(p, m) { this._stay({ k: 'heal', x: p.x, y: p.y, left: m.seconds, r: m.radius, heal: m.heal, burn: (m.burn ?? 0) * p.dmgMult, next: 0 }, p); }
 
   /** A mini turret in front of them. It is no building: nobody bumps into it, and nothing can break it. */
   engineer(p, m) {
@@ -105,11 +105,14 @@ export class ClassMoves {
       q.dirty = true;
       if (by && by !== q) room.addXp(by, n * XP.heal);
     }
+    if (s.burn) room.zhash.forEachNear(s.x, s.y, s.r + 24, (z) => {
+      if (!z.dead && Math.hypot(z.x - s.x, z.y - s.y) < s.r + z.radius * 0.5) room.combat.damageZombie(z, s.burn * HEAL_EVERY, s.by, Math.atan2(s.y - z.y, s.x - z.x));
+    });
     for (const q of room.survivors.list.values()) if (!q.dead && Math.hypot(q.x - s.x, q.y - s.y) < s.r + PLAYER.radius) q.hp = Math.min(q.maxHp, q.hp + q.maxHp * part);
   }
 
   _shoot(s, dt) {
-    if ((s.cool -= dt) > 0) return;
+    if ((s.cool -= dt) > 1e-6) return;
     const { room } = this, m = CLASSES.engineer.move, seen = [];
     room.zhash.forEachNear(s.x, s.y, m.range, (z) => { const d = Math.hypot(z.x - s.x, z.y - s.y); if (!z.dead && d < m.range) seen.push([d, z]); });
     for (const q of room.players.values()) {
@@ -119,7 +122,7 @@ export class ClassMoves {
     }
     const at = seen.sort((a, b) => a[0] - b[0]).slice(0, LOOKS).find(([, o]) => room.lineClear(s.x, s.y, o.x, o.y))?.[1];
     if (!at) { s.cool = 0.15; return; } // nobody there: look again in a moment
-    s.cool = m.interval;
+    s.cool = Math.max(s.cool, -dt) + m.interval; // (on average exactly as fast as it says)
     s.a = Math.atan2(at.y - s.y, at.x - s.x);
     const angle = s.a + (room.rng() - 0.5) * 2 * m.spread;
     room.combat.spawn({ kind: 'bullet', x: s.x + Math.cos(angle) * 14, y: s.y + Math.sin(angle) * 14, angle, speed: m.speed, range: m.range + 20, damage: s.damage, vs: m.vsPlayers, kb: 2, ownerId: s.by, team: s.team });

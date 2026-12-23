@@ -77,7 +77,9 @@ describe('where everybody is to be equally strong', () => {
   it('a class keeps its talents there, only not more health', () => {
     expect(playerMods({}, 'tank', true)).toMatchObject({ hp: 1, speed: 1, dmg: 1 });
     expect(playerMods({}, 'tank')).toMatchObject({ hp: CLASSES.tank.mods.hp, speed: CLASSES.tank.mods.speed });
-    expect(playerMods({}, 'soldier', true)).toMatchObject({ reload: 0.75, ammo: 1.5 });
+    expect(playerMods({}, 'soldier', true)).toMatchObject({ dmg: 1, reload: 0.75, ammo: 1.5 });
+    expect(playerMods({}, 'medic', true)).toMatchObject({ revive: CLASSES.medic.mods.revive, regen: 0 });
+    expect(playerMods({ regen: 1 }, 'medic', true).regen).toBe(playerMods({ regen: 1 }).regen); // (what you pick in the match counts)
   });
 });
 

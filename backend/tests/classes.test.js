@@ -101,10 +101,37 @@ describe('Medic', () => {
     expect(r.initPayload('p1').stays).toEqual(stay); // for somebody who comes back in the middle of it
     P(r, 0).health = 20; P(r, 1).health = 20;
     idle(r, medic.move.seconds * T + 2);
-    for (const i of [0, 1]) expect(P(r, i).health).toBeCloseTo(20 + 100 * medic.move.heal * medic.move.seconds, -1);
+    for (const [i, own] of [[0, medic.mods.regen], [1, 0]]) expect(P(r, i).health).toBeCloseTo(20 + (100 * medic.move.heal + own) * medic.move.seconds, -1);
     expect(P(r, 2).health).toBe(20);
     expect(r.classes.netList()).toEqual([]);
     expect(r.events.filter((e) => e.k === 'stay' || e.k === 'stayx')).toHaveLength(2);
+  });
+  it('heals slowly all the time, but never beyond full health', () => {
+    const r = room('medic', 'coop', 2), [p, q] = [P(r), P(r, 1)], at = near(r, 150);
+    [0, 1].forEach((i) => { place(r, i, at.x + i * 40, at.y); P(r, i).health = 50; });
+    idle(r, 5 * T);
+    expect(p.health).toBeCloseTo(50 + 5 * medic.mods.regen, 0);
+    expect(q.health).toBe(50);
+    p.health = p.maxHealth - 1;
+    idle(r, 5 * T);
+    expect(p.health).toBe(p.maxHealth);
+  });
+  it('the circle burns the zombies in it, and nobody else', () => {
+    const r = room('medic', 'coop', 2), at = near(r, 200);
+    place(r, 0, at.x, at.y); place(r, 1, at.x + 40, at.y);
+    const [inside, outside] = [dummy(r, at.x + 80, at.y), dummy(r, at.x + 80, at.y + 400)];
+    special(r);
+    for (let i = 0; i < medic.move.seconds * T + 2; i++) { Object.assign(inside, { x: at.x + 80, y: at.y }); Object.assign(outside, { x: at.x + 80, y: at.y + 400 }); idle(r, 1); }
+    expect(1e5 - inside.hp).toBeCloseTo(medic.move.burn * medic.move.seconds, -1.5);
+    expect(outside.hp).toBe(1e5);
+    expect(P(r).damageDealt).toBeCloseTo(1e5 - inside.hp); // what it kills is the Medic's
+    expect(P(r, 1).health).toBe(P(r, 1).maxHealth);
+    const versus = room('medic', 'competitive', 2), foe = P(versus, 1);
+    place(versus, 1, P(versus).x + 60, P(versus).y);
+    foe.invuln = 0;
+    special(versus);
+    idle(versus, 4 * T);
+    expect(foe.health).toBe(foe.maxHealth);
   });
   it('does not heal the other side, nor somebody who turned', () => {
     const versus = room('medic', 'competitive', 2);
@@ -184,6 +211,15 @@ describe('Engineer', () => {
     for (let i = 0; i < 3 * T; i++) stay();
     expect(z.hp).toBe(left);
   });
+  it('the turret shoots exactly as often as it says', () => {
+    const r = room('engineer'), at = near(r, 220), shots = [], { spawn } = r.combat;
+    place(r, 0, at.x, at.y);
+    const z = dummy(r, at.x + 210, at.y);
+    r.combat.spawn = function (q) { if (q.damage === engineer.move.damage) shots.push(q); return spawn.call(this, q); };
+    special(r);
+    for (let i = 0; i < 12 * T; i++) { z.x = at.x + 210; z.y = at.y; idle(r, 1); }
+    expect(Math.abs(shots.length - 12 / engineer.move.interval)).toBeLessThanOrEqual(1);
+  });
   it('the turret takes the other side for a target too, but goes easy on people', () => {
     const r = room('engineer', 'competitive', 2), p = P(r), q = P(r, 1);
     place(r, 1, p.x + 120, p.y);
@@ -219,6 +255,31 @@ describe('Tank', () => {
     r.combat.damagePlayer(p, 40, null);
     expect(h - p.health).toBeCloseTo(40);
   });
+  it('a zombie that bites into the shield gets hurt, one that bites without it does not', () => {
+    const bitten = (shield) => {
+      const r = room('tank'), p = P(r), at = near(r, 260), z = dummy(r, at.x + 24, at.y);
+      place(r, 0, at.x, at.y);
+      let bites = 0;
+      const { damagePlayer } = r.combat;
+      r.combat.damagePlayer = function (...a) { bites++; return damagePlayer.apply(this, a); };
+      if (shield) special(r);
+      for (let i = 0; i < 4 * T; i++) { place(r, 0, at.x, at.y); idle(r, 1); }
+      expect(bites).toBeGreaterThan(1);
+      return (1e5 - z.hp) / bites / p.dmgMult;
+    };
+    expect(bitten(true)).toBeCloseTo(tank.move.thorns);
+    expect(bitten(false)).toBe(0);
+  });
+  it('a player who hits the shield is not hurt by it', () => {
+    const r = room('tank', 'competitive', 2), p = P(r), q = P(r, 1);
+    place(r, 1, p.x + 30, p.y);
+    p.invuln = q.invuln = 0;
+    special(r);
+    r.combat.damagePlayer(p, 20, 'p1');
+    idle(r, T);
+    expect(p.health).toBeLessThan(p.maxHealth);
+    expect(q.health).toBe(q.maxHealth);
+  });
   it('pulls the zombies away from a friend', () => {
     const r = room('tank', 'coop', 2), at = near(r, 260);
     place(r, 0, at.x, at.y); place(r, 1, at.x + 170, at.y);
@@ -236,6 +297,11 @@ describe('Tank', () => {
 });
 
 describe('Soldier', () => {
+  it('hits 10% harder', () => {
+    const r = makeRoom('coop', 2, {}, 42, [{ cls: 'soldier', xp: xpForLevel(8) }, { xp: xpForLevel(8) }]);
+    expect(P(r).dmgMult / P(r, 1).dmgMult).toBeCloseTo(1.1);
+    expect(P(r).maxHealth).toBe(P(r, 1).maxHealth);
+  });
   it('carries more ammo and reloads faster', () => {
     const r = room('soldier', 'coop', 2), [p, q] = [P(r), P(r, 1)];
     expect(p.reserve.pistol).toBe(Math.round(STARTING_RESERVE.pistol * 1.5));
@@ -334,6 +400,13 @@ describe('bots', () => {
     beside();
     expect(bot.moveCd).toBe(0); // nobody needs it
     P(r).health = 20;
+    beside();
+    expect(bot.moveCd).toBeGreaterThan(0);
+    P(r).health = P(r).maxHealth;
+    bot.moveCd = 0;
+    beside();
+    expect(bot.moveCd).toBe(0);
+    for (let i = 0; i < 4; i++) dummy(r, bot.x + 60, bot.y + (i - 1.5) * 24); // a crowd: the circle burns it
     beside();
     expect(bot.moveCd).toBeGreaterThan(0);
   });

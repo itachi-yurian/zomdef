@@ -43,7 +43,7 @@ export function openClasses({ cls, level, onPick }) {
     return open ? el('button', { ...attrs, 'aria-pressed': String(on), onClick: () => { dlg.close(); if (!on) onPick(id); } }, inside) : el('div', attrs, inside);
   });
   const dlg = modal('Choose your class', [
-    el('p', { class: `cls-hint${open ? '' : ' lock'}` }, icon(open ? 'star' : 'lock'), el('span', { text: open ? 'You can change it before every match. There are no classes in Ranked.' : `Classes open at level ${CLASS_LEVEL}. You are level ${level}: play a few more matches!` })),
+    el('p', { class: `cls-hint${open ? '' : ' lock'}` }, icon(open ? 'star' : 'lock'), el('span', { text: open ? 'You can change it before every match. Against players everybody has the same health, speed and damage. There are no classes in Ranked.' : `Classes open at level ${CLASS_LEVEL}. You are level ${level}: play a few more matches!` })),
     el('div', { class: 'cls-cards', role: 'group', 'aria-label': 'Classes' }, cards),
   ], { wide: true });
   return dlg;
