@@ -53,7 +53,7 @@ export function icon(name, cls = '') {
 const EMOJI = {
   '🐾': 'dog', '🧟': 'zombie', '🦠': 'zombie', '😱': 'screamer', '⚠': 'boss', '⚡': 'boss2', '🔫': 'raider', '🆘': 'survivor', '🤝': 'survivor', '🧍': 'survivor', '🎯': 'crosshair', '💣': 'bomb', '💔': 'home', '💥': 'car',
   '🎒': 'bag', '🛡': 'shield', '💉': 'antidote', '🩹': 'medkit', '🎁': 'gift', '⭐': 'star', '✅': 'star', '🪙': 'coin', '🏁': 'crown', '👑': 'crown', '🏆': 'trophy',
-  '🌲': 'forest', '❄': 'snow', '🌵': 'desert', '🏙': 'city',
+  '🌳': 'tree', '🌲': 'forest', '❄': 'snow', '🌵': 'desert', '🏙': 'city',
 };
 /** The sign of each map, for a message that starts with it. */
 export const MAP_SIGNS = { forest: '🌲', snow: '❄', desert: '🌵', city: '🏙' };
@@ -66,4 +66,3 @@ export function pictured(msg) {
 /** Resource → icon name (resources share names with icons). */
 export const RES_ICONS = { wood: 'wood', stone: 'stone', iron: 'iron', gold: 'gold' };
 export const ZOMBIE_ICONS = { walker: 'zombie', runner: 'runner', brute: 'brute', exploder: 'exploder', boss: 'boss', crawler: 'crawler', shielder: 'shielder', splitter: 'splitter', spitter: 'spitter', screamer: 'screamer', leaper: 'leaper', raider: 'raider', freezer: 'freezer', digger: 'digger', toxic: 'toxic' };
-export const PERK_ICONS = { tough: 'heart', sharp: 'swords', rapid: 'crosshair', reload: 'reload', harvest: 'axe', scavenger: 'ammo', regen: 'medkit', armor: 'armor', vampire: 'heart', packrat: 'bag' };

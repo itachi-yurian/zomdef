@@ -56,8 +56,8 @@ export function note(msg, { kind = 'info', ms = 3200, action = null, strong = fa
   return fresh;
 }
 
-/** The messages of a match make room for the scoreboard (the ones with a button stay). */
-export function clearNotes() { for (const t of toastHost?.children ?? []) if (!t.querySelector('button')) drop(t); }
+/** The messages of a match make room for the scoreboard (the ones with a button stay). `sign`: only those that start with this one go. */
+export function clearNotes(sign = null) { for (const t of toastHost?.children ?? []) if (sign ? t.said.startsWith(sign) : !t.querySelector('button')) drop(t); }
 
 /** A short message with a sound. `snd`: which one (null: none; left out: one that fits its kind). */
 export function toast(msg, kind = 'info', ms = 3200, action = null, snd = undefined) {
@@ -107,7 +107,13 @@ export const closeModals = () => { for (const o of [...openModals]) o.shut(); };
 const ERRORS = {
   name_not_allowed: 'Please pick a different name.',
   too_fast: 'Slow down a little.',
-  not_offered: 'That perk is no longer on offer.',
+  skill_full: 'That skill is full.',
+  other_path: 'You have taken the other path. A reset opens both again.',
+  above_empty: 'Put a point into the skill above it first.',
+  above_not_full: 'Fill the skills above it first.',
+  no_points: 'No skill points left.',
+  not_in_a_match: 'You can take points back after the match.',
+  nothing_to_reset: 'There are no points to take back.',
   room_not_found: 'Room not found. Check the code and try again.',
   room_full: 'That room is full.',
   sign_in_for_ranked: 'Sign in to play Ranked — rank points are saved on your account.',

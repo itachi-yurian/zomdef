@@ -16,7 +16,7 @@ import { Lobby } from './ui/Lobby.js';
 import { graphicsLevel, loadSettings, openSettings, setSettingsContext } from './ui/Settings.js';
 import { initInstall } from './pwa/install.js';
 import { registerServiceWorker } from './pwa/sw-register.js';
-import { toast, modal, el, errorText, closeModals } from './ui/dom.js';
+import { toast, modal, el, errorText, closeModals, clearNotes } from './ui/dom.js';
 import { AccountClient } from './auth/AccountClient.js';
 import { openAccount, openProfile, openLeaderboard } from './ui/AccountUI.js';
 import { openFriends, askName, copyText, FriendCards } from './ui/Friends.js';
@@ -26,9 +26,10 @@ import { faceOf } from './ui/portrait.js';
 import { openChallenges, challengeStore } from './ui/Challenges.js';
 import { openSeason, seasonStore } from './ui/Season.js';
 import { openLevels, levelGives } from './ui/Levels.js';
+import { openSkills, pointsText } from './ui/Skills.js';
 import { openClan, clanMessage } from './ui/Clan.js';
 import { trainingSeen, markTrainingSeen, offerTraining } from './ui/Tutorial.js';
-import { bodyOf, CLASS_LEVEL, isNameAllowed, lookItem, rankFor, sanitizeLook, shopAt, WAVE_REWARDS } from '@zd/shared';
+import { bodyOf, CLASS_LEVEL, freePoints, isNameAllowed, lookItem, rankFor, sanitizeLook, shopAt, SKILLS, spentPoints, WAVE_REWARDS } from '@zd/shared';
 
 /**
  * App controller: owns the socket, switches between menu / lobby / game screens and
@@ -47,6 +48,7 @@ class App {
     this.friends = []; // the last list from the server
     this.invited = new Set(); // 'CODE|name': called a moment ago
     this.cards = new FriendCards();
+    this.hasSkills = true; // (until a server turns out not to know the skill tree)
     initInstall();
     setSettingsContext(this);
 
@@ -74,6 +76,7 @@ class App {
       onLevels: () => this.openLevels(),
       onClan: () => openClan(this),
       onClass: () => this.openClasses(),
+      onSkills: () => this.openSkills(),
     });
     this.showLevel();
     this.menu.setFace(faceOf(loadLook()));
@@ -89,6 +92,8 @@ class App {
       onCopy: copyText,
       onCustomize: () => this.openCustomize(),
       onClass: () => this.openClasses(),
+      onSkills: () => this.openSkills(),
+      points: () => this.skillPoints ?? 0,
       isFriend: (name) => this.friends.some((f) => f.username.toLowerCase() === name.toLowerCase()), // (or asked)
       canFriend: () => this.account.signedIn,
       onAddFriend: (name) => this.addFriend(name),
@@ -120,6 +125,8 @@ class App {
       this.myId = sess.id;
       if (sess.signedIn) { progress.setAccountXp(sess.xp ?? 0); this.menu.setRank(sess.rp ?? 0); this.rp = sess.rp ?? 0; this.loadFriends(); }
       else { progress.setAccountXp(undefined); progress.save(sess.progress, sess.xp ?? 0); this.menu.setRank(null); this.rp = null; }
+      progress.setSkills(sess.skills);
+      this.hasSkills = !!sess.skills; // (null: the database did not answer)
       this.showLevel();
       this.menu.setBestStage(sess.stage ?? 0);
       progress.setShop(sess.coins, sess.owned);
@@ -129,6 +136,7 @@ class App {
       this.hasClasses = 'cls' in sess; // (an old server has none)
       this.menu.setClass(this.hasClasses);
       if (sess.cls !== classStore.id) this.sendClass();
+      this.tellSkills();
       this.socket.request('challenges:get').then((r) => { if (r?.ok) { challengeStore.save(r.token); this.menu.setChallenges(r); } }).catch(() => {});
     });
     s.on('challenges', (c) => { // after a match: new progress, maybe some finished
@@ -137,6 +145,7 @@ class App {
       (c.done ?? []).forEach((d, i) => setTimeout(() => toast(`✅ Challenge done: ${d.text} · +${d.xp} XP`, 'good', 5000, null, 'reward'), 3800 + i * 1400));
     });
     s.on('progress', (p) => this.onProgress(p));
+    s.on('skills', (r) => this.setSkills(r)); // another device of the same player
     s.on('xp:bonus', (b) => { // event / clan bonus xp, added by the server at the end of a match
       const what = (b.list ?? []).map((x) => `${x.label} +${x.pct}%`).join(' · ');
       this.bonus = what; // (for the scoreboard, see onProgress)
@@ -246,20 +255,69 @@ class App {
     if (this.hasClasses && classStore.id && progress.shownLevel() >= CLASS_LEVEL && this.socket.socket?.connected) this.socket.request('class:set', { id: classStore.id });
   }
 
+  pickClass(id) {
+    classStore.set(id);
+    this.menu.setClass();
+    this.sendClass();
+    this.audio.play('perk');
+  }
+
   openClasses() {
-    openClasses({ cls: classStore.id, level: progress.shownLevel(), onPick: (id) => {
-      classStore.set(id);
-      this.menu.setClass();
-      this.sendClass();
-      this.audio.play('perk');
-    } });
+    openClasses({ cls: classStore.id, level: progress.shownLevel(), skills: progress.skills, onPick: (id) => this.pickClass(id), onSkills: this.hasSkills ? (cls) => this.openSkills(cls) : null });
+  }
+
+  /** What the server says is in your skill tree now ({skills, coins}, and a guest's new token). */
+  setSkills(r) {
+    progress.setSkills(r.skills);
+    progress.setShop(r.coins);
+    if (r.progress) progress.save(r.progress, progress.xp);
+    this.showLevel();
+  }
+
+  /** One more point in the skill `id`, or all points back. The server decides; in a match a new point counts at once. */
+  async askSkills(event, data) {
+    const r = await (this.game ? this.socket.request(event, data) : this.accountRequest(event, data, { needSignIn: false }));
+    if (!r.ok) return r;
+    this.setSkills(r);
+    this.audio.play(data ? 'perk' : 'buy');
+    if (data && SKILLS[data.id].cls && !classStore.id) this.pickClass(SKILLS[data.id].cls); // the first class skill of somebody who plays no class yet
+    return r;
+  }
+
+  /** The skill tree, from the menu, the lobby, or in the middle of a match (`cls`: the class to show first). */
+  openSkills(cls = null) {
+    const game = this.game;
+    if (this.tree || !this.hasSkills) { this.tree?.close(); return; } // (K again: away with it)
+    localStorage.setItem('zd.tree', '1');
+    clearNotes('🌳');
+    this.tree = openSkills({
+      cls,
+      now: () => ({ skills: progress.skills, level: Math.max(progress.shownLevel(), game?.you?.level ?? 0), coins: progress.coins, cls: game ? game.you?.cls?.id ?? null : classStore.id }),
+      onLearn: (id) => this.askSkills('skills:learn', { id }),
+      onReset: game ? null : () => this.askSkills('skills:reset'),
+      onClass: game ? null : (id) => this.pickClass(id),
+      onClose: () => { this.tree = null; game?.hud.treeSeen(game.you?.level); },
+    });
+  }
+
+  /** Said once: there is a tree now, and you have points for it. */
+  tellSkills() {
+    if (!this.skillPoints || this.game || localStorage.getItem('zd.tree') || spentPoints(progress.skills)) return;
+    localStorage.setItem('zd.tree', '1');
+    toast(`🌳 New: the skill tree! You have ${pointsText(this.skillPoints, 'point')} to spend`, 'good', 9000, { label: 'Open', onClick: () => this.openSkills() }, 'reward');
   }
 
   openCustomize(tab) { openCustomize({ tab, onChange: (look) => { this.sendLook(look); this.menu.setFace(faceOf(look)); }, onBuy: (id) => this.shopBuy(id), onSeason: () => this.openSeason(), onLevels: () => this.openLevels() }); }
 
-  /** Your level, wherever the menu shows it. */
-  showLevel() { this.menu.setLevel(progress.shownLevel(), progress.shownXp); }
-  openLevels() { openLevels({ xp: progress.shownXp, coins: progress.coins, onCustomize: () => this.openCustomize() }); }
+  /** Your level and your skill points, wherever the menu and the lobby show them. */
+  showLevel() {
+    const level = progress.shownLevel();
+    this.skillPoints = this.hasSkills && level > 1 ? freePoints(progress.skills, level) : null; // (null: nothing to see yet)
+    this.menu.setLevel(level, progress.shownXp);
+    this.menu.setPoints(this.skillPoints);
+    if (this.room?.status === 'lobby' && !this.game) this.lobby.render(this.room, this.myId);
+  }
+  openLevels() { openLevels({ xp: progress.shownXp, coins: progress.coins, onCustomize: () => this.openCustomize(), onSkills: this.hasSkills ? () => this.openSkills() : null }); }
 
   /** Your place in the season, from the server ({n, xp, tier}, plus `rank` when your rank started over this month: told once). */
   setSeason(s) {
@@ -499,7 +557,7 @@ class App {
     this.stopGame();
     closeModals();
     this.show('game');
-    this.game = new Game({ root: this.screens.game, socket: this.socket, init, settings: this.settings, audio: this.audio, onLeave: () => this.leave(), onContinue: () => this.afterResults(), onTrained: (play) => this.afterTraining(play) });
+    this.game = new Game({ root: this.screens.game, socket: this.socket, init, settings: this.settings, audio: this.audio, onLeave: () => this.leave(), onContinue: () => this.afterResults(), onTrained: (play) => this.afterTraining(play), onSkills: (open) => { if (open) this.openSkills(); else this.tree?.close(); } });
     this.game.start();
   }
 

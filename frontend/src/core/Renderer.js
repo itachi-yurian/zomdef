@@ -1,4 +1,4 @@
-import { TILE_SIZE, MAP_TILES, WORLD_SIZE, ZOMBIES, ZOMBIE_BY_ID, BUILDINGS, DROPS, CLASSES, turretStats } from '@zd/shared';
+import { TILE_SIZE, MAP_TILES, WORLD_SIZE, ZOMBIES, ZOMBIE_BY_ID, BUILDINGS, DROPS, CLASSES, moveOf, turretStats } from '@zd/shared';
 import { Pen, dir8, row8, flip8, dir16, row16, flip16, dir32, row32, flip32, angle32 } from './art/sheets.js';
 import { flatInk } from './art/dye.js';
 import { Ghosts } from './art/ghosts.js';
@@ -14,7 +14,7 @@ const T = TILE_SIZE;
 const DECAL_LIFE = 24; // seconds a goo splat or scorch mark stays on the ground (it fades out over the last 6)
 const SPLAT_LIFE = 7; // small splashes from hits
 const SHADE = 0.42; // darkness of shadows
-const BOMB_REACH = CLASSES.demolisher.move.radius * CLASSES.demolisher.mods.blast; // of a sticky bomb
+const COVER = moveOf('tank', { cover: 1 }).cover.radius; // friends this close are safe behind a Tank who has learned that
 const CAPS = { // how much may lie around, by graphics quality
   low: { decals: 10, splats: 0, corpses: 8 }, medium: { decals: 28, splats: 20, corpses: 20 }, high: { decals: 54, splats: 40, corpses: 40 },
 };
@@ -1018,7 +1018,7 @@ export class Renderer {
     if (on) { // how far it will reach
       pen.world(ctx);
       ctx.strokeStyle = '#ff4a3a'; ctx.lineWidth = 2; ctx.globalAlpha = lit ? 0.6 : 0.25; ctx.setLineDash([10, 9]); ctx.lineDashOffset = -time * 30;
-      ctx.beginPath(); ctx.arc(x, pr.y, BOMB_REACH * (1 - (1 - Math.min(1, burnt * 6)) ** 2), 0, TAU); ctx.stroke();
+      ctx.beginPath(); ctx.arc(x, pr.y, pr._reach * (1 - (1 - Math.min(1, burnt * 6)) ** 2), 0, TAU); ctx.stroke();
       ctx.setLineDash([]); ctx.globalAlpha = 1;
     }
     if (lit) { pen.world(ctx); this._glow(ctx, x, y, 26 + burnt * 14, '#ff3b3b', 0.9); this._light(x, y, 70 + burnt * 60, '#ff5a3a', 0.7); }
@@ -1073,6 +1073,11 @@ export class Renderer {
     p._domeT ??= time;
     const t = Math.min(1, (time - p._domeT) / 0.22), R = 32 * (t < 1 ? 1.25 - 0.25 * t : 1 + 0.02 * Math.sin(time * 6)), x = p.x, y = p.y - 13, hot = p.hurt > 0 ? 0.35 : 0;
     this.pen.world(ctx);
+    if (p.covers) { // friends in here are safer, too
+      ctx.globalAlpha = 0.16 * t; ctx.fillStyle = '#4aa3ff'; ctx.beginPath(); ctx.arc(x, p.y, COVER * t, 0, TAU); ctx.fill();
+      ctx.globalAlpha = 0.7 * t; ctx.strokeStyle = '#a8d8ff'; ctx.lineWidth = 2; ctx.setLineDash([12, 9]); ctx.lineDashOffset = -time * 22; ctx.stroke();
+      ctx.setLineDash([]); ctx.globalAlpha = 1;
+    }
     this._glow(ctx, x, y, R * 1.5, '#2f8fff', 0.4 + hot);
     const g = ctx.createRadialGradient(x, y, R * 0.35, x, y, R);
     g.addColorStop(0, `rgba(150,210,255,${0.05 + hot})`); g.addColorStop(0.75, `rgba(96,178,255,${0.2 + hot})`); g.addColorStop(1, 'rgba(150,215,255,0.62)');

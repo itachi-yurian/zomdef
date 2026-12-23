@@ -646,13 +646,14 @@ const soundOf = (b, mat) => (BUILDINGS[b.type].turret ? 'build_gun' : TECH.has(b
 /** How each special move looks where it is used (a mini turret comes down in front of its owner: that is enough). */
 const MOVE_SOUND = { medic: 'mv_heal', engineer: 'mv_turret', tank: 'mv_shield', soldier: 'mv_rage', demolisher: 'throw' };
 const MOVES = {
-  medic(m, x, y) {
+  medic(m, x, y, who) {
     m.fx.pillar(x, y, '#8dffb0', { h: 170, w: 44, ttl: 1.1, stars: 12, rays: 70, ring: 0 });
-    m.fx.add('wave', x, y, 0.55, { r: CLASSES.medic.move.radius * 1.05, color: '#c9ffdc' });
+    m.fx.add('wave', x, y, 0.55, { r: (m.g.stays.reach(who?.id) || CLASSES.medic.move.radius) * 1.05, color: '#c9ffdc' });
     m.light(x, y, 260, '#7dffa8', 1);
   },
-  tank(m, x, y) {
-    m.fx.add('wave', x, y, 0.45, { r: 110, color: '#cfe8ff' });
+  tank(m, x, y, who, { r }) { // r: it starts with a shockwave that goes this far
+    m.fx.add('wave', x, y, r ? 0.5 : 0.45, { r: r ? r * 1.15 : 110, color: '#cfe8ff' });
+    if (r) { m.fx.add('wave', x, y, 0.7, { r, color: '#8fd0ff' }); m.fx.dust(x, y, 80, { ttl: 0.9 }); m.shakeAt(x, y, 0.5); }
     m.fx.add('ring', x, y, 0.6, { color: '#4aa3ff', r: CLASSES.tank.move.taunt * 0.75, w: 9 });
     m.fx.dust(x, y, 40, { ttl: 0.7 });
     m.fx.sparks(x, y, 10, ['#ffffff', '#8fd0ff'], { v: 210, up: 150 });
@@ -1079,14 +1080,14 @@ const ON = {
     const mine = e.p === m.g.me, who = m.g.entities.get(e.p) ?? null, x = who?.x ?? e.x, y = who?.y ?? e.y, sound = MOVE_SOUND[e.c];
     if (sound) { if (mine) m.a.play(sound); else m.a.at(sound, x, y, 0.8); }
     if (mine && CLASSES[e.c]) m.rim(CLASSES[e.c].tint, 0.55);
-    if (near) MOVES[e.c]?.(m, x, y, who, mine);
+    if (near) MOVES[e.c]?.(m, x, y, who, e);
   },
   /** A sticky bomb holds on to something; `t` seconds later it goes off. */
   stick(m, e, near) {
     let pr = null, bd = 90 * 90;
     for (const p of m.g.projectiles.values()) { if (!p.row[6] || p._stuck !== undefined) continue; const d = (p.x - e.x) ** 2 + (p.y - e.y) ** 2; if (d < bd) { bd = d; pr = p; } }
     const on = m.zombieAt(e.x, e.y, 34) ?? m.playerAt(e.x, e.y, 24);
-    if (pr) { pr._stuck = m.g.time; pr._fuse = e.t; pr._high = on ? 17 : 0; }
+    if (pr) { pr._stuck = m.g.time; pr._fuse = e.t; pr._reach = e.r; pr._high = on ? 17 : 0; }
     m.a.at('stick', e.x, e.y);
     for (let s = 0.12; s < e.t - 0.04; s += Math.max(0.07, 0.27 - s * 0.16)) m.later(s, () => m.a.at('beep', (pr ?? e).x, (pr ?? e).y, 0.55, { rate: 1.15 + 0.35 * (s / e.t) })); // faster and faster
     if (!near) return;
@@ -1155,7 +1156,7 @@ const ON = {
     m.rim(GOLD, 0.5);
     m.a.play('level');
   },
-  perk(m, e, near) { if (near) m.fx.pillar(e.x, e.y, '#f5c23a', { h: 150, w: 34, stars: 12, rays: 60 }); if (e.p !== m.g.me) m.a.at('perk', e.x, e.y, 0.3); },
+  skill(m, e, near) { if (near) m.fx.pillar(e.x, e.y, '#f5c23a', { h: 150, w: 34, stars: 12, rays: 60 }); if (e.p !== m.g.me) m.a.at('perk', e.x, e.y, 0.3); },
   infect(m, e, near) {
     m.fx.add('ring', e.x, e.y, 0.7, { color: '#8fdc5a', r: 42 });
     if (near && !m.fx.low) for (let i = 0; i < 8; i++) m.fx.parts.add('bubble', e.x + rnd(-14, 14), e.y + rnd(-6, 6), { z: rnd(4, 30), vz: rnd(26, 54), sway: 16, c: '#a6ff6a', s: rnd(1.8, 4), wait: rnd(0, 0.4) });

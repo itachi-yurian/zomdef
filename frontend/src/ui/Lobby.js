@@ -1,10 +1,11 @@
 import { el } from './dom.js';
 import { sound } from '../core/audio/bus.js';
 import { rankBadge } from './AccountUI.js';
-import { MODE_RULES, STAGE_MODES, BOT_SKILLS, CLASS_LEVEL } from '@zd/shared';
+import { MODE_RULES, STAGE_MODES, BOT_SKILLS, CLASS_LEVEL, isEven } from '@zd/shared';
 import { lateStart, stagePicker } from './StagePicker.js';
 import { mapButton } from './MapPicker.js';
 import { classChip } from './ClassPicker.js';
+import { pointsText } from './Skills.js';
 import { icon } from './icons.js';
 import { Portrait, faceOf } from './portrait.js';
 import { loadLook } from './Customize.js';
@@ -13,7 +14,7 @@ import { loadLook } from './Customize.js';
 export class Lobby {
   constructor(root, api) {
     this.root = root;
-    this.api = api; // {onReady, onStart, onLeave, onMode, onStage, onMap, onBots, onInvite, onCopy, onCustomize, onClass, isFriend, canFriend, onAddFriend}
+    this.api = api; // {onReady, onStart, onLeave, onMode, onStage, onMap, onBots, onInvite, onCopy, onCustomize, onClass, onSkills, points, isFriend, canFriend, onAddFriend}
     this.bg = el('div', { class: 'menu-bg lobby-bg' });
     this.main = el('div', { class: 'menu-wrap' });
     root.replaceChildren(this.bg, this.main);
@@ -93,6 +94,7 @@ export class Lobby {
       members.push(el('li', { class: 'member empty' }, el('button', { class: 'seat', onClick: invite }, el('span', { class: 'avatar', text: '+' }), el('span', { class: 'mname', text: i === first ? 'Invite a friend' : 'Open seat' }))));
     }
 
+    const points = isEven(st.mode, st.ranked) ? 0 : this.api.points?.() ?? 0; // skill points to spend, where they count
     let startHint = '';
     if (isLeader) startHint = !enoughPlayers ? (st.bots ? 'Invite someone or add bots' : `Need at least ${st.minPlayers} players`) : !allReady ? 'Waiting for everyone to be ready' : 'Everyone is ready!';
 
@@ -119,7 +121,9 @@ export class Lobby {
         st.bots ? this._bots(st, isLeader) : null),
         el('div', { class: 'lobby-side' },
         el('div', { class: 'row crew-head', style: 'justify-content:space-between' },
-          el('span', { class: 'label', text: 'Players' }), el('span', { class: 'label', text: `${readyCount}/${connected} ready` })),
+          el('span', { class: 'label', text: 'Players' }),
+          points ? el('button', { class: 'cls-chip can tree-chip', id: 'btn-my-tree', title: 'Skill tree', onClick: () => this.api.onSkills?.() }, icon('tree'), el('span', { text: pointsText(points) })) : null,
+          el('span', { class: 'label', text: `${readyCount}/${connected} ready` })),
         el('ul', { class: 'members', id: 'members' }, members),
         el('div', { class: 'row lobby-acts' },
           el('button', { class: 'btn accent', id: 'btn-invite', onClick: invite }, icon('users'), 'Invite friends'),

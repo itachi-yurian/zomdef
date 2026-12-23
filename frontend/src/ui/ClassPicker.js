@@ -1,4 +1,4 @@
-import { CLASSES, CLASS_IDS, CLASS_LEVEL } from '@zd/shared';
+import { CLASSES, CLASS_IDS, CLASS_LEVEL, PATHS, pathOf, spentPoints } from '@zd/shared';
 import { el, modal } from './dom.js';
 import { icon } from './icons.js';
 
@@ -26,15 +26,15 @@ export function classChip(cls, onClick = null) {
   return el('button', { class: `cls-chip can${c ? '' : ' new'}`, id: 'btn-my-class', style, title: 'Your class', 'aria-label': c ? `Your class: ${c.name}. Change` : 'Pick a class', onClick }, inside);
 }
 
-/** The window with all classes. Below the level they can be looked at, not picked. */
-export function openClasses({ cls, level, onPick }) {
+/** The window with all classes. Below the level they can be looked at, not picked. `onSkills(cls)` opens the skill tree at a class (null: there is none), `skills` is what is in it. */
+export function openClasses({ cls, level, skills = {}, onPick, onSkills = null }) {
   const open = level >= CLASS_LEVEL;
   const cards = CLASS_IDS.map((id) => {
-    const c = CLASSES[id], m = c.move, on = open && id === cls;
+    const c = CLASSES[id], m = c.move, on = open && id === cls, path = PATHS[id].find((p) => p.id === pathOf(skills, id));
     const inside = [
       classSign(id),
       el('span', { class: 'col' },
-        el('b', { text: c.name }),
+        el('b', {}, c.name, path ? el('span', { class: 'cls-path', title: 'Your path in the skill tree' }, icon('tree'), `${path.name} ${spentPoints(skills, path.skills)}`) : null),
         el('span', { class: 'cls-line' }, el('em', { text: 'Always' }), c.text),
         el('span', { class: 'cls-line move' }, el('em', { text: m.name }), m.text, el('small', { text: ` · every ${m.cooldown}\u00a0s` }))),
       el('span', { class: 'cls-move', 'aria-hidden': 'true' }, icon(m.icon)),
@@ -45,6 +45,7 @@ export function openClasses({ cls, level, onPick }) {
   const dlg = modal('Choose your class', [
     el('p', { class: `cls-hint${open ? '' : ' lock'}` }, icon(open ? 'star' : 'lock'), el('span', { text: open ? 'You can change it before every match. Against players everybody has the same health, speed and damage. There are no classes in Ranked.' : `Classes open at level ${CLASS_LEVEL}. You are level ${level}: play a few more matches!` })),
     el('div', { class: 'cls-cards', role: 'group', 'aria-label': 'Classes' }, cards),
+    onSkills ? el('div', { class: 'row lv-end' }, el('button', { class: 'btn small', id: 'btn-class-tree', onClick: () => { dlg.close(); onSkills(open ? cls ?? CLASS_IDS[0] : null); } }, icon('tree'), 'Skill tree')) : null,
   ], { wide: true });
   return dlg;
 }

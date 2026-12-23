@@ -1,7 +1,7 @@
 import { rankBadge } from '../ui/AccountUI.js';
 import logoUrl from '../assets/art/logo.webp';
 import {
-  BOSS_VARIANTS, EVENTS, isBossWave, isBigBossWave, generateMap, mapChecksum, TICK_MS, WORLD_SIZE, TILE_SIZE, MAP_TILES, BUILDINGS, buildingSize, RULES, WEAPON_ORDER, WEAPONS, RES, QUICK_CHAT, isEmojiChat, PERKS,
+  BOSS_VARIANTS, EVENTS, isBossWave, isBigBossWave, generateMap, mapChecksum, TICK_MS, WORLD_SIZE, TILE_SIZE, MAP_TILES, BUILDINGS, buildingSize, RULES, WEAPON_ORDER, WEAPONS, RES, QUICK_CHAT, isEmojiChat,
   VEHICLES, VEHICLE_ORDER, BOMB, DASH, ZOMBIE_BY_ID, COMPASS, COMPASS_SHORT, WAVE_ORDER, bossVariantFor, CHILL, THEMES, createRng, randomBody,
 } from '@zd/shared';
 import { getAssets } from './AssetManager.js';
@@ -40,7 +40,7 @@ const CHAT_LOG_SECONDS = 300; // chat lines stay on the side of the screen for 5
  * this class only displays state and sends intent. How events look and sound is up to MatchFx and MatchAudio.
  */
 export class Game {
-  constructor({ root, socket, init, settings, audio, onLeave, onContinue, onTrained }) {
+  constructor({ root, socket, init, settings, audio, onLeave, onContinue, onTrained, onSkills }) {
     this.root = root;
     this.socket = socket;
     this.settings = settings;
@@ -52,6 +52,7 @@ export class Game {
     this.onLeave = onLeave;
     this.onContinue = onContinue;
     this.onTrained = onTrained;
+    this.onSkills = onSkills; // (true: show the skill tree, false: away with it)
     this.myTeam = init.players.find((p) => p.id === this.me)?.team;
 
     // The world is rebuilt locally from the seed; the checksum proves it matches the server's.
@@ -86,7 +87,7 @@ export class Game {
       cancelBuild: () => this.cancelBuild(),
       chat: (i) => this.chat(i),
       say: (text) => this.say(text),
-      pickPerk: (id) => this.pickPerk(id),
+      skills: () => this.openSkills(),
       startWave: () => this.startWave(),
       ride: () => this.ride(),
       cure: () => this.cure(),
@@ -104,6 +105,7 @@ export class Game {
       onVehicle: (item) => this.act({ t: 'vehicle', what: 'buy', item }).then((r) => { if (r.ok) { toast(`${VEHICLES[item].name} built!`, 'good', 2200, null, null); } }),
       onRide: () => this.ride(),
       onCure: () => this.cure(),
+      mods: () => this.lc.mods,
       mode: init.mode,
     });
 
@@ -351,7 +353,7 @@ export class Game {
           break;
         case 'clear':
           if (e.team === this.myTeam) {
-            this.hud.flash(e.ability ? `⭐ Wave ${e.n} cleared! Pick an ability` : `✅ Wave ${e.n} cleared! Loot and build`, 'good', 3500);
+            this.hud.flash(`✅ Wave ${e.n} cleared! Loot and build`, 'good', 3500);
             this.fx.waveCleared(isBossWave(e.n, EVENTS[this.init.special?.id]?.bossEvery));
           }
           break;
@@ -500,9 +502,11 @@ export class Game {
     if (r?.ok) this.audio.play('ready');
   }
 
-  async pickPerk(id) {
-    const r = await this.act({ t: 'perk', id });
-    if (r?.ok) { toast(`Ability: ${PERKS[id].name}`, 'good', 1800, null, null); this.audio.play('perk'); }
+  /** K, the button with the tree on it, or the menu: your skill tree, in matches where it counts. */
+  openSkills() {
+    if (this.ended) return;
+    if (this.you?.sk) this.onSkills?.(true);
+    else if (this.even && !this.init.tutorial) note('Everybody is equally strong here: skills do nothing', { ms: 2600 });
   }
 
   // Your own attacks are shown the moment you make them; the server confirms or corrects (see LocalCombat).
@@ -574,6 +578,7 @@ export class Game {
     if (this.ended) return;
     this.ended = true;
     this.resultsOpen = true;
+    this.onSkills?.(false);
     this.btn.fire = this.btn.use = false;
     this.cancelBuild();
     this.buildMenu.hide(); this.inventory.hide(); this.deselect();
@@ -754,6 +759,7 @@ export class Game {
       case 'KeyV': this.ride(); return true;
       case 'KeyG': this.startWave(); return true;
       case 'KeyF': this.special(); return true;
+      case 'KeyK': this.openSkills(); return true;
       case 'ShiftLeft': case 'ShiftRight': this.dash(); return true;
       default: return false;
     }
@@ -1091,7 +1097,7 @@ export class Game {
 
   _flags(ent, f) {
     ent.zombie = (f & 64) !== 0; ent.infected = (f & 128) !== 0; ent.cold = (f & 4096) !== 0; ent.seated = (f & 256) !== 0; ent.bomb = (f & 512) !== 0; ent.armor = (f & 1024) !== 0;
-    ent.shield = (f & 8192) !== 0; ent.rage = (f & 16384) !== 0; // a special move is on
+    ent.shield = (f & 8192) !== 0; ent.covers = (f & 32768) !== 0; ent.rage = (f & 16384) !== 0; // a special move is on
   }
 }
 

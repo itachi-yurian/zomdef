@@ -18,7 +18,7 @@
 #hud :is(.sheet, .inspect, .overlay) { text-shadow: none; }
 :is(#hud, .hud-demo) .panel.glass:not(.sheet):not(.inspect) { isolation: isolate; border: 0; border-image: none; background: none; box-shadow: none; }
 :is(#hud, .hud-demo) .panel.glass:not(.sheet):not(.inspect)::before { content: ''; position: absolute; inset: 0; z-index: -1; border: 2px solid transparent; border-radius: 11px; border-image: var(--frame, var(--ui-hud)) 48 / 11px; background: rgba(27, 37, 55, 0.84); background-clip: padding-box; box-shadow: 0 2px 6px rgba(8, 14, 26, 0.3); opacity: var(--plate, var(--hud-a)); pointer-events: none; }
-:is(.chat-panel, .perk-box, .place-bar, .spec-bar, .coach) { --plate: var(--hud-b); }
+:is(.chat-panel, .place-bar, .spec-bar, .coach) { --plate: var(--hud-b); }
 .hud-card, .hud-res, .hud-money, .hud-wave, .minimap-wrap, .spec-bar, .place-bar { position: relative; }
 
 .hud-left { position: absolute; left: calc(10px + var(--safe-l)); top: calc(10px + var(--safe-t)); display: flex; flex-direction: column; gap: 6px; width: 186px; }
@@ -255,6 +255,10 @@
 }
 
 .pause { width: min(380px, 100%); }
+@media (max-height: 520px) { /* phones held sideways: two buttons side by side, so that all of them fit */
+  .pause .dialog-body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .pause .dialog-body > :is(p, .pause-room, .btn.primary), .pause:has(#pause-skills:not([hidden])) .btn.danger { grid-column: 1 / -1; }
+  .pause p { margin: 0; font-size: 12.5px; } .pause .btn { min-height: 44px; } .pause-room { padding: 6px 14px; }
+}
 .pause-room { display: flex; justify-content: space-between; align-items: center; padding: 10px 16px; }
 
 /* quick chat */
@@ -267,29 +271,12 @@
 .chat-emojis .emoji:active { transform: scale(0.9); }
 @media (min-width: 900px) { .chat-panel { right: calc(156px + var(--safe-r)); } } /* left of the map */
 
-/* perk choice */
-.perk-box { position: absolute; z-index: 5; left: 50%; bottom: calc(10px + var(--safe-b)); transform: translateX(-50%); width: min(480px, calc(100vw - 20px)); padding: 9px; display: flex; flex-direction: column; gap: 8px; animation: perk-in 0.25s ease-out; }
-.perk-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font: 400 16px/1.15 var(--font-display); color: var(--accent-hi, #ffd34d); }
-.perk-head .btn { min-height: 40px; margin: -6px -4px -6px 0; }
-.perk-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
-.perk-card { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; padding: 10px 7px 9px; cursor: pointer; text-align: center; transition: transform var(--t-fast); }
-.perk-card:hover, .perk-card:focus-visible { transform: translateY(-3px); border-image-source: var(--ui-card-on); }
-.perk-card:active { transform: translateY(2px); }
-.perk-card:disabled { opacity: 0.6; }
-.perk-card .i { width: 44px; height: 44px; }
-.perk-card b { font: 400 15px/1.1 var(--font-display); }
-.perk-card small { color: #dbe4ee; font-size: 11.5px; line-height: 1.25; }
-.perk-stack { margin-top: auto; font: 800 10px var(--font); letter-spacing: 0.04em; text-transform: uppercase; color: var(--accent-hi, #ffd34d); }
+/* skill points to spend: a small button in the left column, see-through like those beside the map */
 .hud-left > .btn { align-self: flex-start; }
-.perk-pill { animation: perk-pulse 1.4s ease-in-out infinite; }
-@keyframes perk-in { from { opacity: 0; } }
-@keyframes perk-pulse { 50% { transform: scale(1.05); } }
-#hud:has(#perk-box:not([hidden])) .hud-bottom { visibility: hidden; } /* (it takes that place) */
-@media (max-width: 520px) {
-  .perk-cards { gap: 5px; }
-  .perk-card { padding: 7px 4px; } .perk-card b { font-size: 13.5px; }
-  .perk-card small { font-size: 11px; }
-}
+.skill-btn { isolation: isolate; gap: 5px; min-height: 34px; padding: 2px 11px 4px 7px; border: 0; border-image: none; background: none; color: var(--accent-hi); white-space: nowrap; }
+.skill-btn::before { content: ''; position: absolute; inset: 0; z-index: -1; border: 2px solid transparent; border-radius: 11px; background: var(--lip), var(--fill-slate); background-clip: padding-box; border-image: var(--ui-slate) 57 54 54 fill / 13px 12px 12px; opacity: var(--hud-a); }
+.skill-btn:active::before { opacity: var(--hud-b); }
+.skill-btn .i { width: 22px; height: 22px; filter: drop-shadow(0 0 1px var(--ink)) drop-shadow(0 0 1px var(--ink)); }
 
 /* typed chat + side chat log */
 .chat-form { display: flex; gap: 6px; }

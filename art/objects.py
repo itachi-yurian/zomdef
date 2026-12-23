@@ -358,16 +358,21 @@ def turret_icon():
     return m
 
 
+def flame_tube(m, y, h, wd, sway, material, line, low=-13.5):
+    """One tongue of fire: fat at the bottom, pointed on top, and bent a little."""
+    n, L, r = 26, [], []
+    for i in range(n + 1):
+        t = i / n
+        L.append((sway * math.sin(t * 2.7) * t * h, y, low + t * h))
+        r.append(max(0.35, wd * (math.sin(min(1.0, t * 1.9 + 0.22) * math.pi / 2) if t < 0.41 else (1 - ((t - 0.41) / 0.59) ** 1.35))))
+    m.tube(L, r, material, line, 26)
+
+
 def rage_icon():
     """A fist of fire: the Soldier's blood is up."""
     m = Model()
     def flame(k, y, h, wd, sway, material, line):
-        n, L, r = 26, [], []
-        for i in range(n + 1):
-            t = i / n
-            L.append((sway * math.sin(t * 2.7) * t * h, y, -13.5 + t * h))
-            r.append(max(0.35, wd * (math.sin(min(1.0, t * 1.9 + 0.22) * math.pi / 2) if t < 0.41 else (1 - ((t - 0.41) / 0.59) ** 1.35))))
-        m.tube(L, r, material, line, 26)
+        flame_tube(m, y, h, wd, sway, material, line)
     hot = mat('#ff4a24', rough=0.35, spec=0.5, emit=0.35, ao=0.25)
     flame(0, 0, 33, 10.6, 0.10, hot, 'f0')
     for s, h, x in ((-1, 21, 7.6), (1, 24, 7.2)):
@@ -732,6 +737,205 @@ def trash_icon():
     return m
 
 
+# ---- the skill tree ---------------------------------------------------------------------------------
+def star_shape(n, r0, r1, turn=0.0):
+    """Points of a star with n rays, between the radii r1 and r0."""
+    return [(math.sin(turn + i * math.pi / n) * (r0 if i % 2 == 0 else r1), math.cos(turn + i * math.pi / n) * (r0 if i % 2 == 0 else r1)) for i in range(2 * n)]
+
+
+def tree_icon():
+    """The skill tree: a trunk that branches, with something ripe at every end."""
+    m = Model()
+    w = wood('#a9703c')
+    m.tube([(0, 0, -15), (0.6, 0, -8), (-0.3, 0, -2)], [3.4, 2.7, 2.4], w, 'w')
+    m.tube([(-0.3, 0, -3), (0.2, 0, 4), (0, 0, 10)], [2.4, 1.9, 1.7], w, 'w')
+    m.tube([(0, 0, -6), (-5.4, 0, -2.6), (-10.6, 0, 3.4)], [2.2, 1.9, 1.6], w, 'w')
+    m.tube([(0, 0, -6), (5.4, 0, -2.6), (10.6, 0, 3.4)], [2.2, 1.9, 1.6], w, 'w')
+    m.ball((0, 0.5, -15.6), (9.4, 5.4, 2.8), mat('#6fd05a', rough=0.6, ao=0.3), 'grass')
+    for (x, z, r), c in zip(((-11.2, 5.4, 5.2), (0, 12.0, 6.6), (11.2, 5.4, 5.2)), ('#4aa8ff', '#ffc73a', '#ff5a5f')):
+        m.ball((x, -1.2, z), r, mat(c, **GLOSS), 'b%s' % c)
+        m.ball((x - r * 0.36, -1.2 - r * 0.8, z + r * 0.42), (r * 0.22, r * 0.12, r * 0.16), mat('#ffffff', emit=0.8, ao=0), '~hl%s' % c, R('Y', 35), 3)
+    return m
+
+
+def circle_icon():
+    """The healing circle on the ground, with a cross in it."""
+    m = Model()
+    g, d = mat('#4fe08a', rough=0.25, spec=0.7, emit=0.35, ao=0.2), mat('#1fae62', rough=0.4, emit=0.15, ao=0.2)
+    m.add(torus_mesh(15.0, 1.9, 56, 12), g, T(0, 0, 0), 'ring')
+    m.add(torus_mesh(10.6, 0.9, 48, 10), d, T(0, 0, 0), '~in')
+    m.push(T(0, 0, 8.4))
+    w = mat('#f7fff9', rough=0.3, spec=0.5, ao=0.25)
+    m.box((0, 0, 0), (14.0, 4.6, 4.8), w, 1.1, None, 'x')
+    m.box((0, 0, 0), (4.8, 4.6, 14.0), w, 1.1, None, 'x')
+    m.pop()
+    return m
+
+
+def wings_icon():
+    """A heart with wings, and a halo."""
+    m = Model()
+    f, d = mat('#ffffff', rough=0.5, spec=0.35, ao=0.4, ao_dist=4), mat('#dbe8f8', rough=0.5, ao=0.35)
+    for s in (-1, 1):
+        for i, (a, L, r) in enumerate(((40, 11.4, 4.3), (16, 10.8, 4.1), (-10, 9.2, 3.8), (-38, 7.2, 3.4))):  # the long feathers, from top to bottom
+            q = math.radians(a)
+            p = Vector((s * 6.4, 2.4 - i * 0.9, 1.6 - i * 1.2)) + Vector((s * math.cos(q), 0, math.sin(q))) * L
+            m.ball(p, (L, 2.2, r), f if i % 2 == 0 else d, 'w%d%d' % (s, i), R('Y', -s * a))
+        m.ball((s * 9.6, -1.0, 3.4), (5.6, 2.8, 5.0), f, 'r%d' % s, R('Y', -s * 30))
+    m.merge(heart(), T(0, -3.4, -1.6) @ S(0.68))
+    m.add(torus_mesh(6.0, 1.3, 40, 12), mat('#ffd34a', rough=0.2, spec=0.8, emit=0.3, ao=0.1), T(0, 0, 15.6) @ R('X', 24), 'halo')
+    return m
+
+
+def blood_icon():
+    """A drop that gives health back."""
+    m = Model()
+    prof = smooth_profile([(0, -13.4), (5.4, -12.4), (9.6, -8.4), (10.6, -3.4), (8.6, 2.6), (4.8, 9.0), (1.5, 15.0), (0, 17.2)], 5)
+    m.add(lathe_mesh(prof, 40), mat('#f03a48', rough=0.18, spec=0.85, coat=0.6, ao=0.25, subsurface=0.1), S(1, 0.8, 1), 'd')
+    w = mat('#ffffff', rough=0.35, spec=0.4, emit=0.1, ao=0.1)
+    m.box((0, -8.8, -4.0), (9.2, 1.8, 3.2), w, 0.6, None, 'x')
+    m.box((0, -8.8, -4.0), (3.2, 1.8, 9.2), w, 0.6, None, 'x')
+    m.ball((-4.6, -6.0, 3.4), (1.5, 0.9, 3.0), mat('#ffffff', emit=0.8, ao=0), '~hl', R('Y', 24), 3)
+    return m
+
+
+def boot_icon():
+    """A boot in a hurry."""
+    m = Model()
+    c, d, s = leather('#c9793a'), leather('#8d4f26'), rubber('#3a3142')
+    parts = [(soft_mesh(0.7, 0.7), T(-4.2, 0, 4.4) @ S(6.0, 5.2, 10.2)), (soft_mesh(0.75, 0.7), T(2.0, 0, -6.4) @ S(11.4, 5.4, 5.4)), (sphere_mesh(4), T(8.4, 0, -6.6) @ S(6.4, 5.6, 5.4))]
+    m.add(fused_mesh('ui_boot', parts, 0.6, 6), c, None, 'b')
+    m.box((2.2, 0, -12.2), (26.6, 11.6, 3.4), s, 1.3, None, 'sole')
+    m.box((-7.6, 0, -13.8), (7.6, 11.2, 3.2), s, 0.8, None, 'sole')
+    m.cyl((-4.2, 0, 11.4), (-4.2, 0, 15.4), 6.9, 6.9, d, 1.0, 'cuff')
+    for z, x in ((3.4, 1.4), (-0.4, 3.0), (-4.0, 6.0)):
+        m.box((x, -5.0, z), (5.8, 1.4, 1.3), mat('#ffe9b0', rough=0.5, ao=0.1), 0.4, R('Y', 28), '~l%d' % z)
+    for z, x0, x1 in ((6.6, -21.0, -14.4), (0.0, -23.6, -13.6), (-6.6, -21.0, -14.4)):
+        m.limb((x0, 0, z), (x1, 0, z), 1.2, 1.5, mat('#ffffff', rough=0.4, ao=0.1), '~m%d' % z)
+    return m
+
+
+def wall_icon():
+    """Bricks that hold."""
+    m = Model()
+    rng = random.Random(5)
+    m.box((0, 0.8, 0), (31, 9.0, 24.6), mat('#d9d2c4', rough=0.9, ao=0.5), 0.6, None, 'm')
+    for r in range(3):
+        z, xs = -8.3 + r * 8.3, ((-10.6, 0, 10.6) if r % 2 == 0 else (-13.2, -5.3, 5.3, 13.2))
+        for x in xs:
+            w = 9.6 if r % 2 == 0 or abs(x) < 6 else 4.8
+            m.box((x, -0.6, z), (w, 10.4, 7.2), mat(mix('#d2603f', '#e58a4e', rng.random()), rough=0.75, ao=0.45, mottle=0.3, wear=0.3), 1.0, None, 'b%d%d' % (r, x))
+    return m
+
+
+def battery_icon():
+    m = Model()
+    k = mat('#3a465e', rough=0.35, spec=0.6, coat=0.3, ao=0.35)
+    m.cyl((0, 0, -15), (0, 0, 10.4), 9.4, 9.4, k, 1.4, 'b')
+    m.cyl((0, 0, -9.6), (0, 0, 5.4), 9.75, 9.75, mat('#57d957', rough=0.25, spec=0.6, emit=0.2, ao=0.15), 0.4, 'g')
+    m.cyl((0, 0, 9.6), (0, 0, 12.6), 9.5, 8.4, gold('#ffc73a'), 0.9, 'top')
+    m.cyl((0, 0, 12.2), (0, 0, 16.2), 3.9, 3.7, steel('#dbe6f4'), 0.7, 'pole')
+    m.prism([(2.6, 8.6), (-5.0, -1.4), (-0.6, -1.4), (-2.6, -8.6), (5.0, 1.8), (0.8, 1.8)], 2.4, mat('#fff3a8', rough=0.25, spec=0.6, emit=0.5, ao=0), T(0, -9.0, -2.2) @ R('X', 90), 0.4, 'z')
+    return m
+
+
+def turrets_icon():
+    m = Model()
+    m.cyl((0, 0, -11.6), (0, 0, -8.6), 15.6, 14.4, steel('#8c9cb6', metal=0.2), 0.9, 'b')
+    m.cyl((0, 0, -8.8), (0, 0, 0), 9.6, 8.4, steel('#4c5a74', metal=0.2), 0.8, 'p')
+    m.merge(turret_head('machine_gun_turret', 2), T(0, 0, 0.6) @ S(1.12))
+    return m
+
+
+def twins_icon():
+    m = Model()
+    for s in (-1, 1):
+        m.merge(turret_icon(), T(s * 15.4, -s * 3.0, 0))
+    return m
+
+
+def spikes_icon():
+    """A shield nobody wants to bite into."""
+    m = Model()
+    c = steel('#e8f0fa')
+    for x, z, dx, dz in ((-12.4, 10, -1, 0.7), (12.4, 10, 1, 0.7), (-13, 1, -1, -0.05), (13, 1, 1, -0.05), (-9.0, -9, -0.9, -0.8), (9.0, -9, 0.9, -0.8), (-5.8, 15.4, -0.35, 1), (5.8, 15.4, 0.35, 1)):
+        spike(m, (x, 0, z), Vector((dx, 0, dz)).normalized(), 2.7, 9.6, c, 's%d%d' % (x, z))
+    m.merge(shield_icon(), S(0.96))
+    return m
+
+
+def fist_icon():
+    """A fist, straight at you."""
+    m = Model()
+    g, d = leather('#e0913f'), leather('#b96c2a')
+    m.soft((0, 1.6, 0.4), (11.6, 8.0, 10.2), g, 0.7, 0.75, line='palm')
+    for i, x in enumerate((-8.2, -2.8, 2.7, 8.0)):
+        m.soft((x, -5.4, 4.4 - abs(i - 1.5) * 0.5), (3.15, 5.4, 6.4), g, 0.72, 0.8, line='f%d' % i)
+    m.limb((-9.4, -7.4, -5.4), (4.4, -10.2, -4.6), 3.4, 3.0, d, 'th')
+    m.cyl((0, 2.4, -8.0), (0, 2.4, -16.0), 8.0, 9.2, mat('#e2503f', rough=0.5, ao=0.4), 1.4, 'cuff')
+    for a, L in ((-58, 5.0), (-27, 6.4), (27, 6.4), (58, 5.0)):
+        q = math.radians(a)
+        p = Vector((math.sin(q) * 16.4, 0, 2.0 + math.cos(q) * 14.0))
+        m.limb(p, p + Vector((math.sin(q), 0, math.cos(q))) * L, 1.2, 1.5, mat('#fff3b0', emit=0.25, ao=0), '~r%d' % a)
+    return m
+
+
+def shock_icon():
+    """A wave that runs out from the middle, over the ground."""
+    m = Model()
+    for r, w, c, e in ((17.4, 1.7, '#8fe2ff', 0.25), (11.6, 1.9, '#3f9df5', 0.15)):
+        m.add(torus_mesh(r, w, 60, 12), mat(c, rough=0.3, spec=0.6, emit=e, ao=0.2), S(1, 1, 1.5), 'r%d' % r)
+    m.push(T(0, 0, 8.6))
+    m.prism(star_shape(8, 12.4, 6.0), 4.4, mat('#ff9a2e', **GLOSS), T(0, 2.2, 0) @ R('X', 90), 1.0, 'a')
+    m.prism(star_shape(8, 7.8, 3.9, 0.2), 1.8, glow('#fff0a0', 1.3), T(0, -1.8, 0) @ R('X', 90), 0.4, 'b')
+    m.pop()
+    return m
+
+
+def boom_icon():
+    m = Model()
+    m.prism(star_shape(11, 17.6, 11.0), 6, mat('#ff5a2e', **GLOSS), T(0, 3, 0) @ R('X', 90), 1.4, 'a')
+    m.prism(star_shape(10, 13.0, 8.2, 0.25), 2.6, mat('#ffb12e', rough=0.3, spec=0.5, emit=0.25, ao=0.15), T(0, -2.4, 0) @ R('X', 90), 0.7, 'b')
+    m.prism(star_shape(8, 7.6, 4.8, 0.1), 2.0, glow('#fff6c0', 1.5), T(0, -4.2, 0) @ R('X', 90), 0.5, 'c')
+    return m
+
+
+def flame_icon():
+    """A plain warm flame, with a spark on each side."""
+    m = Model()
+    warm = mat('#ff9a1f', rough=0.35, spec=0.5, emit=0.4, ao=0.2)
+    flame_tube(m, 0, 34, 12.6, 0.16, warm, 'f', -15)
+    flame_tube(m, -8.2, 22, 8.0, 0.14, glow('#ffd23c', 1.25), '~mid', -13.6)
+    flame_tube(m, -13.0, 12.5, 4.4, 0.10, glow('#fffbe0', 1.8), '~core', -11.8)
+    for x, z, k in ((-13.4, 6.6, 2.7), (14.6, 9.6, 2.3), (-10.4, 14.4, 1.7)):
+        m.ball((x, 0, z), k, warm, 'sp%d' % z, n=3)
+    return m
+
+
+def cluster_icon():
+    """Three little bombs on their way out."""
+    m = Model()
+    m.prism(star_shape(9, 8.4, 4.6), 3.0, mat('#ff8a2e', rough=0.3, spec=0.5, emit=0.3, ao=0.15), T(0, 4.6, -0.6) @ R('X', 90), 0.7, 'x')
+    m.prism(star_shape(8, 5.0, 2.8, 0.2), 1.4, glow('#fff0a0', 1.4), T(0, 1.4, -0.6) @ R('X', 90), 0.3, 'y')
+    b = mat('#3f4860', rough=0.25, spec=0.8, coat=0.5, ao=0.35)
+    for a in (0, 122, -122):
+        q = math.radians(a)
+        d = Vector((math.sin(q), 0, math.cos(q)))
+        p = d * 13.4 + Vector((0, -1.4, 0))
+        m.ball(p, 6.6, b, 'b%d' % a)
+        m.ball(p + Vector((-2.4, -5.4, 2.9)), (1.5, 0.8, 1.1), mat('#ffffff', emit=0.7, ao=0), '~hl%d' % a, R('Y', 35), 3)
+        m.cyl(p + d * 5.4, p + d * 9.0, 2.3, 2.2, steel('#8b99b0'), 0.4, 'n%d' % a)
+        m.ball(p + d * 10.6, 2.0, glow('#ffc04a', 2), '~g%d' % a, n=3)
+    return m
+
+
+SKILLS = {
+    'tree': (tree_icon, (6, 0, 8)), 'circle': (circle_icon, (38, 0, 0)), 'wings': (wings_icon, (4, 0, 0)), 'blood': (blood_icon, (4, 0, 0)), 'boot': (boot_icon, (14, 0, 12)),
+    'wall': (wall_icon, (20, 0, 22)), 'battery': (battery_icon, (16, -12, 0)), 'tower': (turrets_icon, (26, 0, 40)), 'twins': (twins_icon, (24, 0, 24)), 'spikes': (spikes_icon, (4, 0, 0)),
+    'fist': (fist_icon, (4, 0, 8)), 'shock': (shock_icon, (34, 0, 0)), 'boom': (boom_icon, (4, 0, 6)), 'cluster': (cluster_icon, (4, 0, 0)), 'flame': (flame_icon, (4, 0, 0)),
+}
+
+
 def creature(fn, *a):
     return fn(*a), pose(26, 0, 14)
 
@@ -885,6 +1089,8 @@ def icons():
         'dash': lambda: (dash_icon(), pose(6, 0, 10)), 'up': lambda: (up_icon(), pose(6, 0, 12)), 'sound': lambda: (sound_icon(), pose(10, 0, 18)), 'monitor': lambda: (monitor_icon(), pose(10, 0, 14)),
         'gamepad': lambda: (gamepad_icon(), pose(16, 0, 0)), 'phone': lambda: (phone_icon(), pose(8, -8, 16)), 'logout': lambda: (logout_icon(), pose(8, 0, 12)), 'trash': lambda: (trash_icon(), pose(18, 0, 0)),
     })
+    for n, (fn, p) in SKILLS.items():
+        I[n] = lambda fn=fn, p=p: (fn(), pose(*p))
     return I
 
 

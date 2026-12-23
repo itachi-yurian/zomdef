@@ -35,7 +35,8 @@
 .touch .hud-status { gap: 0 3px; margin: 0 -3px; max-width: calc(var(--map) + 6px); font-size: 9.5px; } .touch .hud-status .i { width: 12px; height: 12px; } .touch .hud-status .sep { display: none; }
 .touch .hud-tr > .btn { width: var(--tap-sm); min-height: var(--tap-sm); } .touch .hud-tr > .btn::before { inset: 4px; } /* (a thumb needs more room than the eye) */
 .touch .hud-tr > .btn .i { width: 19px; height: 19px; }
-.touch .hud-left > .btn { width: 100%; } .touch .perk-pill { min-height: 40px; padding: 3px 6px 6px; gap: 4px; font-size: 12.5px; white-space: nowrap; }
+.touch .hud-left > .btn { width: 100%; } .touch .skill-btn { min-height: 40px; padding: 2px 6px 4px; gap: 4px; font-size: 12.5px; }
+@media (max-height: 340px) { .touch #btn-antidote:not([hidden]) ~ .skill-btn { display: none; } } /* (no room for both above the stick: the antidote is the urgent one) */
 
 /* ---- movement stick ---- */
 #joystick { position: fixed; z-index: 3; width: var(--stick, 120px); height: var(--stick, 120px); margin: calc(var(--stick, 120px) / -2) 0 0 calc(var(--stick, 120px) / -2); border-radius: 50%; pointer-events: none;
@@ -89,7 +90,6 @@
 .touch .cd-num { font-size: 20px; }
 .touch .chat-panel { right: calc(8px + var(--safe-r)); top: calc(8px + var(--safe-t)); } /* (over the map: the phone's keyboard needs the lower half) */
 .touch .chat-panel .btn.icon { width: 40px; min-height: 40px; }
-.touch .perk-box { bottom: calc(var(--hotbar-bottom) + var(--safe-b)); }
 
 /* ---- training: the coach's card (on a phone held upright below all panels, above your character) ---- */
 .touch .coach { padding: 6px 8px 7px; gap: 8px; } .touch-portrait .coach { top: calc(var(--panels-end, 200px) + 8px); }
@@ -107,13 +107,6 @@
   .touch .hud-tr { width: 88px; flex-wrap: wrap; justify-content: space-between; gap: 2px 0; }
   .touch .minimap-wrap { order: -1; }
   .touch .hud-top .hud-tc { display: none; } /* no room next to the map; the menu shows it too */
-}
-@media (max-width: 599px) and (max-height: 760px) and (orientation: portrait), (orientation: landscape) and (max-height: 540px) { /* abilities to pick from, on short screens */
-  .touch .perk-box { padding: 6px; gap: 4px; }
-  .touch .perk-head { font-size: 14px; }
-  .touch .perk-card { display: grid; grid-template-columns: auto 1fr; align-content: start; align-items: center; justify-items: start; gap: 1px 4px; padding: 4px 6px 6px; text-align: left; }
-  .touch .perk-card .i { width: 24px; height: 24px; } .touch .perk-card :is(b, small) { grid-column: 1 / -1; font-size: 12.5px; } .touch .perk-card small { font-size: 10.5px; line-height: 1.2; }
-  .touch .perk-card .perk-stack { grid-area: 1 / 2; margin: 0; justify-self: end; font-size: 9px; letter-spacing: 0; } /* next to the picture */
 }
 @media (max-width: 374px), (max-width: 599px) and (max-height: 620px) and (orientation: portrait) { /* narrow ones, and small ones between the bars of a browser */
   .touch { --stick: 108px; --stick-pad: 10px; --slot: 40px; --cluster: 0.8; --hotbar-bottom: 165px; }
@@ -133,7 +126,6 @@
   .touch .hud-top .hud-tc, .touch .w-comp { display: none; }
   .touch .hud-tr { --map: 74px; gap: 2px; } .touch .inf-pill { width: max-content; max-width: 180px; }
   .touch .hud-bottom, .touch .state-overlay > * { max-width: var(--between); }
-  .touch .perk-box { bottom: calc(6px + var(--safe-b)); width: min(460px, var(--between)); }
   .touch .chat-panel { width: min(440px, calc(100vw - 24px)); gap: 5px; padding: 7px; }
   .touch .chat-phrases { grid-template-columns: repeat(4, 1fr); gap: 4px; }
   .touch .chat-phrases .btn { min-height: 34px; padding: 3px 5px 5px; font-size: 12px; }
@@ -147,7 +139,7 @@
   .touch { --between: calc(100vw - 298px); }
   .touch .hud-top { left: calc(50% - 24px); }
   .touch .hud-left { width: 122px; }
-  .touch :is(.hud-bottom, .perk-box) { left: calc(50% - 22px); }
+  .touch .hud-bottom { left: calc(50% - 22px); }
   .touch .coach-pic { display: none; } .touch .coach-top b { font-size: 14px; white-space: nowrap; } .touch .coach-top small { font-size: 11px; } .touch .coach-body > span { font-size: 12px; }
   .touch .place-bar .btn { padding: 4px 8px 7px; gap: 4px; } .touch .place-info { padding: 3px 12px 6px; font-size: 11px; white-space: normal; }
 }
@@ -156,6 +148,6 @@
 @media (min-width: 700px) and (min-height: 600px) {
   .touch { --stick: 136px; --stick-pad: 26px; --slot: 46px; --cluster: 0.95; --hotbar-bottom: 20px; --between: calc(100vw - 2 * (215px + max(var(--safe-l), var(--safe-r)))); }
   .touch .hud-left { width: 166px; } .touch .hud-tr { --map: 108px; } .touch .w-comp { max-width: 290px; }
-  .touch .hud-bottom, .touch .state-overlay > * { max-width: var(--between); } .touch .perk-box { width: min(480px, var(--between)); }
+  .touch .hud-bottom, .touch .state-overlay > * { max-width: var(--between); }
   .touch .chat-log { --low: calc(var(--stick) + var(--stick-pad) + var(--safe-b) + 6px); }
 }

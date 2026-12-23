@@ -1,5 +1,5 @@
 import {
-  HATS, COLORS, SKINS, PETS, GENDERS, TONES, HAIRS, DYES, BODY_KINDS, DEFAULT_LOOK, sanitizeLook, lookUnlocked, lookShown, petInfo, bodyOf, randomBody, hairsFor, seasonAt, levelForXp, xpForLevel, petsBefore, PLAYER_COLORS,
+  HATS, COLORS, SKINS, PETS, GENDERS, TONES, HAIRS, DYES, BODY_KINDS, DEFAULT_LOOK, sanitizeLook, lookUnlocked, lookShown, petInfo, bodyOf, randomBody, hairsFor, seasonAt, levelForXp, xpForLevel, petsBefore, PLAYER_COLORS, SKILL_GROUPS, readSkillNumbers,
 } from '@zd/shared';
 import { el, modal, toast, errorText } from './dom.js';
 import { icon } from './icons.js';
@@ -15,10 +15,12 @@ const LOOK_KEY = 'zd.look';
 const XP_KEY = 'zd.xp';
 const PROGRESS_KEY = 'zd.progress';
 
-/** A guest's token from before pets were sold: the server turns the pets of its level into theirs at the next connection. */
-function beforePets(token) {
-  try { return !!token && !JSON.parse(atob(token.split('.')[0].replace(/-/g, '+').replace(/_/g, '/'))).p; } catch { return false; }
+/** What is written in a guest's token (only the server can write one, everybody can read it). */
+function readToken(token) {
+  try { return JSON.parse(atob(token.split('.')[0].replace(/-/g, '+').replace(/_/g, '/'))); } catch { return null; }
 }
+/** One from before pets were sold: the server turns the pets of its level into theirs at the next connection. */
+function beforePets(token) { const t = readToken(token); return !!t && !t.p; }
 
 /**
  * Unlockable looks. Your level comes from the server: guests carry it in a server-signed token
@@ -49,6 +51,12 @@ export const progress = {
   setShop(coins, owned) {
     if (Number.isFinite(coins)) localStorage.setItem('zd.coins', String(coins));
     if (Array.isArray(owned)) localStorage.setItem('zd.owned', JSON.stringify(owned));
+  },
+  /** Your skill tree, {skill: points}: as the server last said (it sends numbers, see shared/skills), and before that as a guest's token does. */
+  setSkills(numbers) { this._tree = numbers; },
+  get skills() {
+    const k = this._tree === undefined ? readToken(this.token)?.k : null;
+    return readSkillNumbers(k ? Object.fromEntries(SKILL_GROUPS.map((g, i) => [g, k[i]])) : this._tree);
   },
   /** Best wave cleared (kept by the menu from what the server says): unlocks the milestone looks. */
   get best() { return Math.max(0, Number(localStorage.getItem('zd.best')) || 0); },

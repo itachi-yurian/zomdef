@@ -54,17 +54,17 @@ describe('what the levels page and the messages say', () => {
   });
 
   it('what a level gives, in a few words', () => {
-    expect(levelGives(8)).toBe('+4 health · +1.5% damage · 80 coins · Army Helmet');
+    expect(levelGives(8)).toBe('+4 health · +1.5% damage · 1 skill point · 80 coins · Army Helmet');
     expect(levelGives(5)).toMatch(/50 coins.* · classes$/);
     expect(levelGives(9)).toContain('Navy colour');
     expect(levelGives(13)).toContain('Slime weapon skin');
-    expect(levelGives(4, { from: 1 })).toBe('+12 health · +4.5% damage · 90 coins · Cap · Teal colour · Bandana');
-    expect(levelGives(LEVELS_WITH_LOOKS + 1)).toBe('300 coins');
+    expect(levelGives(4, { from: 1 })).toBe('+12 health · +4.5% damage · 3 skill points · 90 coins · Cap · Teal colour · Bandana');
+    expect(levelGives(LEVELS_WITH_LOOKS + 1)).toBe('300 coins'); // (the tree is full by then)
   });
 
   it('in a match where everybody is equally strong it promises no strength', () => {
-    expect(levelGives(8, { even: true })).toBe('80 coins · Army Helmet');
-    expect(levelGives(20, { from: 1, even: true })).toMatch(new RegExp(`^${levelCoinsBetween(1, 20)} coins · `));
+    expect(levelGives(8, { even: true })).toBe('1 skill point · 80 coins · Army Helmet');
+    expect(levelGives(20, { from: 1, even: true })).toMatch(new RegExp(`^19 skill points · ${levelCoinsBetween(1, 20)} coins · `));
   });
 
   it('every look you can get has a picture or a pattern', () => {

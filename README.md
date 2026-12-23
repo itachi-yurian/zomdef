@@ -34,11 +34,12 @@ build a turret, survive a small wave); it can be skipped, and the button next to
   *Green Forest*; *Frozen North*, where Frostbiters chill you; *Dead Desert*, where Burrowers dig under your walls; *Ruined City*,
   where Hazmats leave poison gas.
 * **Waves** are endless and grow: new kinds of zombies join until wave 15, hordes come from one side from wave 7, a boss
-  every 5th wave and a big one with its own attack every 10th. After a boss everyone picks one of three **perks**. Before every
-  wave there is a free minute to loot, farm and build (it is over as soon as everybody has tapped **Start now**); the HUD, the minimap and arrows show where the next wave comes from.
+  every 5th wave and a big one with its own attack every 10th. Before every wave there is a free minute to loot, farm and
+  build (it is over as soon as everybody has tapped **Start now**); the HUD, the minimap and arrows show where the next wave
+  comes from.
   In Co-op and Homes the waves are a little easier than in Versus (`ease` in `shared/gameConfig/rules.js`), and during the
   break everybody's health and the crystal slowly recover.
-  Waves you have cleared can be the start of the next match: with three minutes to build, materials, and the perks of the bosses left out.
+  Waves you have cleared can be the start of the next match: with three minutes to build, and materials.
 * **Infection:** a bite can turn you into a zombie; an antidote heals it in time.
 * **18 buildings:** walls, gates, traps, landmines, turrets, frost tower, generator, storage, crafting and repair stations.
   Free placement on a grid with a green/red preview, three levels, repair, demolish (half the cost back).
@@ -50,6 +51,10 @@ build a turret, survive a small wave); it can be skipped, and the button next to
   health and damage from the first second of a match (for your turrets and traps, too), and gives coins and a look, a pet you
   can buy or the classes; the level button in the menu shows all of them (`shared/gameConfig/levels.js`). Where players fight
   each other, and in Ranked, everybody has the same health and damage.
+* **Skill tree:** every level from 2 to 30 gives a point for it, to spend in the menu or in the middle of a match. The first part
+  is the same for everybody (fight, survive, loot). From level 5 every class has two paths, each with one big skill at its end,
+  and the first point in one closes the other. One pool of points for all classes; a reset costs 100 coins. Skills count in Co-op
+  and Homes, not in Ranked or where players fight each other (`shared/gameConfig/skills.js`).
 * **Classes** (from level 5): Medic, Engineer, Tank, Soldier or Demolisher. Each has something that is always on and a special move
   with its own button. Pick one in the menu or the lobby before a match. Against players nobody gets more health, speed
   or damage from it, and there are none in Ranked (`shared/gameConfig/classes.js`).

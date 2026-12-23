@@ -1,4 +1,4 @@
-import { WEAPONS, WEAPON_ORDER, AMMO, RES, BAG, VEHICLES, VEHICLE_ORDER, slotsUsed, GEAR, BOMB, BOMB_SHOP, classMods } from '@zd/shared';
+import { WEAPONS, WEAPON_ORDER, AMMO, RES, BAG, VEHICLES, VEHICLE_ORDER, slotsUsed, GEAR, BOMB, BOMB_SHOP } from '@zd/shared';
 import { el, setOpen } from './dom.js';
 import { canPay, costNodes as costNodesRaw, RES_NAME } from './format.js';
 import { icon } from './icons.js';
@@ -8,7 +8,9 @@ const TOOL_HINT = { axe: 'best for wood', pickaxe: 'best for stone, steel & gold
 
 /** Inventory: resources, owned weapons (equip), ammo, and the crafting-station shop. */
 export class InventoryUI {
-  constructor(layer, { onEquip, onBuy, onBag, onVehicle, onRide, onCure, mode }) {
+  /** `mods()`: what your class and your skills make of you (see shared/skills). */
+  constructor(layer, { onEquip, onBuy, onBag, onVehicle, onRide, onCure, mods, mode }) {
+    this.mods = mods;
     this.onCure = onCure;
     this.mode = mode;
     this.onEquip = onEquip;
@@ -31,7 +33,7 @@ export class InventoryUI {
     if (!this.open || !you) return;
     const bomb = this.mode === 'bomb';
     if (bomb && this.tab === 'bag') this.tab = 'shop';
-    const key = `${this.tab}|${nearCraft}|${you.owned.join()}|${you.cur}|${JSON.stringify(you.res)}|${JSON.stringify(you.reserve)}|${JSON.stringify(you.mags)}|${JSON.stringify(you.bag)}|${JSON.stringify(you.veh)}|${JSON.stringify(you.gear)}|${you.inf}|${you.money}|${you.armor}`;
+    const key = `${this.tab}|${nearCraft}|${this.mods().ammo}|${you.owned.join()}|${you.cur}|${JSON.stringify(you.res)}|${JSON.stringify(you.reserve)}|${JSON.stringify(you.mags)}|${JSON.stringify(you.bag)}|${JSON.stringify(you.veh)}|${JSON.stringify(you.gear)}|${you.inf}|${you.money}|${you.armor}`;
     if (key === this._key) return;
     this._key = key;
     this.nearCraft = nearCraft;
@@ -104,7 +106,7 @@ export class InventoryUI {
           icon(id), el('b', { text: w.name }), el('small', { text: owned ? 'Owned' : `${w.damage}${w.pellets > 1 ? '×' + w.pellets : ''} dmg` }),
           owned ? null : el('span', { class: 'costs' }, costNodes(you.res, w.cost))));
       }
-      const pockets = classMods(you.cls?.id).ammo; // (a Soldier carries more)
+      const pockets = this.mods().ammo; // (a Soldier carries more)
       for (const [id, a] of Object.entries(AMMO)) {
         items.push(el('button', { class: `card${canPay(you.res, a.cost) ? '' : ' poor'}`, 'data-buy': id, onClick: () => this.onBuy('ammo', id) },
           icon(`ammo_${id}`), el('b', { text: a.name }), el('small', { text: `+${a.pack} · have ${you.reserve[id] ?? 0}/${Math.round(a.max * pockets)}` }),

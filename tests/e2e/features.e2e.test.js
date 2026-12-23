@@ -83,7 +83,7 @@ describe('new features in the browser', () => {
     await page.close();
   });
 
-  it('new zombies, crossbow + grenade, quick chat, perk cards, looks in the match', async () => {
+  it('new zombies, crossbow + grenade, quick chat, skill tree, looks in the match', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
     const page = await ctx.newPage();
     watch(page, 'desk');
@@ -117,14 +117,20 @@ describe('new features in the browser', () => {
     await page.waitForTimeout(150);
     await page.screenshot({ path: `${SHOTS}/f2-chat.png` });
 
-    // perk offer after a cleared wave
-    room.offerPerk(me);
-    await page.waitForSelector('#perk-box:not([hidden]) .perk-card');
-    await page.screenshot({ path: `${SHOTS}/f3-perks.png` });
-    const pick = await page.getAttribute('#perk-box .perk-card', 'data-perk');
-    await page.click('#perk-box .perk-card');
-    await page.waitForSelector('#perk-box', { state: 'hidden' });
-    expect(me.perks[pick]).toBe(1);
+    // the skill tree in the middle of a match: every level is a point, and what you learn counts at once
+    const health = me.maxHealth;
+    expect(await page.textContent('#btn-skills')).toBe(`${me.level - 1} skill points`);
+    await page.click('#btn-skills');
+    await page.click('.sk-dialog [data-skill="tough"]');
+    await page.screenshot({ path: `${SHOTS}/f3-skill-tree.png` });
+    expect(await page.locator('#btn-reset-skills').count()).toBe(0); // (points come back in the menu only)
+    await page.click('#btn-learn');
+    await page.waitForSelector('.sk-dialog [data-skill="tough"].has');
+    expect(me.skills).toEqual({ tough: 1 });
+    expect(me.maxHealth).toBeGreaterThan(health);
+    await page.keyboard.press('KeyK');
+    await page.waitForSelector('.sk-dialog', { state: 'detached' });
+    expect(await page.isVisible('#btn-skills')).toBe(false); // seen: it comes back with the next level
 
     // throw a grenade at the group
     await page.keyboard.press('Digit6');
@@ -264,7 +270,7 @@ describe('new features in the browser', () => {
     await page.waitForSelector('.lv-track');
     await page.screenshot({ path: `${SHOTS}/f9-levels-phone.png` });
     // the other ways to the page and from it
-    await page.click('.lv-end button');
+    await page.click('.lv-end button:has-text("Customize")');
     await page.waitForSelector('.look-tabs');
     await page.click('#btn-all-levels');
     await page.waitForSelector('.lv-track');
@@ -284,18 +290,93 @@ describe('new features in the browser', () => {
     await ctx.close();
   });
 
-  it('perk cards fit an iPhone in landscape', async () => {
+  it('skill tree: a point for every level, two paths for every class, and all of it back for coins (phone)', async () => {
+    const ctx = await browser.newContext({ ...devices['iPhone 13'] });
+    const page = await ctx.newPage();
+    watch(page, 'tree');
+    await page.goto(url);
+    const be = async (level, coins) => {
+      const xp = xpForLevel(level) + 50;
+      await page.evaluate(([t, x, c]) => { localStorage.setItem('zd.progress', t); localStorage.setItem('zd.xp', String(x)); localStorage.setItem('zd.coins', String(c)); }, [new ProgressTokens('e2e-secret').sign(xp, 0, coins, [], null, level), xp, coins]);
+      await page.reload();
+      await page.fill('#player-name', 'Tess');
+    };
+    const free = (n) => page.waitForFunction((k) => document.querySelector('#sk-free')?.textContent === k, String(n)), info = () => page.textContent('.sk-info');
+    // below level 5 there is the part for everybody; the classes can be looked at
+    await be(4, 0);
+    await page.tap('#btn-tree-mini');
+    await free(3);
+    await page.waitForTimeout(400); // (it slides in)
+    const box = await page.locator('.dialog').boundingBox(), vp = page.viewportSize();
+    expect([box.x >= 0, box.x + box.width <= vp.width, box.y + box.height <= vp.height + 1]).toEqual([true, true, true]);
+    await page.tap('.sk-dialog [data-cls="soldier"]');
+    expect(await info()).toMatch(/Opens at level 5/);
+    expect(await page.isDisabled('#btn-learn')).toBe(true);
+    await page.keyboard.press('Escape');
+
+    await be(8, 150);
+    await page.tap('#btn-tree-mini');
+    await page.tap('[data-skill="sharp"]');
+    await page.tap('#btn-learn');
+    await free(6);
+    // the first point in a path closes the other one, and picks the class of somebody who has none
+    await page.tap('.sk-dialog [data-cls="medic"]');
+    await page.tap('[data-skill="medicine"]');
+    expect(await info()).toMatch(/takes the Healer path and closes the Fighter path/);
+    await page.tap('#btn-learn');
+    await free(5);
+    await page.screenshot({ path: `${SHOTS}/f10-skill-tree-phone.png` });
+    await page.tap('[data-skill="burning"]');
+    expect(await info()).toMatch(/You have taken the Healer path/);
+    expect(await page.isDisabled('#btn-learn')).toBe(true);
+    expect([...backend.sessions.byId.values()].at(-1).skills).toEqual({ sharp: 1, medicine: 1 });
+    await page.keyboard.press('Escape');
+    expect(await page.textContent('#btn-class b')).toBe('Medic');
+
+    // it is still there another day, and in the match; and it can be taken back for coins
+    await page.reload();
+    await page.tap('#btn-tree-mini');
+    await free(5);
+    await page.tap('#btn-reset-skills');
+    await page.tap('#btn-reset-no');
+    await page.tap('#btn-reset-skills');
+    await page.tap('#btn-reset-yes');
+    await free(7);
+    expect(await page.evaluate(() => localStorage.getItem('zd.coins'))).toBe('50');
+    await page.tap('[data-skill="burning"]');
+    await page.tap('#btn-learn');
+    await free(6);
+    await page.keyboard.press('Escape');
+    await page.tap('#btn-create');
+    await page.waitForSelector('#btn-start:not([disabled])');
+    expect(await page.textContent('#btn-my-tree')).toBe('6 skill points');
+    const code = (await page.textContent('#room-code')).trim();
+    await page.tap('#btn-start');
+    await page.waitForSelector('#btn-skills:visible');
+    const me = [...backend.rooms.rooms.get(code).game.players.values()][0];
+    expect([me.cls, me.skills]).toEqual(['medic', { burning: 1 }]);
+    expect(problems).toEqual([]);
+    await ctx.close();
+  });
+
+  it('the skill tree and quick chat fit an iPhone held sideways, in a match', async () => {
     const ctx = await browser.newContext({ ...devices['iPhone 13 landscape'] });
     const page = await ctx.newPage();
     watch(page, 'land');
-    const room = await soloCoop(page, 'Thumbs');
-    room.offerPerk([...room.players.values()][0]);
-    await page.waitForSelector('#perk-box:not([hidden]) .perk-card');
+    await page.goto(url);
+    await page.evaluate((t) => { localStorage.setItem('zd.progress', t); localStorage.setItem('zd.tree', '1'); }, new ProgressTokens('e2e-secret').sign(xpForLevel(6) + 50, 0, 0, [], null, 6));
+    await soloCoop(page, 'Thumbs');
+    await page.waitForFunction(() => !document.querySelector('.curtain'));
+    await page.tap('#btn-skills');
+    await page.waitForSelector('.sk-dialog');
     await page.waitForTimeout(300);
-    const box = await page.locator('#perk-box').boundingBox();
     const vp = page.viewportSize();
-    expect(box.y).toBeGreaterThanOrEqual(0);
-    expect(box.y + box.height).toBeLessThanOrEqual(vp.height);
+    for (const part of ['.sk-dialog', '.sk-info', '#btn-learn']) {
+      const box = await page.locator(part).boundingBox();
+      expect([part, box.y >= 0, box.y + box.height <= vp.height, box.x >= 0, box.x + box.width <= vp.width]).toEqual([part, true, true, true, true]);
+    }
+    await page.tap('.sk-dialog .dialog-head button');
+    await page.waitForSelector('.sk-dialog', { state: 'detached' });
     await page.click('#btn-chat');
     await page.waitForTimeout(200);
     await page.screenshot({ path: `${SHOTS}/f7-phone-landscape.png` });
@@ -329,7 +410,7 @@ describe('new features in the browser', () => {
     room.addXp([...room.players.values()][0], 360);
     await page.waitForSelector('.toast:has-text("Level 2!")'); // (the one in the match)
     await page.evaluate(() => { document.querySelector('#toasts').replaceChildren(); window.__zd.leave(); });
-    await page.waitForSelector('.toast:has-text("Level 2! +4 health · +1.5% damage · 20 coins · Cap")');
+    await page.waitForSelector('.toast:has-text("Level 2! +4 health · +1.5% damage · 1 skill point · 20 coins · Cap")');
     await page.waitForSelector('#btn-play', { state: 'visible' });
     expect(await page.evaluate(() => [localStorage.getItem('zd.xp'), localStorage.getItem('zd.coins')])).toEqual(['360', '20']);
     expect(problems).toEqual([]);

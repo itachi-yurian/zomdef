@@ -152,7 +152,7 @@ export class Combat {
   _stick(pr) {
     pr.stuck = true;
     if (pr.on) { pr.dx = (pr.x - pr.on.x) * 0.7; pr.dy = (pr.y - pr.on.y) * 0.7; }
-    this.room.fx('stick', pr.x, pr.y, { t: pr.fuse });
+    this.room.fx('stick', pr.x, pr.y, { t: pr.fuse, r: Math.round(pr.aoe) });
   }
 
   /** @returns {boolean} true when it goes off */

@@ -1,7 +1,7 @@
 import { CLASSES } from '@zd/shared';
 
 const TAU = Math.PI * 2;
-const HEAL = CLASSES.medic.move, MINI = CLASSES.engineer.move;
+const MINI = CLASSES.engineer.move;
 const wrap = (a) => a - Math.round(a / TAU) * TAU;
 const rnd = (a, b) => a + Math.random() * (b - a);
 const FALL = 0.24; // seconds until a mini turret has landed (as in its sound)
@@ -26,12 +26,15 @@ export class Stays {
   }
 
   _put(s, born) {
-    const { time } = this.g, q = { ...s, born, until: time + s.t, life: (s.k === 'heal' ? HEAL : MINI).seconds, aim: s.a ?? 0, aimT: s.a ?? 0, fired: -9, landed: born < 0 };
+    const { time } = this.g, q = { ...s, born, until: time + s.t, life: s.l ?? s.t, aim: s.a ?? 0, aimT: s.a ?? 0, fired: -9, landed: born < 0 };
     this.list.set(s.id, q);
     return q;
   }
 
   add(s) { this._put(s, this.g.time); }
+
+  /** How far the newest circle of this player reaches (0: there is none). */
+  reach(by) { let r = 0; for (const q of this.list.values()) if (q.k === 'heal' && q.by === by) ({ r } = q); return r; }
 
   /** It is over: the circle fades, the turret falls to pieces. */
   end(id) {
@@ -55,9 +58,10 @@ export class Stays {
     }
   }
 
-  /** Little crosses rise from the ground, and from everybody it heals. */
+  /** Little crosses rise from the ground, and from everybody it heals. A walking one (`f`) is where its owner is, while they are on their feet. */
   _circle(q, dt) {
-    const g = this.g, fx = g.effects;
+    const g = this.g, fx = g.effects, by = q.f ? g.entities.get(q.by) : null;
+    if (by && by.state === 0 && !by.zombie) { q.x = by.x; q.y = by.y; }
     q.beat = (q.beat ?? 0) + dt;
     if (q.beat < 0.16) return;
     q.beat %= 0.16;

@@ -1,8 +1,8 @@
-import { WORLD_SIZE, TILE_SIZE, MAP_TILES, TERRAIN, MODE_RULES, BOMB, RES, WEAPONS, AMMO, ZOMBIES, WAVE_ORDER, QUICK_CHAT, isEmojiChat, PERKS, CLASSES, RULES, RANK_LEAVE_PENALTY, COMPASS_SHORT, slotsUsed, bagRoom } from '@zd/shared';
+import { WORLD_SIZE, TILE_SIZE, MAP_TILES, TERRAIN, MODE_RULES, BOMB, RES, WEAPONS, AMMO, ZOMBIES, WAVE_ORDER, QUICK_CHAT, isEmojiChat, CLASSES, RULES, RANK_LEAVE_PENALTY, COMPASS_SHORT, slotsUsed, bagRoom, freePoints } from '@zd/shared';
 import { worldOf } from '../core/art/worlds.js';
 import { el, note, setOpen } from './dom.js';
 import { hudSolid, openSettings } from './Settings.js';
-import { icon, iconHtml, ZOMBIE_ICONS, PERK_ICONS } from './icons.js';
+import { icon, iconHtml, ZOMBIE_ICONS } from './icons.js';
 import { Portrait } from './portrait.js';
 import { RES_NAME } from './format.js';
 import { Coach } from './Tutorial.js';
@@ -73,11 +73,11 @@ export class HUD {
     this.armorEl = icon('armor');
     this.moneyEl = el('div', { class: 'hud-money panel glass', hidden: init.mode !== 'bomb' }, el('b', { text: '$0' }), this.armorEl);
     this.infBtn = el('button', { class: 'btn danger inf-pill', id: 'btn-antidote', hidden: true, onClick: () => actions.cure?.() });
-    this.perkPill = el('button', { class: 'btn small accent perk-pill', id: 'perk-pill', hidden: true, onClick: () => { this._perkLater = false; this._perkKey = ''; } }, icon('star'), 'Pick an ability');
-    this.left = el('div', { class: 'hud-left' }, card, res, this.moneyEl, this.infBtn, this.perkPill);
+    this.skillText = el('span');
+    this.skillBtn = el('button', { class: 'btn small skill-btn', id: 'btn-skills', hidden: true, title: 'Skill tree [K]', onClick: () => { this.skillBtn.blur(); actions.skills?.(); } }, icon('tree'), this.skillText);
+    this.left = el('div', { class: 'hud-left' }, card, res, this.moneyEl, this.infBtn, this.skillBtn);
 
     // ---- top-centre: wave status -------------------------------------------------------------
-    this.stage = init.stage ?? 1;
     this.waveTitle = el('b', { class: 'w-title', text: 'Wave 1' });
     this.waveSub = el('span', { class: 'w-sub' });
     this.cdNum = el('b', { class: 'cd-num' }); // the last seconds before a wave, in the panel itself: nothing pops up over the game
@@ -186,13 +186,9 @@ export class HUD {
       el('button', { class: 'btn small icon', id: 'spec-next', 'aria-label': 'Watch the next player', onClick: () => this.actions?.spectate?.(1) }, icon('next')));
     this.stateOverlay.append(this.stateTitle, this.stateSub, this.specBar);
 
-    // ---- perk choice after a cleared wave ---------------------------------------------------------
-    this.perkBox = el('div', { class: 'perk-box panel glass', id: 'perk-box', hidden: true, role: 'dialog', 'aria-label': 'Choose a wave ability' });
-    this._perkKey = '';
-    this._perkLater = false;
+    this.layer.append(this.vignette, this.left, this.top, this.tr, this.chatPanel, this.chatLogEl, this.banner, this.zArrow, this.bottom, this.btns, this.stateOverlay);
 
-    this.layer.append(this.vignette, this.left, this.top, this.tr, this.chatPanel, this.chatLogEl, this.banner, this.zArrow, this.perkBox, this.bottom, this.btns, this.stateOverlay);
-
+    this.treeBtn = el('button', { class: 'btn block', id: 'pause-skills', hidden: true, onClick: () => { this.togglePause(false); actions.skills?.(); } }, icon('tree'), 'Skill tree');
     this.pause = el('div', { class: 'overlay', hidden: true, onClick: (e) => e.target === this.pause && this.togglePause(false) },
       el('div', { class: 'dialog panel pause', role: 'dialog', 'aria-label': 'Paused' },
         el('div', { class: 'dialog-head' }, el('h2', { text: 'Paused' }),
@@ -201,6 +197,7 @@ export class HUD {
           el('p', { class: 'muted', text: 'Multiplayer keeps running while this menu is open.' }),
           el('div', { class: 'pause-room sunk' }, el('span', { class: 'label', text: MODE_RULES[init.mode]?.label }), el('b', { text: `Room ${init.code}` })),
           el('button', { class: 'btn primary block', onClick: () => this.togglePause(false) }, icon('play'), 'Resume'),
+          this.treeBtn,
           el('button', { class: 'btn block', onClick: () => openSettings(this.settings) }, icon('gear'), 'Settings'),
           init.ranked ? el('p', { class: 'muted', id: 'pause-ranked', text: leaveText(init.mode) }) : null,
           el('button', { class: 'btn danger block', onClick: () => { this.togglePause(false); this.onLeave(); } }, icon('logout'), 'Leave Match'))));
@@ -395,31 +392,16 @@ export class HUD {
     if (this._specMany !== many) { this._specMany = many; this.specBar.classList.toggle('one', !many); }
   }
 
-  /** Three perk cards while the server has an offer for us; "Later" folds them into a small button. */
-  _perks(perks) {
-    const offer = perks?.offer;
-    if (!offer?.length) { this.perkBox.hidden = true; this.perkPill.hidden = true; this._perkKey = ''; this._perkLater = false; return; }
-    const key = `${offer.join()}|${perks.pending}|${this._perkLater}`;
-    if (key === this._perkKey) return;
-    this._perkKey = key;
-    this.perkBox.hidden = this._perkLater;
-    this.perkPill.hidden = !this._perkLater;
-    if (this._perkLater) return;
-    const have = perks.have ?? {};
-    this.perkBox.replaceChildren(
-      el('div', { class: 'perk-head' },
-        el('b', { text: this._skipped() ? `For the boss${perks.pending > 1 ? `es you skipped: pick ${perks.pending} abilities` : ' you skipped: pick an ability'}` : perks.pending > 1 ? `Choose a wave ability (${perks.pending} to pick)` : 'Boss defeated! Choose a wave ability' }),
-        el('button', { class: 'btn small ghost', onClick: () => { this._perkLater = true; this._perkKey = ''; } }, 'Later')),
-      el('div', { class: 'perk-cards' }, offer.map((id) => {
-        const P = PERKS[id], n = have[id] ?? 0;
-        return el('button', { class: 'perk-card', 'data-perk': id, onClick: (e) => { e.currentTarget.disabled = true; this.actions.pickPerk?.(id); } },
-          icon(PERK_ICONS[id] ?? 'star'), el('b', { text: P.name }), el('small', { text: P.desc }),
-          el('span', { class: 'perk-stack', text: n ? `${n}/${P.max} → ${n + 1}/${P.max}` : `new · max ${P.max}` }));
-      })));
+  /** Skill points to spend, where they count: a small button, until the tree has been open. The next level brings it back. */
+  _skills(you, game) {
+    const n = you.sk && you.st !== 3 ? freePoints(game.lc.own.skills, you.level) : 0;
+    this._set('skn', this.skillText, 'text', `${n} skill point${n > 1 ? 's' : ''}`);
+    this._set('skh', this.skillBtn, 'hidden', !n || this._treeSeen === you.level);
+    this._set('skp', this.treeBtn, 'hidden', !you.sk);
   }
 
-  /** Before the first wave of a match that starts at a later one. */
-  _skipped() { const w = this.wave; return this.stage > 1 && (!w || (w.ph === 0 && w.n === this.stage)); }
+  /** The tree was open: that is enough of a reminder at this level. */
+  treeSeen(level) { this._treeSeen = level; }
 
   togglePause(force) {
     setOpen(this.pause, force === undefined ? this.pause.hidden : !!force);
@@ -516,23 +498,23 @@ export class HUD {
 
   /** The button of your class: how far the move is on its way back, or how long it still works. */
   _move(game, you) {
-    const b = this.moveBtn, id = (!you?.zombie && you?.cls?.id) || null, c = CLASSES[id];
-    if (this._last.cls !== id) {
-      this._last.cls = id;
+    const b = this.moveBtn, c = (!you?.zombie && CLASSES[you?.cls?.id]) || null, m = c && game.lc.own.move; // (m: the way your skills have made it)
+    if (this._last.cls !== c) {
+      this._last.cls = c;
       b.hidden = !c;
       this.btns.classList.toggle('has-move', !!c);
       if (c) {
-        b.firstChild.replaceWith(icon(c.move.icon));
-        b.children[1].textContent = c.move.short;
-        b.title = `${c.move.name} [F]: ${c.move.text}`;
-        b.setAttribute('aria-label', c.move.name);
+        b.firstChild.replaceWith(icon(m.icon));
+        b.children[1].textContent = m.short;
+        b.title = `${m.name} [F]: ${m.text}`;
+        b.setAttribute('aria-label', m.name);
         b.style.setProperty('--tint', c.tint);
         this._last.moveCd = undefined;
       }
     }
     if (!c) return;
     const on = game.moveOn, cd = game.moveCd, was = this._last.moveCd;
-    const part = Math.round((on > 0 ? on / c.move.seconds : 1 - cd / c.move.cooldown) * 60) / 60, left = on > 0 ? on : cd;
+    const part = Math.round((on > 0 ? on / m.seconds : 1 - cd / m.cooldown) * 60) / 60, left = on > 0 ? on : cd;
     if (was > 0 && cd <= 0) { b.classList.add('fresh'); this.audio?.play('mv_ready'); }
     this._last.moveCd = cd;
     if (this._last.movePart !== part) { this._last.movePart = part; b.style.setProperty('--cd', String(Math.min(1, part))); }
@@ -671,7 +653,7 @@ export class HUD {
     this.layer.classList.toggle('gone', st >= 2); // (nothing to press until you are back)
     this.stateOverlay.dataset.state = String(st);
     if (title) { this._set('stt', this.stateTitle, 'text', title); this._set('sts', this.stateSub, 'text', sub); }
-    this._perks(st === 3 ? null : you.perks);
+    this._skills(you, game);
     const canAct = st === 0;
     this.btns.classList.toggle('disabled', !canAct);
     this.hotbar.classList.toggle('disabled', !canAct);

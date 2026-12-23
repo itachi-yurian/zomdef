@@ -34,7 +34,7 @@ export class ClassMoves {
     this[p.cls](p, move);
     p.moveCd = move.cooldown;
     p.dirty = true;
-    this.room.fx('move', p.x, p.y, { p: p.id, c: p.cls });
+    this.room.fx('move', p.x, p.y, { p: p.id, c: p.cls, r: move.shock?.radius }); // (r: with a shockwave, this far)
     return { ok: true };
   }
 
