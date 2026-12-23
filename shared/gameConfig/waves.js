@@ -41,11 +41,11 @@ export const raidSize = (w) => 3 + Math.floor(w / 5);
 export const bossHpScale = (players = 1) => 0.55 + 0.45 * players;
 
 /**
- * `native`: the special zombie of the world the match is in (or null). `ease`: see RULES.ease.
+ * `native`: the special zombie of the world the match is in (or null). `ease`: see RULES.ease. `relief`: see EVEN_RELIEF.
  * @returns {{wave:number, counts:Record<string,number>, total:number, hpMult:number, dmgMult:number,
  *   boss:null|{count:number,variant:number,hp:number,dmg:number}, horde:null|Record<string,number>}}
  */
-export function waveSpec(w, players = 1, bossEvery = BOSS_EVERY, native = null, ease = NO_EASE) {
+export function waveSpec(w, players = 1, bossEvery = BOSS_EVERY, native = null, ease = NO_EASE, relief = 0) {
   const bossWave = isBossWave(w, bossEvery);
   const budget = waveBudget(w, players) * (bossWave ? 0.7 : 1) * ease.count;
   const counts = Object.fromEntries(WAVE_ORDER.map((t) => [t, 0]));
@@ -75,7 +75,7 @@ export function waveSpec(w, players = 1, bossEvery = BOSS_EVERY, native = null, 
     for (const [t, k] of Object.entries(horde)) counts[t] += k;
   }
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
-  return { wave: w, counts, total, hpMult: hpMult(w) * ease.hp, dmgMult: dmgMult(w) * ease.dmg, boss, horde };
+  return { wave: w, counts, total, hpMult: (hpMult(w) * ease.hp) / (1 + relief * (w - 1)), dmgMult: dmgMult(w) * ease.dmg, boss, horde };
 }
 
 /** Compass names, in the order compassIndex counts them (screen coordinates: y grows downwards). */

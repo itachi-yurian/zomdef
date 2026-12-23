@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { RULES, NO_EASE, waveSpec, ZOMBIES, STAGE_MODES } from '@zd/shared';
+import { RULES, NO_EASE, EVEN_RELIEF, waveSpec, ZOMBIES, STAGE_MODES } from '@zd/shared';
 import { makeRoom, P, core, idle, zombieOf } from './gameplay.helpers.js';
 
 /** A room with the real numbers of its mode (the other tests play without the easing). */
@@ -46,6 +46,17 @@ describe('playing together against the zombies is a little easier', () => {
     for (const mode of ['competitive', 'brawl', 'bomb']) expect(real(mode).ease).toBe(NO_EASE);
     expect(core(real('coop')).maxHp).toBe(RULES.coreHp * RULES.ease.coop.core);
     expect(core(real('competitive'), 'p0').maxHp).toBe(RULES.coreHp);
+  });
+
+  it('where skills do nothing, zombies get tougher a little slower', () => {
+    const hp = (mode, opts, n) => makeRoom(mode, 2, { ease: RULES.ease }, 42, [], opts).waves.values().next().value.specOf(n).hpMult;
+    for (const [mode, opts] of [['coop', { ranked: true }], ['homes', { ranked: true }], ['competitive', {}]]) {
+      const ease = RULES.ease[mode] ?? NO_EASE, full = (n) => waveSpec(n, 2, undefined, null, ease).hpMult;
+      expect(hp(mode, opts, 1)).toBeCloseTo(full(1), 6);
+      for (const n of [2, 6, 11, 26]) expect(hp(mode, opts, n)).toBeCloseTo(full(n) / (1 + EVEN_RELIEF * (n - 1)), 6);
+      for (let n = 2; n < 60; n++) expect(hp(mode, opts, n)).toBeGreaterThan(hp(mode, opts, n - 1)); // ... but every wave is tougher than the last one
+    }
+    expect(hp('coop', {}, 26)).toBeCloseTo(waveSpec(26, 2, undefined, null, RULES.ease.coop).hpMult, 6);
   });
 
   it('bosses are softer too', () => {

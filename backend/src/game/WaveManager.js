@@ -1,5 +1,5 @@
 import {
-  RULES, waveSpec, ZOMBIES, WAVE_ORDER as ORDER, WORLD_SIZE, compassName, compassIndex, raidSize, bossHpScale, waveXp,
+  RULES, EVEN_RELIEF, waveSpec, ZOMBIES, WAVE_ORDER as ORDER, WORLD_SIZE, compassName, compassIndex, raidSize, bossHpScale, waveXp,
 } from '@zd/shared';
 
 const EDGE = 70; // hordes and raiders walk in from just inside the map edge
@@ -73,7 +73,7 @@ export class WaveManager {
   }
 
   /** What wave `n` is made of: by its number, the team's size, this week's event and the world we are in. */
-  specOf(n) { return waveSpec(n, this.playerCount(), this.room.special?.bossEvery, this.room.native, this.room.ease); }
+  specOf(n) { return waveSpec(n, this.playerCount(), this.room.special?.bossEvery, this.room.native, this.room.ease, this.room.even ? EVEN_RELIEF : 0); }
 
   playerCount() {
     let n = 0;

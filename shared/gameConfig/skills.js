@@ -42,13 +42,13 @@ export const SKILLS = {
   walk: { name: 'Walking Circle', icon: 'boot', max: 1, per: 1, say: () => 'Your circle walks with you', move: (m) => { m.follow = true; } },
 
   // ---- Engineer -------------------------------------------------------------------------------------------------
-  solid: { name: 'Solid Work', icon: 'wall', max: 3, per: 0.1, say: (v) => `What you build has ${pct(v)} more health`, mods: (v) => ({ solid: 1 + v }) },
+  solid: { name: 'Solid Work', icon: 'wall', max: 3, per: 0.15, say: (v) => `What you build has ${pct(v)} more health, and you have ${pct(v / 3)} more`, mods: (v) => ({ solid: 1 + v, hp: 1 + v / 3 }) },
   thrifty: { name: 'Thrifty', icon: 'coin', max: 3, per: 0.05, say: (v) => `Building, upgrading and repairing cost you ${pct(v)} less again`, mods: (v) => ({ build: 1 - v }) },
   repairs: { name: 'Master Repairs', icon: 'wrench', max: 2, per: 0.15, say: (v) => `A repair reaches further (${Math.round(MEND_RADIUS + 200 * v)} instead of ${MEND_RADIUS}) and mends ${pct(v)} more of what is around`, mods: (v) => ({ mend: v, mendFar: 200 * v }) },
   selffix: { name: 'Self-Repair', icon: 'gear', max: 1, per: 0.01, say: (v) => `Everything you have built mends itself: ${pct(v)} every second`, mods: (v) => ({ fix: v }) },
-  barrels: { name: 'Big Barrels', icon: 'mini_turret', max: 3, per: 0.15, say: (v) => `Your mini turret hits ${pct(v)} harder`, move: (m, v) => { m.damage *= 1 + v; } },
-  battery: { name: 'Big Battery', icon: 'battery', max: 3, per: 4, say: (v) => `Your mini turret stays ${sec(v)} longer`, move: (m, v) => { m.seconds += v; } },
-  towers: { name: 'Tuned Towers', icon: 'tower', max: 2, per: 0.08, say: (v) => `Your turrets, traps and mines hit ${pct(v)} harder`, mods: (v) => ({ towers: 1 + v }) },
+  barrels: { name: 'Big Barrels', icon: 'mini_turret', max: 3, per: 0.08, say: (v) => `Your mini turret hits ${pct(v)} harder`, move: (m, v) => { m.damage *= 1 + v; } },
+  battery: { name: 'Big Battery', icon: 'battery', max: 3, per: 2, say: (v) => `Your mini turret stays ${sec(v)} longer`, move: (m, v) => { m.seconds += v; } },
+  towers: { name: 'Tuned Towers', icon: 'tower', max: 2, per: 0.05, say: (v) => `Your turrets, traps and mines hit ${pct(v)} harder`, mods: (v) => ({ towers: 1 + v }) },
   twins: { name: 'Twin Turrets', icon: 'twins', max: 1, per: 1, say: () => 'You drop two mini turrets at once', move: (m) => { m.count = 2; } },
 
   // ---- Tank -----------------------------------------------------------------------------------------------------
@@ -78,7 +78,7 @@ export const SKILLS = {
   cluster: { name: 'Cluster Bomb', icon: 'cluster', max: 1, per: 3, say: (v) => `Your sticky bomb bursts into ${v} small ones`, move: (m, v) => { m.cluster = { count: v, damage: 0.35, radius: 0.6 }; } },
   hot: { name: 'Hot Stuff', icon: 'rocket_launcher', max: 3, per: 0.08, say: (v) => `Your grenades, rockets and mines hit ${pct(v)} harder`, mods: (v) => ({ boom: 1 + v }) },
   daze: { name: 'Dazed', icon: 'star', max: 3, per: 1, say: (v) => `Your explosions slow zombies down for ${sec(v)}`, mods: (v) => ({ daze: v }) },
-  finds: { name: 'Lucky Finds', icon: 'grenade', max: 2, per: 0.03, say: (v) => `${pct(v)} of your zombies drop a grenade, or a rocket if you have a launcher`, mods: (v) => ({ bombDrop: v }) },
+  finds: { name: 'Lucky Finds', icon: 'grenade', max: 2, per: 0.02, say: (v) => `${pct(v)} of your zombies drop a grenade, or a rocket if you have a launcher`, mods: (v) => ({ bombDrop: v }) },
   chain: { name: 'Chain Reaction', icon: 'exploder', max: 1, per: 1, say: () => 'Zombies that your explosions kill blow up as well', mods: (v) => ({ chain: v }) },
 };
 

@@ -276,16 +276,17 @@ describe('Engineer', () => {
     act(r, 0, { t: 'upgrade', id: b.id });
     expect(b.level).toBe(2);
     expect(b.maxHp).toBe(Math.round(buildingHp('wood_wall', 2) * k));
+    expect(P(r).maxHealth).toBe(Math.round(P(room('engineer')).maxHealth * (1 + SKILLS.solid.per)));
     const late = room('engineer', {}, { n: 2 });
     give(late, 0, RES);
     const c = wall(late);
     c.hp -= 30;
     late.setSkills('p0', { solid: 1 });
-    expect(c.maxHp).toBe(Math.round(buildingHp('wood_wall', 1) * 1.1));
+    expect(c.maxHp).toBe(Math.round(buildingHp('wood_wall', 1) * (1 + SKILLS.solid.per)));
     expect(c.maxHp - c.hp).toBeCloseTo(30);
     P(late, 1).mods.solid = 1.5;
     late.setSkills('p1', {});
-    expect(c.maxHp).toBe(Math.round(buildingHp('wood_wall', 1) * 1.1)); // (only what is your own)
+    expect(c.maxHp).toBe(Math.round(buildingHp('wood_wall', 1) * (1 + SKILLS.solid.per))); // (only what is your own)
   });
 
   it('Thrifty and Master Repairs', () => {

@@ -4,7 +4,7 @@ const MAX_FX_PER_TICK = 80;
 const KB_RATE = 14; // knockback fades like exp(-KB_RATE·t): a shove of `kb` units, half of it in the first tick
 const KB_MAX_SPEED = 1600;
 /** Chain Reaction: how big and strong the explosions of zombies are (`damage`: of the one that started it), how far it goes and how many there are at most. */
-const CHAIN = { radius: 62, damage: 0.4, kb: 30, delay: 0.14, links: 2, most: 8 };
+const CHAIN = { radius: 62, damage: 0.3, kb: 30, delay: 0.14, links: 2, most: 8 };
 const DAZED = 0.6; // how fast zombies are when an explosion has dazed them
 
 /**
