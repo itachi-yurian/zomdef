@@ -13,6 +13,8 @@ export * from './gameConfig/waves.js';
 export * from './gameConfig/placement.js';
 export * from './gameConfig/chat.js';
 export * from './gameConfig/seasons.js';
+export * from './gameConfig/emotes.js';
+export * from './gameConfig/trade.js';
 export * from './gameConfig/cosmetics.js';
 export * from './gameConfig/pets.js';
 export * from './gameConfig/classes.js';

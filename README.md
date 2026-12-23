@@ -48,9 +48,9 @@ build a turret, survive a small wave); it can be skipped, and the button next to
 * **Levels:** zombies, cleared waves, building, gathering and helping friends give XP, and a part of every zombie goes to the
   whole team, so all ways to play are worth about the same (`shared/gameConfig/xp.js`). A boss pays the whole team in full;
   whoever brings it down gets the boss kill and a quarter more, the others a boss assist. Every level up to 30 adds a little
-  health and damage from the first second of a match (for your turrets and traps, too), and gives coins and a look, a pet you
-  can buy or the classes; the level button in the menu shows all of them (`shared/gameConfig/levels.js`). Where players fight
-  each other, and in Ranked, everybody has the same health and damage.
+  health and damage from the first second of a match (for your turrets and traps, too). Every level up to 100 gives coins and
+  something to collect (a look, an emote, a pet you can buy) or the classes; the level button in the menu shows all of them
+  (`shared/gameConfig/levels.js`). Where players fight each other, and in Ranked, everybody has the same health and damage.
 * **Skill tree:** every level from 2 to 30 gives a point for it, to spend in the menu or in the middle of a match. The first part
   is the same for everybody (fight, survive, loot). From level 5 every class has two paths, each with one big skill at its end,
   and the first point in one closes the other. One pool of points for all classes; a reset costs 100 coins. Skills count in Co-op
@@ -67,11 +67,16 @@ build a turret, survive a small wave); it can be skipped, and the button next to
   are equally strong and leave players alone. None is free: the first ones can be bought with coins from level 3, others need a higher
   level (or are a reward). Whoever had pets before they were sold keeps them.
 * **Vehicles:** cars (a driver and three shooters) and motorcycles (two).
+* **Trading** (Co-op and Homes): stand next to a teammate, ask, and swap materials, ammo, antidotes and weapons. Both see both halves
+  of the deal and may change either; it happens when both have said yes to exactly the same one, and the server moves the things
+  (`shared/gameConfig/trade.js`, `backend/src/game/Trades.js`). Bots make fair deals.
+* **Emotes and dances:** 39 of them, with a small button (or C) in every match. Whoever dances the same one moves in step, to music of its
+  own that everybody nearby hears. A gesture ends by itself, a dance when you do something else (`shared/gameConfig/emotes.js`).
 * **Your character:** gender, one of nine skin tones, twelve hairdos and twelve hair colours, all free. Everybody starts with one made
   up by chance; change it under *Customize → You*.
-* **Looks** (hats, colours, weapon skins) and pets are earned: by level, by the best wave cleared, with coins, and on the monthly
-  **season** track of 20 steps, which every match and challenge moves along. The rank in Ranked starts over each month, with coins for the
-  rank reached. Looks never change how you play, and nothing costs real money.
+* **Looks** (hats, shirts, weapon skins, trails, coloured names), pets and emotes are earned: by level, by the best wave cleared, with
+  coins, and on the monthly **season** track of 50 steps, which every match and challenge moves along. The rank in Ranked starts over each
+  month, with coins for the rank reached. Looks never change how you play, and nothing costs real money.
 * **Together:** friends you can see online and invite into your lobby (or send anybody a link), clans with their own chat and leaderboard, quick phrases, emojis and typed chat in a match
   (with a word filter, also for names), daily and weekly challenges, and events on the weekend and on some weekdays.
 * **The match screen** is small and see-through. *Settings → Graphics → HUD transparency* goes from solid plates to only icons and
@@ -104,13 +109,14 @@ npm run build       # production frontend build
   competitive PvP/raids/elimination), over-the-wire gameplay with 2+ clients, hostile-input rejection, rate limits,
   snapshot interest management, a 6-player socket load test (tick rate ≥ 17 Hz, snapshots ≥ 15/s per client,
   junk spam survived), a CPU-time test, bots in every mode, the training match, seasons (guests and accounts), what every level gives and pays, how strong it
-  makes you and where it does not, XP for every way to play, pets and what they cost, classes, characters,
-  invitations between friends, and that every wave comes to an end.
+  makes you and where it does not, XP for every way to play, pets and what they cost, classes, characters, emotes, trading (nothing
+  is ever lost or doubled), invitations between friends, and that every wave comes to an end.
 * SQL: the real migrations are executed in an in-process Postgres (**PGlite**): triggers, constraints, RLS
   (users can't write rewards/stats/inventory, can't read others' data, friend-request rules), the reward RPC
   (idempotent, capped, service-role only) and parity of the Node reward rules with the SQL.
 * `frontend`: prediction/interpolation, client world mirror + placement preview parity, a sound and an effect for every
-  message the server sends, what pets do on the screen, and pictures and sounds that come in over a line that breaks off.
+  message the server sends, what pets do on the screen, dances in step with their music, the player's side of a trade, and pictures
+  and sounds that come in over a line that breaks off.
 * e2e: menu (no console errors/broken assets/overflow), two browsers lobby→match→movement sync→refresh-resume,
   public matchmaking, **desktop gameplay** (HUD from server state, build via UI, inspect+upgrade, zombies, shooting
   and kills, weapon switch, inventory), **mobile** (iPhone viewport: buttons on screen, HUD fits, tap-to-place),
@@ -135,20 +141,20 @@ npm run build       # production frontend build
 ```
 shared/     code that MUST be identical on both sides
   constants/    tile size, tick rate, player stats, mode rules
-  gameConfig/   all rules and numbers (buildings, weapons, zombies, waves, maps, bots, XP, levels, classes, pets, seasons, looks …), seeded RNG,
+  gameConfig/   all rules and numbers (buildings, weapons, zombies, waves, maps, bots, XP, levels, classes, pets, seasons, looks, emotes, trading …), seeded RNG,
                 deterministic map generator, collision world, stepPlayer()
   schemas/      zod schemas for every client->server payload
 backend/src/
   server.js           Express (+/health) and Socket.IO, graceful shutdown
   auth/               guest sessions + private reconnect tokens, Supabase sign-in
   networking/         RoomManager (lobbies/matchmaking/reconnect), socket handlers, rate limiter
-  game/               GameRoom (authoritative simulation), GameLoop (fixed 20 Hz), Player, zombies, buildings, special moves, pets …
+  game/               GameRoom (authoritative simulation), GameLoop (fixed 20 Hz), Player, zombies, buildings, special moves, pets, emotes, trades …
   game/bots/          computer players; game/rules/ what is different in each mode
   services/           accounts, seasons, rewards, database access
 frontend/src/
   core/               Game (loop), Renderer, Camera, InputManager, AssetManager (spritesheets, recolouring), Effects
   core/art/           drawing with the sheets: atlas loader, people and vehicles, recolouring, ground
-  core/Companions.js  pets and the loot they fetch; core/Stays.js: healing circles and mini turrets
+  core/Companions.js  pets and the loot they fetch; core/Stays.js: healing circles and mini turrets; core/Emotes.js, core/Trading.js
   core/MatchFx.js     what every moment of a match looks, sounds and feels like; core/fx/ has bosses, weather, particles
   core/audio/         the sound engine: mixer, files, the sound of a match, clicks of the interface
   assets/art/         the baked spritesheets (h = 2 px per world unit, l = 1.25 for phones) and their manifests
@@ -252,7 +258,7 @@ Everything on the map is a small 3D model written in Python (`art/`), rendered w
 spritesheets in two resolutions. The game loads a sheet the first time it needs it; survivors are baked in neutral grey and
 coloured in the browser (`core/art/dye.js`), so outfits, skins and team colours cost no extra files.
 
-To change something: edit the model (`people.py`, `hats.py`, `pets.py`, `zombies.py`, `natives.py` (the special zombies of the maps), `bosses.py`,
+To change something: edit the model (`people.py`, `emotes.py` (gestures and dances), `hats.py`, `pets.py`, `zombies.py`, `natives.py` (the special zombies of the maps), `bosses.py`,
 `buildings.py`, `world.py`, `objects.py` (icons), …), then
 ```
 pip install "bpy==4.5.*" numpy scipy pillow fonttools openexr   # Python 3.11
@@ -269,8 +275,8 @@ ground by `paint.py`. A new map needs an entry in `shared/gameConfig/themes.js`,
 `frontend/src/core/art/worlds.js`.
 
 ## Sound and music
-All 186 sounds and the nine music tracks are original and written in Python (`sound/`): the sounds are synthesised, the
-music is a score played by recorded instruments. They are baked into MP3 packs with a list (`snd.json`) that says where each
+All 202 sounds, the nine music tracks and the 14 tunes to dance to are original and written in Python (`sound/`): the sounds are
+synthesised, the music is a score played by recorded instruments (and a few synthesisers in `dances.py`). They are baked into MP3 packs with a list (`snd.json`) that says where each
 sound is and how loud it plays. In the browser (`core/audio/`):
 
 * sounds have a place in the world: quieter, duller and further to one side the further away they are;
@@ -286,7 +292,7 @@ git clone https://github.com/sgossner/VSCO-2-CE ~/snd-lib/vsco-2-ce && git clone
 cd sound
 SND_LIB=~/snd-lib python bake.py ../frontend/src/assets/snd sfx     # seconds; `music` instead of `sfx` takes a few minutes
 ```
-`sfx:pets` or `music:snow` bakes only that pack or track. Every map has a small pack, a track and an ambience of its own, loaded when it is played.
+`sfx:pets`, `music:snow` or `dance:disco` bakes only that pack, track or tune. Every map has a small pack, a track and an ambience of its own, loaded when it is played.
 
 ## Known limitations
 * The art is modelled in Blender's Python module and baked into spritesheets, and the sound is written in Python and baked into MP3s (see *Art* and *Sound and music* above); there are no hand-painted or hand-recorded sources.

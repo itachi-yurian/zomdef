@@ -1,4 +1,4 @@
-import { WEAPONS, ZOMBIES, PLAYER, BOT_SKILLS, BOSS_ABILITY, TICK_DT, freePoints } from '@zd/shared';
+import { WEAPONS, ZOMBIES, PLAYER, BOT_SKILLS, BOSS_ABILITY, TICK_DT, emoteInfo, freePoints, gestureTime, isDance } from '@zd/shared';
 import { PSTATE } from '../Player.js';
 import { growTree } from './roster.js';
 
@@ -52,6 +52,8 @@ export class Brain {
     this.lookAt = 0;
     this.px = p.x; this.py = p.y; this.stuckAt = 0; this.stuck = 0; this.nudge = null;
     this.stats = { stuck: 0, noPath: 0 };
+    this.party = null; // {id, with, at, until}: a gesture or a dance it is going to do, or does
+    this.still = false; // stands where it is: dancing, or trading with somebody
   }
 
   act1(a) { return this.room.handleAction(this.p.id, a); }
@@ -77,15 +79,39 @@ export class Brain {
       this.thinkAt = now + this.k.think * (0.8 + this.rng() * 0.4);
       this.look(now);
       this.upkeep();
-      this.decide(now);
-      this.arm(now);
-      this.special();
+      if ((this.still = this._stays(now))) { this.stay(); this.job = null; this.work = null; this.tool = null; this.mode = 'job'; } else {
+        this.decide(now);
+        this.arm(now);
+        this.special();
+      }
     }
     this._act(cmd, now);
     p.enqueue(cmd);
   }
 
-  clear() { this.goal = null; this.path = null; this.foe = null; this.work = null; this.useFor = 0; this.hazard = null; this.mode = 'job'; this.job = null; this.stuck = 0; }
+  clear() { this.party = null; this.still = false; this.goal = null; this.path = null; this.foe = null; this.work = null; this.useFor = 0; this.hazard = null; this.mode = 'job'; this.job = null; this.stuck = 0; }
+
+  // ---- for fun ----------------------------------------------------------------------------------
+  /** Do `id` in `wait` seconds, together with `q` (or alone). */
+  join(id, q, wait) { this.party = { id, with: q, at: this.room.time + wait, until: 0 }; }
+
+  /** Is there a reason to stand still: a deal with somebody, or a dance? Anything dangerous comes first. */
+  _stays(now) {
+    const p = this.p, { trades, emotes } = this.room, deal = trades.of(p), w = this.party;
+    if (this.sys.busy(p) || p.riding || p.seatOf) { this.party = null; return false; }
+    if (deal) { const q = trades.other(deal, p); this.face = Math.atan2(q.y - p.y, q.x - p.x); return true; }
+    if (!w || now < w.at) return false;
+    const e = emoteInfo(w.id);
+    if (!w.until) { // stand still first
+      w.until = now + (isDance(e) ? (this.room.waves.get(p.team)?.phase === 'active' ? 7 : 24) : gestureTime(e) + 0.3);
+      if (w.with) this.face = Math.atan2(w.with.y - p.y, w.with.x - p.x);
+      return true;
+    }
+    const alone = isDance(e) && w.with && !w.with.emote && now - w.at > 2.5; // the one who started it has stopped
+    if (now >= w.until || alone) { this.party = null; emotes.stop(p); return false; }
+    if (!w.did) { w.did = emotes.play(p, w.id).ok; if (!w.did && (w.tries = (w.tries ?? 0) + 1) > 5) this.party = null; }
+    return true;
+  }
 
   // ---- looking around ---------------------------------------------------------------------------
   /** Zombies this bot should care about (others belong to somebody else's base). */
@@ -306,6 +332,13 @@ export class Brain {
 
   _act(cmd, now) {
     const p = this.p, k = this.k;
+    if (this.still) { // (only turns to whoever it is with)
+      const max = k.turn * TICK_DT * 0.7;
+      if (this.face !== undefined && this.face !== null) this.aim = wrap(this.aim + Math.max(-max, Math.min(max, wrap(this.face - this.aim))));
+      cmd.aim = this.aim;
+      this._unstick(now, false);
+      return;
+    }
     // 1. feet
     let v = null;
     const hz = this.hazard;

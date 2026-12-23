@@ -249,4 +249,9 @@ export const REASON_TEXT = {
   gear_full: "You can't carry more of those",
   no_class: 'You play without a class',
   not_ready: 'Not ready yet',
+  no_trading: 'No trading in this mode',
+  cannot_trade: "They can't trade right now",
+  trading: 'You are trading already',
+  they_are_trading: 'They are trading with somebody else',
+  trade_impossible: "That doesn't fit",
 };

@@ -6,11 +6,12 @@ import { icon } from './icons.js';
 const costNodes = (res, cost) => costNodesRaw(res, cost, el, icon);
 const TOOL_HINT = { axe: 'best for wood', pickaxe: 'best for stone, steel & gold', bat: 'melee · gathers a little', crowbar: 'melee · mines a little', machete: 'fast melee · chops wood' };
 
-/** Inventory: resources, owned weapons (equip), ammo, and the crafting-station shop. */
+/** Inventory: resources, owned weapons (equip), ammo, the crafting-station shop, and trading with teammates. */
 export class InventoryUI {
-  /** `mods()`: what your class and your skills make of you (see shared/skills). */
-  constructor(layer, { onEquip, onBuy, onBag, onVehicle, onRide, onCure, mods, mode }) {
+  /** `mods()`: what your class and your skills make of you (see shared/skills). `trade`: the page for trading (null: not here). */
+  constructor(layer, { onEquip, onBuy, onBag, onVehicle, onRide, onCure, mods, mode, trade = null }) {
     this.mods = mods;
+    this.trade = trade;
     this.onCure = onCure;
     this.mode = mode;
     this.onEquip = onEquip;
@@ -26,20 +27,40 @@ export class InventoryUI {
   }
 
   get open() { return !this.sheet.hidden; }
-  show() { setOpen(this.sheet, true); this._key = ''; }
-  hide() { setOpen(this.sheet, false); }
+  /** `tab`: with this page in front. */
+  show(tab = this.tab) { this.tab = tab; setOpen(this.sheet, true); this._key = ''; }
+  /** Closing it ends a trade, too. */
+  hide() { if (!this.open) return; setOpen(this.sheet, false); this.trade?.let(); this.trade?.t.stop(); }
+
+  _tabs(list, again) {
+    return el('div', { class: 'tabs', role: 'tablist' }, list.map(([id, ic, label]) =>
+      el('button', { class: `tab${id === this.tab ? ' on' : ''}`, role: 'tab', 'data-tab': id, 'aria-selected': String(id === this.tab), onClick: () => { this.tab = id; this._key = ''; again(); } }, icon(ic), label)));
+  }
+  /** `head`: {icon, text}. */
+  _fill(head, ...body) {
+    this.sheet.replaceChildren(
+      el('div', { class: 'sheet-head' }, el('h3', {}, icon(head.icon), ...head.text), el('button', { class: 'btn small icon ghost', 'aria-label': 'Close', onClick: () => this.hide() }, icon('close'))),
+      el('div', { class: `sheet-body${this.tab === 'trade' ? ' trading' : ''}` }, ...body));
+  }
 
   update(you, nearCraft) {
     if (!this.open || !you) return;
     const bomb = this.mode === 'bomb';
     if (bomb && this.tab === 'bag') this.tab = 'shop';
+    const tabList = bomb ? [['gear', 'pistol', 'Weapons'], ['shop', 'hammer', 'Buy']] : [['gear', 'pistol', 'Weapons'], ['bag', 'bag', 'Bag'], ['shop', 'hammer', 'Shop']];
+    if (this.trade?.t.on) tabList.push(['trade', 'trade', 'Trade']); else if (this.tab === 'trade') this.tab = 'gear';
+    const again = () => this.update(you, nearCraft);
+    if (this.tab === 'trade') { // (it keeps itself up to date: a finger may be on it)
+      const k = `trade|${this.trade.t.deal?.name ?? ''}`;
+      if (k !== this._key) { this._key = k; this._fill(this.trade.title, this.trade.t.deal ? null : this._tabs(tabList, again), this.trade.node); }
+      this.trade.update();
+      return;
+    }
     const key = `${this.tab}|${nearCraft}|${this.mods().ammo}|${you.owned.join()}|${you.cur}|${JSON.stringify(you.res)}|${JSON.stringify(you.reserve)}|${JSON.stringify(you.mags)}|${JSON.stringify(you.bag)}|${JSON.stringify(you.veh)}|${JSON.stringify(you.gear)}|${you.inf}|${you.money}|${you.armor}`;
     if (key === this._key) return;
     this._key = key;
     this.nearCraft = nearCraft;
-    const tabList = bomb ? [['gear', 'pistol', 'Weapons'], ['shop', 'hammer', 'Buy']] : [['gear', 'pistol', 'Weapons'], ['bag', 'bag', 'Bag'], ['shop', 'hammer', 'Shop']];
-    const tabs = el('div', { class: 'tabs', role: 'tablist' }, tabList.map(([id, ic, label]) =>
-      el('button', { class: `tab${id === this.tab ? ' on' : ''}`, role: 'tab', 'aria-selected': String(id === this.tab), onClick: () => { this.tab = id; this._key = ''; this.update(you, nearCraft); } }, icon(ic), label)));
+    const tabs = this._tabs(tabList, again);
     const resRow = bomb
       ? el('div', { class: 'res-row' }, el('span', { class: 'chip money', title: 'Money' }, el('b', { text: `$${you.money ?? 0}` })), you.armor ? el('span', { class: 'chip' }, icon('armor'), 'Armor') : null)
       : el('div', { class: 'res-row' }, RES.map((r) => el('span', { class: 'chip', title: RES_NAME[r] }, icon(r), el('b', { text: String(you.res[r] ?? 0) }))));
@@ -125,8 +146,6 @@ export class InventoryUI {
       }
       body = el('div', {}, note, el('div', { class: 'cards' }, items));
     }
-    this.sheet.replaceChildren(
-      el('div', { class: 'sheet-head' }, el('h3', {}, icon('bag'), 'Inventory'), el('button', { class: 'btn small icon ghost', 'aria-label': 'Close', onClick: () => this.hide() }, icon('close'))),
-      el('div', { class: 'sheet-body' }, resRow, tabs, body));
+    this._fill({ icon: 'bag', text: ['Inventory'] }, resRow, tabs, body);
   }
 }

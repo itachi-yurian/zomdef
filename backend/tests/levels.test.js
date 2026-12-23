@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import {
-  CLASS_LEVEL, HATS, LAST_STRONGER_LEVEL, LEVELS_WITH_LOOKS, PETS, RULES, SKINS, COLORS, levelBonuses, levelCoins, levelCoinsBetween, levelPay, levelReward, levelStep, xpForLevel,
+  CLASS_LEVEL, COLLECTION, LAST_STRONGER_LEVEL, LEVELS_WITH_LOOKS, RULES, SHOP_ITEMS, levelBonuses, levelCoins, levelCoinsBetween, levelPay, levelReward, levelStep, skillPoints, xpForLevel,
 } from '@zd/shared';
 import { ProgressTokens } from '../src/auth/ProgressTokens.js';
 import { SessionStore } from '../src/auth/SessionStore.js';
@@ -18,21 +18,27 @@ describe('what a level gives', () => {
     for (const level of LADDER) {
       const r = levelReward(level);
       expect(r.looks.length + (r.classes ? 1 : 0), `level ${level}`).toBeGreaterThan(0);
-      expect(r.coins, `level ${level}`).toBe(level * 10);
+      expect(r.coins, `level ${level}`).toBe(Math.min(300, level * 10));
     }
     expect(levelReward(CLASS_LEVEL).classes).toBe(true);
-    expect(levelReward(LEVELS_WITH_LOOKS).looks.length).toBeGreaterThan(1); // the last one is a big one
+    for (const big of [30, LEVELS_WITH_LOOKS]) expect(levelReward(big).looks.length, `level ${big}`).toBeGreaterThan(1); // (these are the big ones)
+    expect(LEVELS_WITH_LOOKS).toBe(100);
   });
   it('nothing is given away before its level, and nothing comes after the last one', () => {
-    const all = [...HATS, ...COLORS, ...SKINS].filter((it) => it.level > 1);
+    const all = Object.values(COLLECTION).flat().filter((it) => it.level > 1 && !it.price && !it.gift && !it.wave);
     expect(Math.max(...all.map((it) => it.level))).toBe(LEVELS_WITH_LOOKS);
     expect(LADDER.flatMap((l) => levelReward(l).looks.map((it) => it.id)).sort()).toEqual(all.map((it) => it.id).sort());
-    expect(LADDER.flatMap((l) => levelReward(l).shop.map((it) => it.id)).sort()).toEqual(PETS.filter((p) => p.price && p.level > 1).map((p) => p.id).sort());
+    expect(LADDER.flatMap((l) => levelReward(l).shop.map((it) => it.id)).sort()).toEqual(SHOP_ITEMS.filter((it) => it.level > 1).map((it) => it.id).sort());
   });
   it('coins: ten times the level, 300 at most', () => {
     expect([0, 1, 2, 10, 30, 31, 80].map(levelCoins)).toEqual([0, 0, 20, 100, 300, 300, 300]);
     expect([10, 20, 30].map((l) => levelCoinsBetween(1, l))).toEqual([540, 2090, 4640]);
     expect([levelCoinsBetween(4, 4), levelCoinsBetween(9, 4), levelCoinsBetween(0, 2)]).toEqual([0, 0, 20]);
+  });
+  it('from level 30 on every level takes the same, and none of them makes stronger', () => {
+    expect([xpForLevel(30), xpForLevel(31) - xpForLevel(30), xpForLevel(100) - xpForLevel(99), xpForLevel(100)]).toEqual([294350, 10000, 10000, 994350]);
+    for (let l = 2; l <= 130; l++) expect(xpForLevel(l + 1) - xpForLevel(l), `level ${l}`).toBeGreaterThan(0);
+    for (const l of [31, 60, 100]) expect([levelBonuses(l), skillPoints(l)]).toEqual([levelBonuses(30), skillPoints(30)]);
   });
   it('health and damage up to the last level that makes stronger', () => {
     expect(LAST_STRONGER_LEVEL).toBe(RULES.maxPlayerLevel);

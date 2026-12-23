@@ -1,4 +1,4 @@
-import { NET, WEAPONS, WEAPON_ORDER, STARTING_WEAPONS, STARTING_RESERVE, AMMO, levelBonuses, levelForXp, xpForLevel, playerMods, moveOf, critOf, skillNumbers, XP, CLASSES, DEFAULT_LOOK, bodyOf, VEHICLES, VEHICLE_ORDER, RULES, CHILL } from '@zd/shared';
+import { NET, printedShirt, WEAPONS, WEAPON_ORDER, STARTING_WEAPONS, STARTING_RESERVE, AMMO, levelBonuses, levelForXp, xpForLevel, playerMods, moveOf, critOf, skillNumbers, XP, CLASSES, DEFAULT_LOOK, bodyOf, VEHICLES, VEHICLE_ORDER, RULES, CHILL } from '@zd/shared';
 
 export const PSTATE = { ALIVE: 0, DOWNED: 1, DEAD: 2, ELIMINATED: 3 };
 
@@ -19,6 +19,9 @@ export class GamePlayer {
     this.color = color;
     this.hat = look.hat;
     this.skin = look.skin;
+    this.trail = look.trail ?? 'none'; // what they leave behind when they run
+    this.nm = look.name ?? 'none'; // the colours their name is written in
+    this.shirt = printedShirt(look.color) ? look.color : null; // a shirt with a pattern (`color` alone is one colour)
     this.body = bodyOf(look); // {gender, tone, hair, dye}: only for the eyes
     this.pet = look.pet ?? 'none'; // the dog or drone at your side (see Pets.js)
     this.petCd = 1; // until it can do something again
@@ -44,6 +47,8 @@ export class GamePlayer {
     this.maxHealth = this.health = 0; // (recalc below fills them in)
     this.dmgMult = 1;
     this.lastHurt = -Infinity;
+    this.emote = null; // {id, until}: the gesture or dance they are doing (see Emotes)
+    this.emoteAt = -Infinity;
     this.chatAt = -Infinity;
     this.sayAt = -Infinity;
 
@@ -193,12 +198,22 @@ export class GamePlayer {
     this.dirty = true;
   }
 
-  giveWeapon(id) {
+  giveWeapon(id, state = { mag: WEAPONS[id].magazine ?? 0 }) {
     if (this.weapons.has(id)) return false;
-    this.weapons.set(id, { mag: WEAPONS[id].magazine ?? 0 });
+    this.weapons.set(id, state);
     this.owned = WEAPON_ORDER.filter((w) => this.weapons.has(w));
     this.dirty = true;
     return true;
+  }
+
+  /** Hands a weapon over (see Trades): returns it the way it is, with what is left in its magazine. */
+  dropWeapon(id) {
+    const state = this.weapons.get(id);
+    this.weapons.delete(id);
+    this.owned = this.owned.filter((w) => w !== id);
+    if (this.cur === id) { this.cur = this.weapons.has('pistol') ? 'pistol' : this.owned[0]; this.reloadLeft = 0; }
+    this.dirty = true;
+    return state;
   }
 
   /**

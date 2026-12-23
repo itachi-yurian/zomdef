@@ -1,15 +1,11 @@
 import {
-  HATS, COLORS, SKINS, PETS, GENDERS, TONES, HAIRS, DYES, BODY_KINDS, DEFAULT_LOOK, sanitizeLook, lookUnlocked, lookShown, petInfo, bodyOf, randomBody, hairsFor, seasonAt, levelForXp, xpForLevel, petsBefore, PLAYER_COLORS, SKILL_GROUPS, readSkillNumbers,
+  COLLECTION, LOOK_KINDS, GENDERS, TONES, HAIRS, DYES, BODY_KINDS, DEFAULT_LOOK, sanitizeLook, lookUnlocked, lookShown, bodyOf, randomBody, hairsFor, seasonAt, levelForXp, xpForLevel, petsBefore, SKILL_GROUPS, readSkillNumbers,
 } from '@zd/shared';
 import { el, modal, toast, errorText } from './dom.js';
 import { icon } from './icons.js';
-import { getAssets } from '../core/AssetManager.js';
-import { drawPerson, drawHero } from '../core/art/people.js';
-import { drawPetPicture } from '../core/art/pets.js';
-import { inks } from '../core/art/dye.js';
-import { Pen } from '../core/art/sheets.js';
-import { faceFor } from '../entities/Player.js';
 import { Portrait, faceOf } from './portrait.js';
+import { headPicture, kindWord, lookPicture } from './pictures.js';
+import { runPreview } from './preview.js';
 
 const LOOK_KEY = 'zd.look';
 const XP_KEY = 'zd.xp';
@@ -75,96 +71,26 @@ export function loadLook() {
 }
 function saveLook(look) { localStorage.setItem(LOOK_KEY, JSON.stringify(look)); }
 
-const dress = (p, look) => Object.assign(p, faceFor(1, look), { color: COLORS.find((c) => c.id === look.color)?.value ?? PLAYER_COLORS[1], hat: look.hat, wskin: look.skin });
+const KINDS = [['you', 'You'], ['hat', 'Hats', 'cadet'], ['color', 'Shirts', 'shirt'], ['skin', 'Weapons', 'assault_rifle'], ['pet', 'Pets', 'dog'], ['trail', 'Trails', 'boot'], ['name', 'Names', 'nametag'], ['emote', 'Dances', 'dance']];
+/** What has to be said about a tab. */
+const NOTES = {
+  pet: 'A pet fetches loot and goes for zombies. They all help you equally well. In Ranked they are only there for company.',
+  trail: 'What you leave behind when you run.',
+  name: 'The colours your name is written in, for everybody to see.',
+  emote: 'Tap one to see it. In a match, press the dance button (or C).',
+};
 
 /**
- * The character preview: you and your pet from close by, and next to that (`runner`) the way you run around in a
- * match, drawn with the game's own sprites. Runs until its canvas leaves the page.
- */
-export function runPreview(canvas, getLook, { runner = true } = {}) {
-  const g = canvas.getContext('2d'), art = getAssets(), pen = new Pen(), calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  const hero = { zombie: false }, small = { weapon: 'axe', moving: true, gait: 0, legA: 0, aim: 0, kick: 0, swing: 0, zombie: false, armor: false };
-  let last = performance.now(), t = 0;
-  const stage = (rx, ry) => { // the round patch of sand you stand on
-    pen.world(g);
-    for (const [k, y, c] of [[1.06, 1.3, '#8c6d40'], [1, 0, '#dcc593']]) { g.fillStyle = c; g.beginPath(); g.ellipse(0, 1 + y, rx * k, ry * k, 0, 0, Math.PI * 2); g.fill(); }
-  };
-  const shadow = (x, w, a) => { pen.world(g); g.globalAlpha = a; g.drawImage(art.soft.shadow, x - w / 2, -w * 0.36, w, w * 0.72); g.globalAlpha = 1; };
-  const frame = (now) => {
-    if (!canvas.isConnected) return;
-    const dt = Math.min(0.1, (now - last) / 1000);
-    last = now; t += dt;
-    const dpr = Math.min(3, window.devicePixelRatio || 1), W = canvas.clientWidth || 200, H = canvas.clientHeight || 240;
-    if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) { canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr); }
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.clearRect(0, 0, canvas.width, canvas.height);
-    art.bank.now = now / 1000;
-    // the tallest hat ends 46 units above the ground, the muzzle 12 below it, and you with a pet are 52 wide; 14 px of frame all around
-    const look = getLook(), pet = petInfo(look.pet), dog = pet?.body === 'dog', high = (H - 28) * dpr, across = (W - 28) * dpr;
-    const wide = runner && W > H * 1.25, k = wide ? high / 61 : Math.min(high / 61, across / 52); // wide: there is room for everybody in one row
-    const ground = 14 * dpr + 46.5 * k + (high - 61 * k) / 2, left = wide ? W * dpr * 0.4 : 14 * dpr + (across - 52 * k) / 2 + 20 * k;
-    dress(hero, look); dress(small, look);
-    pen.view(k, left, ground);
-    stage(18.5, 6.5); shadow(0, 34, 0.45);
-    drawHero(pen, g, art, hero, 0, 0, { body: 'assault_rifle', legs: true, bob: calm ? 0 : 0.35 + 0.35 * Math.sin(t * 2.2) });
-    if (pet) {
-      const x = wide ? 28 : 22.5;
-      shadow(x, dog ? 22 : 17, dog ? 0.42 : 0.3);
-      drawPetPicture(pen, g, art, pet, x, dog ? 4 : wide ? -4 : -16, calm ? 0 : t, dog || wide ? 1 : 0.72);
-    }
-    if (!runner) return void requestAnimationFrame(frame);
-    const sk = Math.min(k * 0.42, 2.4 * dpr), right = (W - 14) * dpr - 14 * sk;
-    pen.view(sk, right, wide || (pet && !dog) ? ground + 4 * k : 14 * dpr + 38 * sk); // (up in the corner when a dog sits there)
-    stage(12, 4.6);
-    small.aim = small.legA = Math.PI / 2 - 0.6 + (calm ? 0 : Math.sin(t * 0.7) * 1.3); // mostly towards you
-    small.gait = calm ? 0 : (small.gait + dt * 1.5) % 1; small.moving = !calm;
-    shadow(0, 30, 0.4);
-    drawPerson(pen, g, art, small, 0, 0, { time: t });
-    requestAnimationFrame(frame);
-  };
-  requestAnimationFrame(frame);
-}
-
-/** A small picture of a hat, a weapon skin or a pet, cut from the close-up sprites (empty until they are loaded). */
-export function lookPicture(kind, id, look) {
-  const c = el('canvas', { class: 'look-pic', width: 132, height: 96, 'aria-hidden': 'true' }), art = getAssets(), p = dress({}, look);
-  const paint = (tries) => {
-    const sh = art.sheet('p_hero', 1);
-    if (!sh.ready) { if (tries > 0) setTimeout(() => paint(tries - 1), 300); return; }
-    const it = kind === 'pet' ? petInfo(id) : null;
-    const cell = art.dye.cell(sh, sh.id(it ? `pet/${it.body}` : kind === 'hat' ? `hat/${id}` : 'gun'), inks(it ? it.coat : kind === 'hat' ? { cloth: p.color } : { gun: id }));
-    if (!cell) return;
-    const g = c.getContext('2d'), k = Math.min((c.width - 6) / cell.w, (c.height - 6) / cell.h, 1.1);
-    g.imageSmoothingQuality = 'high';
-    g.drawImage(cell.page, cell.x, cell.y, cell.w, cell.h, (c.width - cell.w * k) / 2, (c.height - cell.h * k) / 2, cell.w * k, cell.h * k);
-  };
-  paint(40);
-  return c;
-}
-
-/** A small picture of a head without a hat (empty until the sprites are loaded). */
-function headPicture(look) {
-  const c = el('canvas', { class: 'look-pic head', width: 132, height: 112, 'aria-hidden': 'true' }), pen = new Pen();
-  const paint = (tries) => {
-    pen.view(2.95, 64, 128); // from the top of a bun to the end of long hair
-    if (!drawHero(pen, c.getContext('2d'), getAssets(), dress({}, { ...look, hat: 'none' }), 0, 0, { body: '' }) && tries > 0) setTimeout(() => paint(tries - 1), 300);
-  };
-  paint(40);
-  return c;
-}
-
-const KINDS = [['you', 'You'], ['hat', 'Hats', HATS, 'cadet'], ['color', 'Colours', COLORS, 'shirt'], ['skin', 'Weapons', SKINS, 'assault_rifle'], ['pet', 'Pets', PETS, 'dog']];
-
-/**
- * Opens the Customize dialog on `tab`. `onChange(look)` is called with every (server-safe) change;
+ * Opens the Customize dialog on `tab`, for somebody called `name`. `onChange(look)` is called with every (server-safe) change;
  * `onBuy(id)` asks the server to buy a shop look ({ok, coins, owned} back);
  * `onSeason()` opens the season page (for a look of this season that you do not have yet), `onLevels()` the levels page.
  */
-export function openCustomize({ onChange, onBuy, onSeason, onLevels, tab = 'you' }) {
+export function openCustomize({ onChange, onBuy, onSeason, onLevels, tab = 'you', name = '' }) {
   const level = progress.shownLevel(), xp = progress.shownXp;
   const best = progress.best, { month } = seasonAt();
   let look = sanitizeLook(loadLook(), level, best, progress.owned);
   let trying = null; // a shop item being tried on: {kind, it}
+  let watching = null; // the dance or gesture you are looking at: its id
   let buying = false;
   let now = look; // what the preview shows
   const hairs = {}; // the hairdo of each gender, for when you change your mind
@@ -186,12 +112,12 @@ export function openCustomize({ onChange, onBuy, onSeason, onLevels, tab = 'you'
     buying = false;
     if (!r.ok) { toast(errorText(r.error), 'bad'); render(); return; }
     toast(`${trying.it.name} is yours!`, 'good', 3200, null, 'buy');
-    look = { ...look, [trying.kind]: trying.it.id }; saveLook(look); onChange?.(look);
+    if (trying.kind !== 'emote') { look = { ...look, [trying.kind]: trying.it.id }; saveLook(look); onChange?.(look); }
     trying = null;
     render();
   };
-  const tabs = () => el('div', { class: 'tabs look-tabs', role: 'tablist' }, KINDS.map(([k, title, , ic]) =>
-    el('button', { class: `tab${k === tab ? ' on' : ''}`, role: 'tab', 'aria-selected': String(k === tab), 'data-tab': k, onClick: () => { tab = k; render(); } }, k === 'you' ? me.node : icon(ic), el('span', { text: title }))));
+  const tabs = () => el('div', { class: 'tabs look-tabs', role: 'tablist' }, KINDS.map(([k, title, ic]) =>
+    el('button', { class: `tab${k === tab ? ' on' : ''}`, role: 'tab', 'aria-selected': String(k === tab), 'data-tab': k, onClick: () => { tab = k; watching = null; if (trying?.kind === 'emote') trying = null; render(); } }, k === 'you' ? me.node : icon(ic), el('span', { text: title }))));
   // who you are: all of it free, and it goes with everything
   const be = (part) => { look = { ...look, ...part }; saveLook(look); render(); onChange?.(look); };
   const beTile = (kind, it, part, cls = '') => el('button', {
@@ -213,32 +139,35 @@ export function openCustomize({ onChange, onBuy, onSeason, onLevels, tab = 'you'
       group('Hair colour', nameOf(DYES, 'dye'), 'look-dots', DYES.map((d) => beDot('dye', d))),
       el('button', { class: 'btn small', id: 'btn-surprise', onClick: () => be(randomBody()) }, icon('refresh'), 'Surprise me'));
   };
-  const section = ([kind, title, list]) => el('div', { class: 'look-section' },
-    kind === 'pet' ? el('p', { class: 'look-note', text: 'A pet fetches loot and goes for zombies. They all help you equally well. In Ranked they are only there for company.' }) : null,
-    el('div', { class: 'look-tiles', role: 'radiogroup', 'aria-label': title }, list.filter((it) => lookShown(it, month, progress.owned)).map((it) => {
-      const locked = !lookUnlocked(it, level, best, progress.owned);
+  const section = ([kind, title]) => el('div', { class: 'look-section' },
+    NOTES[kind] ? el('p', { class: 'look-note', text: NOTES[kind] }) : null,
+    el('div', { class: 'look-tiles', role: 'radiogroup', 'aria-label': title }, COLLECTION[kind].filter((it) => lookShown(it, month, progress.owned)).map((it) => {
+      const locked = !lookUnlocked(it, level, best, progress.owned), worn = kind in LOOK_KINDS; // (nobody wears an emote: you only look at it)
       const forSale = locked && !!it.price; // a shop item you can try on and buy...
       const later = forSale && it.level > level; // ...once your level is high enough
       const toEarn = locked && it.season !== undefined; // opens the season page
       const need = it.gift ?? (it.wave ? `Clear wave ${it.wave}` : `Unlocks at level ${it.level}`);
-      const on = trying ? trying.it === it : look[kind] === it.id;
+      const on = trying ? trying.it === it : (worn ? look[kind] : watching) === it.id;
       const tile = el('button', {
-        class: `look-tile${on ? ' on' : ''}${locked ? ' locked' : ''}${it.price ? ' shop' : ''}${it.season === month ? ' season-look' : ''}`, role: 'radio', 'aria-checked': String(on),
-        'data-look': `${kind}:${it.id}`, disabled: locked && !forSale && !toEarn, title: forSale ? `${it.name}: ${later ? `level ${it.level} and ` : ''}${it.price} coins` : locked ? need : it.wave ? `${it.name} (wave ${it.wave} reward)` : it.name,
+        class: `look-tile${on ? ' on' : ''}${locked ? ' locked' : ''}${it.price ? ' shop' : ''}${it.season === month ? ' season-look' : ''}${worn ? '' : ' watch'}`, role: 'radio', 'aria-checked': String(on),
+        'data-look': `${kind}:${it.id}`, disabled: locked && worn && !forSale && !toEarn, title: forSale ? `${it.name}: ${later ? `level ${it.level} and ` : ''}${it.price} coins` : locked ? need : it.wave ? `${it.name} (wave ${it.wave} reward)` : it.name,
         onClick: () => {
-          if (toEarn) { dialog.close(); onSeason?.(); return; }
+          if (toEarn && worn) { dialog.close(); onSeason?.(); return; }
+          watching = worn ? null : it.id;
           if (forSale) { trying = { kind, it }; render(); return; }
           trying = null;
-          look = { ...look, [kind]: it.id }; saveLook(look); render(); onChange?.(look);
+          if (worn) { look = { ...look, [kind]: it.id }; saveLook(look); }
+          render();
+          if (worn) onChange?.(look);
         },
       },
-      kind === 'color' ? el('i', { class: 'swatch-dot', style: `background:${it.value ?? 'conic-gradient(#ff5a5f,#ffc233,#7bd957,#3ea6ff,#c77dff,#ff5a5f)'}` })
-        : it.id === 'none' && kind !== 'skin' ? el('i', { class: 'look-pic none' }) : lookPicture(kind, it.id, look),
+      lookPicture(kind, it.id, look),
       el('b', { text: it.name }),
       later ? icon('lock', 'later') : null,
       forSale ? el('small', { class: 'price' }, later ? el('span', { text: `Lv ${it.level}` }) : null, icon('coin'), String(it.price))
         : locked ? el('small', {}, icon(it.season === undefined ? 'lock' : 'gift'), it.season !== undefined ? 'Season' : it.gift ? it.short : it.wave ? `Wave ${it.wave}` : `Lv ${it.level}`)
-          : it.wave ? el('small', { class: 'wave-reward' }, icon('trophy'), `W${it.wave}`) : it.gift ? el('small', { class: 'wave-reward' }, icon(it.season === undefined ? 'star' : 'gift'), it.short) : it.price ? el('small', { class: 'owned', text: 'Owned' }) : null);
+          : it.wave ? el('small', { class: 'wave-reward' }, icon('trophy'), `W${it.wave}`) : it.gift ? el('small', { class: 'wave-reward' }, icon(it.season === undefined ? 'star' : 'gift'), it.short) : it.price ? el('small', { class: 'owned', text: 'Owned' })
+            : worn ? null : el('small', { text: kindWord(kind, it.id) }));
       return tile;
     })));
   const body = el('div', { class: 'customize' });
@@ -253,7 +182,9 @@ export function openCustomize({ onChange, onBuy, onSeason, onLevels, tab = 'you'
         why ? el('small', { class: 'muted', text: why }) : el('button', { class: 'btn primary', id: 'btn-buy', disabled: buying, onClick: buy }, 'Buy', icon('coin'), String(it.price)),
         el('button', { class: 'btn small icon ghost', 'aria-label': 'Cancel', title: 'Cancel', onClick: () => { trying = null; render(); } }, icon('close')));
     } else buyBar.replaceChildren();
-    const shown = trying ? { ...look, [trying.kind]: trying.it.id } : look;
+    const shown = { ...look, laps: tab === 'trail', big: tab === 'name' }; // (a trail is seen best when you run round and round)
+    if (trying) shown[trying.kind] = trying.it.id; else if (watching) shown.emote = watching;
+    shown.loud = !!shown.emote;
     body.replaceChildren(head, el('div', { class: 'look-wrap' }, preview,
       el('div', { class: 'look-lists' }, tabs(), tab === 'you' ? you() : section(KINDS.find(([k]) => k === tab)))), buyBar);
     now = shown;
@@ -261,6 +192,6 @@ export function openCustomize({ onChange, onBuy, onSeason, onLevels, tab = 'you'
   };
   render();
   const dialog = modal('Customize', body, { wide: true });
-  requestAnimationFrame(() => runPreview(preview, () => now));
+  requestAnimationFrame(() => runPreview(preview, () => now, { name }));
   return dialog;
 }

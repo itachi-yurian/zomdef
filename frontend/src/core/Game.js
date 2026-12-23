@@ -2,7 +2,7 @@ import { rankBadge } from '../ui/AccountUI.js';
 import logoUrl from '../assets/art/logo.webp';
 import {
   BOSS_VARIANTS, EVENTS, isBossWave, isBigBossWave, generateMap, mapChecksum, TICK_MS, WORLD_SIZE, TILE_SIZE, MAP_TILES, BUILDINGS, buildingSize, RULES, WEAPON_ORDER, WEAPONS, RES, QUICK_CHAT, isEmojiChat,
-  VEHICLES, VEHICLE_ORDER, BOMB, DASH, ZOMBIE_BY_ID, COMPASS, COMPASS_SHORT, WAVE_ORDER, bossVariantFor, CHILL, THEMES, createRng, randomBody,
+  VEHICLES, VEHICLE_ORDER, BOMB, DASH, EMOTE_ENDS, ZOMBIE_BY_ID, COMPASS, COMPASS_SHORT, WAVE_ORDER, bossVariantFor, CHILL, THEMES, createRng, randomBody,
 } from '@zd/shared';
 import { getAssets } from './AssetManager.js';
 import { Camera } from './Camera.js';
@@ -11,6 +11,8 @@ import { InputManager } from './InputManager.js';
 import { Effects } from './Effects.js';
 import { MatchFx } from './MatchFx.js';
 import { Companions } from './Companions.js';
+import { Emotes } from './Emotes.js';
+import { Trading } from './Trading.js';
 import { Stays } from './Stays.js';
 import { MatchAudio } from './audio/MatchAudio.js';
 import { LocalCombat } from '../systems/LocalCombat.js';
@@ -21,6 +23,7 @@ import { ClientWorld, REASON_TEXT } from '../systems/ClientWorld.js';
 import { HUD } from '../ui/HUD.js';
 import { BuildMenu, InspectPanel } from '../ui/BuildingMenu.js';
 import { InventoryUI } from '../ui/InventoryUI.js';
+import { TradeView } from '../ui/TradeView.js';
 import { showResults } from '../ui/ResultsScreen.js';
 import { seasonGain } from '../ui/Season.js';
 import { levelGain, levelGives } from '../ui/Levels.js';
@@ -40,7 +43,7 @@ const CHAT_LOG_SECONDS = 300; // chat lines stay on the side of the screen for 5
  * this class only displays state and sends intent. How events look and sound is up to MatchFx and MatchAudio.
  */
 export class Game {
-  constructor({ root, socket, init, settings, audio, onLeave, onContinue, onTrained, onSkills }) {
+  constructor({ root, socket, init, settings, audio, owned = () => [], onLeave, onContinue, onTrained, onSkills }) {
     this.root = root;
     this.socket = socket;
     this.settings = settings;
@@ -49,6 +52,7 @@ export class Game {
     this.mode = init.mode;
     this.even = !!init.even; // everybody is equally strong here, whatever their level and class
     this.me = init.you;
+    this.owned = owned; // the looks and emotes you bought or were given
     this.onLeave = onLeave;
     this.onContinue = onContinue;
     this.onTrained = onTrained;
@@ -92,6 +96,8 @@ export class Game {
       ride: () => this.ride(),
       cure: () => this.cure(),
       dash: () => this.dash(),
+      emote: (id) => this.emotes.play(id),
+      emotes: () => [this.entities.get(this.me), this.you?.level ?? 1, this.owned()],
       special: () => this.special(),
     };
     this.btn = { fire: false, use: false };
@@ -99,6 +105,7 @@ export class Game {
     this.buildMenu = new BuildMenu(this.hud.layer, { onPick: (t) => this.startBuild(t), assets });
     if (init.tutorial) this.buildMenu.cat = 'offense'; // where the turrets are
     this.inspect = new InspectPanel(this.hud.layer, { onAction: (kind, id) => this.manage(kind, id), assets });
+    this.trading = new Trading(this, { open: () => this.openTrade(), done: () => { if (this.inventory.tab === 'trade') this.inventory.hide(); } });
     this.inventory = new InventoryUI(this.hud.layer, {
       onEquip: (id) => this.setWeapon(id), onBuy: (what, item) => this.buy(what, item),
       onBag: () => this.act({ t: 'bag' }).then((r) => { if (r.ok) { toast(`Bag upgraded — level ${r.lv}`, 'good', 1800, null, null); } }),
@@ -107,7 +114,9 @@ export class Game {
       onCure: () => this.cure(),
       mods: () => this.lc.mods,
       mode: init.mode,
+      trade: new TradeView(this.trading),
     });
+    this.hud.windows(this.buildMenu.sheet, this.inspect.node, this.inventory.sheet);
 
     this.interp = new Interpolation();
     this.input = new InputManager(this.canvas, {
@@ -164,6 +173,7 @@ export class Game {
     this.fx = new MatchFx(this); // what everything that happens looks, sounds and feels like
     this.mates = new Companions(this); // pets, and the loot they fetch
     this.stays = new Stays(this); // healing circles and mini turrets
+    this.emotes = new Emotes(this); // who waves or dances
     this.scene = { look: this.fx.look, mates: this.mates, stays: this.stays, humans: this.humans, world: this.cw, players: this.drawPlayers, zombies: this.zombies, projectiles: this.projectiles, tracers: this.lc.tracers, effects: this.effects, preview: null, selected: null, localId: this.me, time: 0, showGrid: false };
 
     this.offs = [
@@ -172,6 +182,7 @@ export class Game {
       socket.on('match:you', (y) => { this.you = y; this._youT = this.time; this.lc.sync(y); }),
       socket.on('match:searched', ({ id, t }) => this.cw.markSearched(id, t)),
       socket.on('match:notice', (n) => this.onNotice(n)),
+      socket.on('match:trade', (m) => this.trading.heard(m)),
       socket.on('match:end', (r) => this.onEnd(r)),
       socket.on('match:rewards', (r) => this.onRewards(r)),
       socket.on('match:playerLeft', ({ id }) => { if (id === this.me) return; this.entities.delete(id); this.sampled.delete(id); }),
@@ -217,6 +228,8 @@ export class Game {
     this.mates.fill(init.drops);
     this.stays.fill(init.stays);
     for (const p of init.players) if (!this.entities.has(p.id)) this.entities.set(p.id, new ClientPlayer(p, this.entities.size));
+    this.emotes.fill(init.emotes);
+    this.trading.fill(init.trade);
   }
 
   start() {
@@ -272,6 +285,7 @@ export class Game {
     this.offs.forEach((off) => off());
     this.input.destroy();
     this.audio.destroy();
+    this.trading.fill(false);
     this.hud.destroy();
     this.root.querySelector('.results')?.remove();
     window.removeEventListener('resize', this._onResize);
@@ -386,6 +400,7 @@ export class Game {
         case 'petgo': this.mates.go(e); break;
         case 'stay': this.stays.add(e.s); break;
         case 'stayx': this.stays.end(e.id); break;
+        case 'emote': this.emotes.heard(e); break;
         case 'tut': this.hud.coach?.cheer(e.s); break;
         case 'turned': {
           const mine = e.id === this.me, name = this.entities.get(e.id)?.name ?? 'A player';
@@ -579,9 +594,11 @@ export class Game {
     this.ended = true;
     this.resultsOpen = true;
     this.onSkills?.(false);
+    this.hud.toggleEmotes(false);
     this.btn.fire = this.btn.use = false;
     this.cancelBuild();
     this.buildMenu.hide(); this.inventory.hide(); this.deselect();
+    this.trading.fill(false);
     if (results.tutorial) {
       this.trained = showTrained(this.root, { face: this.hud.face.who, gift: this.rewards?.gift, onPlay: () => this.onTrained?.(true), onMenu: () => this.onTrained?.(false) });
       this.fx.over(true);
@@ -659,6 +676,7 @@ export class Game {
 
   // ---- player commands ----------------------------------------------------------------------------
   async act(payload, { silent = false } = {}) {
+    if (EMOTE_ENDS.has(payload.t)) this.emotes.stop();
     const res = await this.socket.request('game:action', payload);
     if (!res?.ok) {
       if (!silent) toast(REASON_TEXT[res?.error] ?? `Can't do that (${res?.error ?? 'error'})`, 'bad', 2200, null, null);
@@ -696,6 +714,14 @@ export class Game {
     if (this.ended) return;
     this.buildMenu.hide(); this.cancelBuild();
     if (this.inventory.open) this.inventory.hide(); else this.inventory.show();
+  }
+
+  /** The page for trading, in front of everything else you had open. */
+  openTrade() {
+    if (this.ended || !this.trading.on) return;
+    this.buildMenu.hide(); this.cancelBuild(); this.deselect();
+    this.hud.toggleEmotes(false);
+    this.inventory.show('trade');
   }
 
   startBuild(type) {
@@ -742,6 +768,7 @@ export class Game {
     if (this.resultsOpen) return;
     if (this.build) return this.cancelBuild();
     if (!this.hud.chatPanel.hidden) { this.hud.toggleChat(false); return; }
+    if (this.hud.emotes.open) { this.hud.toggleEmotes(false); return; }
     if (this.buildMenu.open || this.inventory.open || this.inspect.open) { this.buildMenu.hide(); this.inventory.hide(); this.deselect(); return; }
     this.hud.togglePause();
   }
@@ -749,17 +776,20 @@ export class Game {
   onKey(code) {
     if (this.ended) return false;
     const wi = WEAPON_KEYS.indexOf(code);
+    if (wi >= 0 && this.hud.emotes.open) { this.hud.emotes.pick(wi); return true; }
     if (wi >= 0) { const id = this.you?.owned?.[wi]; if (id) this.setWeapon(id); return true; } // number keys pick from the weapons you own
     switch (code) {
       case 'KeyR': if (this.build) this.rotate(); else this.reload(); return true;
       case 'KeyB': this.toggleBuildMenu(); return true;
       case 'KeyI': case 'Tab': this.toggleInventory(); return true;
       case 'KeyT': this.hud.toggleChat(); return true;
+      case 'KeyC': this.hud.toggleEmotes(); return true;
       case 'Enter': this.hud.focusChatInput?.(); return true;
       case 'KeyV': this.ride(); return true;
       case 'KeyG': this.startWave(); return true;
       case 'KeyF': this.special(); return true;
       case 'KeyK': this.openSkills(); return true;
+      case 'KeyX': if (this.inventory.open && this.inventory.tab === 'trade') this.inventory.hide(); else this.trading.key(); return true;
       case 'ShiftLeft': case 'ShiftRight': this.dash(); return true;
       default: return false;
     }
@@ -844,6 +874,8 @@ export class Game {
       this.fx.launched(pr);
     }
     this._updateEntities(dt);
+    this.emotes.update();
+    this.trading.update();
     this.mates.update(dt);
     this.stays.update(dt);
     this.effects.update(dt);
@@ -950,6 +982,7 @@ export class Game {
       if (best) this.localAim = Math.atan2(best.y - local.y, best.x - local.x);
     }
     const riding = !!this.you?.veh?.ride;
+    if (local.move && (this.mv.mx || this.mv.my || wantFire || wantUse || this._dashReq > 0 || riding || seated || !alive)) this.emotes.stop();
     const dash = this._dashReq > 0 && alive && !this.ended && !seated && !riding && !this._frozen();
     if (this._dashReq > 0) this._dashReq--;
     pred.pos.riding = riding;

@@ -40,6 +40,7 @@ export class Sheet {
     this.bytes = 0;
     this.ids = null; // recolourable regions: one byte per pixel (1 cloth, 2 skin, 3 hair, 4 metal, 5 wood, 6 blade)
     this.regions = 0; // bit set of the regions that occur
+    this.pose = null; // dances: five numbers for every frame of the body (see drawMove in people.js)
     this._names = null;
     this._anims = null;
     this._wait();
@@ -62,9 +63,13 @@ export class Sheet {
 
   has(anim) { return this._anims?.has(anim) ?? false; }
 
+  /** Where in `pose` the numbers of a dance's frame begin (its body and what is in front of the head share them), or -1. */
+  poseAt(frame) { return this.pose ? (this._names ? frame >> 1 : frame % (this.pose.length / 5)) * 5 : -1; }
+
   /** Both resolutions list their frames in the same order, so names only need reading once. */
   _index(m) {
     if (this._names || this._anims) return;
+    this.pose = m.p ?? null;
     if (m.a) {
       this._anims = new Map();
       let o = 0;

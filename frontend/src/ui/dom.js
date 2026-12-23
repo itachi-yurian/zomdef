@@ -23,6 +23,7 @@ const drop = (t) => { clearTimeout(t.timer); t.classList.add('out'); setTimeout(
 
 /** In a match three messages at most, and only as many as fit there: the oldest make room (never one with a button on it). */
 function makeRoom(older) {
+  if (!toastHost) return;
   const room = parseFloat(document.body.style.getPropertyValue('--notes-room')) || Infinity, plain = older.filter((o) => !o.querySelector('button'));
   plain.slice(0, -2).forEach(drop);
   for (const x of [...toastHost.querySelectorAll('.out'), ...plain.slice(-2)]) { // (what is fading out goes first)
@@ -32,12 +33,16 @@ function makeRoom(older) {
   }
 }
 
+/** There is less room for them than a moment ago. */
+export function fitNotes() { if (inMatch() && toastHost?.childElementCount) makeRoom([...toastHost.children].filter((x) => !x.classList.contains('out'))); }
+
 /**
  * Puts a short message at the edge of the screen: at the top in the menus, small and at the right (under the
  * map) during a match, where only a few fit at a time. The same message again just stays longer.
- * `strong`: stands out more. `sub`: more about it, in smaller letters. Returns whether it is a new one.
+ * `strong`: stands out more. `sub`: more about it, in smaller letters. `no`: what a small cross next to the button does.
+ * Returns whether it is a new one.
  */
-export function note(msg, { kind = 'info', ms = 3200, action = null, strong = false, sub = '' } = {}) {
+export function note(msg, { kind = 'info', ms = 3200, action = null, no = null, strong = false, sub = '' } = {}) {
   toastHost ??= document.body.appendChild(el('div', { id: 'toasts', 'aria-live': 'polite' }));
   const live = [...toastHost.children].filter((x) => !x.classList.contains('out'));
   let t = live.find((x) => x.said === msg);
@@ -46,7 +51,8 @@ export function note(msg, { kind = 'info', ms = 3200, action = null, strong = fa
     const words = pictured(msg);
     if (sub) words.push(el('span', { class: 'more' }, words.pop(), ' ', el('small', { text: sub })));
     t = el('div', { class: `toast ${kind}${strong ? ' strong' : ''}` }, words,
-      action ? el('button', { class: 'btn small accent', onClick: () => { drop(t); action.onClick(); }, text: action.label }) : null);
+      action ? el('span', { class: 'acts' }, el('button', { class: 'btn small accent', onClick: () => { drop(t); action.onClick(); }, text: action.label }),
+        no ? el('button', { class: 'btn small icon no', 'aria-label': 'No', onClick: () => { drop(t); no(); } }, icon('close')) : null) : null);
     t.said = msg;
     toastHost.append(t);
     if (inMatch()) makeRoom(live);

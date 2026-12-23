@@ -1,9 +1,11 @@
-import { createRng, hashString } from '@zd/shared';
+import { canEmote, createRng, hashString, isDance } from '@zd/shared';
 import { Navigator } from './Navigator.js';
 import { Architect } from './Architect.js';
 import { SurvivalBrain } from './SurvivalBrain.js';
 import { BrawlBrain } from './BrawlBrain.js';
 import { BombBrain } from './BombBrain.js';
+
+const DANCE_FLOOR = 280; // friends this close to somebody who dances join in
 
 const BRAINS = { coop: SurvivalBrain, homes: SurvivalBrain, competitive: SurvivalBrain, brawl: BrawlBrain, bomb: BombBrain };
 
@@ -34,6 +36,34 @@ export class BotSystem {
   update() {
     this.searches = 2; // ways are worked out a few at a time, so a tick never takes long
     for (const b of this.brains) if (this.room.players.has(b.p.id)) b.tick();
+  }
+
+  // ---- for fun -----------------------------------------------------------------------------------
+  /** Has this bot better things to do than to stand around? */
+  busy(p) {
+    const b = this.brains.find((x) => x.p === p);
+    return !b || !p.alive || p.zombie || !!b.hazard || b.crowd.n > 0 || (!!b.foe && b.foe.d < 300);
+  }
+
+  /** Bots of `p`'s side within `range` of them who are free, everyone with a chance of `share`. */
+  _free(p, range, share) {
+    return this.brains.filter((b) => b.p !== p && this.room.players.has(b.p.id) && !this.room.hostile(b.p, p) && Math.hypot(b.p.x - p.x, b.p.y - p.y) < range && !this.busy(b.p) && !this.room.trades.of(b.p) && b.rng() < share);
+  }
+
+  /** A person makes a gesture or dances: friends close by do it with them, a moment later. */
+  saw(q, e) {
+    const dance = isDance(e);
+    for (const b of this._free(q, DANCE_FLOOR, dance ? 0.9 : 0.6)) b.join(canEmote(e.id, b.p.level) ? e.id : dance ? 'groove' : e.id === 'flex' && canEmote('clap', b.p.level) ? 'clap' : 'wave', q, 0.5 + b.rng() * 1.2);
+  }
+
+  /** The wave is over: some of those who made it are glad. */
+  cheer(team) {
+    for (const b of this.brains) if (b.p.team === team && this.room.players.has(b.p.id) && !this.busy(b.p) && b.rng() < 0.45) b.join(b.rng() < 0.6 || !canEmote('clap', b.p.level) ? 'cheer' : 'clap', null, 0.4 + b.rng() * 1.6);
+  }
+
+  /** A deal is done: a bot says thank you. */
+  traded(...both) {
+    both.forEach((p, i) => { if (p.bot) this.brains.find((b) => b.p === p)?.join(canEmote('bow', p.level) ? 'bow' : 'wave', both[1 - i], 0.3); });
   }
 
   /** A person used a chat phrase: "Follow me!", "Defend the core!"... The bots of their team listen. */

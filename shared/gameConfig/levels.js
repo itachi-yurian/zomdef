@@ -4,10 +4,11 @@ import { RULES, levelBonuses } from './rules.js';
 
 /**
  * LEVELS: what reaching one is worth. Every level gives coins (once) and, up to LEVELS_WITH_LOOKS, something of its
- * own: looks that are simply yours, a pet you can buy from then on, or the classes. In a match a level adds health and
- * damage (rules.js: levelBonuses). The server gives all of it; the levels page and the messages only show it.
+ * own: looks and emotes that are simply yours, a pet you can buy from then on, or the classes. In a match a level adds
+ * health and damage, but only up to level 30 (rules.js: levelBonuses). The server gives all of it; the levels page and
+ * the messages only show it.
  */
-export const LEVELS_WITH_LOOKS = 30;
+export const LEVELS_WITH_LOOKS = 100;
 const EACH = 10, MOST = 300;
 
 /** Coins for reaching `level`: ten times the level, at most 300. */

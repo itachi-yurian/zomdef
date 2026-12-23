@@ -184,7 +184,8 @@ describe('gameplay in the browser', () => {
     await A.page.waitForSelector('#room-code');
     await B.page.click('#btn-versus');
     await B.page.click('#btn-play');
-    await B.page.waitForSelector('#btn-ready');
+    const look = (p) => p.evaluate(() => JSON.stringify({ room: window.__zd.room && [window.__zd.room.code, window.__zd.room.mode, window.__zd.room.members.length], online: window.__zd.socket.online, says: [...document.querySelectorAll('.toast')].map((t) => t.textContent) }));
+    await B.page.waitForSelector('#btn-ready').catch(async (e) => { throw new Error(`Blue did not get into Red's lobby. Red: ${await look(A.page)}, Blue: ${await look(B.page)}`, { cause: e }); });
     await B.page.click('#btn-ready');
     await A.page.waitForSelector('#btn-start:not([disabled])');
     await A.page.click('#btn-start');

@@ -1,7 +1,9 @@
-import { seasonAt, seasonOf, seasonTier, seasonReward, seasonRankStart, rankFor, SEASON_RANK_COINS } from '@zd/shared';
+import { seasonAt, seasonOf, seasonTier, seasonReward, seasonRankStart, rankFor, SEASON_RANK_COINS, SEASON_TIERS_BEFORE } from '@zd/shared';
 
 /** The inventory row that remembers which steps an account was given: season number × 100 + steps. */
-const MARK = 'season_pass';
+const MARK = 'season_steps';
+/** The same from when the track had 20 steps. Whoever was past its end got only a few coins there: they get the new steps. */
+const OLD_MARK = 'season_pass';
 /** Up to this many points nothing is taken away when the ranks start over. */
 const UNTOUCHED = 300;
 
@@ -46,9 +48,16 @@ export class SeasonService {
   /** Reads an account's season and gives the steps it is owed. Returns those. */
   async load(session) {
     const { n, start } = seasonAt(this.now());
-    const [xp, mark] = await Promise.all([this.repo.xpSince(session.accountId, start), this.repo.getMark(session.accountId, MARK)]);
-    session.season = { n, xp, tier: Math.floor(mark / 100) === n ? mark % 100 : 0, mark };
+    const id = session.accountId, [xp, mark] = await Promise.all([this.repo.xpSince(id, start), this.repo.getMark(id, MARK)]);
+    session.season = { n, xp, tier: await this._given(id, n, mark), mark };
     return this._pay(session);
+  }
+
+  /** The steps of season `n` this account was given already. */
+  async _given(id, n, mark) {
+    if (Math.floor(mark / 100) === n) return mark % 100;
+    const old = mark ? 0 : await this.repo.getMark(id, OLD_MARK);
+    return Math.floor(old / 100) === n ? Math.min(SEASON_TIERS_BEFORE, old % 100) : 0;
   }
 
   /** After a match that earned `xp` (already in the match history). */
@@ -74,7 +83,7 @@ export class SeasonService {
         return got;
       }
       s.mark = await this.repo.getMark(id, MARK);
-      s.tier = Math.floor(s.mark / 100) === s.n ? s.mark % 100 : 0;
+      s.tier = await this._given(id, s.n, s.mark);
     }
     return [];
   }

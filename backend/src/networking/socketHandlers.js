@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { levelForXp, sanitizeLook, normalizeChallenges, challengeView, shopItem, filterChat, seasonAt, levelPay, CLASS_LEVEL } from '@zd/shared';
 import {
-  chatSchema, saySchema, lookSchema, leaderboardSchema, friendNameSchema, clanCreateSchema, clanJoinSchema, clanBoardSchema, clanChatSchema, shopBuySchema, classSchema, skillSchema, friendInviteSchema, friendDeclineSchema, equipSchema, createRoomSchema, joinRoomSchema, actionSchema, quickMatchSchema, listRoomsSchema, readySchema, setModeSchema, setStageSchema, setThemeSchema, setBotsSchema, inputSchema,
+  chatSchema, saySchema, emoteSchema, tradeSchema, lookSchema, leaderboardSchema, friendNameSchema, clanCreateSchema, clanJoinSchema, clanBoardSchema, clanChatSchema, shopBuySchema, classSchema, skillSchema, friendInviteSchema, friendDeclineSchema, equipSchema, createRoomSchema, joinRoomSchema, actionSchema, quickMatchSchema, listRoomsSchema, readySchema, setModeSchema, setStageSchema, setThemeSchema, setBotsSchema, inputSchema,
 } from '@zd/shared/schemas';
 import { RateLimiter, SOCKET_RATE_RULES } from './RateLimiter.js';
 import { RoomManager } from './RoomManager.js';
@@ -97,6 +97,8 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
     on('game:action', actionSchema, (d) => rooms.handleAction(session, d));
     on('game:chat', chatSchema, (d) => rooms.chat(session, d.i));
     on('game:say', saySchema, (d) => rooms.say(session, d.text));
+    on('game:emote', emoteSchema, (d) => rooms.emote(session, d.id));
+    on('game:trade', tradeSchema, (d) => rooms.trade(session, d));
     on('challenges:get', z.any(), () => challenges());
     // The season page: a new month may have begun since they signed in.
     on('season:get', z.any(), async () => {
@@ -106,7 +108,7 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
       else if (accounts && n !== seasonAt(seasons.now()).n) await accounts.signIn(session);
       return { ok: true, season: seasons.view(session), rp: session.accountId ? session.rp ?? 0 : null };
     });
-    // Coin shop (looks only). Accounts pay from the database; guests from their signed progress token.
+    // Coin shop (looks and emotes). Accounts pay from the database; guests from their signed progress token.
     on('shop:get', z.any(), () => ({ ok: true, coins: session.coins ?? 0, owned: session.owned ?? [] }));
     on('shop:buy', shopBuySchema, async (d) => {
       const item = shopItem(d.id);

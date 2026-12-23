@@ -134,7 +134,7 @@ describe('browser e2e', () => {
     // "Start now": both have to tap it, then the wave is a few seconds away
     await A.page.click('#btn-start-wave');
     await B.page.waitForFunction(() => document.querySelector('#btn-start-wave').textContent === 'Start now 1/2');
-    expect(await A.page.textContent('#btn-start-wave')).toBe('Ready 1/2');
+    await A.page.waitForFunction(() => document.querySelector('#btn-start-wave').textContent === 'Ready 1/2');
     await B.page.keyboard.press('g');
     await A.page.waitForFunction(() => { const w = window.__zd.game.wave; return document.querySelector('#btn-start-wave').hidden && (w.ph === 1 || w.t <= 3); });
 

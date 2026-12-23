@@ -1,7 +1,9 @@
 """
-Packs baked cells into WebP atlases.   pack.py <raw dir> <out dir> [sheet ... | icons]    pack.py <png dir> <out dir> textures
+Packs baked cells into WebP atlases.   pack.py <raw dir> <out dir> [sheet ... | icons | keys]    pack.py <png dir> <out dir> textures
 For each sheet and resolution (h = 2 px per unit, l = phones):  <out>/<h|l>/<sheet>.webp  (+ <sheet>.m.webp with region ids)
 and an entry in <out>/<h|l>.json:  { s: px per unit, a: [[anim, dirs, frames]...] or n: [names], f: [x, y, w, h, ax*8, ay*8, ...] }
+Moves (e_<name>, see emotes.py) also have p: [x, y, roll, look, mood ...], where the head goes in every frame.
+`keys`: the sheet e_key, one frame of every move for the buttons and lists, made from the strips.
 """
 import glob
 import json
@@ -17,6 +19,12 @@ QUALITY = {'h': 82, 'l': 82}
 IDS = 40  # region id 1..6 is stored as red = id * 40
 SHADOW = (10, 24, 40)
 ICON, ICON_COLS = 112, 9  # the UI icons are a plain grid, so CSS can use them too
+
+
+# the frame of every move that says most
+KEYS = dict(wave=8, cheer=8, groove=0, laugh=2, clap=2, salute=6, shrug=8, cry=3, flex=6, bow=4, sit=0, twist=2, pushups=0, robot=2, zombie_shuffle=8, squat_kicks=2, disco=0, juggle=2, kata=16,
+            guitar_solo=16, pirouette=4, dj_set=0, champion=2, popcorn=0, maracas=0, lasso=0, chicken=6, ice_dance=6, big_heart=0, lucky_jig=4, bunny_hop=8, bee_dance=4, surf=4, heave_ho=0,
+            front_crawl=6, rope_skip=0, rattle_bones=0, rake_waltz=2, sleigh_bells=2)
 
 
 def shelves(sizes, W):
@@ -95,8 +103,30 @@ def anims(index):
     return out
 
 
+def poses(d):
+    """Rounded, whole numbers without a point: this goes to every phone."""
+    out = [round(float(v), 1) for v in np.asarray(d['pose']).reshape(-1)]
+    return [int(v) if v == int(v) else v for v in out]
+
+
+def keys(raw):
+    """The key frame of every move as one sheet: b/<name> and f/<name>, and where the head goes."""
+    out, index, pose = {}, [], []
+    for name, i in KEYS.items():
+        d = np.load(os.path.join(raw, 'e_%s.npz' % name))
+        pose.append(d['pose'][i])
+        out['hi'], out['lo'] = d['hi'], d['lo']
+        for part in 'bf':
+            index.append('%s/%s' % (part, name))
+            for tag in 'hl':
+                for x in ('', '|m', '|a'):
+                    if '%s|%s/0/%d%s' % (tag, part, i, x) in d:
+                        out['%s|%s%s' % (tag, index[-1], x)] = d['%s|%s/0/%d%s' % (tag, part, i, x)]
+    return {**out, 'index': index, 'pose': np.array(pose)}
+
+
 def run(raw, out, name):
-    d = np.load(os.path.join(raw, name + '.npz'))
+    d = keys(raw) if name == 'e_key' else np.load(os.path.join(raw, name + '.npz'))
     index = [str(k) for k in d['index']]
     index += [k + '#s' for k in index if 'h|' + k + '#s' in d]
     res = {}
@@ -129,6 +159,8 @@ def run(raw, out, name):
         else:
             e['n'] = index
         e['f'] = f
+        if 'pose' in d:
+            e['p'] = poses(d)
         if masked:
             e['m'] = 1
             q = os.path.join(out, tag, name + '.m.webp')
@@ -175,7 +207,7 @@ if __name__ == '__main__':
     if len(sys.argv) > 3 and sys.argv[3] == 'textures':  # <raw dir> is the folder with the PNGs here
         textures(raw, out)
         sys.exit()
-    names = sys.argv[3:] or sorted(os.path.basename(p)[:-4] for p in glob.glob(os.path.join(raw, '*.npz')) if 'ui_icons' not in p)
+    names = ['e_key' if n == 'keys' else n for n in sys.argv[3:]] or sorted(os.path.basename(p)[:-4] for p in glob.glob(os.path.join(raw, '*.npz')) if 'ui_icons' not in p) + ['e_key']
     man = {}
     for tag in ('h', 'l'):
         p = os.path.join(out, tag + '.json')

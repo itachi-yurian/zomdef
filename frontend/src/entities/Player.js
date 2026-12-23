@@ -36,11 +36,15 @@ export class ClientPlayer {
     this.bot = !!info.bot; // played by the server
     this.hat = info.hat ?? 'none'; // unlockable looks
     this.wskin = info.skin ?? 'none';
+    this.shirt = info.sh ?? null; // a shirt with a pattern on it
+    this.trail = info.trail ?? 'none'; // what they leave behind when they run
+    this.nm = info.nm ?? 'none'; // the colours of their name
     this.pet = info.pet ?? 'none'; // the dog or drone at their side (see core/Companions.js)
     this.cls = info.cls ?? null; // Medic, Tank, … (see shared/classes)
     this.shield = false; // a Tank's special move is on
     this.rage = false; // a Soldier's
     this.chat = null; // {text, until} speech bubble
+    this.move = null; // {e, at, …} the dance or gesture they are in the middle of (see core/Emotes.js)
     Object.assign(this, faceFor(index, info)); // hair and skin colour, hairdo, a man or a woman
     this.hurt = 0; // seconds of hit blink left
     this.kick = 0; // gun recoil 1 -> 0

@@ -28,6 +28,7 @@ export class AudioEngine {
     this.last = new Map(); // sound -> when it last started
     this.takes = new Map(); // sound -> the take played last
     this.loops = new Map(); // key -> loop kept alive by keep()
+    this.tunes = []; // what was danced to last, newest first
     this.lx = 0; this.ly = 0; // the listener
     this.tick = 0;
     this.want = null; // the track that should play
@@ -201,6 +202,9 @@ export class AudioEngine {
     return true;
   }
 
+  /** That sound (what `play` gave you) is not needed any more. */
+  stop(v, fade = 0.12) { if (v && !v.cut && v.end > this.now) this._cut(v, fade); }
+
   _cut(v, fade = 0.015) {
     v.cut = true;
     const t = this.now;
@@ -212,24 +216,30 @@ export class AudioEngine {
   /**
    * Keeps a loop sounding as long as it is asked for every frame (engines, flames, wind, the horde).
    * `key` tells several of the same kind apart; loops nobody asks for any more fade out by themselves.
+   * `at`: how many seconds into the loop this moment is (without it, a loop starts anywhere).
    */
-  keep(key, name, { vol = 1, rate = 1, x, y, fade = 0.12, bus = 'sfx' } = {}) {
-    this.trace?.('keep', key, name, { vol, rate, x, y, fade, bus });
+  keep(key, name, { vol = 1, rate = 1, x, y, fade = 0.12, bus = 'sfx', at, pan = 0 } = {}) {
+    this.trace?.('keep', key, name, { vol, rate, x, y, fade, bus, at, pan });
     if (!this.live) return;
-    let l = this.loops.get(key), pan = 0;
+    let l = this.loops.get(key);
     if (x !== undefined) { const p = this.place(x, y, 1.1); vol *= p.v; pan = p.pan; }
+    if (l && at !== undefined) { // out of step (the app was asleep, the clocks were set anew)? Then it starts afresh
+      const d = MANIFEST.loops[l.name].d, off = (at - l.at - (this.now - l.t0)) % d;
+      if (Math.min(Math.abs(off), d - Math.abs(off)) > 0.09) { this._endLoop(key, l); l = null; }
+    }
     if (l && l.name !== name) { this._endLoop(key, l); l = null; }
     if (!l) {
       if (vol < 0.02) return;
       const buf = this.bank.get(name), info = MANIFEST.loops[name];
-      if (!buf) { this.bank.load(name, 4); return; }
-      const c = this.ctx, src = c.createBufferSource(), g = c.createGain(), p = x !== undefined && c.createStereoPanner ? c.createStereoPanner() : null;
+      if (!info) return;
+      if (!buf) { this.bank.load(name, at === undefined ? 4 : 1); return; }
+      const c = this.ctx, src = c.createBufferSource(), g = c.createGain(), p = (x !== undefined || at !== undefined) && c.createStereoPanner ? c.createStereoPanner() : null;
       const a = MANIFEST.lead + this.bank.offset(name);
       src.buffer = buf; src.loop = true; src.loopStart = a; src.loopEnd = a + info.d;
       g.gain.value = 0;
       if (p) src.connect(g).connect(p).connect(this[bus]); else src.connect(g).connect(this[bus]);
-      src.start(this.now, a + Math.random() * info.d);
-      l = { name, src, g, p, k: info.g, v: 0, r: 1, pan: 0 };
+      src.start(this.now, a + ((at === undefined ? Math.random() * info.d : at + (c.outputLatency || c.baseLatency || 0)) % info.d));
+      l = { name, src, g, p, k: info.g, v: 0, r: 1, pan: 0, at, t0: this.now };
       src.playbackRate.value = l.r = rate;
       this.loops.set(key, l);
     }
@@ -238,6 +248,24 @@ export class AudioEngine {
     if (Math.abs(vol - l.v) > 0.01 || (vol === 0 && l.v > 0)) { l.v = vol; l.g.gain.setTargetAtTime(vol * l.k, t, fade); }
     if (Math.abs(rate - l.r) > 0.004) { l.r = rate; l.src.playbackRate.setTargetAtTime(rate, t, 0.08); }
     if (l.p && Math.abs(pan - l.pan) > 0.03) { l.pan = pan; l.p.pan.setTargetAtTime(pan, t, 0.05); }
+  }
+
+  /** The music of a dance, `at` seconds after its first beat. (Only the last few tunes stay in memory.) */
+  dance(key, tune, at, o) {
+    this.keep(key, `dance_${tune}`, { bus: 'lp', fade: 0.22, at, ...o });
+    if (this.tunes[0] === tune) return;
+    this.tunes = [tune, ...this.tunes.filter((t) => t !== tune)];
+    this.forgetTunes(4);
+  }
+
+  /** The music of old dances leaves the memory, all but the last `keep`. */
+  forgetTunes(keep = 0) { for (const t of this.tunes.splice(keep)) this.bank.drop(`dance_${t}`); }
+
+  /** Outside a match somebody shows you a dance: ask for its music every frame. Without a `tune` it is over. The menu's music steps back meanwhile. */
+  demo(tune, at) {
+    const l = this.loops.get('demo');
+    if (tune && this.musicOn) this.dance('demo', tune, at, { vol: 0.9 }); else if (l) this._endLoop('demo', l);
+    this.level(tune && this.loops.has('demo') ? 0.1 : 1);
   }
 
   _endLoop(key, l) {

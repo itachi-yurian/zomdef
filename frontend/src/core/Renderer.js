@@ -5,6 +5,7 @@ import { Ghosts } from './art/ghosts.js';
 import { LOOKS, LIFT, INK, SEEN_DEPTH, TURRET_PIVOT, tallness, gooColor, bodyPoint } from './art/looks.js';
 import { drawPerson, drawVehicle, seatOf } from './art/people.js';
 import { HOVER, drawPet } from './art/pets.js';
+import { writeName } from './art/names.js';
 import { Ground, pondDepth } from './art/terrain.js';
 import { worldOf, treeLook } from './art/worlds.js';
 import { BOSS } from './fx/bosses.js';
@@ -1186,7 +1187,7 @@ export class Renderer {
     } else {
       const d = dir16(p.aim, p._d ?? -1), back = row16(d) > 4; // the bomb is on their back: in front of them when they face away
       if (p.bomb && !back) this._pack(ctx, p, d, time);
-      drawPerson(pen, ctx, art, p, p.x, p.y, { pose: downed ? 'down' : 'stand', time });
+      drawPerson(pen, ctx, art, p, p.x, p.y, { pose: downed ? 'down' : 'stand', time, move: p.move });
       if (p.bomb && back) this._pack(ctx, p, d, time);
     }
     if (!p.dashing && p._gh) { ctx.globalAlpha = 0.75; pen.cell(ctx, p._gh, p.x, p.y); ctx.globalAlpha = 1; }
@@ -1244,13 +1245,19 @@ export class Renderer {
       const who = p.tag ? `[${p.tag}] ${p.name}` : p.name;
       const base = p.human || p.bot ? p.name : p.lv ? `Lv ${p.lv} · ${who}` : who;
       const label = p.connected ? base : `${base} (offline)`, ny = head - (p.human && p.hpPct < 100 ? 9 : 2) / scale;
+      const cls = p.zombie ? null : CLASSES[p.cls], mark = p.bot ? 'bot' : p.champ ? 'crown' : null, color = p.connected && p.nm && p.nm !== 'none', w = cls || mark || color ? ctx.measureText(label).width : 0;
       ctx.strokeText(label, p.x, ny);
       ctx.fillStyle = p.human ? (p.state === 0 && p.stranded ? '#ffd34d' : '#9be8ff') : p.connected ? '#fff' : '#ff9a9a';
-      ctx.fillText(label, p.x, ny);
-      const cls = p.zombie ? null : CLASSES[p.cls], mark = p.bot ? 'bot' : p.champ ? 'crown' : null;
+      if (color) { // the level in white, the name in the colours they chose
+        const lv = label.slice(0, label.length - who.length), x = p.x - w / 2, at = lv ? ctx.measureText(lv).width : 0;
+        ctx.textAlign = 'left';
+        if (lv) ctx.fillText(lv, x, ny);
+        writeName(ctx, who, x + at, ny, w - at, fs, p.nm, time);
+        ctx.textAlign = 'center';
+      } else ctx.fillText(label, p.x, ny);
       if (cls || mark) { // in front of the name: what they are good at, and who they are
         const s = 17 / scale;
-        let x = p.x - ctx.measureText(label).width / 2 - s * 0.62;
+        let x = p.x - w / 2 - s * 0.62;
         if (cls) { this.assets.icon(ctx, cls.icon, x, ny - fs * 0.34, s); x -= s * 1.08; }
         if (mark) this.assets.icon(ctx, mark, x, ny - fs * 0.34, s);
       }

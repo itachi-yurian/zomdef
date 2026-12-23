@@ -33,6 +33,8 @@ export const SOCKET_RATE_RULES = {
   'game:action': { rate: 14, burst: 24 }, // build/upgrade/weapon swaps; a human cannot exceed this
   'game:chat': { rate: 1, burst: 3 },
   'game:say': { rate: 0.5, burst: 2 },
+  'game:emote': { rate: 2, burst: 5 },
+  'game:trade': { rate: 12, burst: 24 }, // (holding + down)
   'clan:chat': { rate: 0.5, burst: 3 },
   'friends:invite': { rate: 1, burst: 8 }, // a whole squad, one after the other
   'friends:request': { rate: 0.5, burst: 6 },

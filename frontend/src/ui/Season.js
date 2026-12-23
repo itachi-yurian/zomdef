@@ -1,11 +1,12 @@
-import { seasonAt, seasonOf, seasonTrack, seasonXpFor, seasonRankStart, rankFor, lookItem, bodyOf, DEFAULT_LOOK, MONTHS, SEASON_TIERS, SEASON_EXTRA_XP, SEASON_EXTRA_COINS, SEASON_RANK_COINS } from '@zd/shared';
+import { seasonAt, seasonOf, seasonTrack, seasonXpFor, seasonRankStart, rankFor, lookItem, bodyOf, DEFAULT_LOOK, MONTHS, SEASON_TIERS, SEASON_STEP_XP, SEASON_EXTRA_COINS, SEASON_RANK_COINS } from '@zd/shared';
 import { el, modal } from './dom.js';
 import { icon } from './icons.js';
 import { rankBadge } from './AccountUI.js';
-import { loadLook, lookPicture, runPreview } from './Customize.js';
+import { loadLook } from './Customize.js';
+import { kindWord, lookPicture } from './pictures.js';
+import { runPreview } from './preview.js';
 
 const KEY = 'zd.season';
-const KIND = { color: 'Colour', skin: 'Weapon skin', pet: 'Pet', hat: 'Hat' };
 
 /** Your place on the reward track as the server last told it: {n, xp, tier}. Kept on the device so the menu can show it before it is connected. */
 export const seasonStore = {
@@ -31,45 +32,63 @@ export function seasonStep(v) {
 /** What a step gives, as a picture with a word under it. */
 function prize(r, look) {
   if (!r.item) return [icon('coin'), el('b', { text: `+${r.coins}` })];
-  const it = lookItem(r.item);
-  return [r.kind === 'color' ? el('i', { class: 'swatch-dot', style: `background:${it.value}` }) : lookPicture(r.kind, r.item, look), el('b', { text: it.name }), el('small', { text: KIND[r.kind] })];
+  return [lookPicture(r.kind, r.item, look), el('b', { text: lookItem(r.item).name }), el('small', { text: kindWord(r.kind, r.item) })];
 }
 
-/** The looks of a season, all worn at once (by you). */
-const outfit = (s) => ({ ...DEFAULT_LOOK, ...bodyOf(loadLook()), ...s.looks });
+/** You in the looks of a season: a track has a shirt, a weapon skin and a pet twice, so there are two outfits. */
+function outfits(s) {
+  const l = s.looks, first = { ...DEFAULT_LOOK, ...bodyOf(loadLook()), hat: l.hat, color: l.color, skin: l.skin, pet: l.pet, trail: l.trail, name: l.name };
+  return [first, { ...first, color: l.shirt, skin: l.gear, pet: l.pal }];
+}
+const TURN = 5200; // ms: how long the stage of the season page shows one thing
 
 /**
- * The season page. `view` is your place on the track, `rp` your rank points (null for guests),
- * `onCustomize` opens the wardrobe. Returns the dialog with `update(view, rp)`.
+ * The season page. `view` is your place on the track, `rp` your rank points (null for guests), `name` what you are
+ * called, `onCustomize` opens the wardrobe. Returns the dialog with `update(view, rp)`.
  */
-export function openSeason({ view, rp = null, signedIn = false, onCustomize }) {
+export function openSeason({ view, rp = null, signedIn = false, name = '', onCustomize }) {
   const body = el('div', { class: 'season' });
   const dialog = modal('Season', body, { wide: true });
   const preview = el('canvas', { class: 'look-preview season-preview', 'aria-label': 'All looks of this season' });
-  let s = seasonOf(view.n);
+  const label = el('small', { class: 'season-shown' });
+  let s = seasonOf(view.n), since = performance.now(), chosen = null; // the step whose look you want to see
+  /** What the stage shows: the look you tapped, or one after the other the outfits, the trail and the dance. */
+  const shown = () => {
+    const [a, b] = outfits(s), now = Math.floor((performance.now() - since) / TURN) % 4;
+    if (!chosen) return [a, { ...a, laps: true }, b, { ...b, emote: s.looks.dance }][now];
+    const o = Object.values(b).includes(chosen.item) && !Object.values(a).includes(chosen.item) ? b : a;
+    return chosen.kind === 'emote' ? { ...b, emote: chosen.item, loud: true } : chosen.kind === 'trail' ? { ...o, laps: true } : o;
+  };
+  const show = (r) => {
+    chosen = chosen === r ? null : r;
+    since = performance.now();
+    label.textContent = chosen ? lookItem(chosen.item).name : '';
+    for (const n of body.querySelectorAll('button.season-step')) n.classList.toggle('on', n.dataset.item === chosen?.item);
+    if (chosen) preview.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  };
   const render = () => {
     s = seasonOf(view.n);
-    const step = seasonStep(view), next = seasonOf(view.n + 1), look = outfit(s), done = view.tier >= SEASON_TIERS;
+    const step = seasonStep(view), next = seasonOf(view.n + 1), [look] = outfits(s), done = view.tier >= SEASON_TIERS;
     body.style.setProperty('--tint', s.tint);
     const rank = rp === null ? null : rankFor(rp);
     body.replaceChildren(
       el('div', { class: 'season-top' },
-        preview,
+        el('div', { class: 'season-stage' }, preview, label),
         el('div', { class: 'season-info' },
           el('small', { class: 'season-no', text: `Season ${s.n} · ${MONTHS[s.month]} ${s.year}` }),
           el('h3', { text: s.name }),
           el('span', { class: 'pill' }, icon('clock'), timeLeft(s.end - Date.now())),
-          el('p', { class: 'muted', text: 'Every match and challenge moves you along. These looks can only be earned this month and come back in a year.' }),
+          el('p', { class: 'muted', text: `Every match and challenge moves you along: ${SEASON_TIERS} steps this month. Tap a look to see it on you. They come back in a year.` }),
           el('div', { class: 'season-bar' },
             el('div', { class: 'lvl-badge' }, el('small', { text: 'STEP' }), el('b', { text: String(view.tier) })),
             el('div', { class: 'grow' }, el('div', { class: 'bar xp' }, el('i', { style: `width:${step.pct}%` })),
               el('small', { class: 'muted', text: done ? `${step.left.toLocaleString()} XP to the next ${SEASON_EXTRA_COINS} coins` : `${step.left.toLocaleString()} XP to step ${view.tier + 1}` }))))),
       el('ol', { class: 'season-track', 'aria-label': 'Rewards' }, seasonTrack(view.n).map((r) => {
-        const got = r.tier <= view.tier;
-        return el('li', { class: `season-step${got ? ' got' : r.tier === view.tier + 1 ? ' next' : ''}${r.item ? ' look' : ''}`, 'data-step': r.tier, title: `Step ${r.tier}: ${r.xp.toLocaleString()} XP${got ? ' (yours)' : ''}` },
-          el('span', { class: 'season-num', text: String(r.tier) }), prize(r, look), got ? el('span', { class: 'season-tick' }, icon('check')) : null);
+        const got = r.tier <= view.tier, props = { class: `season-step${got ? ' got' : r.tier === view.tier + 1 ? ' next' : ''}${r.item ? ' look' : ''}`, 'data-step': r.tier, title: `Step ${r.tier}: ${r.xp.toLocaleString()} XP${got ? ' (yours)' : ''}` };
+        const inside = [el('span', { class: 'season-num', text: String(r.tier) }), ...prize(r, look), got ? el('span', { class: 'season-tick' }, icon('check')) : null];
+        return r.item ? el('li', {}, el('button', { ...props, 'data-item': r.item, onClick: () => show(r) }, inside)) : el('li', props, inside);
       })),
-      el('p', { class: 'hint', text: `After step ${SEASON_TIERS}: ${SEASON_EXTRA_COINS} coins for every ${SEASON_EXTRA_XP.toLocaleString()} XP.` }),
+      el('p', { class: 'hint', text: `After step ${SEASON_TIERS}: ${SEASON_EXTRA_COINS} coins for every ${SEASON_STEP_XP.toLocaleString()} XP.` }),
       el('div', { class: 'season-rank' }, icon('trophy'),
         el('div', { class: 'grow' }, el('b', { text: 'Ranked' }),
           el('small', { class: 'muted', text: rank
@@ -81,13 +100,13 @@ export function openSeason({ view, rp = null, signedIn = false, onCustomize }) {
         el('button', { class: 'btn small', onClick: () => { dialog.close(); onCustomize?.(); } }, icon('shirt'), 'Customize')));
   };
   render();
-  requestAnimationFrame(() => runPreview(preview, () => outfit(s), { runner: false }));
+  requestAnimationFrame(() => runPreview(preview, shown, { runner: false, name }));
   return Object.assign(dialog, { update: (v, points) => { view = v; rp = points; if (dialog.overlay.isConnected) render(); } });
 }
 
 /** After a match: how far the season moved and what it gave, for the scoreboard. */
 export function seasonGain(view, got) {
-  const s = seasonOf(view.n), step = seasonStep(view), look = outfit(s), coins = got.reduce((a, r) => a + (r.coins ?? 0), 0);
+  const s = seasonOf(view.n), step = seasonStep(view), [look] = outfits(s), coins = got.reduce((a, r) => a + (r.coins ?? 0), 0);
   return el('div', { class: 'season-gain', style: `--tint:${s.tint}` },
     el('div', { class: 'season-bar' },
       icon('gift'),

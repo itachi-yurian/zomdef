@@ -243,9 +243,54 @@ def skull(m, material, line='head'):
     m.add(fused('manskull', build, 0.5, 5), material, None, line)
 
 
+MOODS = ('happy', 'sad', 'wow', 'cool')
+
+
+def feeling(m, mood, woman, ink, brow):
+    """The faces people make when they dance, laugh or cry."""
+    lip = mat('#d8435a', ao=0, rough=0.45, spec=0.4) if woman else ink
+    for sx in (-1, 1):
+        if mood in ('happy', 'sad'):  # eyes shut: an arch upwards or downwards
+            u = 1 if mood == 'happy' else -1
+            m.tube([V(sx * 1.5, 8.35, 0.5 - 0.7 * u), V(sx * 2.6, 8.3, 0.5 + 1.1 * u), V(sx * 4.1, 7.75, 0.5 + 1.2 * u), V(sx * 5.5, 6.95, 0.5 - 0.7 * u)], [0.5, 0.72, 0.72, 0.5], ink, '~eye')
+            if woman:
+                m.limb(V(sx * 5.3, 7.1, 0.6), V(sx * 6.9, 6.3, 1.2 if u > 0 else 0.0), 0.4, 0.18, ink, '~eye')
+        elif mood == 'wow':
+            m.ball(V(sx * 3.6, 7.5, 0.9), (2.35, 1.3, 2.75), mat('#ffffff', rough=0.3, ao=0.1, emit=0.25), '~eyew', n=3)
+            m.ball(V(sx * 3.45, 8.75, 0.9), (0.95, 0.5, 1.15), ink, '~eye', n=3)
+            if woman:
+                m.limb(V(sx * 5.3, 7.4, 2.6), V(sx * 6.9, 6.4, 3.7), 0.4, 0.18, ink, '~eye')
+        if mood == 'happy':
+            m.limb(V(sx * 2.0, 7.9, 4.6), V(sx * 5.2, 6.8, 4.9), 0.5, 0.36, ink_mat(brow), '~brow')
+        elif mood == 'sad':
+            m.limb(V(sx * 1.7, 7.9, 5.0), V(sx * 5.4, 6.8, 3.4), 0.55, 0.4, ink_mat(brow), '~brow')
+        elif mood == 'wow':
+            m.limb(V(sx * 2.0, 7.7, 5.7), V(sx * 5.2, 6.6, 5.7), 0.5, 0.36, ink_mat(brow), '~brow')
+        m.soft(V(sx * 5.8, 6.5, -2.1), (1.7, 0.7, 1.1), mat('#ff8f8f' if woman else '#ff9a8a', ao=0, rough=0.8), 0.95, 0.95, rot=R('Z', sx * 38), line='~cheek')
+    if mood == 'cool':  # sunglasses
+        for sx in (-1, 1):
+            m.soft(V(sx * 3.75, 8.3, 0.6), (3.0, 0.9, 2.15), mat('#20253a', rough=0.12, spec=0.8, coat=0.8, ao=0), 0.6, 0.65, taper=-0.15, rot=R('Z', sx * 16), line='shades')
+            m.limb(V(sx * 2.4, 9.25, 1.5), V(sx * 3.6, 9.0, 0.3), 0.32, 0.2, glow('#ffffff', 1.0), '~glint')
+            m.limb(V(sx * 6.4, 7.3, 1.2), V(sx * 9.0, 2.0, 1.2), 0.5, 0.45, ink, '~arm')
+        m.limb(V(-1.4, 8.9, 1.3), V(1.4, 8.9, 1.3), 0.5, 0.5, ink, 'shades')
+        m.tube([V(-1.7, 8.0, -3.5), V(0.2, 8.4, -4.0), V(2.2, 7.8, -3.0)], [0.4, 0.55, 0.4], lip, '~mouth')
+    elif mood == 'happy':  # an open laugh
+        m.soft(V(0, 7.75, -3.95), (2.5, 1.0, 1.75), mat('#7a1f33', ao=0, rough=0.6), 0.9, 0.95, taper=0.35, line='~mouth')
+        m.soft(V(0, 8.45, -2.95), (1.9, 0.5, 0.55), mat('#ffffff', ao=0, emit=0.2), 0.7, 0.7, line='~teeth')
+        m.soft(V(0, 8.3, -4.9), (1.3, 0.5, 0.6), mat('#ff7d86', ao=0), 0.9, 0.9, line='~tongue')
+    elif mood == 'sad':
+        m.soft(V(0, 7.8, -4.2), (2.0, 0.9, 1.25), mat('#7a1f33', ao=0, rough=0.6), 0.9, 0.95, taper=-0.4, line='~mouth')
+        for sx in (-1, 1):
+            m.limb(V(sx * 4.2, 8.0, -0.9), V(sx * 4.8, 7.8, -3.4), 0.5, 0.85, glow('#8fdcff', 1.0), '~tear%d' % sx)
+    else:
+        m.soft(V(0, 7.8, -4.0), (1.35, 0.9, 1.7), mat('#7a1f33', ao=0, rough=0.6), 0.95, 0.95, line='~mouth')
+
+
 def face(m, mood='brave', brow='#4a3222'):
-    """'brave', 'brave_f' (a woman's: lashes, finer brows, lips), 'dizzy' or 'zombie'."""
+    """'brave', 'brave_f' (a woman's: lashes, finer brows, lips), 'dizzy' or 'zombie'; for dances MOODS, also with '_f'."""
     ink = ink_mat('#1d2233')
+    if mood.partition('_')[0] in MOODS:
+        return feeling(m, mood.partition('_')[0], mood.endswith('_f'), ink, brow)
     if mood == 'brave_f':
         for sx in (-1, 1):
             m.soft(V(sx * 3.5, 7.75, 0.4), (1.5, 1.0, 2.2), ink, 0.95, 0.95, rot=R('Z', sx * 20), line='~eye')

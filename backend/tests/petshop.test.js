@@ -25,6 +25,7 @@ describe('the rules', () => {
     for (const p of PETS.filter((q) => petInfo(q.id))) expect(!!(p.price || p.wave || p.gift), p.id).toBe(true);
     expect(sold.map((p) => [p.name, p.level, p.price])).toEqual([
       ['Rusty', 3, 100], ['Choco', 3, 150], ['Buzz', 5, 300], ['Shadow', 8, 500], ['Neon', 12, 800], ['Night Eye', 16, 1200], ['Goldie', 20, 2000], ['Spooky', 24, 2600], ['Stardust', 28, 3500],
+      ['Snowball', 35, 4000], ['Toxin', 45, 4500], ['Magma', 55, 5000], ['Frostbite', 65, 5500], ['Golden Paw', 75, 6000], ['Ruby Eye', 85, 7000],
     ]);
     expect(TUTORIAL.reward.coins).toBeGreaterThanOrEqual(Math.min(...sold.map((p) => p.price))); // the training pays for the first one
   });

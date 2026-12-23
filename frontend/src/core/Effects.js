@@ -1,6 +1,7 @@
 import { flatInk } from './art/dye.js';
 import { FLASH, INK, LIFT, SEEN_DEPTH, TURRET_BARREL, TURRET_PIVOT, bodyPoint, muzzleAt } from './art/looks.js';
 import { Particles } from './fx/Particles.js';
+import { Trails } from './fx/trails.js';
 
 const TAU = Math.PI * 2;
 const NUM_FONT = '"Lilita One", "Trebuchet MS", system-ui, sans-serif';
@@ -26,6 +27,7 @@ export class Effects {
     this.list = [];
     this.pool = [];
     this.parts = new Particles();
+    this.trails = new Trails(this.parts); // what people leave behind when they run
     this.tracks = []; // tyre marks: {x0, y0, x1, y1, t0}
     this.low = false;
     this.q = 1;
@@ -40,6 +42,8 @@ export class Effects {
     this.low = level === 'low' || !on;
     this.q = this.low ? 0 : level === 'medium' ? 0.6 : 1;
     this.parts.max = this.low ? 60 : level === 'medium' ? 200 : 380;
+    this.trails.on = on;
+    this.trails.thin = this.low ? 2.2 : level === 'medium' ? 1.4 : 1;
   }
 
   /** `k` things on a strong device, fewer on a weaker one, and fewer the more is flying about already. */
@@ -62,6 +66,7 @@ export class Effects {
     for (let i = 0; i < l.length; i++) { const e = l[i]; e.age += dt; if (e.age < e.ttl) l[n++] = e; else { e.data = null; this.pool.push(e); } }
     l.length = n;
     this.parts.update(dt);
+    this.trails.update(dt);
     while (this.tracks.length && this.now - this.tracks[0].t0 > 7) this.tracks.shift();
   }
 
@@ -230,6 +235,7 @@ export class Effects {
   ground(ctx, pen, art, cam) {
     pen.world(ctx);
     if (this.tracks.length) this._tracks(ctx, cam);
+    this.trails.draw(ctx, cam);
     this._layer(0, ctx, pen, art, cam, 300);
     this.parts.draw(ctx, pen, art, cam, true);
     pen.world(ctx);

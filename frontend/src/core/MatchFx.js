@@ -533,9 +533,10 @@ export class MatchFx {
     s._data.x2 = s.x; s._data.y2 = s.y; s._line.age = 0;
   }
 
-  /** Dust and tyre marks behind whoever drives, and sparks of a long combo around you. */
+  /** What people leave behind when they run, and dust and tyre marks behind whoever drives. */
   _people() {
     const fx = this.fx, g = this.g;
+    for (const p of g.drawPlayers) fx.trails.follow(p, p.moving && p.state === 0 && !p.vehicle && !p.seated && !p.zombie && this.near(p.x, p.y, 760));
     if (fx.low) return;
     for (const p of g.drawPlayers) {
       if (!p.vehicle || p.seated || p.state !== 0) { p._tx = undefined; continue; }
@@ -554,6 +555,12 @@ export class MatchFx {
     }
   }
 
+  /** A little note rises from somebody who dances. */
+  _note(p) {
+    const side = Math.random() < 0.5 ? -1 : 1;
+    this.fx.parts.add('bit', p.x + side * rnd(9, 17), p.y - 2, { an: Math.random() < 0.6 ? 'note' : 'notes', row: (Math.random() * 4) | 0, z: rnd(24, 38), vx: side * rnd(4, 12), vz: rnd(16, 26), sway: 14, life: rnd(1, 1.5), fade: 0.6, pop: 0.18, s: rnd(0.75, 1) });
+  }
+
   /** Slow things, eight times a second. */
   _pulse(t) {
     const g = this.g, fx = this.fx, n = this.beat;
@@ -566,6 +573,7 @@ export class MatchFx {
       const on = p.state === 0 ? (p.shield ? 1 : p.rage ? 2 : 0) : 0;
       if (!on && p._moving && this.near(p.x, p.y)) fx.add('ring', p.x, p.y - 13, 0.35, { color: p._moving === 1 ? '#9fd6ff' : '#ff8a5a', r: 44 });
       p._moving = on;
+      if (p.move?.e.beats && Math.random() < 0.17 * fx.q && this.near(p.x, p.y, 620)) this._note(p); // music is in the air
       if (on === 2 && this.near(p.x, p.y, 620)) { fx.embers(p.x, p.y, 2.4, 14, { color: '#ff5a2a', up: 96, life: 0.6, z: 4, wait: 0 }); if (n % 3 === 0) fx.puff(p.x + rnd(-8, 8), p.y, { kind: 'smoke', s: 0.3, z: 34, vz: 46, life: 0.4, a: 0.5 }); }
     }
     if (fx.low) return;
@@ -1161,6 +1169,17 @@ const ON = {
     m.fx.add('ring', e.x, e.y, 0.7, { color: '#8fdc5a', r: 42 });
     if (near && !m.fx.low) for (let i = 0; i < 8; i++) m.fx.parts.add('bubble', e.x + rnd(-14, 14), e.y + rnd(-6, 6), { z: rnd(4, 30), vz: rnd(26, 54), sway: 16, c: '#a6ff6a', s: rnd(1.8, 4), wait: rnd(0, 0.4) });
     if (e.p !== m.g.me) m.a.at('bitten', e.x, e.y, 0.5);
+  },
+  trade(m, e, near) { // two people have swapped things: they fly over, both ways
+    const both = [e.p, e.q].map((id) => m.g.entities.get(id));
+    m.a.at('deal', e.x, e.y, both.some((p) => p?.id === m.g.me) ? 1 : 0.5);
+    if (!near) return;
+    for (const [i, from] of both.entries()) {
+      const to = both[1 - i];
+      if (!from || !to) continue;
+      m.fx.add('ring', from.x, from.y, 0.5, { color: GOLD, r: 30 });
+      for (let k = m.fx.low ? 1 : 3; k > 0; k--) m.fx.parts.add('icon', from.x + rnd(-6, 6), from.y, { an: ['wood', 'iron', 'ammo_rifle', 'gold', 'antidote', 'stone'][i * 3 + k - 1], s: 13, z: 26, vz: rnd(120, 170), vx: rnd(-20, 20), g: 300, life: 1.5, wait: k * 0.09, to });
+    }
   },
   cure(m, e) {
     m.fx.pillar(e.x, e.y, VOLT, { h: 150, w: 34, stars: 10 });

@@ -235,6 +235,7 @@ export class WaveManager {
     room.maxWave = Math.max(room.maxWave, this.wave);
     room.cleared = Math.max(room.cleared ?? 0, this.wave);
     room.event({ k: 'clear', team: this.team, n: this.wave });
+    room.bots?.cheer(this.team);
     room.rules.onWaveCleared?.(this.team, this.wave);
   }
 

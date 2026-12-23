@@ -49,11 +49,21 @@ def head_sheet():
     return s
 
 
+def mood_sheet():
+    """The faces for dances (only loaded once somebody dances)."""
+    s = sheet('p_mood', 56, 16, masks=MASKS)
+    for mood in people.MOODS:
+        for f in ('', '_f'):
+            for i, d in enumerate(D9[:6]):  # from behind there is nothing to see
+                put(s['cells'], '%s%s/%d/0' % (mood, f, i), lambda mood=mood, f=f: people.head(mood=mood + f), d, 56, 16)
+    return s
+
+
 def hats_sheet():
-    s = sheet('p_hats', 64, 16, masks=MASKS)
+    s = sheet('p_hats', 88, 22, masks=MASKS)  # (feelers and horns reach far up; what stays empty is cut off)
     for h in people.HATS:
         for i, d in enumerate(D9):
-            put(s['cells'], '%s/%d/0' % (h, i), lambda h=h: people.hat_layer(h), d, 64, 16)
+            put(s['cells'], '%s/%d/0' % (h, i), lambda h=h: people.hat_layer(h), d, 88, 22)
     return s
 
 
@@ -141,7 +151,7 @@ def vehicle_sheet(kind):
 
 
 def sheets():
-    s = {'p_legs': legs_sheet, 'p_head': head_sheet, 'p_hats': hats_sheet, 'p_hero': hero_sheet, 'pet_dog': dog_sheet, 'pet_drone': drone_sheet, 'v_car': lambda: vehicle_sheet('car'), 'v_motorcycle': lambda: vehicle_sheet('motorcycle')}
+    s = {'p_legs': legs_sheet, 'p_head': head_sheet, 'p_mood': mood_sheet, 'p_hats': hats_sheet, 'p_hero': hero_sheet, 'pet_dog': dog_sheet, 'pet_drone': drone_sheet, 'v_car': lambda: vehicle_sheet('car'), 'v_motorcycle': lambda: vehicle_sheet('motorcycle')}
     for a in (False, True):
         s['p_u_misc' + ('_a' if a else '')] = lambda a=a: misc_sheet(a)
         for w in GUNS + MELEE + ['grenade', 'claws']:

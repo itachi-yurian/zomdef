@@ -7,7 +7,7 @@
  *   reach  how much further than usual it carries
  *   duck   [how far the music steps back 0..1, for how long]
  */
-export const VOICES = { me: 9, shot: 6, turret: 4, hit: 5, imp: 5, zv: 4, zc: 4, die: 5, boom: 5, boss: 4, world: 6, step: 4, ui: 5, pet: 2, jingle: 2 };
+export const VOICES = { me: 9, shot: 6, turret: 4, hit: 5, imp: 5, zv: 4, zc: 4, die: 5, boom: 5, boss: 4, world: 6, step: 4, ui: 5, pet: 2, emote: 4, jingle: 2 };
 
 const DEFAULT = { cat: 'world', prio: 4, gap: 0.04, jit: 0.03, reach: 1 };
 const MIX = new Map();
@@ -56,6 +56,8 @@ set('pet_bark pet_growl pet_yip', { cat: 'pet', prio: 3, gap: 0.25, jit: 0.05 })
 set('pet_zap pet_chirp', { cat: 'pet', prio: 3, gap: 0.12, jit: 0.05 });
 set('mv_heal mv_turret mv_shield mv_rage', { cat: 'me', prio: 8, gap: 0.2, jit: 0.02, reach: 1.5 });
 set('mv_ready', { cat: 'ui', prio: 5, gap: 1, jit: 0 });
+set('em_hey em_cheer em_laugh em_claps em_salute em_hm em_sob em_flex em_bow', { cat: 'emote', prio: 4, gap: 0.2, jit: 0.015 }); // (hardly any change of pitch: they keep time with the gesture)
+set('deal', { cat: 'me', prio: 7, gap: 0.3, jit: 0 });
 set('stick', { cat: 'world', prio: 7, gap: 0.08, jit: 0.05, reach: 1.3 });
 set('loot loot_rare heal level perk revive respawn found', { cat: 'me', prio: 8, gap: 0.2, jit: 0 });
 set('step_grass step_dirt step_wood step_snow step_sand step_road step_water', { cat: 'step', prio: 0, gap: 0.05, jit: 0.1 });

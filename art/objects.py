@@ -929,7 +929,55 @@ def cluster_icon():
     return m
 
 
+def dancer_icon():
+    """A survivor in the middle of a dance."""
+    import emotes
+    m, p = Model(), emotes.MOVES['disco'][0](0.0)
+    p['roll'] -= 4
+    o = people.WARD = WARDS[1]
+    try:
+        m.merge(emotes.layer(p, 'b'))
+        d = emotes.frames_of(p)[2] @ emotes.NECK - emotes.NECK
+        at = T(d) @ T(emotes.NECK) @ R('Y', p['tilt'] * 0.55 + p['roll']) @ R('Z', p['twist'] * 0.6) @ T(-emotes.NECK)
+        m.merge(people.head(mood='happy'), at)
+        hair = people.hair_layer('spiky', False)
+        hair.parts = [q for q in hair.parts if not (q[1] and q[1].name.startswith('holdout'))]
+        m.merge(hair, at)
+    finally:
+        people.WARD = None
+    return m
+
+
+def trade_icon():
+    """One arrow there, one back."""
+    m = Model()
+    arrow = lambda s, z: [(s * -14.0, z - 3.2), (s * 2.0, z - 3.2), (s * 2.0, z - 7.6), (s * 14.6, z), (s * 2.0, z + 7.6), (s * 2.0, z + 3.2), (s * -14.0, z + 3.2)]
+    flat(m, arrow(1, 8.0), 6, mat('#6fdc48', **GLOSS), 1.4, 'a')
+    flat(m, arrow(-1, -8.0), 6, mat('#ffb52e', **GLOSS), 1.4, 'b')
+    return m
+
+
+def nametag_icon():
+    """A sign with a letter on it."""
+    m = Model()
+    rim, card = [], []
+    for x, z, a0 in ((12.5, 7.5, 0), (-12.5, 7.5, 90), (-12.5, -7.5, 180), (12.5, -7.5, 270)):
+        for i in range(7):
+            a = math.radians(a0 + i * 15)
+            rim.append((x + 3.6 * math.cos(a), z + 3.6 * math.sin(a)))
+            card.append((x + 1.6 * math.cos(a), z + 1.6 * math.sin(a)))
+    flat(m, rim, 5, mat('#f4f8ff', **GLOSS), 1.1, 'rim')
+    flat(m, card, 2.4, mat('#3f6fd8', rough=0.4, spec=0.4, ao=0.3), 0.5, 'card', -2.4)
+    g = mat('#ffd34a', emit=0.1, **GLOSS)
+    for a, b in (((-11.0, -5.6), (-6.6, 6.2)), ((-6.6, 6.2), (-2.2, -5.6)), ((-9.2, -2.0), (-4.0, -2.0))):
+        m.limb((a[0], -4.4, a[1]), (b[0], -4.4, b[1]), 1.55, 1.55, g, 'letter')
+    for z, x1 in ((3.0, 11.4), (-3.4, 8.2)):
+        m.limb((2.4, -4.4, z), (x1, -4.4, z), 1.5, 1.5, mat('#bfe0ff', rough=0.4, ao=0.2), '~l%d' % z)
+    return m
+
+
 SKILLS = {
+    'dance': (dancer_icon, (20, 0, 0)), 'trade': (trade_icon, (6, 0, 10)), 'nametag': (nametag_icon, (8, -8, 12)),
     'tree': (tree_icon, (6, 0, 8)), 'circle': (circle_icon, (38, 0, 0)), 'wings': (wings_icon, (4, 0, 0)), 'blood': (blood_icon, (4, 0, 0)), 'boot': (boot_icon, (14, 0, 12)),
     'wall': (wall_icon, (20, 0, 22)), 'battery': (battery_icon, (16, -12, 0)), 'tower': (turrets_icon, (26, 0, 40)), 'twins': (twins_icon, (24, 0, 24)), 'spikes': (spikes_icon, (4, 0, 0)),
     'fist': (fist_icon, (4, 0, 8)), 'shock': (shock_icon, (34, 0, 0)), 'boom': (boom_icon, (4, 0, 6)), 'cluster': (cluster_icon, (4, 0, 0)), 'flame': (flame_icon, (4, 0, 0)),

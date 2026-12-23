@@ -2,7 +2,7 @@ import {
   generateMap, mapChecksum, CollisionWorld, stepPlayer, TICK_DT, PLAYER_COLORS, GAME_MODES, WORLD_SIZE, SOLID_KINDS, RULES,
   ZOMBIES, WEAPONS, AMMO, createRng, canAfford, MODE_RULES, PLAYER, QUICK_CHAT, QUICK_CHAT_COOLDOWN,
   sanitizeLook, DECOR_KINDS, BOT_SKILLS, DEFAULT_BOT_SKILL, XP, zombieXp, BAG, bagSlots, STAGE_MODES, stageKit, MAX_STAGE, VEHICLES, VEHICLE_ABSORB, VEHICLE_REGEN, filterChat, RES_NAMES, GEAR, BOMB, ZOMBIE_MODES,
-  tickDash, DASH, COMBO, comboXp, THEMES, CHILL, NO_EASE, isEven,
+  tickDash, DASH, COMBO, comboXp, THEMES, CHILL, NO_EASE, isEven, EMOTE_ENDS,
 } from '@zd/shared';
 import { GamePlayer, PSTATE } from './Player.js';
 import { GameLoop } from './GameLoop.js';
@@ -14,6 +14,8 @@ import { ZombieSystem } from './ZombieSystem.js';
 import { Survivors } from './Survivors.js';
 import { Pets } from './Pets.js';
 import { ClassMoves } from './ClassMoves.js';
+import { Emotes } from './Emotes.js';
+import { Trades } from './Trades.js';
 import { BotSystem } from './bots/BotSystem.js';
 import { CoopRules } from './rules/CoopRules.js';
 import { CompetitiveRules } from './rules/CompetitiveRules.js';
@@ -105,6 +107,8 @@ export class GameRoom {
     this.survivors = new Survivors(this);
     this.pets = new Pets(this);
     this.classes = new ClassMoves(this);
+    this.emotes = new Emotes(this);
+    this.trades = new Trades(this);
 
     members.forEach((m, i) => this._addPlayer(m, i));
     this.rules.setup();
@@ -595,6 +599,19 @@ export class GameRoom {
     return { ok: true };
   }
 
+  /** A gesture or a dance (null: stop). `owned`: what this player was given or has bought. */
+  emote(playerId, id, owned) {
+    const p = this.players.get(playerId);
+    return !p || this.over ? fail('not_in_match') : this.emotes.play(p, id, owned);
+  }
+
+  trade(playerId, d) {
+    const p = this.players.get(playerId);
+    if (!p || this.over || p.state === PSTATE.ELIMINATED) return fail('not_in_match');
+    p.activeAt = this.time;
+    return this.trades.handle(p, d);
+  }
+
   // ---- player intents -----------------------------------------------------------------
   handleInput(playerId, cmd) {
     const p = this.players.get(playerId);
@@ -664,6 +681,7 @@ export class GameRoom {
     if (!p || this.over || p.state === PSTATE.ELIMINATED) return fail('not_in_match');
     p.activeAt = this.time;
     if (p.zombie && a.t !== 'start') return fail('you_are_a_zombie');
+    if (EMOTE_ENDS.has(a.t)) this.emotes.stop(p);
     switch (a.t) {
       case 'cure': return this.cure(p);
       case 'special': return this.classes.use(p);
@@ -742,13 +760,15 @@ export class GameRoom {
       tickRate: this.tickRate,
       worldSize: WORLD_SIZE,
       you: forPlayerId,
-      players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, color: p.color, team: p.team, hat: p.hat, skin: p.skin, pet: p.pet, ...p.body, lv: p.lv, tag: p.tag, champ: p.champ || undefined, bot: p.bot || undefined, cls: p.cls || undefined })),
+      players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, color: p.color, team: p.team, hat: p.hat, skin: p.skin, pet: p.pet, trail: p.trail, nm: p.nm, sh: p.shirt ?? undefined, ...p.body, lv: p.lv, tag: p.tag, champ: p.champ || undefined, bot: p.bot || undefined, cls: p.cls || undefined })),
       tick: this.tick_n,
       buildings: this.buildings.netList(),
       ...this.resources.snapshotState(),
       searched: me ? this.resources.searchedBy(me) : [],
       drops: this.pets.netDrops(),
       stays: this.classes.netList(),
+      emotes: this.emotes.netState(), // (that this is here at all tells the client that there are emotes...)
+      trade: this.trades.on, // (...and this, that people can trade here)
       youState: me ? me.toYou(this.poolOf(me), this.poolOf(me)?.slots ?? 0) : null,
       over: this.over,
     };
@@ -778,6 +798,8 @@ export class GameRoom {
     this.pets.update(TICK_DT);
     this.classes.update(TICK_DT);
     this.resources.update();
+    this.emotes.update();
+    this.trades.update();
 
     this._broadcast();
   }
@@ -919,7 +941,7 @@ export class GameRoom {
   /** Result rows. `left` marks players whose progress was already saved when they left. */
   _rows(list, winnerId) {
     return list.map((p) => ({
-      id: p.id, name: p.name, accountId: p.accountId, kills: p.kills, deaths: p.deaths, gathered: p.gathered,
+      id: p.id, name: p.name, nm: p.nm === 'none' ? undefined : p.nm, accountId: p.accountId, kills: p.kills, deaths: p.deaths, gathered: p.gathered,
       built: p.built, revives: p.revives, damage: Math.round(p.damageDealt), level: p.level, xp: p.xpEarned, bossKills: p.bossKills, bossAssists: p.bossAssists, combo: p.bestCombo,
       won: this.rules.won ? this.rules.won(p, winnerId) : p.id === winnerId, left: !!p.saved, score: p.score, team: p.team, bot: p.bot || undefined,
     }));

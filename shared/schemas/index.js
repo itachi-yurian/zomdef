@@ -3,6 +3,7 @@ import { USERNAME_RE, ROOM_CODE_LENGTH, ROOM_CODE_ALPHABET, MAP_TILES } from '..
 import { THEME_CHOICES } from '../gameConfig/themes.js';
 import { CLASS_IDS } from '../gameConfig/classes.js';
 import { SKILL_IDS } from '../gameConfig/skills.js';
+import { GOODS_IDS } from '../gameConfig/trade.js';
 
 // All client -> server payloads are validated with these schemas before use.
 
@@ -19,7 +20,7 @@ export const handshakeAuthSchema = z.object({
   username: usernameSchema.optional(),
   reconnectToken: z.string().length(48).regex(/^[0-9a-f]+$/).optional(),
   accessToken: z.string().max(4096).optional(), // Supabase JWT (phase 7)
-  progress: z.string().max(3000).optional(), // server-signed guest progress token (opaque to the client)
+  progress: z.string().max(8000).optional(), // server-signed guest progress token (opaque to the client)
   challenges: z.string().max(400).optional(), // server-signed challenge progress (opaque to the client)
   maps: z.literal(1).optional(), // this client can draw the other worlds; without it a match stays in the forest
 });
@@ -75,9 +76,21 @@ export const saySchema = z.object({ text: z.string().trim().min(1).max(80) }).st
 export const chatSchema = z.object({ i: z.number().int().min(0).max(63) }).strict();
 const lookId = z.string().regex(/^[a-z_]{2,20}$/);
 export const lookSchema = z.object({
-  hat: lookId, color: lookId, skin: lookId, pet: lookId.optional(),
+  hat: lookId, color: lookId, skin: lookId, pet: lookId.optional(), trail: lookId.optional(), name: lookId.optional(),
   gender: lookId.optional(), tone: lookId.optional(), hair: lookId.optional(), dye: lookId.optional(), // who you are (see BODY_KINDS)
 }).strict();
+
+/** A gesture or a dance (null: stop). */
+export const emoteSchema = z.object({ id: lookId.nullable() }).strict();
+const playerId = z.string().min(1).max(64);
+/** Trading with somebody who stands next to you (see gameConfig/trade.js). */
+export const tradeSchema = z.discriminatedUnion('t', [
+  z.object({ t: z.literal('ask'), p: playerId }).strict(),
+  z.object({ t: z.literal('answer'), p: playerId, yes: z.boolean() }).strict(),
+  z.object({ t: z.literal('set'), side: z.enum(['give', 'get']), good: z.enum(GOODS_IDS), n: z.number().int().min(0).max(9999) }).strict(),
+  z.object({ t: z.literal('ok'), rev: z.number().int().min(0).max(1e6), on: z.boolean() }).strict(), // yes to exactly this version of the deal
+  z.object({ t: z.literal('stop') }).strict(),
+]);
 
 // ---- accounts (phase 7) --------------------------------------------------------------------------
 export const clanTagSchema = z.string().trim().toUpperCase().regex(/^[A-Z0-9]{2,4}$/, 'Tag must be 2-4 letters or numbers');

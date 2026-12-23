@@ -1,4 +1,4 @@
-import { WEAPONS, ZOMBIE_BY_ID, BUILDINGS, TERRAIN, TILE_SIZE, MAP_TILES, EVENTS, insideHouse, isBossWave, isBigBossWave } from '@zd/shared';
+import { WEAPONS, ZOMBIE_BY_ID, BUILDINGS, TERRAIN, TILE_SIZE, MAP_TILES, EVENTS, insideHouse, isBossWave, isBigBossWave, gestureTime } from '@zd/shared';
 
 /** The sound of a shot from each weapon (flames are a loop). */
 const SHOT = { pistol: 'shot_pistol', smg: 'shot_smg', shotgun: 'shot_shotgun', assault_rifle: 'shot_rifle', sniper_rifle: 'shot_sniper', crossbow: 'shot_bow', rocket_launcher: 'shot_rocket', grenade: 'throw' };
@@ -15,7 +15,8 @@ const READY = { shotgun: 'pump', crossbow: 'rack', grenade: 'equip', flamethrowe
 const HIT = { wood: 'hit_wood', stone: 'hit_stone', metal: 'hit_metalwall' };
 const FALL = { wood: 'fall_wood', stone: 'fall_stone', metal: 'fall_metal' };
 const IMPACT = { flesh: 'imp_flesh', wood: 'imp_wood', stone: 'imp_stone', metal: 'imp_metal', dirt: 'imp_dirt' };
-const PACKS = ['game', 'ui', 'world', 'jingles', 'pets', 'moves'];
+const PACKS = ['game', 'ui', 'world', 'jingles', 'pets', 'moves', 'emotes'];
+const EARSHOT = 460; // how far the music of a dance carries
 
 const rnd = (a, b) => a + Math.random() * (b - a);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -36,6 +37,8 @@ export class MatchAudio {
     this.heat = 0; // how hot the fight is, 0..1
     this.hold = 0; // a jingle decides about the music until then
     this.src = {}; // the nearest generator, fire …: looked up a few times a second
+    this.dance = 0; // how loud the music somebody dances to is, 0..1
+    this.gestures = new Map(); // player -> {move, voice, until}: what their hands are being heard doing
     this._scanT = 0; this._voiceT = 2; this._alarmT = 0;
     this.style = game.renderer.style; // the sound of this world: steps, air and the music between the waves
     this.quiet = this.style.music ?? 'calm';
@@ -92,6 +95,36 @@ export class MatchAudio {
   /** You put the gun away in the middle of it. */
   switched() { this._cancel('gun'); this.e.play('equip', { vol: 0.8 }); }
 
+  // ---- emotes ----------------------------------------------------------------------------------------------
+  /** Somebody waves, laughs, claps … (a dance has music instead: see _dances). */
+  emote(p) {
+    const move = p.move, { e } = move;
+    if (e.beats) return;
+    const voice = this.at(`em_${e.tune}`, p.x, p.y, p.id === this.g.me ? 0.9 : 0.75);
+    if (voice) this.gestures.set(p, { move, voice, until: this.g.time + gestureTime(e) - 0.2 });
+  }
+
+  /** The music of whoever dances: yours, or that of the nearest dancer. It is as far along as their steps are. */
+  _dances(dt) {
+    const g = this.g, e = this.e, fight = g.wave?.ph === 1;
+    for (const [p, s] of this.gestures) { // whoever stops in the middle of it is not heard to the end
+      if (g.time > s.until) this.gestures.delete(p); else if (p.move !== s.move) { e.stop(s.voice); this.gestures.delete(p); }
+    }
+    let who = null, best = EARSHOT, want = 0;
+    for (const p of g.entities.values()) {
+      if (!p.move?.e.beats || p.state !== 0) continue;
+      const d = p.id === g.me ? -1 : Math.hypot(p.x - e.lx, p.y - e.ly) - (p === this._dj ? 70 : 0); // (it does not jump to and fro between two of them)
+      if (d < best) { best = d; who = p; }
+    }
+    this._dj = who;
+    if (who && e.musicOn) {
+      const { tune } = who.move.e, mine = who.id === g.me;
+      want = mine ? 1 : (1 - Math.max(0, best) / EARSHOT) ** 0.8 * (fight ? 0.45 : 0.85);
+      e.dance('dance', tune, g.emotes.clock, { vol: want, ...(mine ? {} : { pan: clamp((who.x - e.lx) / 560, -1, 1) * 0.6 }) });
+    }
+    this.dance += (want - this.dance) * (1 - Math.exp(-dt * 5));
+  }
+
   // ---- buildings -------------------------------------------------------------------------------------------
   /** A building changed (`e`, before the change is applied to `b`): it was hit, or its door moved. */
   building(b, e) {
@@ -142,8 +175,8 @@ export class MatchAudio {
     const want = clamp((this.near * 1.6 + this.mid * 0.8 + this.far * 0.25) / 20 + (hp < 0.4 ? 0.3 : 0), 0, 1);
     this.heat += (want - this.heat) * (1 - Math.exp(-dt * (want > this.heat ? 0.9 : 0.35)));
     this.e.intensity(smooth(clamp((this.heat - 0.15) / 0.6, 0, 1)));
-    // holding its breath before a wave
-    this.e.level(!this.pvp && w?.ph === 0 && w.t > 0 && w.t <= 10 ? 0.45 : 1);
+    // holding its breath before a wave, and while somebody dances to something else
+    this.e.level((!this.pvp && w?.ph === 0 && w.t > 0 && w.t <= 10 ? 0.45 : 1) * (1 - 0.88 * this.dance));
     if (!w || this.pvp || this._ahead === w.n) return;
     this._ahead = w.n; // boss tracks are fetched while the wave before is still going on
     const every = EVENTS[g.init.special?.id]?.bossEvery, boss = [w.n, w.n + 1].find((n) => isBossWave(n, every));
@@ -161,7 +194,7 @@ export class MatchAudio {
     this._scanT -= dt;
     if (this._scanT <= 0) { this._scanT = 0.2; this._scan(); }
     this._music(dt);
-    if (!g.ended) { this._voices(dt); this._people(dt); this._loops(dt); this._body(dt); }
+    if (!g.ended) { this._voices(dt); this._people(dt); this._loops(dt); this._dances(dt); this._body(dt); }
     e.update();
   }
 
@@ -287,6 +320,7 @@ export class MatchAudio {
   destroy() {
     this.queue.length = 0;
     this.e.hush(0.25);
+    this.e.forgetTunes();
     this.e.intensity(0);
   }
 }

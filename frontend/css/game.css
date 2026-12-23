@@ -78,10 +78,12 @@
 .sep { opacity: 0.45; }
 
 /* top right */
-.hud-tr { --map: 124px; position: absolute; right: calc(10px + var(--safe-r)); top: calc(10px + var(--safe-t)); display: flex; align-items: flex-start; gap: 6px; }
+.hud-tr { --map: 124px; position: absolute; right: calc(10px + var(--safe-r)); top: calc(10px + var(--safe-t)); display: grid; grid-template: auto 1fr / auto auto auto; align-items: start; gap: 6px; }
+.hud-tr > #btn-chat { grid-area: 1 / 1; } .hud-tr > #btn-pause { grid-area: 1 / 2; } .hud-tr > #btn-emotes { grid-area: 2 / 2; } .minimap-wrap { grid-area: 1 / 3 / 3 / 4; } /* the dances are below the menu button: nothing gets wider */
 .hud-tr > .btn { isolation: isolate; border: 0; border-image: none; background: none; }
 .hud-tr > .btn::before { content: ''; position: absolute; inset: 0; z-index: -1; border: 2px solid transparent; border-radius: 11px; background: var(--lip), var(--fill-slate); background-clip: padding-box; border-image: var(--ui-slate) 57 54 54 fill / 13px 12px 12px; opacity: var(--hud-a); }
 .hud-tr > .btn:active::before, .hud-tr > .btn[aria-expanded="true"]::before { opacity: var(--hud-b); }
+.hud-tr > .btn:disabled { opacity: 0.4; }
 .hud-tr > .btn .i { width: 21px; height: 21px; filter: drop-shadow(0 0 1px var(--ink)) drop-shadow(0 0 1px var(--ink)); }
 .minimap-wrap { padding: 5px; display: flex; flex-direction: column; align-items: center; gap: 3px; }
 .minimap { width: var(--map); height: var(--map); border-radius: 7px; display: block; border: 1.5px solid rgba(26, 34, 48, calc(0.35 + 0.65 * var(--hud-a))); }
@@ -190,6 +192,7 @@
 .sheet-head h3 { font-size: 20px; min-height: 48px; }
 .sheet-head h3 .i { width: 28px; height: 28px; }
 .sheet-head h3 .thumb { width: 36px; height: 36px; object-fit: contain; }
+.sheet-head h3 .who { min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 2px 3px; margin: 0 -3px; } /* (room for the outline of the letters) */
 .sheet-body { padding: 14px 13px 12px; overflow: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .tabs { display: flex; margin-bottom: 10px; }
 .tab { flex: 1; min-height: 42px; padding-left: 6px; padding-right: 6px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
@@ -270,6 +273,41 @@
 .chat-emojis .emoji:hover, .chat-emojis .emoji:focus-visible { border-color: rgba(255, 255, 255, 0.5); }
 .chat-emojis .emoji:active { transform: scale(0.9); }
 @media (min-width: 900px) { .chat-panel { right: calc(156px + var(--safe-r)); } } /* left of the map */
+
+/* your gestures and dances, each with a picture of you */
+.emote-panel { --plate: max(0.88, var(--hud-a)); position: absolute; z-index: 6; right: calc(10px + var(--safe-r)); top: calc(106px + var(--safe-t)); width: min(356px, calc(100vw - 20px)); padding: 8px; }
+@media (min-width: 900px) { .emote-panel { right: calc(156px + var(--safe-r)); } }
+.emote-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 4px; max-height: min(320px, 56vh); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scrollbar-width: none; border-radius: 9px; }
+.emote-list::-webkit-scrollbar { display: none; }
+.emote-tile { position: relative; display: flex; flex-direction: column; align-items: center; min-width: 0; padding: 1px 1px 5px; border: 2px solid transparent; border-radius: 10px; background: rgba(255, 255, 255, 0.08); color: #fff; cursor: pointer; transition: transform var(--t-fast), background var(--t); }
+.emote-tile:active { transform: scale(0.94); }
+@media (hover: hover) { .emote-tile:hover:not(:disabled) { background: rgba(255, 255, 255, 0.18); } }
+.emote-pic { width: 100%; max-width: 60px; height: auto; aspect-ratio: 1; }
+.emote-tile b { display: flex; align-items: center; justify-content: center; gap: 2px; max-width: 100%; min-height: 21px; font: 800 10px/1.05 var(--font); text-wrap: balance; }
+.emote-tile .k { position: absolute; left: 4px; top: 2px; font: 900 9.5px var(--font); color: #cfdae7; text-shadow: var(--halo); }
+.emote-tile.locked { cursor: default; } .emote-tile.locked .emote-pic { filter: grayscale(0.9) brightness(0.55); } .emote-tile.locked b { color: var(--muted); } .emote-tile .i { width: 13px; height: 13px; }
+
+/* trading with a teammate: what each gives at the top, what each has below it (that part scrolls), the answer at the bottom */
+.sheet-body.trading { display: flex; flex-direction: column; min-height: 0; overflow: hidden; } .trade { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.trade .hint { margin: 0; } .trade .hint.first { margin-bottom: 8px; }
+.trade-mates { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 6px; }
+.trade-mate { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 5px 6px 5px 10px; border-radius: 11px; background: rgba(10, 16, 26, 0.4); }
+.trade-mate .dot { flex: 0 0 auto; width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 0 2px var(--ink); } .trade-mate b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; } .trade-mate > .i { flex: 0 0 auto; width: 20px; height: 20px; }
+.trade-mate .btn { flex: 0 0 auto; min-width: 92px; margin-left: auto; justify-content: center; font-variant-numeric: tabular-nums; }
+.trade-deal { display: flex; flex-direction: column; min-height: 0; gap: 8px; }
+.trade-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; flex: 0 0 auto; } .trade-two > * { min-width: 0; }
+.trade-two h4 { display: flex; align-items: center; justify-content: space-between; min-height: 20px; margin: 0 2px 4px; font: 400 14px/1.2 var(--font-display); letter-spacing: 0.02em; } .trade-stock h4 { overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+.trade-box { position: relative; min-height: 98px; padding: 6px 6px 7px; border: 2px solid rgba(255, 255, 255, 0.14); border-radius: 13px; background: rgba(10, 16, 26, 0.45); transition: border-color var(--t), background var(--t); }
+.trade-box.ok { border-color: var(--primary); background: rgba(47, 158, 68, 0.22); } .trade-box .tick { visibility: hidden; display: inline-flex; } .trade-box.ok .tick { visibility: visible; animation: pop var(--t) var(--ease-pop); } .trade-box .tick .i { width: 20px; height: 20px; }
+.trade-box .trade-tiles { max-height: 118px; overflow-y: auto; } .trade-empty { position: absolute; left: 8px; right: 8px; bottom: 26px; text-align: center; font: 700 12px/1.25 var(--font); color: var(--muted); }
+.trade-stock { flex: 0 1 auto; min-height: 66px; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.trade-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(50px, 1fr)); gap: 4px; }
+.trade-tile { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; height: 56px; padding: 2px 1px 3px; border: 2px solid transparent; border-radius: 10px; background: rgba(255, 255, 255, 0.09); color: #fff; cursor: pointer; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; transition: transform var(--t-fast), background var(--t), opacity var(--t); }
+.trade-tile .i { width: 32px; height: 32px; pointer-events: none; } .trade-tile b { font: 900 13px/1 var(--font); font-variant-numeric: tabular-nums; text-shadow: var(--halo); } .trade-tile b:empty { display: none; } .trade-tile:has(b:empty) .i { width: 42px; height: 42px; }
+.trade-tile:active { transform: scale(0.93); } .trade-tile.used { opacity: 0.35; } @media (hover: hover) { .trade-tile:hover:not(.used) { background: rgba(255, 255, 255, 0.2); } }
+.trade-tile.changed { animation: trade-changed 1s var(--ease-out); } @keyframes trade-changed { 0%, 60% { border-color: var(--accent); background: rgba(255, 190, 60, 0.4); } }
+.trade-foot { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; } .trade-word { flex: 1; min-width: 0; margin: 0; font: 800 13px/1.25 var(--font); color: var(--text-2); } .trade-word.bad { color: var(--accent); } .trade-word.good { color: var(--primary); }
+.trade-foot .btn { min-width: 118px; min-height: 46px; justify-content: center; }
 
 /* skill points to spend: a small button in the left column, see-through like those beside the map */
 .hud-left > .btn { align-self: flex-start; }
@@ -363,7 +401,7 @@
 .card.coach-hi { outline-offset: -3px; }
 @keyframes coach-glow { from { outline-color: rgba(255, 211, 77, 0.35); } to { outline-color: #ffe07a; filter: brightness(1.28); } }
 
-#hud.training :is(.hud-tc, #btn-chat) { display: none; } /* (the card is where the room normally is, and nobody else is there) */
+#hud.training :is(.hud-tc, #btn-chat, #btn-emotes) { display: none; } /* (the card is where the room normally is, and nobody else is there) */
 
 /* after the training, and the offer to start it */
 .trained { width: min(500px, 100%); }

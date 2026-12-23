@@ -156,7 +156,7 @@ export function openSettings(settings, { tab = 'audio' } = {}) {
       if ('vibrate' in navigator) rows.push(toggle('vibrate', 'Vibration', 'Short buzz when you take damage (Android)'));
       return [group('Touch controls', 'gamepad', ...rows),
         group('Keyboard & mouse', 'monitor', el('dl', { class: 'kv' },
-          ...[['Move', 'WASD / Arrows'], ['Aim / attack', 'Mouse / Left click, Space'], ['Weapons & tools', '1 – 9, 0'], ['Use / revive / loot', 'E'], ['Dash', 'Shift'], ['Special move of your class', 'F'], ['Reload · Rotate', 'R'], ['Build menu', 'B'], ['Inspect building', 'Right click'], ['Start the wave now', 'G'], ['Inventory', 'I or Tab'], ['Ride / get off', 'V'], ['Quick chat · Type', 'T · Enter'], ['Zoom', 'Mouse wheel'], ['Menu', 'Esc']]
+          ...[['Move', 'WASD / Arrows'], ['Aim / attack', 'Mouse / Left click, Space'], ['Weapons & tools', '1 – 9, 0'], ['Use / revive / loot', 'E'], ['Dash', 'Shift'], ['Special move of your class', 'F'], ['Reload · Rotate', 'R'], ['Build menu', 'B'], ['Inspect building', 'Right click'], ['Start the wave now', 'G'], ['Inventory', 'I or Tab'], ['Dances & gestures', 'C, then 1 – 9'], ['Trade with a teammate', 'X'], ['Skill tree', 'K'], ['Ride / get off', 'V'], ['Quick chat · Type', 'T · Enter'], ['Zoom', 'Mouse wheel'], ['Menu', 'Esc']]
             .flatMap(([k, v]) => [el('dt', { text: k }), el('dd', { text: v })])))];
     },
     app() {

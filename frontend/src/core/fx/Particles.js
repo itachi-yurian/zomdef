@@ -21,7 +21,10 @@ const PURE = { // what each kind does when nothing else is said: gravity, slowin
   icon: { g: 420, drag: 0.8, s: 15, life: 1, fade: 0.8 },
   plus: { g: 0, drag: 1.4, s: 4.6, life: 0.9, fade: 0.7 },
   bubble: { g: 0, drag: 0.8, s: 3, life: 0.9, fade: 0.8 },
+  bit: { g: 0, drag: 1.2, s: 1, life: 1.1, fade: 0.6 },
 };
+/** The little pictures of trails and dances that move, in frames a second (0: their frames are their life). Of the others one is picked. */
+const TURNS = { puff: 0, coin: 9, spark: 10, ghost: 5, flame: 11, flake: 4, heart: 4, clover: 5, petal: 5, skull: 5, bat: 11, leaf: 5, star: 6, sun: 4 };
 
 /**
  * Small things that fly: sparks, drops, chips, smoke, stars … Each has a place on the ground (x, y), a height
@@ -166,6 +169,11 @@ export class Particles {
         else if (p.kind === 'leaf') pen.cell(ctx, art.dye.cell(sh, sh.at('leaf', p.row, Math.floor(Math.abs(p.rot + this.now * 5))), art.flat(p.c)), x, y, p.flip, Math.sin(this.now * 2.2 + p.seed) * 0.6, 0, 0, s);
         else if (p.kind === 'soul') pen.cell(ctx, art.dye.cell(sh, sh.at('soul', 0, Math.floor(this.now * 9 + p.seed)), art.flat(p.c)), x, y, p.flip, 0, 0, 0, s);
         else pen.put(ctx, sh, sh.at('bone', p.row, Math.floor(Math.abs(p.rot))), x, y, p.flip, s);
+        break;
+      }
+      case 'bit': { // a coin, a heart, a paw print … (sheet fx_trail)
+        const sh = art.sheet('fx_trail'), v = TURNS[p.an], i = sh.at(p.an, 0, v === undefined ? p.row : v ? Math.floor(p.age * v + p.row) : Math.min(3, Math.floor(t * 4)));
+        if (p.rot) pen.spin(ctx, sh, i, x, y, p.flip, p.rot, 0, 0, s); else pen.put(ctx, sh, i, x, y, p.flip, s);
         break;
       }
       case 'paper': { // confetti: flutters

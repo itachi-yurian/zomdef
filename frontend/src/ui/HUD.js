@@ -1,9 +1,11 @@
 import { WORLD_SIZE, TILE_SIZE, MAP_TILES, TERRAIN, MODE_RULES, BOMB, RES, WEAPONS, AMMO, ZOMBIES, WAVE_ORDER, QUICK_CHAT, isEmojiChat, CLASSES, RULES, RANK_LEAVE_PENALTY, COMPASS_SHORT, slotsUsed, bagRoom, freePoints } from '@zd/shared';
 import { worldOf } from '../core/art/worlds.js';
-import { el, note, setOpen } from './dom.js';
+import { el, fitNotes, note, setOpen } from './dom.js';
 import { hudSolid, openSettings } from './Settings.js';
 import { icon, iconHtml, ZOMBIE_ICONS } from './icons.js';
 import { Portrait } from './portrait.js';
+import { EmotePicker } from './EmotePicker.js';
+import { nameTag } from './pictures.js';
 import { RES_NAME } from './format.js';
 import { Coach } from './Tutorial.js';
 
@@ -132,7 +134,9 @@ export class HUD {
     this.chatPanel.prepend(form);
     this.chatLogEl = el('div', { class: 'chat-log', id: 'chat-log', 'aria-live': 'polite' });
     this._log = null;
-    this.tr = el('div', { class: 'hud-tr' }, this.chatBtn, this.menuBtn, this.miniWrap);
+    this.emoteBtn = el('button', { class: 'btn small icon', id: 'btn-emotes', 'aria-label': 'Dances', title: 'Dances (C)', 'aria-expanded': 'false', hidden: true, onClick: () => this.toggleEmotes() }, icon('dance'));
+    this.emotes = new EmotePicker({ onPick: (id) => { this.toggleEmotes(false); actions.emote?.(id); } });
+    this.tr = el('div', { class: 'hud-tr' }, this.emoteBtn, this.chatBtn, this.menuBtn, this.miniWrap);
 
     this.banner = el('div', { class: 'banner', hidden: true, role: 'alert' });
 
@@ -186,7 +190,7 @@ export class HUD {
       el('button', { class: 'btn small icon', id: 'spec-next', 'aria-label': 'Watch the next player', onClick: () => this.actions?.spectate?.(1) }, icon('next')));
     this.stateOverlay.append(this.stateTitle, this.stateSub, this.specBar);
 
-    this.layer.append(this.vignette, this.left, this.top, this.tr, this.chatPanel, this.chatLogEl, this.banner, this.zArrow, this.bottom, this.btns, this.stateOverlay);
+    this.layer.append(this.vignette, this.left, this.top, this.tr, this.chatPanel, this.emotes.node, this.chatLogEl, this.banner, this.zArrow, this.bottom, this.btns, this.stateOverlay);
 
     this.treeBtn = el('button', { class: 'btn block', id: 'pause-skills', hidden: true, onClick: () => { this.togglePause(false); actions.skills?.(); } }, icon('tree'), 'Skill tree');
     this.pause = el('div', { class: 'overlay', hidden: true, onClick: (e) => e.target === this.pause && this.togglePause(false) },
@@ -210,9 +214,12 @@ export class HUD {
     this._lastWaveKey = '';
     this._last = {};
     this._sizes = new ResizeObserver(() => this._placeNotes());
-    for (const n of [this.tr, this.left, this.top, this.chatPanel, this.hotbar, this.coach?.card]) if (n) this._sizes.observe(n);
-    this._outside = (e) => { if (!this.chatPanel.hidden && !this.chatPanel.contains(e.target) && !this.chatBtn.contains(e.target)) this.toggleChat(false); };
-    root.addEventListener('pointerdown', this._outside, true); // a tap beside the chat closes it
+    for (const n of [this.tr, this.left, this.top, this.chatPanel, this.emotes.node, this.hotbar, this.coach?.card]) if (n) this._sizes.observe(n);
+    this._outside = (e) => { // a tap beside the chat or the dances closes them
+      if (!this.chatPanel.hidden && !this.chatPanel.contains(e.target) && !this.chatBtn.contains(e.target)) this.toggleChat(false);
+      if (this.emotes.open && !this.emotes.node.contains(e.target) && !this.emoteBtn.contains(e.target)) this.toggleEmotes(false);
+    };
+    root.addEventListener('pointerdown', this._outside, true);
     this.layout();
   }
 
@@ -227,6 +234,12 @@ export class HUD {
     this._placeNotes();
   }
 
+  /** The windows that open over the match: the messages make room for them on a phone held upright. */
+  windows(...list) {
+    this.wins = list;
+    for (const n of list) this._sizes.observe(n);
+  }
+
   /**
    * What has no fixed place: the small messages are at the right, below the map (or the chat, or the training card) and
    * above the round buttons, or your character on a phone held upright. What people say is at the left, below the panels
@@ -239,14 +252,18 @@ export class HUD {
     const put = (k, v) => document.body.style.setProperty(k, `${Math.round(v)}px`);
     put('--panels-end', Math.max(end(this.left), end(this.tr)));
     put('--wave-end', end(this.top));
-    const below = Math.max(end(this.tr), end(this.chatPanel), narrow ? end(this.coach?.card) : 0) + 6;
+    const below = Math.max(end(this.tr), end(this.chatPanel), end(this.emotes.node), narrow ? end(this.coach?.card) : 0) + 6;
     const y = below + (this.banner.hidden ? 0 : 24); // (the line is down: that comes first)
     const tops = [this.btns, ...this.btns.children].filter((n) => n.offsetHeight).map((n) => n.getBoundingClientRect().top - 4); // (a round button may stick out of their block)
-    const low = Math.min(touch ? Math.min(...tops) : H - 90, narrow ? H / 2 - 50 : H);
+    const open = touch ? this.wins?.find((n) => n.offsetHeight) : null, win = narrow ? open : null; // (its title sticks out at the top)
+    const keys = touch ? Math.min(...tops, narrow ? this.bottom.offsetTop + this.ammoEl.offsetTop - 2 : H) : H - 90, low = Math.min(keys, win ? win.offsetTop - 32 : narrow ? H / 2 - 50 : H);
+    put('--map-end', end(this.tr));
+    put('--keys-top', keys);
     put('--banner-top', below);
     put('--notes-top', y);
     put('--notes-room', Math.max(0, low - y));
-    document.body.classList.toggle('no-notes', !(this.chatPanel.hidden && this.banner.hidden && !this.coach) && low - y < 40); // (none while something else needs their place)
+    document.body.classList.toggle('no-notes', !(this.chatPanel.hidden && !this.emotes.open && this.banner.hidden && !this.coach) && low - y < 40); // (none while something else needs their place)
+    if (open || this.emotes.open || !this.chatPanel.hidden) fitNotes();
     put('--notes-right', this.layer.offsetWidth - this.tr.offsetLeft - this.tr.offsetWidth);
     put('--log-top', end(this.left) + 4);
     put('--log-low', H - this.bottom.offsetTop - this.ammoEl.offsetTop + 30); // (room for a hint above the ammo)
@@ -341,9 +358,17 @@ export class HUD {
 
   toggleChat(force) {
     const open = force === undefined ? this.chatPanel.hidden : force;
+    if (open) this.toggleEmotes(false);
     this.chatPanel.hidden = !open;
     this.chatBtn.setAttribute('aria-expanded', String(open));
     if (!open && document.activeElement === this.chatInput) this.chatInput.blur();
+  }
+
+  /** The window with your gestures and dances. */
+  toggleEmotes(force) {
+    const open = !this.emoteBtn.hidden && !this.emoteBtn.disabled && (force === undefined ? !this.emotes.open : force);
+    if (open) { this.toggleChat(false); this.emotes.show(...this.actions.emotes()); } else this.emotes.hide();
+    this.emoteBtn.setAttribute('aria-expanded', String(open));
   }
 
   setHint(text) {
@@ -455,10 +480,10 @@ export class HUD {
     const you = game.you;
     if (me && !this._applied) {
       this._applied = true;
-      this.nameEl.textContent = me.name;
+      this.nameEl.replaceChildren(nameTag(me.name, me.nm));
       this.swatch.style.setProperty('--team', me.color);
     }
-    if (me) this.face.set({ color: me.color, hat: me.hat, hair: me.hair, skin: me.skin, style: me.style, woman: me.woman, zombie: me.zombie, mood: !me.zombie && (me.state === 1 || me.hp < me.maxHp * 0.3) ? 'dizzy' : 'brave' });
+    if (me) this.face.set({ color: me.color, hat: me.hat, hair: me.hair, skin: me.skin, style: me.style, woman: me.woman, shirt: me.shirt, zombie: me.zombie, mood: !me.zombie && (me.state === 1 || me.hp < me.maxHp * 0.3) ? 'dizzy' : 'brave' });
     if (you) this._you(you, game);
     if (this.coach) { this._wave(game.wave); if (game.modeInfo) this.coach.update(game.modeInfo, game); } else if (game.modeInfo) this._modePanel(game.modeInfo, game); else this._wave(game.wave);
 
@@ -490,6 +515,9 @@ export class HUD {
     if (this._last.noDash !== noDash) { this._last.noDash = noDash; this.dashBtn.classList.toggle('off', noDash); }
 
     this._move(game, you);
+    this._set('emh', this.emoteBtn, 'hidden', !game.emotes.known);
+    const still = !!you && (you.st !== 0 || !!you.veh?.ride || !!you.veh?.seat); // nobody dances on a motorcycle
+    if (this._last.still !== still) { this._last.still = still; this.emoteBtn.disabled = still; if (still) this.toggleEmotes(false); }
 
     this._straggler(game);
     this._mt += dt;

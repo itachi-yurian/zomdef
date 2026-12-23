@@ -121,8 +121,8 @@ describe('name filter', () => {
 
 describe('looks and progress tokens', () => {
   it('locked looks fall back to the default', () => {
-    expect(sanitizeLook({ hat: 'crown', color: 'teal', skin: 'gold' }, 3)).toEqual({ hat: 'none', color: 'teal', skin: 'none', pet: 'none' });
-    expect(sanitizeLook({ hat: 'crown', color: 'nope', skin: 'gold', pet: 'none' }, 30)).toEqual({ hat: 'crown', color: 'auto', skin: 'gold', pet: 'none' });
+    expect(sanitizeLook({ hat: 'crown', color: 'teal', skin: 'gold' }, 3)).toEqual({ hat: 'none', color: 'teal', skin: 'none', pet: 'none', trail: 'none', name: 'none' });
+    expect(sanitizeLook({ hat: 'crown', color: 'nope', skin: 'gold', pet: 'none' }, 30)).toEqual({ hat: 'crown', color: 'auto', skin: 'gold', pet: 'none', trail: 'none', name: 'none' });
     expect(sanitizeLook({ pet: 'drone' }, 30).pet).toBe('none'); // pets are bought (see petshop.test.js)
     expect(sanitizeLook({ pet: 'drone' }, 1, 0, ['drone']).pet).toBe('drone');
   });
@@ -168,7 +168,7 @@ describe('over the wire', () => {
     clients.push(c);
     expect(c.session.xp).toBe(3200);
     const r = await c.call('look:set', { hat: 'bandana', color: 'teal', skin: 'gold' });
-    expect(r.look).toEqual({ hat: 'bandana', color: 'teal', skin: 'none', pet: 'none' });
+    expect(r.look).toEqual({ hat: 'bandana', color: 'teal', skin: 'none', pet: 'none', trail: 'none', name: 'none' });
     // A forged token is ignored.
     const d = await TestClient.connect(server.url, 'Dave', { progress: 'eyJ2IjoxLCJ4cCI6OTk5OTk5fQ.bad' });
     clients.push(d);

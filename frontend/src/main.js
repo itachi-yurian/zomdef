@@ -227,6 +227,8 @@ class App {
     const weak = graphicsLevel(this.settings) === 'low', phone = !!window.matchMedia?.('(pointer: coarse)').matches;
     this.audio = new AudioEngine(this.settings, { rate: weak ? 22050 : phone ? 32000 : 44100, light: weak }); // (phones: less memory)
     sound.play = (name, o) => this.audio.play(name, o);
+    sound.stop = (v) => this.audio.stop(v);
+    sound.dance = (tune, at) => this.audio.demo(tune, at);
     initUiSound();
     setTimeout(() => this.audio.preload(['ui'], 1), 900); // after the pictures of the menu
     setTimeout(() => this.audio.preload(['game', 'world', 'jingles'], 6), 5000);
@@ -245,9 +247,10 @@ class App {
   /** Tell the server which look we want; it checks the level and falls back to defaults for anything locked. */
   async sendLook(look) {
     if (!this.socket.socket?.connected) return;
-    const l = sanitizeLook(look, 999, 999, true), clothes = { hat: l.hat, color: l.color, skin: l.skin, pet: l.pet };
-    const r = await this.socket.request('look:set', { ...clothes, ...bodyOf(l) });
-    if (r.error === 'invalid_request') this.socket.request('look:set', clothes); // a server that does not know bodies yet
+    const l = sanitizeLook(look, 999, 999, true), who = { hat: l.hat, color: l.color, skin: l.skin, pet: l.pet, ...bodyOf(l) }, more = {};
+    for (const k of ['trail', 'name']) if (l[k] !== 'none') more[k] = l[k];
+    const r = await this.socket.request('look:set', { ...who, ...more });
+    if (r.error === 'invalid_request' && Object.keys(more).length) this.socket.request('look:set', who); // a server that knows no trails and coloured names yet
   }
 
   /** Tell the server which class we play from the next match on (it checks the level). */
@@ -307,7 +310,7 @@ class App {
     toast(`🌳 New: the skill tree! You have ${pointsText(this.skillPoints, 'point')} to spend`, 'good', 9000, { label: 'Open', onClick: () => this.openSkills() }, 'reward');
   }
 
-  openCustomize(tab) { openCustomize({ tab, onChange: (look) => { this.sendLook(look); this.menu.setFace(faceOf(look)); }, onBuy: (id) => this.shopBuy(id), onSeason: () => this.openSeason(), onLevels: () => this.openLevels() }); }
+  openCustomize(tab) { this.audio.preload(['emotes'], 5); openCustomize({ tab, name: this.menu._name(), onChange: (look) => { this.sendLook(look); this.menu.setFace(faceOf(look)); }, onBuy: (id) => this.shopBuy(id), onSeason: () => this.openSeason(), onLevels: () => this.openLevels() }); }
 
   /** Your level and your skill points, wherever the menu and the lobby show them. */
   showLevel() {
@@ -331,7 +334,7 @@ class App {
   }
 
   async openSeason() {
-    const d = openSeason({ view: seasonStore.view, rp: this.rp ?? null, signedIn: this.account.signedIn, onCustomize: () => this.openCustomize() });
+    const d = openSeason({ view: seasonStore.view, rp: this.rp ?? null, signedIn: this.account.signedIn, name: this.menu._name(), onCustomize: () => this.openCustomize() });
     const r = await this.accountRequest('season:get', undefined, { needSignIn: false });
     if (!r?.ok || !r.season) return; // offline: what the device remembers
     this.setSeason(r.season);
@@ -557,7 +560,7 @@ class App {
     this.stopGame();
     closeModals();
     this.show('game');
-    this.game = new Game({ root: this.screens.game, socket: this.socket, init, settings: this.settings, audio: this.audio, onLeave: () => this.leave(), onContinue: () => this.afterResults(), onTrained: (play) => this.afterTraining(play), onSkills: (open) => { if (open) this.openSkills(); else this.tree?.close(); } });
+    this.game = new Game({ root: this.screens.game, socket: this.socket, init, settings: this.settings, audio: this.audio, owned: () => progress.owned, onLeave: () => this.leave(), onContinue: () => this.afterResults(), onTrained: (play) => this.afterTraining(play), onSkills: (open) => { if (open) this.openSkills(); else this.tree?.close(); } });
     this.game.start();
   }
 

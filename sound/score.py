@@ -322,7 +322,7 @@ KIT = {  # name: function(velocity, round robin) -> samples
     'clap': lambda v, k: sp.hit(C, _ID + 'Claps/Clap_*', k, 0.35) * (0.3 + 0.7 * v),
     'wood': lambda v, k: sp.hit(C, _ID + 'Woodblock/*', k, 0.3) * (0.3 + 0.7 * v),
     'claves': lambda v, k: sp.hit(C, _ID + 'Claves/*.wav', k, 0.3) * (0.3 + 0.7 * v),
-    'guiro': lambda v, k: sp.hit(C, _ID + 'Guiro/*', k, 0.5) * (0.3 + 0.7 * v),
+    'guiro': lambda v, k: sp.hit(C, _ID + 'Guiro/*.wav', k, 0.5) * (0.3 + 0.7 * v),
     'cowbell': lambda v, k: sp.hit(C, _ID + 'Cowbells/*', k, 0.35) * (0.3 + 0.7 * v),
     'snap': lambda v, k: sp.hit(C, _ID + 'Claps/Solo*', k, 0.3) * (0.3 + 0.7 * v),
     'bongo_h': lambda v, k: sp.hit(C, _MB + 'Bongos/BongoH_Hit1_v%d*' % (1 + int(v * 2.99)), k, 0.4) * (0.3 + 0.7 * v),

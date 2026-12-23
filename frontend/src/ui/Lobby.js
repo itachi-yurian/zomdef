@@ -9,6 +9,7 @@ import { pointsText } from './Skills.js';
 import { icon } from './icons.js';
 import { Portrait, faceOf } from './portrait.js';
 import { loadLook } from './Customize.js';
+import { nameTag } from './pictures.js';
 
 /** Lobby screen: renders the authoritative room state sent by the server (re-rendered on every change). */
 export class Lobby {
@@ -82,7 +83,7 @@ export class Lobby {
     };
     const members = st.members.map((m, i) => el('li', { class: `member ${m.connected ? '' : 'offline'}` },
       face(m, i),
-      el('span', { class: 'mname' }, el('span', { text: m.name }),
+      el('span', { class: 'mname' }, el('span', {}, nameTag(m.name, (m.id === myId ? loadLook() : m.look)?.name)),
         m.lv ? el('em', { text: `Lv ${m.lv}` }) : null,
         m.id === st.leaderId ? el('em', { class: 'crown', title: 'Room leader' }, icon('crown'), 'Leader') : null,
         m.rp !== undefined && m.rp !== null ? rankBadge(m.rp, 'small') : null,

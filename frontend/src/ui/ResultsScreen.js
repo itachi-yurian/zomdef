@@ -1,6 +1,7 @@
 import { el } from './dom.js';
 import { icon } from './icons.js';
 import { Portrait } from './portrait.js';
+import { nameTag } from './pictures.js';
 
 /** End-of-match scoreboard. Shown over the (frozen) game; "Back to Lobby" is handled by the app. `face`: your look. */
 export function showResults(root, results, { me, face, onContinue, onLeave }) {
@@ -31,7 +32,7 @@ export function showResults(root, results, { me, face, onContinue, onLeave }) {
     : [col('Kills', 'kills'), ...boss, col('Deaths', 'deaths'), col('Built', 'built'), col('Gathered', 'gathered'), col('Revives', 'revives'), col('Level', 'level')];
   const head = ['#', 'Player', ...cols.map(([name]) => name)];
   const rows = results.players.map((p) => el('tr', { class: p.id === me ? 'me' : '' },
-    el('td', { text: String(p.place) }), el('td', {}, p.name, p.bot ? icon('bot') : null, p.won ? icon('crown') : null),
+    el('td', { text: String(p.place) }), el('td', {}, nameTag(p.name, p.nm), p.bot ? icon('bot') : null, p.won ? icon('crown') : null),
     cols.map(([, value]) => el('td', { text: String(value(p)) }))));
   const node = el('div', { class: 'overlay results', id: 'results' },
     el('div', { class: 'dialog panel results-card', role: 'dialog', 'aria-label': title },

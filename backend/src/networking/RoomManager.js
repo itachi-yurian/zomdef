@@ -340,6 +340,18 @@ export class RoomManager {
     return room.game.say(session.id, text);
   }
 
+  emote(session, id) {
+    const room = this._room(session);
+    if (!room?.game) return fail('not_in_match');
+    return room.game.emote(session.id, id, session.owned ?? []);
+  }
+
+  trade(session, d) {
+    const room = this._room(session);
+    if (!room?.game) return fail('not_in_match');
+    return room.game.trade(session.id, d);
+  }
+
   handleAction(session, action) {
     const room = this._room(session);
     if (!room?.game) return fail('not_in_match');

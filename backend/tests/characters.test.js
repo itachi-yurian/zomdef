@@ -10,6 +10,7 @@ import { faceFor } from '../../frontend/src/entities/Player.js';
 import { FULL_HATS, hairSprite } from '../../frontend/src/core/art/looks.js';
 
 const CLOTHES = { hat: 'none', color: 'auto', skin: 'none' };
+const BARE = { pet: 'none', trail: 'none', name: 'none' };
 const ME = { gender: 'woman', tone: 'cocoa', hair: 'curly', dye: 'ginger' };
 const valid = (b) => Object.keys(BODY_KINDS).every((k) => BODY_KINDS[k].some((it) => it.id === b[k]));
 
@@ -25,10 +26,10 @@ describe('who you are (gender, skin tone, hair)', () => {
   });
 
   it('is free for everybody, and only what exists is kept', () => {
-    expect(sanitizeLook({ ...CLOTHES, ...ME }, 1)).toEqual({ ...CLOTHES, pet: 'none', ...ME });
-    expect(sanitizeLook({ ...CLOTHES, gender: 'robot', tone: 'cocoa', hair: '__proto__', dye: 7 }, 99, 99, true)).toEqual({ ...CLOTHES, pet: 'none', tone: 'cocoa' });
+    expect(sanitizeLook({ ...CLOTHES, ...ME }, 1)).toEqual({ ...CLOTHES, ...BARE, ...ME });
+    expect(sanitizeLook({ ...CLOTHES, gender: 'robot', tone: 'cocoa', hair: '__proto__', dye: 7 }, 99, 99, true)).toEqual({ ...CLOTHES, ...BARE, tone: 'cocoa' });
     expect(bodyOf(null)).toEqual({});
-    expect(Object.keys(LOOK_KINDS)).toEqual(['hat', 'color', 'skin', 'pet']); // nothing of it is unlocked, sold or given
+    expect(Object.keys(LOOK_KINDS)).toEqual(['hat', 'color', 'skin', 'pet', 'trail', 'name']); // nothing of it is unlocked, sold or given
   });
 
   it('whoever has not chosen gets a character by chance that keeps what they did choose', () => {
@@ -117,6 +118,6 @@ describe('who you are, over the network', () => {
     const a = await join('Cat');
     expect((await a.call('look:set', { ...CLOTHES, tone: { $ne: 1 } })).error).toBe('invalid_request');
     expect((await a.call('look:set', { ...CLOTHES, shoes: 'red' })).error).toBe('invalid_request');
-    expect((await a.call('look:set', { ...CLOTHES, tone: 'plaid', gender: 'woman' })).look).toEqual({ ...CLOTHES, pet: 'none', gender: 'woman' });
+    expect((await a.call('look:set', { ...CLOTHES, tone: 'plaid', gender: 'woman' })).look).toEqual({ ...CLOTHES, ...BARE, gender: 'woman' });
   });
 });

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterEach } from 'vitest';
-import { seasonAt, seasonOf, seasonTier, seasonTierXp, seasonXpFor, seasonTrack, seasonRankStart, lookItem, ownable, SEASON_THEMES, SEASON_TIERS, RANK_TIERS, SEASON_RANK_COINS, LOOK_KINDS } from '@zd/shared';
+import { seasonAt, seasonOf, seasonTier, seasonXpFor, seasonReward, seasonTrack, seasonRankStart, lookItem, ownable, SEASON_THEMES, SEASON_TIERS, SEASON_TIERS_BEFORE, SEASON_STEP_XP, SEASON_EXTRA_COINS, RANK_TIERS, SEASON_RANK_COINS, COLLECTION } from '@zd/shared';
 import { startServer, TestClient } from './helpers.js';
 import { pgClient } from './pgrest.helpers.js';
 import { MemoryRepo } from '../src/services/MemoryRepo.js';
@@ -10,6 +10,13 @@ import { ProgressTokens } from '../src/auth/ProgressTokens.js';
 const DAY = 86400000;
 const { start: DEC, end: JAN } = seasonOf(1);
 const FEB = seasonOf(2).end;
+/** A guest's token the way the server wrote it when the track had 20 steps (it said nothing about its length). */
+const older = (tokens, token) => {
+  const { sl, ...d } = JSON.parse(Buffer.from(token.split('.')[0], 'base64url').toString());
+  expect(sl).toBe(SEASON_TIERS);
+  const body = Buffer.from(JSON.stringify(d)).toString('base64url');
+  return `${body}.${tokens._sig(body)}`;
+};
 
 describe('the calendar and the track', () => {
   it('every month (UTC) is a season; December 2026 was the first', () => {
@@ -19,38 +26,50 @@ describe('the calendar and the track', () => {
     expect(seasonAt(Date.UTC(2027, 11, 24)).looks).toEqual(seasonOf(1).looks); // the looks come back a year later
   });
 
-  it('has a theme for every month whose four looks exist, are only given by the server, and are in no other month', () => {
+  it('has a theme for every month whose ten looks exist, are only given by the server, and are in no other month', () => {
     const seen = new Set();
     expect(SEASON_THEMES.length).toBe(12);
     SEASON_THEMES.forEach((t, month) => {
-      for (const kind of ['color', 'skin', 'pet', 'hat']) {
-        const it = lookItem(t[kind]);
-        expect(it, t[kind]).toMatchObject({ kind, season: month });
+      const kinds = [];
+      for (const id of Object.values(t.looks)) {
+        const it = lookItem(id);
+        expect(it, id).toMatchObject({ season: month });
         expect(it.price).toBeUndefined();
-        expect(ownable(t[kind])).toBe(true);
-        expect(t[kind]).toMatch(/^[a-z_]{2,20}$/); // what the messages and the database accept
-        expect(seen.has(t[kind])).toBe(false);
-        seen.add(t[kind]);
+        expect(ownable(id)).toBe(true);
+        expect(id).toMatch(/^[a-z_]{2,20}$/); // what the messages and the database accept
+        expect(seen.has(id)).toBe(false);
+        seen.add(id);
+        kinds.push(it.kind);
       }
+      expect(kinds, t.name).toEqual(['color', 'skin', 'pet', 'hat', 'trail', 'color', 'pet', 'skin', 'name', 'emote']);
     });
   });
 
   it('no two looks share an id', () => {
-    const ids = Object.values(LOOK_KINDS).flat().map((x) => x.id).filter((id) => id !== 'none');
+    const ids = Object.values(COLLECTION).flat().map((x) => x.id).filter((id) => id !== 'none');
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it('the track has 20 steps that get longer, four of them looks, and goes on with coins', () => {
+  it('the track has 50 steps, ten of them looks, and goes on with coins', () => {
     const track = seasonTrack(1);
     expect(track.length).toBe(SEASON_TIERS);
-    expect(track.filter((r) => r.item).map((r) => [r.tier, r.kind])).toEqual([[5, 'color'], [10, 'skin'], [15, 'pet'], [20, 'hat']]);
+    expect(SEASON_TIERS).toBe(50);
+    expect(track.filter((r) => r.item).map((r) => [r.tier, r.kind])).toEqual([
+      [5, 'color'], [10, 'skin'], [15, 'pet'], [20, 'hat'], [25, 'trail'], [30, 'color'], [35, 'pet'], [40, 'skin'], [45, 'name'], [50, 'emote'],
+    ]);
     for (const r of track) expect(r.item ? 1 : r.coins, `step ${r.tier}`).toBeGreaterThan(0);
-    for (let t = 1; t <= SEASON_TIERS; t++) {
-      expect(seasonTier(seasonTierXp(t))).toBe(t);
-      expect(seasonTier(seasonTierXp(t) - 1)).toBe(t - 1);
+    for (let t = 1; t <= SEASON_TIERS + 5; t++) {
+      expect(seasonTier(seasonXpFor(t))).toBe(t);
+      expect(seasonTier(seasonXpFor(t) - 1)).toBe(t - 1);
     }
-    expect(seasonTier(seasonXpFor(23))).toBe(23);
+    expect(seasonReward(1, SEASON_TIERS + 1)).toEqual({ tier: 51, xp: seasonXpFor(51), coins: SEASON_EXTRA_COINS });
     expect(seasonTier(1e9)).toBe(99);
+  });
+
+  it('the first twenty steps are the ones the track always had, and the steps after them count the same', () => {
+    expect([1, 5, 10, 15, 20].map(seasonXpFor)).toEqual([400, 2800, 7600, 14400, 23200]);
+    for (let t = SEASON_TIERS_BEFORE; t < 60; t++) expect(seasonXpFor(t + 1) - seasonXpFor(t)).toBe(SEASON_STEP_XP);
+    expect(seasonTrack(1).slice(0, 20).map((r) => r.item ?? r.coins)).toEqual([30, 30, 40, 40, 'candy_red', 40, 50, 50, 50, 'candy_cane', 60, 60, 60, 60, 'drone_gift', 75, 75, 75, 100, 'santa_hat']);
   });
 
   it('ranks start over softly: nobody gains, nobody below silver loses, the order stays', () => {
@@ -81,6 +100,18 @@ describe('guests', () => {
     now = JAN + 1000;
     expect(seasons.guest(again, 500).map((r) => r.tier)).toEqual([1]);
     expect(again).toMatchObject({ season: { n: 2, xp: 500, tier: 1 }, owned: ['candy_red'] }); // the look stays
+  });
+
+  it('whoever was past the end of the shorter track gets the new steps from there on, once', () => {
+    const now = DEC + 22 * DAY, seasons = new SeasonService({ now: () => now }), tokens = new ProgressTokens('k');
+    const back = tokens.read(older(tokens, tokens.sign(40000, 0, 900, ['candy_red', 'candy_cane', 'drone_gift', 'santa_hat'], { n: 1, xp: seasonXpFor(26) + 10, tier: 26 })));
+    expect(back.season).toEqual({ n: 1, xp: seasonXpFor(26) + 10, tier: 20 });
+    const s = { coins: back.coins, owned: back.owned, season: back.season };
+    expect(seasons.guest(s, 0).map((r) => r.item ?? r.coins)).toEqual([75, 75, 75, 75, 'tinsel_trail', 80]);
+    expect(s).toMatchObject({ coins: 900 + 380, season: { tier: 26 } });
+    const again = tokens.read(tokens.sign(40000, 0, s.coins, s.owned, s.season));
+    expect(again.season.tier).toBe(26); // (the new token says how long the track is)
+    expect(seasons.guest({ coins: 0, owned: again.owned, season: again.season }, 0)).toEqual([]);
   });
 
   it('a token without a season (or with a broken one) still counts', () => {
@@ -143,6 +174,18 @@ for (const kind of Object.keys(repos)) {
       expect(await w.repo.ownedItems(ann)).toContain('candy_red');
       expect(await seasons.load(two)).toEqual([]); // the other tab: already given
       expect(seasons.view(two)).toEqual({ n: 1, xp: 6500, tier: 9 });
+    });
+
+    it('somebody who had finished the shorter track gets everything after its last step, and nothing twice', async () => {
+      const ben = w.ids[1];
+      go(DEC + 2 * DAY); await w.match(ben, 'old-a', 30000); await w.match(ben, 'old-b', 12000);
+      expect(await w.repo.moveMark(ben, 'season_pass', 0, 127)).toBe(true); // what the server wrote down before: 27 steps of season 1
+      const before = await w.coins(ben), one = { accountId: ben }, two = { accountId: ben };
+      const got = (await Promise.all([seasons.load(one), seasons.load(two)])).flat(), last = seasonTier(one.season.xp);
+      expect(got.map((r) => r.tier).sort((a, b) => a - b)).toEqual(Array.from({ length: last - 20 }, (_, i) => 21 + i));
+      expect(await w.coins(ben)).toBe(before + got.reduce((n, r) => n + (r.coins ?? 0), 0));
+      expect(await seasons.load({ accountId: ben })).toEqual([]);
+      expect(await w.repo.getMark(ben, 'season_steps')).toBe(100 + last);
     });
 
     it('a new month starts at zero, also for somebody who is still signed in', async () => {
@@ -215,7 +258,7 @@ describe('over the wire', () => {
     expect(p.season).toMatchObject({ n: 1, tier: seasonTier(p.season.xp) });
     expect(p.seasonGot.map((r) => r.tier)).toEqual([1, 2, 3, 4, 5]);
     expect(p.owned).toContain('candy_red');
-    expect((await c.call('look:set', { hat: 'none', color: 'candy_red', skin: 'none', pet: 'drone_gift' })).look).toEqual({ hat: 'none', color: 'candy_red', skin: 'none', pet: 'none' }); // the pet isn't theirs yet
+    expect((await c.call('look:set', { hat: 'none', color: 'candy_red', skin: 'none', pet: 'drone_gift' })).look).toEqual({ hat: 'none', color: 'candy_red', skin: 'none', pet: 'none', trail: 'none', name: 'none' }); // the pet isn't theirs yet
     // the same progress on a new connection
     const d = await TestClient.connect(server.url, 'Gina', { progress: p.token });
     open.unshift(d);

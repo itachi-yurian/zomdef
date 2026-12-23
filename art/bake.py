@@ -92,6 +92,8 @@ def bake(sheet):
         print('%s %d/%d  %.0fs' % (sheet['name'], min(b + per, len(cells)), len(cells), time.time() - t0), flush=True)
     if sheet.get('shadow'):
         shadows(sheet, out)
+    if sheet.get('pose'):
+        out['pose'] = np.array(sheet['pose'], dtype=np.float32)
     dst = os.path.join(OUT, sheet['name'] + '.npz')
     np.savez_compressed(dst[:-4] + '.part.npz', index=np.array(index), hi=hi, lo=lo or 0, **out)
     os.replace(dst[:-4] + '.part.npz', dst)  # a killed bake never leaves half a file
@@ -198,12 +200,16 @@ def sheets():
     for n, c in LOOKS.items():
         for i in range(c):
             s['z_%s_%d' % (n, i)] = lambda n=n, i=i: creature(n, i)
+    import emotes
     import sheets_extra
     import sheets_themes
     import sheets_world
+    import trails
     s.update(sheets_extra.sheets())
     s.update(sheets_world.sheets())
     s.update(sheets_themes.sheets())
+    s.update({'e_' + n: lambda n=n: emotes.strip(n) for n in emotes.MOVES})
+    s['fx_trail'] = trails.sheet
     return s
 
 

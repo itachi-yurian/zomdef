@@ -1,4 +1,4 @@
-import { COLORS, PLAYER_COLORS, sanitizeLook } from '@zd/shared';
+import { COLORS, PLAYER_COLORS, printedShirt, sanitizeLook } from '@zd/shared';
 import { el } from './dom.js';
 import { getAssets } from '../core/AssetManager.js';
 import { drawHero } from '../core/art/people.js';
@@ -12,7 +12,7 @@ import { faceFor } from '../entities/Player.js';
 const pen = new Pen();
 
 export class Portrait {
-  /** `who`: {color, hat, skin, hair, style, woman, zombie, mood}; see `faceOf` for making one from a look. */
+  /** `who`: {color, shirt, hat, skin, hair, style, woman, zombie, mood}; see `faceOf` for making one from a look. */
   constructor(who = {}, cls = '') {
     this.who = { hat: 'none', color: PLAYER_COLORS[1], ...faceFor(0), ...who };
     this.node = el('canvas', { class: `portrait${cls ? ` ${cls}` : ''}`, width: 160, height: 160, 'aria-hidden': 'true' });
@@ -47,5 +47,5 @@ export class Portrait {
 /** What a portrait needs to know about someone: their chosen look (their seat in the room stands in for what is not known). */
 export function faceOf(look, seat = 0) {
   const l = sanitizeLook(look ?? {}, 999, 999, true);
-  return { color: COLORS.find((c) => c.id === l.color)?.value ?? PLAYER_COLORS[seat % PLAYER_COLORS.length], hat: l.hat, ...faceFor(seat, l) };
+  return { color: COLORS.find((c) => c.id === l.color)?.value ?? PLAYER_COLORS[seat % PLAYER_COLORS.length], shirt: printedShirt(l.color)?.id ?? null, hat: l.hat, ...faceFor(seat, l) };
 }

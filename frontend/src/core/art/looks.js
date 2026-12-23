@@ -37,7 +37,8 @@ export function gooColor(type, look = 0) {
 /** Hats that press the hair flat (the rest sit on top of it). */
 export const FULL_HATS = new Set(['helmet', 'viking', 'miner', 'cowboy', 'chef_hat', 'pirate_hat', 'wizard_hat', 'cap', 'bandana',
   'cadet', 'lucky_hat', 'straw_hat', 'captain_hat', 'grad_cap', 'pumpkin_head', 'fox_hat', 'santa_hat',
-  'pilot_cap', 'propeller_cap', 'traffic_cone', 'knight_helmet', 'space_helmet']);
+  'pilot_cap', 'propeller_cap', 'traffic_cone', 'knight_helmet', 'space_helmet',
+  'top_hat', 'cactus', 'ninja_hood', 'jester', 'shark_hat', 'gladiator', 'samurai', 'dragon_helm']);
 const FLAT = new Set(['short', 'ponytail', 'long', 'bob', 'pigtails', 'curly', 'beard']); // hairdos of which something of their own shows below such a hat
 /** The sprite of a hairdo, or of what is left of it below a hat that presses it flat. '' = nothing to draw. */
 export function hairSprite(style, flat) {
@@ -59,7 +60,35 @@ export const WSKINS = {
   inferno: { metal: '#4a2f2a', wood: '#d2480f', blade: '#ff8a2a', dot: '#ffb23a', print: 'flames' },
   tiger: { metal: '#f59231', wood: '#4a3524', blade: '#ffb851', dot: '#241a14', print: 'stripes' },
   frost_skin: { metal: '#a9e4ff', wood: '#5aa9e6', blade: '#e4f8ff', dot: '#ffffff', print: 'cracks' },
+  // on the way to level 100
+  hazard: { metal: '#ffd21f', wood: '#33363d', blade: '#ffe26b', dot: '#22252b', print: 'hazard' },
+  bubblegum: { metal: '#ff8fc7', wood: '#8f5fd6', blade: '#ffd3ea', dot: '#ffc9e4', dot2: '#ffffff', print: 'bubbles' },
+  denim: { metal: '#4a72a8', wood: '#8a5a32', blade: '#b9cee6', dot: '#e8a13c', dot2: '#3a5c8c', print: 'stitches' },
+  zebra: { metal: '#f4f2ea', wood: '#2b2b30', blade: '#ffffff', dot: '#26262b', print: 'stripes' },
+  emerald: { metal: '#1f9e5c', wood: '#6b4a26', blade: '#a8f5c4', dot: '#6ff0a6', dot2: '#0f7042', print: 'facets' },
+  graffiti: { metal: '#3c4250', wood: '#23262e', blade: '#d8dde6', dot: '#ff3f8e', dot2: '#2ee6c5', print: 'splats' },
+  mecha: { metal: '#eef1f5', wood: '#2f4d8f', blade: '#d8e8ff', dot: '#ff4b3e', dot2: '#f3b71c', print: 'plates' },
+  ruby: { metal: '#c71f3a', wood: '#4a2a20', blade: '#ffc2cc', dot: '#ff6d80', dot2: '#8f0f28', print: 'facets' },
+  thunder: { metal: '#2c3f7d', wood: '#1a2347', blade: '#d5e4ff', dot: '#ffe14a', dot2: '#8fd0ff', print: 'bolts' },
+  mummy: { metal: '#e9dcb8', wood: '#6b5a3e', blade: '#f3ead0', dot: '#b59a68', dot2: '#8c744a', print: 'wraps' },
+  skulls: { metal: '#2e2b38', wood: '#1d1b25', blade: '#dcd8e8', dot: '#f3efe2', dot2: '#2e2b38', print: 'skulls' },
+  phoenix: { metal: '#ff7a1c', wood: '#8a1f1c', blade: '#ffd76a', dot: '#ffd23f', dot2: '#d8291c', print: 'feathers' },
+  void: { metal: '#1a1430', wood: '#0f0b1e', blade: '#c79bff', dot: '#a24dff', dot2: '#4be0ff', print: 'swirl' },
+  hologram: { metal: '#a6f3ff', wood: '#c79bff', blade: '#ffffff', dot: '#ff9be8', dot2: '#fff3a6', print: 'rainbow' },
+  legend: { metal: '#ffd257', wood: '#5a2b9c', blade: '#fff4cc', dot: '#7a3fd0', dot2: '#ffffff', print: 'laurel' },
   // seasons
+  snowfall: { metal: '#3f6fb0', wood: '#274368', blade: '#dff1ff', dot: '#ffffff', dot2: '#bfe2ff', print: 'flakes' },
+  love_letter: { metal: '#fff1f1', wood: '#c23a5e', blade: '#ffffff', dot: '#e23355', dot2: '#f7b2c1', print: 'letters' },
+  rainbow_end: { metal: '#fff3c9', wood: '#2f8f4a', blade: '#ffffff', dot: '#ff6a4d', dot2: '#38a8f0', print: 'arcs' },
+  spring_meadow: { metal: '#a6db7a', wood: '#8a5a33', blade: '#eaffd6', dot: '#ffffff', dot2: '#ffd23c', print: 'flowers' },
+  honeycomb: { metal: '#ffc22e', wood: '#7a4a1a', blade: '#fff0b8', dot: '#c67a10', dot2: '#ffe28a', print: 'hexes' },
+  watermelon: { metal: '#f2505f', wood: '#2f8f3f', blade: '#ffd3d6', dot: '#2a1a1c', print: 'seeds' },
+  fireworks: { metal: '#1d2a5c', wood: '#3a1f4d', blade: '#dfe8ff', dot: '#ffd23c', dot2: '#ff5a7a', print: 'bursts' },
+  coral_reef: { metal: '#1f9fb5', wood: '#d9874a', blade: '#d6fbff', dot: '#ff7f6b', dot2: '#ffd98a', print: 'corals' },
+  chalkboard: { metal: '#2f5a48', wood: '#8a5f35', blade: '#cfe3d8', dot: '#f2f5ee', dot2: '#ffe28a', print: 'scribbles' },
+  candy_corn: { metal: '#ff9a1f', wood: '#5b2d82', blade: '#fff6df', dot: '#fff6df', dot2: '#ffd43a', print: 'corn' },
+  harvest: { metal: '#b0592a', wood: '#5c3a22', blade: '#f0c98a', dot: '#7a2f1c', dot2: '#f0b040', print: 'plaid' },
+  gingerbread: { metal: '#a8662c', wood: '#7a4419', blade: '#ffe9cf', dot: '#fff7ec', dot2: '#e2324a', print: 'icing' },
   icicle: { metal: '#6fabe2', wood: '#35548c', blade: '#cdeeff', dot: '#f3fcff', print: 'ice' },
   heartbreaker: { metal: '#ff9dbd', wood: '#8e2347', blade: '#ffdbe6', dot: '#dd1f3c', print: 'hearts' },
   four_leaf: { metal: '#d6edbb', wood: '#8a5a2e', blade: '#f0ffdc', dot: '#2a9440', print: 'clovers' },

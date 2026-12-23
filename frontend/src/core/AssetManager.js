@@ -158,7 +158,7 @@ export class AssetManager {
 
   /** Seldom-needed things, fetched when nothing else is waiting. */
   extras() {
-    return ['b_head_machine_gun_turret', 'b_head_sniper_turret', 'b_head_flame_turret', 'fx_rubble', 'fx_splash', 'fx_ice', 'p_u_axe', 'p_u_pickaxe', 'p_u_shotgun', 'p_u_smg', 'p_u_assault_rifle', 'v_car', 'v_motorcycle'];
+    return ['b_head_machine_gun_turret', 'b_head_sniper_turret', 'b_head_flame_turret', 'fx_rubble', 'fx_splash', 'fx_ice', 'p_u_axe', 'p_u_pickaxe', 'p_u_shotgun', 'p_u_smg', 'p_u_assault_rifle', 'v_car', 'v_motorcycle', 'fx_trail', 'e_key', 'p_mood'];
   }
 
   /** The sprite of a structure: [sheet, frame name]. */

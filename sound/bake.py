@@ -1,7 +1,7 @@
 """
-Bakes the sounds and the music into MP3 files plus snd.json.   python bake.py <out dir> [sfx] [music]
-Only some of them (the rest stays as it is):   bake.py <out dir> sfx:snow,amb_snow music:snow   (packs and loops, tracks)
-  packs (ui, game, world, pets, moves, jingles, and one per map: snow, desert, city): sounds one after another; a click at 50 ms shows how far a decoder shifts them
+Bakes the sounds and the music into MP3 files plus snd.json.   python bake.py <out dir> [sfx] [music] [dance]
+Only some of them (the rest stays as it is):   bake.py <out dir> sfx:snow,amb_snow music:snow dance:funk   (packs and loops, tracks, dances)
+  packs (ui, game, world, pets, moves, emotes, jingles, and one per map: snow, desert, city): sounds one after another; a click at 50 ms shows how far a decoder shifts them
   loops and music: one file each with extra lead-in and lead-out of the same loop, so the seam is never near the file's ends
 Needs ffmpeg (FFMPEG=path) and the instruments (SND_LIB, see sampler.py).
 """
@@ -15,10 +15,12 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 import soundfile as sf
 
+import dances
 import kit
 import music
 import sfx_combat  # noqa: F401
 import sfx_creatures  # noqa: F401
+import sfx_emotes  # noqa: F401
 import sfx_maps  # noqa: F401
 import sfx_moves  # noqa: F401
 import sfx_pets  # noqa: F401
@@ -30,7 +32,7 @@ FF = os.environ.get('FFMPEG', 'ffmpeg')
 MARK = 0.05  # where the click sits
 GAP = 0.06  # silence between sounds
 LEAD = 0.15  # lead-in and lead-out of a loop
-PACKS = ('ui', 'game', 'world', 'pets', 'moves', 'snow', 'desert', 'city')
+PACKS = ('ui', 'game', 'world', 'pets', 'moves', 'emotes', 'snow', 'desert', 'city')
 QUALITY = {'ui': 4}  # the others: 5
 
 
@@ -51,6 +53,12 @@ def tune(name):
         x = music.render_jingle(name)[1]
         return name, {'': (x.astype(np.float32), loud(x, 1.0))}
     return name, {k: (x.astype(np.float32), loud(x, 8.0)) for k, x in music.render(name)[1].items()}
+
+
+def step(name):
+    Instrument.rewind()
+    x = dances.render(name)[1]
+    return name, x.astype(np.float32), loud(x, 8.0)
 
 
 def mp3(x, path, q=4):
@@ -101,7 +109,7 @@ def sfx(out, man, only=()):
                 g = s['lufs'] - float(np.median([done[(n, i)][1] for i in range(s['n'])]))
                 man['s'][n] = {'p': pack, 'g': round(float(db(g)), 4), 'v': [p.add(done[(n, i)][0]) for i in range(s['n'])]}
         p.save(out, man)
-    man['loops'] = {n: v for n, v in man['loops'].items() if only}
+    man['loops'] = {n: v for n, v in man['loops'].items() if only or n.startswith('dance_')}
     for n, s in kit.SOUNDS.items():
         if s['loop'] and (n, 0) in done:
             x, lv = done[(n, 0)]
@@ -130,14 +138,22 @@ def tunes(out, man, only=()):
     p.save(out, man)
 
 
+def steps(out, man, only=()):
+    """The loops people dance to, as loud as the music."""
+    man['loops'] = {n: v for n, v in man['loops'].items() if only or not n.startswith('dance_')}
+    with ProcessPoolExecutor(4) as ex:
+        for n, x, lv in ex.map(step, only or dances.DANCES):
+            man['loops']['dance_' + n] = {'g': round(float(db(-16 - lv)), 4), 'd': loop(x, os.path.join(out, f'dance_{n}.mp3'), 5)}
+
+
 def main():
-    out, what = sys.argv[1], sys.argv[2:] or ['sfx', 'music']
+    out, what = sys.argv[1], sys.argv[2:] or ['sfx', 'music', 'dance']
     os.makedirs(out, exist_ok=True)
     path = os.path.join(out, 'snd.json')
     man = json.load(open(path)) if os.path.exists(path) else {'mark': MARK, 'lead': LEAD, 'packs': {}, 'loops': {}, 'music': {}, 's': {}}
     for w in what:
         kind, _, only = w.partition(':')
-        {'sfx': sfx, 'music': tunes}[kind](out, man, only.split(',') if only else ())
+        {'sfx': sfx, 'music': tunes, 'dance': steps}[kind](out, man, only.split(',') if only else ())
     json.dump(man, open(path, 'w'), separators=(',', ':'))
     tot = 0
     for f in sorted(os.listdir(out)):

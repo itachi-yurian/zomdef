@@ -1,4 +1,4 @@
-import { botRoster, createRng, hashString, HATS, COLORS, SKINS, PETS, CLASS_IDS, CLASS_LEVEL, SKILL_IDS, SKILLS, colorValue, freePoints, learnSkill, levelForXp, skillBlocked, xpForLevel } from '@zd/shared';
+import { botRoster, createRng, hashString, HATS, COLORS, SKINS, PETS, TRAILS, NAMES, CLASS_IDS, CLASS_LEVEL, SKILL_IDS, SKILLS, colorValue, freePoints, learnSkill, levelForXp, skillBlocked, xpForLevel } from '@zd/shared';
 
 /** Something they could have at this level; of what is sold only the pets (none of those is free). */
 const pickFrom = (list, rng, level) => { const ok = list.filter((it) => (!it.price || list === PETS) && !it.wave && !it.gift && it.level <= level); return ok[Math.floor(rng() * ok.length)].id; };
@@ -24,6 +24,7 @@ export function botMembers(code, n, seed, people = []) {
   return botRoster(code, n).map((b) => {
     const level = Math.max(1, Math.round(lv + (rng() - 0.45) * (3 + lv * 0.3)));
     const look = { hat: pickFrom(HATS, rng, level + 5), color: pickFrom(COLORS, rng, level + 5), skin: rng() < 0.6 ? 'none' : pickFrom(SKINS, rng, level + 4), pet: pickFrom(PETS, rng, level), ...b.look };
+    if (level >= TRAILS[1].level) Object.assign(look, { trail: rng() < 0.4 ? 'none' : pickFrom(TRAILS, rng, level), name: rng() < 0.4 ? 'none' : pickFrom(NAMES, rng, level) }); // (what the high levels give)
     const cls = level >= CLASS_LEVEL ? CLASS_IDS[Math.floor(rng() * CLASS_IDS.length)] : null;
     return { ...b, bot: true, look, color: colorValue(look.color), xp: xpForLevel(level), cls, skills: growTree({}, level, cls, rng) };
   });

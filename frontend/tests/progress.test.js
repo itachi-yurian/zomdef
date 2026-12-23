@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
-import { COLORS, HATS, SKINS, LEVELS_WITH_LOOKS, levelCoinsBetween, xpForLevel } from '@zd/shared';
+import { COLORS, HATS, NAMES, SKINS, TRAILS, LEVELS_WITH_LOOKS, levelCoinsBetween, levelReward, printedShirt, xpForLevel } from '@zd/shared';
 import { readFileSync } from 'node:fs';
 
 const store = new Map();
@@ -54,16 +54,27 @@ describe('what the levels page and the messages say', () => {
   });
 
   it('what a level gives, in a few words', () => {
-    expect(levelGives(8)).toBe('+4 health · +1.5% damage · 1 skill point · 80 coins · Army Helmet');
+    expect(levelGives(8)).toBe('+4 health · +1.5% damage · 1 skill point · 80 coins · Army Helmet · Shrug emote');
     expect(levelGives(5)).toMatch(/50 coins.* · classes$/);
     expect(levelGives(9)).toContain('Navy colour');
     expect(levelGives(13)).toContain('Slime weapon skin');
-    expect(levelGives(4, { from: 1 })).toBe('+12 health · +4.5% damage · 3 skill points · 90 coins · Cap · Teal colour · Bandana');
+    expect(levelGives(4, { from: 1 })).toBe('+12 health · +4.5% damage · 3 skill points · 90 coins · Cap · Laugh emote · Teal colour · Bandana · Clap emote');
+    expect(levelGives(18)).toContain('Twist dance');
     expect(levelGives(LEVELS_WITH_LOOKS + 1)).toBe('300 coins'); // (the tree is full by then)
   });
 
+  it('every level up to the last one gives something to look forward to', () => {
+    for (let l = 2; l <= LEVELS_WITH_LOOKS; l++) {
+      const r = levelReward(l), text = levelGives(l);
+      expect(r.looks.length + r.shop.length + (r.classes ? 1 : 0), `level ${l}`).toBeGreaterThan(0);
+      expect(text, `level ${l}`).toMatch(/\d+ coins/);
+      expect(text, `level ${l}`).not.toMatch(/undefined|null|NaN/);
+    }
+    expect(levelReward(LEVELS_WITH_LOOKS).looks.length).toBeGreaterThan(2); // the end of the way is worth it
+  });
+
   it('in a match where everybody is equally strong it promises no strength', () => {
-    expect(levelGives(8, { even: true })).toBe('1 skill point · 80 coins · Army Helmet');
+    expect(levelGives(8, { even: true })).toBe('1 skill point · 80 coins · Army Helmet · Shrug emote');
     expect(levelGives(20, { from: 1, even: true })).toMatch(new RegExp(`^19 skill points · ${levelCoinsBetween(1, 20)} coins · `));
   });
 
@@ -72,6 +83,9 @@ describe('what the levels page and the messages say', () => {
     const names = JSON.stringify(art);
     for (const h of HATS.filter((it) => it.id !== 'none')) expect(names.includes(h.id) || looks.includes(h.id), `hat ${h.id}`).toBe(true);
     for (const s of SKINS.filter((it) => it.id !== 'none')) expect(looks, `skin ${s.id}`).toMatch(new RegExp(`\\b${s.id}\\b`));
-    for (const c of COLORS.filter((it) => it.id !== 'auto')) expect(c.value, `colour ${c.id}`).toMatch(/^#[0-9a-f]{6}$/);
+    const dyes = readFileSync(new URL('../src/core/art/dye.js', import.meta.url), 'utf8'), bits = JSON.stringify(art);
+    for (const c of COLORS.filter((it) => it.id !== 'auto')) { expect(c.value, `colour ${c.id}`).toMatch(/^#[0-9a-f]{6}$/); if (printedShirt(c.id)) expect(looks + dyes, `shirt ${c.id}`).toMatch(new RegExp(`\\b${printedShirt(c.id).print ?? c.id}\\b`)); }
+    for (const n of NAMES.filter((it) => it.id !== 'none')) expect(n.colors.every((c) => /^#[0-9a-f]{6}$/.test(c)) && n.colors.length > 1, `name ${n.id}`).toBe(true);
+    for (const t of TRAILS.filter((it) => it.id !== 'none')) expect(t.bands ? t.bands.length > 1 : t.bits.every((b) => bits.includes(`"${b}"`) || bits.includes(b)), `trail ${t.id}`).toBe(true);
   });
 });

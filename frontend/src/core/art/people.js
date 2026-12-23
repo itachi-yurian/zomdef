@@ -15,6 +15,11 @@ const faceSprite = (p, down) => (p.zombie ? 'zombie' : down || p.mood === 'dizzy
 /** What the infection does to your looks. */
 const TURNED = { skin: '#8fbf6a', hair: '#4f6b35', color: '#7d8a6c' };
 
+/** The colours somebody is painted in. */
+const paints = (p) => (p.zombie ? { skin: TURNED.skin, cloth: TURNED.color, hair: TURNED.hair, shirt: undefined } : { skin: p.skin, cloth: p.color, hair: p.hair, shirt: p.shirt ?? undefined });
+/** What they wear on their head (nothing, once they have turned). */
+const hatOf = (p) => (p.zombie || !p.hat || p.hat === 'none' ? null : p.hat);
+
 // seats of the vehicles in body space (side, forward) and how much higher you sit than you stand
 const SEATS = { 1: [[0, -2], [0, -14]], 2: [[8.4, 1], [-8.4, 1], [8.4, -16], [-8.4, -16]] };
 const SEAT_UP = { 1: 4.6, 2: 5.4 };
@@ -34,9 +39,11 @@ export function seatOf(driver, q) {
  * Draw a survivor with their feet at (x, y).
  * `p` is a ClientPlayer (or anything with the same fields); `pose`: 'stand', 'down' (hurt, on the ground),
  * 'drive' (hands on the wheel) or 'sit' (passenger, may shoot); `legs`: false hides them (in a car).
+ * `move`: the emote they are playing ({ e, at }, see drawMove).
  */
-export function drawPerson(pen, ctx, art, p, x, y, { pose = 'stand', legs = true, ride = false, time = 0 } = {}) {
-  const z = p.zombie, skin = z ? TURNED.skin : p.skin, cloth = z ? TURNED.color : p.color, hair = z ? TURNED.hair : p.hair;
+export function drawPerson(pen, ctx, art, p, x, y, { pose = 'stand', legs = true, ride = false, time = 0, move = null } = {}) {
+  if (move && pose === 'stand' && drawMove(pen, ctx, art, p, x, y, move.e, move.at)) return;
+  const z = p.zombie, { skin, cloth, hair, shirt } = paints(p);
   const d = (p._d = dir16(p.aim, p._d ?? -1)), row = row16(d), flip = flip16(d);
   const dye = art.dye, down = pose === 'down', still = !p.moving || pose !== 'stand';
 
@@ -53,7 +60,7 @@ export function drawPerson(pen, ctx, art, p, x, y, { pose = 'stand', legs = true
 
   // upper body
   const weapon = z ? 'claws' : p.weapon ?? 'pistol', gun = GUNS.has(weapon);
-  const pure = PURE_BODY, ink = inks({ cloth, skin, gun: p.wskin, pure });
+  const pure = PURE_BODY, ink = inks({ cloth, skin, gun: p.wskin, shirt, pure });
   let sh = null;
   if (pose === 'stand' || pose === 'sit') {
     sh = art.upper(weapon, p.armor);
@@ -79,13 +86,57 @@ export function drawPerson(pen, ctx, art, p, x, y, { pose = 'stand', legs = true
   if (!hs.ready) return;
   if (still && !down) uy -= bob * 0.3;
   if (down) uy += 3.6; // slumped
-  const hat = z || !p.hat || p.hat === 'none' ? null : p.hat, does = hairSprite(p.style ?? 'short', hat && FULL_HATS.has(hat));
+  const hat = hatOf(p), does = hairSprite(p.style ?? 'short', hat && FULL_HATS.has(hat));
   pen.cell(ctx, dye.cell(hs, hs.at(faceSprite(p, down), row, 0), inks({ skin, pure })), x, uy, flip);
   if (does) pen.cell(ctx, dye.cell(hs, hs.at(does, row, 0), inks(does === 'beanie' ? { hair, cloth, pure } : { hair, pure })), x, uy, flip);
   if (hat) {
     const ht = art.sheet('p_hats');
     if (ht.ready) pen.cell(ctx, dye.cell(ht, ht.at(hat, row, 0), inks({ cloth })), x, uy, flip);
   }
+}
+
+const MOODS = ['', 'happy', 'sad', 'wow', 'cool', 'dizzy'];
+const NECK = -14.4; // a head tilts around this point (above the feet)
+
+/**
+ * EMOTES: somebody in the middle of a move (sheet e_<id>). The body is one piece, legs and all; what is in front of the head
+ * (arms, a guitar …) is a second one. The head goes in between, the way the five numbers of the frame say (see `pose` in
+ * sheets.js): moved by x and y, tilted (degrees), turned to the side (degrees, 0 = towards us), and with which face.
+ * `at`: how many rounds of the move have gone by; every other round of a `pair` is the mirror image.
+ * Returns false while the sheet is loading.
+ */
+export function drawMove(pen, ctx, art, p, x, y, e, at) {
+  const sh = art.sheet(`e_${e.id}`);
+  if (!sh.ready || !sh.pose) return false;
+  const n = sh.pose.length / 5, turn = Math.floor(at), i = Math.min(n - 1, Math.floor((at - turn) * n));
+  figure(pen, ctx, art, p, x, y, sh, sh.at('b', 0, i), sh.at('f', 0, i), !!e.pair && (turn & 1) === 1);
+  return true;
+}
+
+/** Its most telling moment, from one small sheet that has them all (for lists to choose from). */
+export function drawKey(pen, ctx, art, p, x, y, id) {
+  const sh = art.sheet('e_key');
+  if (!sh.ready || !sh.pose) return false;
+  const i = sh.id(`b/${id}`);
+  if (i >= 0) figure(pen, ctx, art, p, x, y, sh, i, i + 1, false);
+  return true;
+}
+
+function figure(pen, ctx, art, p, x, y, sh, body, front, mirror) {
+  const { skin, cloth, hair, shirt } = paints(p), dye = art.dye, pure = PURE_BODY, ink = inks({ cloth, skin, shirt, pure });
+  const q = sh.pose, o = sh.poseAt(body), m = mirror ? -1 : 1, hx = x + q[o] * m, hy = y + q[o + 1], rot = (q[o + 2] * m * Math.PI) / 180;
+  const d = Math.round((90 - q[o + 3]) / 22.5) & 15, row = row16(d), flip = flip16(d) !== mirror;
+  pen.cell(ctx, dye.cell(sh, body, ink), x, y, mirror);
+  const hs = art.sheet('p_head'), mood = p.zombie ? '' : MOODS[q[o + 4]];
+  if (hs.ready) {
+    const on = (s, name, k) => pen.cell(ctx, dye.cell(s, s.at(name, row, 0), k), hx, hy, flip, rot, 0, NECK);
+    const ms = mood && mood !== 'dizzy' && row < 6 ? art.sheet('p_mood') : null; // (from behind there is nothing to see of it)
+    if (ms?.ready) on(ms, p.woman ? `${mood}_f` : mood, inks({ skin, pure })); else on(hs, mood === 'dizzy' ? mood : faceSprite(p, false), inks({ skin, pure }));
+    const hat = hatOf(p), does = hairSprite(p.style ?? 'short', hat && FULL_HATS.has(hat)), ht = hat ? art.sheet('p_hats') : null;
+    if (does) on(hs, does, inks(does === 'beanie' ? { hair, cloth, pure } : { hair, pure }));
+    if (ht?.ready) on(ht, hat, inks({ cloth }));
+  }
+  pen.cell(ctx, dye.cell(sh, front, ink), x, y, mirror);
 }
 
 /**
@@ -95,11 +146,11 @@ export function drawPerson(pen, ctx, art, p, x, y, { pose = 'stand', legs = true
 export function drawHero(pen, ctx, art, p, x, y, { body = 'empty', legs = false, bob = 0 } = {}) {
   const sh = art.sheet('p_hero');
   if (!sh.ready) return false;
-  const z = p.zombie, skin = z ? TURNED.skin : p.skin, hair = z ? TURNED.hair : p.hair, cloth = z ? TURNED.color : p.color;
+  const z = p.zombie, { skin, cloth, hair, shirt } = paints(p);
   const put = (name, ink, up) => { const i = sh.id(name); if (i >= 0) pen.cell(ctx, art.dye.cell(sh, i, inks({ ...ink, pure: PURE_BODY })), x, y - up, false); };
-  const hat = z || !p.hat || p.hat === 'none' ? null : p.hat, does = hairSprite(p.style ?? 'short', hat && FULL_HATS.has(hat));
+  const hat = hatOf(p), does = hairSprite(p.style ?? 'short', hat && FULL_HATS.has(hat));
   if (legs) put('legs', {}, 0);
-  if (body) put(`body/${z ? 'claws' : body}`, { cloth, skin, gun: p.wskin }, bob);
+  if (body) put(`body/${z ? 'claws' : body}`, { cloth, skin, gun: p.wskin, shirt }, bob);
   put(`head/${faceSprite(p)}`, { skin }, bob * 1.3);
   if (does) put(`hair/${does}`, { hair, cloth }, bob * 1.3);
   if (hat) put(`hat/${hat}`, { cloth }, bob * 1.3);
