@@ -23,7 +23,7 @@ export class MemoryRepo {
     const id = randomUUID();
     const u = {
       id, username,
-      stats: { matches_played: 0, wins: 0, kills: 0, deaths: 0, highest_wave: 0, buildings_built: 0, resources_gathered: 0, revives: 0, boss_kills: 0, play_seconds: 0 },
+      stats: { matches_played: 0, wins: 0, kills: 0, deaths: 0, highest_wave: 0, buildings_built: 0, resources_gathered: 0, revives: 0, boss_kills: 0, boss_assists: 0, play_seconds: 0 },
       prog: { xp: 0, level: 1, coins: 0, rank_points: 0, ranked_played: 0 },
       rankKeys: new Map(), // match key -> {delta, rp_after, at}
       marks: new Map(), // notes the server keeps in the inventory (see SeasonService)
@@ -57,7 +57,8 @@ export class MemoryRepo {
     s.kills += Math.max(0, d.kills); s.deaths += Math.max(0, d.deaths);
     s.highest_wave = Math.max(s.highest_wave, Math.max(0, d.wave));
     s.buildings_built += Math.max(0, d.built); s.resources_gathered += Math.max(0, d.gathered);
-    s.revives += Math.max(0, d.revives); s.boss_kills += Math.max(0, d.bossKills); s.play_seconds += Math.max(0, d.duration);
+    s.revives += Math.max(0, d.revives); s.boss_kills += Math.max(0, d.bossKills); s.boss_assists += Math.max(0, d.bossAssists ?? 0);
+    s.play_seconds += Math.max(0, d.duration);
     const old = u.prog.level;
     u.prog.xp += xp; u.prog.coins += coins; u.prog.level = levelForXp(u.prog.xp);
     for (const c of COSMETICS) if (c.unlock_level <= u.prog.level && !u.cosmetics.has(c.id)) u.cosmetics.set(c.id, false);

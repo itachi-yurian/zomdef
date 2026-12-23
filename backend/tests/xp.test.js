@@ -17,8 +17,6 @@ describe('XP for a kill', () => {
     expect(WALKER).toBeCloseTo(5.32);
     expect(xp(r)).toBeCloseTo(WALKER);
     for (const i of [1, 2]) expect(xp(r, i)).toBeCloseTo(WALKER * XP.share);
-    kill(r, 1, 'boss');
-    expect(xp(r)).toBeCloseTo(WALKER + zombieXp(ZOMBIES.boss.xp) * XP.share);
   });
 
   it('parts of a point add up to whole ones', () => {
@@ -69,6 +67,93 @@ describe('XP for a kill', () => {
     const extra = [1, 2, 3, 4, 5, 6].reduce((a, n) => a + comboXp(n), 0);
     expect(xp(r)).toBeCloseTo(WALKER * 6 + extra);
     expect(xp(r, 1)).toBeCloseTo(WALKER * 6 * XP.share);
+  });
+});
+
+describe('XP for a boss', () => {
+  const BOSS = zombieXp(ZOMBIES.boss.xp);
+  const tally = (r, i) => [P(r, i).kills, P(r, i).bossKills, P(r, i).bossAssists];
+
+  it('everybody in the team gets all of it, and whoever brought it down some more', () => {
+    const r = makeRoom('coop', 4);
+    kill(r, 1, 'boss');
+    expect(XP.boss).toBeGreaterThan(1);
+    expect(xp(r, 1)).toBeCloseTo(BOSS * XP.boss);
+    for (const i of [0, 2, 3]) expect(xp(r, i)).toBeCloseTo(BOSS);
+    expect(tally(r, 1)).toEqual([1, 1, 0]); // the boss kill...
+    for (const i of [0, 2, 3]) expect(tally(r, i)).toEqual([0, 0, 1]); // ...and the boss assists
+    kill(r, 0, 'boss');
+    expect(tally(r, 0)).toEqual([1, 1, 1]);
+    expect(r._rows([P(r)], null)[0]).toMatchObject({ kills: 1, bossKills: 1, bossAssists: 1 });
+  });
+
+  it('it goes to the one whose shot was the last, however much the others did', () => {
+    const r = makeRoom('coop', 2), z = zombieOf(r, 'boss', 300, 300);
+    r.combat.damageZombie(z, z.hp - 1, 'p0');
+    expect([xp(r), xp(r, 1)]).toEqual([0, 0]);
+    r.combat.damageZombie(z, 5, 'p1');
+    expect(z.dead).toBe(true);
+    expect([xp(r), xp(r, 1)]).toEqual([expect.closeTo(BOSS), expect.closeTo(BOSS * XP.boss)]);
+  });
+
+  it('everybody is told what they got', () => {
+    const r = makeRoom('coop', 2), told = [];
+    r.emitTo = (id, ev, m) => { if (ev === 'match:notice') told.push([id, m]); };
+    kill(r, 0, 'boss');
+    expect(told.splice(0)).toEqual([['p0', { k: 'boss', kill: true, xp: Math.floor(BOSS * XP.boss) }], ['p1', { k: 'boss', kill: false, xp: Math.floor(BOSS) }]]);
+    P(r).xpEarned = XP.match; // nothing more to earn in this match: it still counts
+    kill(r, 0, 'boss');
+    expect(told[0]).toEqual(['p0', { k: 'boss', kill: true, xp: 0 }]);
+    expect(P(r).bossKills).toBe(2);
+  });
+
+  it('nobody gets a boss assist who is gone, asleep, out or turned; on the ground or waiting to come back they do', () => {
+    const r = makeRoom('coop', 7);
+    P(r, 1).connected = false;
+    P(r, 2).zombie = true;
+    P(r, 3).state = PSTATE.ELIMINATED;
+    P(r, 5).state = PSTATE.DOWNED;
+    P(r, 6).state = PSTATE.DEAD;
+    r.time = XP.idle + 1;
+    for (const i of [0, 5, 6]) P(r, i).activeAt = r.time;
+    kill(r, 0, 'boss');
+    for (const i of [1, 2, 3, 4]) expect([xp(r, i), P(r, i).bossAssists], `p${i}`).toEqual([0, 0]);
+    for (const i of [5, 6]) expect([xp(r, i), P(r, i).bossAssists], `p${i}`).toEqual([expect.closeTo(BOSS), 1]);
+  });
+
+  it('a bot is a teammate like any other', () => {
+    const r = makeRoom('coop', 2, {}, 42, [{}, { bot: true }]);
+    kill(r, 1, 'boss');
+    expect([xp(r), xp(r, 1)]).toEqual([expect.closeTo(BOSS), expect.closeTo(BOSS * XP.boss)]);
+    expect(P(r).bossAssists).toBe(1);
+    kill(r, 0, 'boss');
+    expect(P(r, 1).bossAssists).toBe(1);
+  });
+
+  it('a boss that no player brought down is an assist for everybody', () => {
+    const r = makeRoom('coop', 3), z = zombieOf(r, 'boss', 300, 300);
+    r.removePlayer('p2'); // their turret fires on
+    r.combat.damageZombie(z, z.hp + 1, 'p2');
+    expect(z.dead).toBe(true);
+    for (const i of [0, 1]) expect([xp(r, i), ...tally(r, i)]).toEqual([expect.closeTo(BOSS), 0, 0, 1]);
+    // the shot of somebody who is out counts for the team, too, but no longer for them
+    P(r, 1).state = PSTATE.ELIMINATED;
+    kill(r, 1, 'boss');
+    expect(tally(r, 1)).toEqual([0, 0, 1]);
+    expect(tally(r, 0)).toEqual([0, 0, 2]);
+    // any other zombie pays nobody then
+    const was = xp(r);
+    r.killZombie(zombieOf(r, 'walker', 300, 300), null);
+    expect(xp(r)).toBe(was);
+  });
+
+  it('who plays for themselves gets it for themselves', () => {
+    for (const mode of ['homes', 'competitive']) {
+      const r = makeRoom(mode, 2);
+      kill(r, 0, 'boss', 'p0');
+      expect(xp(r), mode).toBeCloseTo(zombieXp(ZOMBIES.boss.xp, 1, mode) * XP.boss);
+      expect([xp(r, 1), ...tally(r, 1)], mode).toEqual([0, 0, 0, 0]);
+    }
   });
 });
 

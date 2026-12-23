@@ -203,11 +203,54 @@ describe('gameplay in the browser', () => {
     for (const p of [A.page, B.page]) await p.waitForSelector('#results .dialog', { timeout: 5000 });
     expect(await A.page.textContent('#results h2')).toMatch(/Victory/);
     expect(await B.page.textContent('#results h2')).toMatch(/Match Over/);
+    expect((await A.page.locator('#results th').allTextContents()).join()).not.toMatch(/boss/i); // (none fell in this match)
     await A.page.screenshot({ path: `${SHOTS}/c2-results.png` });
 
     // The room returns to its lobby after a moment; "Back to Lobby" then shows it for a rematch.
     await A.page.click('#btn-results-lobby');
     await A.page.waitForSelector('#screen-lobby:not([hidden])', { timeout: 20000 });
+    await A.ctx.close(); await B.ctx.close();
+  }, 60000);
+
+  it('co-op: a boss pays both friends; a small message and the scoreboard say who got the kill and who an assist', async () => {
+    const open = async (name, opts) => {
+      const ctx = await browser.newContext(opts), page = await ctx.newPage();
+      watch(page, name);
+      await page.goto(url);
+      await page.fill('#player-name', name);
+      return { ctx, page };
+    };
+    const A = await open('Slayer', { viewport: { width: 1280, height: 720 } }), B = await open('Helper', { ...devices['iPhone 13'] });
+    await A.page.click('#btn-create');
+    await A.page.waitForSelector('#room-code');
+    const code = (await A.page.textContent('#room-code')).trim();
+    await B.page.fill('#join-code', code);
+    await B.page.click('#btn-join');
+    await B.page.click('#btn-ready');
+    await A.page.click('#btn-start:not([disabled])');
+    for (const p of [A.page, B.page]) await p.waitForFunction(() => window.__zd.game?.prediction && window.__zd.game.you && !document.querySelector('.curtain'));
+    const { game } = backend.rooms.rooms.get(code), slayer = [...game.players.values()].find((p) => p.name === 'Slayer');
+    const z = game.zsys.spawn('boss', 'coop', slayer.x + 200, slayer.y);
+    game.combat.damageZombie(z, z.hp + 1, slayer.id);
+    for (const [page, text] of [[A.page, 'Boss kill!'], [B.page, 'Boss assist!']]) {
+      const t = page.locator('.toast', { hasText: text });
+      await t.waitFor({ timeout: 5000 });
+      expect((await t.textContent()).trim()).toMatch(/^Boss (kill|assist)! \+\d{3} XP$/);
+      const box = await t.boundingBox(), { width } = page.viewportSize();
+      expect(box.x, text).toBeGreaterThan(width / 2); // small and at the right side
+      expect(box.x + box.width, text).toBeLessThanOrEqual(width);
+      expect(box.height, text).toBeLessThan(40);
+    }
+
+    game.finish({ reason: 'core_destroyed', winnerId: null });
+    for (const { page } of [A, B]) {
+      await page.waitForSelector('#results .dialog');
+      expect(await page.locator('#results th').allTextContents()).toEqual(['#', 'Player', 'Kills', 'Boss kills', 'Boss assists', 'Deaths', 'Built', 'Gathered', 'Revives', 'Level']);
+      const rows = await page.locator('#results tbody tr').evaluateAll((r) => r.map((x) => [...x.children].slice(1, 5).map((c) => c.textContent)));
+      expect(rows).toEqual([['Slayer', '1', '1', '0'], ['Helper', '0', '0', '1']]);
+      const [end, edge] = await page.evaluate(() => [document.querySelectorAll('#results th')[4], document.querySelector('#results .table-wrap')].map((e) => e.getBoundingClientRect().right));
+      expect(end).toBeLessThanOrEqual(edge); // seen without moving the table, on a phone, too
+    }
     await A.ctx.close(); await B.ctx.close();
   }, 60000);
 

@@ -24,12 +24,15 @@ export function showResults(root, results, { me, face, onContinue, onLeave }) {
   const scored = mode === 'brawl' || mode === 'bomb';
   const bestCombo = results.players.find((p) => p.id === me)?.combo ?? 0;
   const teamName = (p) => (results.teams && p.team ? results.teams[p.team] : null);
-  const head = scored ? ['#', 'Player', mode === 'bomb' ? 'Team' : 'Points', 'Kills', 'Deaths', 'Level'] : ['#', 'Player', 'Kills', 'Deaths', 'Built', 'Gathered', 'Revives', 'Level'];
+  const col = (name, k) => [name, (p) => p[k] ?? 0], some = (k) => results.players.some((p) => p[k] > 0);
+  const boss = [some('bossKills') || some('bossAssists') ? col('Boss kills', 'bossKills') : null, some('bossAssists') ? col('Boss assists', 'bossAssists') : null].filter(Boolean); // (only if one fell)
+  const cols = scored
+    ? [mode === 'bomb' ? ['Team', (p) => teamName(p) ?? ''] : col('Points', 'score'), col('Kills', 'kills'), col('Deaths', 'deaths'), col('Level', 'level')]
+    : [col('Kills', 'kills'), ...boss, col('Deaths', 'deaths'), col('Built', 'built'), col('Gathered', 'gathered'), col('Revives', 'revives'), col('Level', 'level')];
+  const head = ['#', 'Player', ...cols.map(([name]) => name)];
   const rows = results.players.map((p) => el('tr', { class: p.id === me ? 'me' : '' },
     el('td', { text: String(p.place) }), el('td', {}, p.name, p.bot ? icon('bot') : null, p.won ? icon('crown') : null),
-    ...(scored
-      ? [el('td', { text: mode === 'bomb' ? (teamName(p) ?? '') : String(p.score ?? 0) }), el('td', { text: String(p.kills) }), el('td', { text: String(p.deaths) }), el('td', { text: String(p.level) })]
-      : [el('td', { text: String(p.kills) }), el('td', { text: String(p.deaths) }), el('td', { text: String(p.built) }), el('td', { text: String(p.gathered) }), el('td', { text: String(p.revives) }), el('td', { text: String(p.level) })])));
+    cols.map(([, value]) => el('td', { text: String(value(p)) }))));
   const node = el('div', { class: 'overlay results', id: 'results' },
     el('div', { class: 'dialog panel results-card', role: 'dialog', 'aria-label': title },
       el('div', { class: 'dialog-body' },

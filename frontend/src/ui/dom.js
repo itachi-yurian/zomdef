@@ -23,11 +23,12 @@ const drop = (t) => { clearTimeout(t.timer); t.classList.add('out'); setTimeout(
 
 /** In a match three messages at most, and only as many as fit there: the oldest make room (never one with a button on it). */
 function makeRoom(older) {
-  const room = parseFloat(document.body.style.getPropertyValue('--notes-room')) || Infinity;
-  let most = 2;
-  for (const x of older.reverse().filter((o) => !o.querySelector('button'))) {
-    if (most-- <= 0) drop(x);
-    else if (toastHost.scrollHeight > room) { clearTimeout(x.timer); x.remove(); }
+  const room = parseFloat(document.body.style.getPropertyValue('--notes-room')) || Infinity, plain = older.filter((o) => !o.querySelector('button'));
+  plain.slice(0, -2).forEach(drop);
+  for (const x of [...toastHost.querySelectorAll('.out'), ...plain.slice(-2)]) { // (what is fading out goes first)
+    if (toastHost.scrollHeight <= room) break;
+    clearTimeout(x.timer);
+    x.remove();
   }
 }
 

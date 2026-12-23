@@ -44,11 +44,12 @@ build a turret, survive a small wave); it can be skipped, and the button next to
   Free placement on a grid with a green/red preview, three levels, repair, demolish (half the cost back).
 * **15 weapons and tools**, bought and found; knockback, critical hits, kill combos and a **dash** with a moment of
   invulnerability. Your own shots and swings show at once; the server decides every hit.
-* **Levels:** zombies, cleared waves, building, gathering and helping friends give XP, and a part of every zombie goes to the whole
-  team, so all ways to play are worth about the same (`shared/gameConfig/xp.js`). Every level up to 30 adds a little health and
-  damage from the first second of a match (for your turrets and traps, too), and gives coins and a look, a pet you can buy or the
-  classes; the level button in the menu shows all of them (`shared/gameConfig/levels.js`). Where players fight each other, and in
-  Ranked, everybody has the same health and damage.
+* **Levels:** zombies, cleared waves, building, gathering and helping friends give XP, and a part of every zombie goes to the
+  whole team, so all ways to play are worth about the same (`shared/gameConfig/xp.js`). A boss pays the whole team in full;
+  whoever brings it down gets the boss kill and a quarter more, the others a boss assist. Every level up to 30 adds a little
+  health and damage from the first second of a match (for your turrets and traps, too), and gives coins and a look, a pet you
+  can buy or the classes; the level button in the menu shows all of them (`shared/gameConfig/levels.js`). Where players fight
+  each other, and in Ranked, everybody has the same health and damage.
 * **Classes** (from level 5): Medic, Engineer, Tank, Soldier or Demolisher. Each has something that is always on and a special move
   with its own button. Pick one in the menu or the lobby before a match. Against players nobody gets more health, speed
   or damage from it, and there are none in Ranked (`shared/gameConfig/classes.js`).
@@ -232,7 +233,7 @@ The game is an installable Progressive Web App (`frontend/public/manifest.webman
   is idempotent per (match, player) and caps XP per match (events, clan bonuses and challenges come on top of what you can earn
   by playing). Clients have no event that can submit stats.
 * **Seasons** need no table of their own: the state travels in the signed progress token (guests) or in the account's inventory rows. The
-  same goes for the level up to which somebody got the coins for their levels, so every level is paid once.
+  same goes for boss assists and for the level up to which somebody got the coins for their levels, so every level is paid once.
 * Setup: create a Supabase project, run the files in `supabase/migrations/` in order, set `SUPABASE_URL` +
   `SUPABASE_SERVICE_ROLE_KEY` on the **backend** and `VITE_SUPABASE_URL` + `VITE_SUPABASE_ANON_KEY` on the **frontend**.
   Without them the Account/Friends/Leaderboard/Stats buttons explain that accounts are not enabled.

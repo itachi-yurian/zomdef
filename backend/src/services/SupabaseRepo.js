@@ -14,6 +14,9 @@ const dbMode = (m) => (m === 'coop' || m === 'competitive' ? m : m === 'homes' ?
 /** The database hands out at most this many rows at a time. */
 const PAGE = 1000;
 
+/** The inventory row that counts an account's boss assists (its boss kills have a column of their own). */
+const BOSS_ASSISTS = 'boss_assists';
+
 export class SupabaseRepo {
   constructor({ url, serviceRoleKey, client = null }) {
     this.db = client ?? createClient(url, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -35,6 +38,7 @@ export class SupabaseRepo {
     if (error) throw new Error(error.message);
     if (data?.applied) {
       try { data.xp = await this._restOfXp(userId, key, data.xp, rewardFor(d).xp); } catch (e) { console.error('[accounts] could not add all the xp of', userId, e.message); }
+      try { await this._countUp(userId, BOSS_ASSISTS, d.bossAssists); } catch (e) { console.error('[accounts] could not count the boss assists of', userId, e.message); }
     }
     // Levels follow the game's current curve (shared levelForXp). The stored column is kept in step
     // here so the leaderboard agrees even if the database still has an older level formula.
@@ -68,6 +72,16 @@ export class SupabaseRepo {
     throw new Error('the xp kept changing');
   }
 
+  /** Adds `n` to a number that is kept in the inventory. */
+  async _countUp(userId, id, n) {
+    if (!(n > 0)) return;
+    for (let i = 0; i < 6; i++) {
+      const was = await this.getMark(userId, id);
+      if (await this.moveMark(userId, id, was, was + n)) return;
+    }
+    throw new Error('it kept changing');
+  }
+
   /** Ranked result (idempotent per match key): returns the player's new rank points. */
   async applyRank(userId, matchKey, delta) {
     const { data, error } = await this.db.rpc('apply_rank', { p_user: userId, p_match_key: matchKey, p_delta: delta });
@@ -76,18 +90,19 @@ export class SupabaseRepo {
   }
 
   async getProfile(userId) {
-    const [p, s, g, c, h, cat] = await Promise.all([
+    const [p, s, g, c, h, cat, ba] = await Promise.all([
       this.db.from('profiles').select('username').eq('id', userId).maybeSingle(),
       this.db.from('player_stats').select('*').eq('user_id', userId).maybeSingle(),
       this.db.from('player_progression').select('*').eq('user_id', userId).maybeSingle(),
       this.db.from('player_cosmetics').select('cosmetic_id, equipped').eq('user_id', userId),
       this.db.from('match_history').select('mode, wave, won, kills, xp_earned, coins_earned, finished_at').eq('user_id', userId).order('finished_at', { ascending: false }).limit(10),
       this.db.from('cosmetics').select('*'),
+      this.db.from('player_inventory').select('qty').eq('user_id', userId).eq('item_id', BOSS_ASSISTS).maybeSingle(),
     ]);
     if (!p.data) return null;
     const owned = new Map((c.data ?? []).map((r) => [r.cosmetic_id, r.equipped]));
     return {
-      username: p.data.username, stats: s.data, progression: { ...g.data, level: levelForXp(g.data.xp), nextLevelXp: xpForLevel(levelForXp(g.data.xp) + 1) },
+      username: p.data.username, stats: s.data && { ...s.data, boss_assists: ba.data?.qty ?? 0 }, progression: { ...g.data, level: levelForXp(g.data.xp), nextLevelXp: xpForLevel(levelForXp(g.data.xp) + 1) },
       cosmetics: (cat.data ?? []).filter((x) => owned.has(x.id)).map((x) => ({ id: x.id, name: x.name, kind: x.kind, value: x.value, equipped: owned.get(x.id) })),
       history: h.data ?? [],
     };

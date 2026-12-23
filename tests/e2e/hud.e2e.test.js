@@ -94,14 +94,13 @@ describe('the match screen', () => {
     Object.assign(me, { infected: 80 }); me.gear.antidote = 2; me.dirty = true;
     await page.waitForSelector('#btn-antidote:not([hidden])');
     await page.waitForSelector('#btn-start-wave');
-    const fill = () => page.evaluate(() => {
+    const NOTES = [['Wave 23 cleared! Time to loot and build', 'good'], ['Bag full: no room for more wood', 'warn'], ['Next wave: horde from NW, 5 raiders from NE', 'info']];
+    const fill = () => page.evaluate((notes) => {
       const { hud } = window.__zd.game;
       document.querySelectorAll('.toast').forEach((t) => t.remove());
       hud.renderChatLog(['Help!', 'I need ammo for my rifle, has anybody got some?', 'Thanks!', 'Come to the base, I have a lot of ammo for you', 'Nice!'].map((text, i) => ({ name: 'Marble', text, color: '#7ed957', at: i })), 5, 300);
-      hud.flash('Wave 23 cleared! Time to loot and build', 'good', 60000);
-      hud.flash('Bag full: no room for more wood', 'warn', 60000);
-      hud.flash('Next wave: horde from NW, 5 raiders from NE', 'info', 60000);
-    });
+      for (const [text, kind] of notes) hud.flash(text, kind, 60000);
+    }, NOTES);
     for (const [w, h] of [[390, 844], [375, 667], [360, 640], [844, 390], [667, 375], [820, 1180]]) {
       await page.setViewportSize({ width: w, height: h });
       await page.waitForTimeout(250);
@@ -109,6 +108,11 @@ describe('the match screen', () => {
       await page.waitForTimeout(400);
       await page.screenshot({ path: `${SHOTS}/hud-full-${w}x${h}.png` });
       expect(await mistakes(page), `${w}x${h}`).toEqual([]);
+      // where there is no room for all the messages, the oldest are the ones to go
+      const said = NOTES.map(([text]) => text), all = await page.locator('.toast:not(.out)').allTextContents();
+      const shown = [...new Set(all.filter((t) => said.includes(t)))]; // (the game itself may announce the wave at the same moment)
+      expect(shown.length, `${w}x${h}`).toBeGreaterThan(0);
+      expect(shown, `${w}x${h}`).toEqual(said.slice(-shown.length));
     }
     await page.context().close();
   });
@@ -138,10 +142,8 @@ describe('the match screen', () => {
     const slide = page.locator('#set-hudClear');
     for (const [v, a, says] of [['1', 0, /Only icons and texts/], ['0', 1, /Solid/], ['0.8', 0.2, /80%/]]) {
       await slide.fill(v);
-      await page.waitForTimeout(60);
-      const [opacity, text] = await seen();
-      expect(opacity).toBeCloseTo(a);
-      expect(text).toMatch(says);
+      await expect.poll(async () => (await seen())[0], { timeout: 2000 }).toBeCloseTo(a);
+      expect((await seen())[1]).toMatch(says);
     }
     // while it moves, the windows step aside and show the game
     await page.waitForFunction(() => !document.body.classList.contains('peek'));

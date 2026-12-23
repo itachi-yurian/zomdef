@@ -239,16 +239,17 @@
 .table-wrap { flex: none; overflow-x: auto; padding: 4px; border: 2px solid transparent; border-radius: 13px; border-image: var(--ui-slot) 45 fill / 14px; }
 .results table { width: 100%; border-collapse: collapse; font: 800 var(--fs-sm) var(--font); white-space: nowrap; }
 .results th, .results td { padding: 8px; border-bottom: 1px solid var(--line); }
-.results th { font-size: 10px; color: var(--muted); letter-spacing: 0.08em; text-transform: uppercase; }
+.results th { font-size: 10px; color: var(--muted); letter-spacing: 0.08em; text-transform: uppercase; line-height: 1.2; white-space: normal; } /* (two words may stand in two lines) */
 .results tr.me { background: rgba(255, 194, 51, 0.14); }
 .results td:nth-child(2), .results th:nth-child(2) { text-align: left; }
+@media (max-width: 720px) { .results :is(th, td) { padding-left: 6px; padding-right: 6px; } }
 @media (max-height: 520px) and (min-width: 560px) { /* phones on their side: your face next to the title */
   .results-hero { display: grid; grid-template-columns: auto auto; justify-content: center; align-items: center; column-gap: 34px; text-align: left; padding: 0; }
   .results-face { grid-row: 1 / span 3; margin: 0; } .results-face .portrait { width: 72px; height: 72px; } .results-face .i { width: 40px; height: 40px; right: -18px; }
   .results-hero h2 { font-size: 34px; } .results-hero p { font-size: var(--fs-sm); }
   .results-card .dialog-body { gap: 8px; } .results th, .results td { padding: 5px 8px; }
   .results-hero { column-gap: 28px; } .results-hero h2 { font-size: 28px; } .results-face .portrait { width: 52px; height: 52px; } .results-face .i { width: 32px; height: 32px; right: -15px; }
-  .results-card .dialog-body { gap: 6px; } .results th, .results td { padding: 4px 8px; } .gains { gap: 5px; }
+  .results-card .dialog-body { gap: 6px; } .results th, .results td { padding: 4px 6px; } .gains { gap: 5px; }
   .gains .season-gain { padding: 2px 10px 4px; } .gains .season-gain .season-bar > .i, .gains .season-gain .lvl-badge { width: 40px; height: 40px; } .gains .level-gain .lvl-badge small { font-size: 0; margin: 0; } .gains .level-gain .lvl-badge b { font-size: 19px; margin: 0; }
   .gains .season-got { gap: 4px; } .gains .season-got .season-step { min-height: 52px; min-width: 56px; padding: 2px 6px 3px; } .gains .season-got .season-step b { font-size: 11.5px; } .gains .season-bar .grow { gap: 3px; } .gains .season-bar .bar.xp { height: 11px; } .gains .season-bar small { font-size: 11.5px; }
 }

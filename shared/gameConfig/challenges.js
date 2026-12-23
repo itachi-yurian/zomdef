@@ -5,8 +5,8 @@ import { createRng } from './rng.js';
  * (weeks start on Monday, UTC). Progress comes only from match results the server computed.
  *
  * `stat` is read from one player's match result (`waves`: waves cleared in that match, `cleared`:
- * the highest wave cleared); `best: true` means "in one match" (the best
- * single match counts, not a running total). `modes` limits which modes count.
+ * the highest wave cleared, `bosses`: boss kills and boss assists); `best: true` means "in one match"
+ * (the best single match counts, not a running total). `modes` limits which modes count.
  */
 const COOP = ['coop', 'homes'];
 const PVP = ['competitive', 'brawl', 'bomb'];
@@ -17,7 +17,7 @@ export const DAILY_POOL = [
   { id: 'd_gather', text: 'Gather {goal} resources', stat: 'gathered', goal: 400, xp: 250 },
   { id: 'd_revive', text: 'Revive teammates {goal} times', stat: 'revives', goal: 2, xp: 300 },
   { id: 'd_wave', text: 'Clear {goal} waves in one match', stat: 'waves', goal: 8, xp: 350, best: true, modes: COOP },
-  { id: 'd_boss', text: 'Kill a boss', stat: 'bossKills', goal: 1, xp: 400 },
+  { id: 'd_boss', text: 'Beat a boss', stat: 'bosses', goal: 1, xp: 400 },
   { id: 'd_win', text: 'Win a Versus, Brawl or Bomb match', stat: 'won', goal: 1, xp: 350, modes: PVP },
   { id: 'd_homes', text: 'Clear {goal} waves in Homes', stat: 'waves', goal: 5, xp: 300, modes: ['homes'] },
 ];
@@ -25,7 +25,7 @@ export const WEEKLY_POOL = [
   { id: 'w_kills', text: 'Kill {goal} zombies', stat: 'kills', goal: 1500, xp: 1500 },
   { id: 'w_play', text: 'Play {goal} matches', stat: 'played', goal: 15, xp: 1200 },
   { id: 'w_wave', text: 'Clear wave {goal}', stat: 'cleared', goal: 20, xp: 2000, best: true, modes: COOP },
-  { id: 'w_boss', text: 'Kill {goal} bosses', stat: 'bossKills', goal: 5, xp: 1500 },
+  { id: 'w_boss', text: 'Beat {goal} bosses', stat: 'bosses', goal: 5, xp: 1500 },
   { id: 'w_build', text: 'Build {goal} things', stat: 'built', goal: 200, xp: 1200 },
   { id: 'w_win', text: 'Win {goal} PvP matches', stat: 'won', goal: 5, xp: 1500, modes: PVP },
   { id: 'w_revive', text: 'Revive teammates {goal} times', stat: 'revives', goal: 10, xp: 1300 },
@@ -51,8 +51,11 @@ export const challengeText = (c) => c.text.replace('{goal}', String(c.goal));
 /** How much one match moves a challenge forward (0 if it doesn't count). */
 export function matchAmount(c, mode, r) {
   if (c.modes && !c.modes.includes(mode)) return 0;
-  const v = c.stat === 'played' ? 1 : c.stat === 'won' ? (r.won ? 1 : 0) : Math.max(0, Math.floor(Number(r[c.stat]) || 0));
-  return v;
+  const num = (v) => Math.max(0, Math.floor(Number(v) || 0));
+  if (c.stat === 'played') return 1;
+  if (c.stat === 'won') return r.won ? 1 : 0;
+  if (c.stat === 'bosses') return num(r.bossKills) + num(r.bossAssists);
+  return num(r[c.stat]);
 }
 
 /** A fresh or carried-over state for today / this week. Old progress resets when the day or week changes. */

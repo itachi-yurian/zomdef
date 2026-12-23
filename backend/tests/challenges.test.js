@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { applyChallenges, challengeView, dailyChallenges, weeklyChallenges, normalizeChallenges, dayIndex, weekIndex, msToNextWeek } from '@zd/shared';
+import { applyChallenges, challengeText, challengeView, dailyChallenges, matchAmount, weeklyChallenges, normalizeChallenges, dayIndex, weekIndex, msToNextWeek, DAILY_POOL, WEEKLY_POOL } from '@zd/shared';
 import { ProgressTokens } from '../src/auth/ProgressTokens.js';
 
 const NOW = Date.UTC(2026, 11, 21, 12); // a Monday
@@ -29,6 +29,17 @@ describe('daily and weekly challenges', () => {
     expect(all.every((c) => c.done)).toBe(true);
     expect(new Set(done.map((d) => d.id)).size).toBe(done.length); // never paid twice
     expect(xp).toBe(done.reduce((a, d) => a + d.xp, 0));
+  });
+
+  it('a boss is beaten by whoever brought it down and by everybody who got an assist', () => {
+    for (const [pool, text] of [[DAILY_POOL, 'Beat a boss'], [WEEKLY_POOL, 'Beat 5 bosses']]) {
+      const c = pool.find((x) => x.id.endsWith('boss'));
+      expect(challengeText(c)).toBe(text);
+      expect(matchAmount(c, 'coop', match({ bossKills: 1, bossAssists: 2 }))).toBe(3);
+      expect(matchAmount(c, 'coop', match({ bossAssists: 1 }))).toBe(1);
+      expect(matchAmount(c, 'coop', match({ bossKills: 1 }))).toBe(1); // (a result without the number)
+      expect(matchAmount(c, 'coop', match({ kills: 50 }))).toBe(0);
+    }
   });
 
   it('progress resets with a new day', () => {

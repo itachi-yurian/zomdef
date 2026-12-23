@@ -229,11 +229,29 @@ export class GameRoom {
     if (p.grantXp(n)) this.fx('level', p.x, p.y, { p: p.id, l: p.level });
   }
 
+  /** Does `q` get something for what `team` does? Not somebody who is gone, asleep, out or turned. */
+  shares(q, team) {
+    return q.team === team && q.state !== PSTATE.ELIMINATED && !q.zombie && (q.bot || (q.connected && this.time - q.activeAt < XP.idle));
+  }
+
   /** XP for a kill: all of it for `p`, and a share for every teammate who is really playing. */
   addTeamXp(p, n) {
     this.addXp(p, n);
+    for (const q of this.players.values()) if (q !== p && this.shares(q, p.team)) this.addXp(q, n * XP.share);
+  }
+
+  /**
+   * A boss of `team` is down. Everybody there who is really playing gets all of its XP: a boss kill and some more for
+   * whoever brought it down (`p`; nobody, if it was a survivor or the turret of somebody who left), a boss assist for the others.
+   */
+  bossDown(p, team, n) {
     for (const q of this.players.values()) {
-      if (q !== p && q.team === p.team && !q.zombie && (q.bot || (q.connected && this.time - q.activeAt < XP.idle))) this.addXp(q, n * XP.share);
+      const kill = q === p;
+      if (!kill && !this.shares(q, team)) continue;
+      const had = q.xpEarned;
+      if (kill) q.bossKills++; else q.bossAssists++;
+      this.addXp(q, kill ? n * XP.boss : n);
+      if (!q.bot) this.emitTo(q.id, 'match:notice', { k: 'boss', kill, xp: q.xpEarned - had });
     }
   }
 
@@ -353,18 +371,19 @@ export class GameRoom {
 
   killZombie(z, src) {
     if (z.dead) return;
-    const T = ZOMBIES[z.type];
+    if (src?.state === PSTATE.ELIMINATED) src = null; // (what they have built fights on)
+    const T = ZOMBIES[z.type], xp = zombieXp(T.xp, z.dmgMult, this.mode);
     z.dead = true;
     const fxData = { t: T.id, z: z.id, a: Math.round((z.lastHitA ?? 0) * 100) / 100 };
     const gold = T.gold * (1 + (z.dmgMult - 1) * 0.3); // an average: paid out in whole coins as it adds up
-    if (src && src.state !== PSTATE.ELIMINATED) {
+    if (z.type === 'boss') this.bossDown(src, src?.team ?? z.team, xp);
+    if (src) {
       this.rules.onZombieKilled?.(src, z);
       this.resources.give(src, 'gold', gold * (src.mods.yield ?? 1));
       if (src.alive && src.mods.vampire > 0 && src.health < src.maxHealth) { src.health = Math.min(src.maxHealth, src.health + src.mods.vampire); src.dirty = true; }
       src.kills++;
-      this.addTeamXp(src, zombieXp(T.xp, z.dmgMult, this.mode));
+      if (z.type !== 'boss') this.addTeamXp(src, xp);
       this.pets.left(z);
-      if (z.type === 'boss') src.bossKills++;
       if (this.rng() < src.mods.ammoDrop) this._dropAmmo(src);
       if (z.lastHand === src.id) { // a kill with your own weapon: chain them into a combo
         src.combo = this.time - src.comboAt <= COMBO.window ? src.combo + 1 : 1;
@@ -901,7 +920,7 @@ export class GameRoom {
   _rows(list, winnerId) {
     return list.map((p) => ({
       id: p.id, name: p.name, accountId: p.accountId, kills: p.kills, deaths: p.deaths, gathered: p.gathered,
-      built: p.built, revives: p.revives, damage: Math.round(p.damageDealt), level: p.level, xp: p.xpEarned, bossKills: p.bossKills, combo: p.bestCombo,
+      built: p.built, revives: p.revives, damage: Math.round(p.damageDealt), level: p.level, xp: p.xpEarned, bossKills: p.bossKills, bossAssists: p.bossAssists, combo: p.bestCombo,
       won: this.rules.won ? this.rules.won(p, winnerId) : p.id === winnerId, left: !!p.saved, score: p.score, team: p.team, bot: p.bot || undefined,
     }));
   }

@@ -459,6 +459,7 @@ export class Game {
       this.hud.flash(n.have ? `🦠 Infected! Use an antidote within ${n.t}s` : `🦠 Infected! Find an antidote in ${n.t}s (houses, wrecks)`, 'bad', 5000);
       this.audio.play('bitten');
     } else if (n.k === 'vehicle_broken') { toast('💥 Vehicle broken! Park it and it repairs itself', 'bad', 3500, null, null); this.audio.play('car_break'); }
+    else if (n.k === 'boss') note(`${n.kill ? '👑 Boss kill!' : '🤝 Boss assist!'}${n.xp ? ` +${n.xp} XP` : ''}`, { kind: 'good', ms: 5000 }); // (you hear it fall)
   }
 
   /** Get on / off your vehicle. */

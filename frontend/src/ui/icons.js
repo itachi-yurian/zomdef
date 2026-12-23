@@ -52,7 +52,7 @@ export function icon(name, cls = '') {
 /** Messages in the game may start with an emoji: it stands for one of our own pictures. */
 const EMOJI = {
   '🐾': 'dog', '🧟': 'zombie', '🦠': 'zombie', '😱': 'screamer', '⚠': 'boss', '⚡': 'boss2', '🔫': 'raider', '🆘': 'survivor', '🤝': 'survivor', '🧍': 'survivor', '🎯': 'crosshair', '💣': 'bomb', '💔': 'home', '💥': 'car',
-  '🎒': 'bag', '🛡': 'shield', '💉': 'antidote', '🩹': 'medkit', '🎁': 'gift', '⭐': 'star', '✅': 'star', '🪙': 'coin', '🏁': 'crown', '🏆': 'trophy',
+  '🎒': 'bag', '🛡': 'shield', '💉': 'antidote', '🩹': 'medkit', '🎁': 'gift', '⭐': 'star', '✅': 'star', '🪙': 'coin', '🏁': 'crown', '👑': 'crown', '🏆': 'trophy',
   '🌲': 'forest', '❄': 'snow', '🌵': 'desert', '🏙': 'city',
 };
 /** The sign of each map, for a message that starts with it. */

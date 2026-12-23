@@ -95,10 +95,9 @@ describe('PWA (production build)', () => {
     // an unknown page while offline shows the offline fallback, not the browser's error page
     await page.goto(url + 'some/missing/page');
     expect(await page.textContent('body')).toMatch(/offline|Zombie Defense/i);
-    // (the browser logs every download that is not kept yet)
-    problems.splice(seen, problems.length - seen, ...problems.slice(seen).filter((p) => !/ERR_INTERNET_DISCONNECTED|ERR_FAILED/.test(p)));
-    await ctx.setOffline(false);
     await ctx.close();
+    // (the browser logs every download that is not kept yet, some of them late)
+    problems.splice(seen, problems.length - seen, ...problems.slice(seen).filter((p) => !/ERR_INTERNET_DISCONNECTED|ERR_FAILED/.test(p)));
   });
 
   it('Settings > Application explains install honestly (no fake install button)', async () => {

@@ -431,7 +431,7 @@ body.peek .peeker input { visibility: visible; border-radius: 99px; background: 
 /* account / profile / leaderboard (dialogs) */
 .profile { display: flex; flex-direction: column; gap: var(--s3); }
 .profile h3 { font-size: var(--fs-md); color: var(--text-2); margin-top: var(--s2); }
-.stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--s2); }
+.stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--s2); } .stats-grid.three { grid-template-columns: repeat(3, 1fr); }
 .stat { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 6px; }
 .stat b { font: 400 var(--fs-xl) var(--font-display); color: var(--accent); }
 .stat small { font: 900 10px var(--font); color: var(--muted); letter-spacing: 0.06em; text-transform: uppercase; text-align: center; }

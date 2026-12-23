@@ -106,6 +106,7 @@ export class GamePlayer {
     this.revives = 0;
     this.damageDealt = 0;
     this.bossKills = 0;
+    this.bossAssists = 0; // bosses the team brought down while they were playing
     this.xpEarned = 0;
     this.xpPart = 0; // less than a whole point, so far
     this.activeAt = 0; // when they last touched the game (match time)

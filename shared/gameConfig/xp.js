@@ -1,7 +1,8 @@
 /**
  * Everything that pays XP in a match, in one place. A kill also pays everybody who fights on the same side, so
- * playing with friends is as good as playing alone. What you gather pays by the piece, whatever the tool, and what
- * you build pays once for every spot. Parts of a point add up.
+ * playing with friends is as good as playing alone; a boss is the work of the whole team and pays everybody in full.
+ * What you gather pays by the piece, whatever the tool, and what you build pays once for every spot. Parts of a point
+ * add up.
  */
 export const XP = Object.freeze({
   match: 10000, // the most you can earn in one match by playing. Events, clan bonuses and challenges come on top.
@@ -10,6 +11,7 @@ export const XP = Object.freeze({
   kill: 1.33, // times what the zombie is worth (`xp` in zombies.js), and more in later waves
   share: 0.35, // of that for every teammate...
   idle: 60, // ...who has touched the game in the last so many seconds
+  boss: 1.25, // a boss pays all of it to every one of them, and this many times as much to whoever brings it down
   versus: { competitive: 2.1, brawl: 1.25 }, // times that in the modes where players fight each other as well
   wave: [8, 2], // for clearing a wave: this, and so much more for each wave
   waveVersus: 3, // times that in Versus

@@ -244,7 +244,8 @@ export class HUD {
     put('--wave-end', end(this.top));
     const below = Math.max(end(this.tr), end(this.chatPanel), narrow ? end(this.coach?.card) : 0) + 6;
     const y = below + (this.banner.hidden ? 0 : 24); // (the line is down: that comes first)
-    const low = Math.min(touch ? this.btns.getBoundingClientRect().top : H - 90, narrow ? H / 2 - 50 : H);
+    const tops = [this.btns, ...this.btns.children].filter((n) => n.offsetHeight).map((n) => n.getBoundingClientRect().top - 4); // (a round button may stick out of their block)
+    const low = Math.min(touch ? Math.min(...tops) : H - 90, narrow ? H / 2 - 50 : H);
     put('--banner-top', below);
     put('--notes-top', y);
     put('--notes-room', Math.max(0, low - y));

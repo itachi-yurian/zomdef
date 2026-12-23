@@ -82,7 +82,7 @@ export async function openProfile(app) {
     el('div', { class: 'bar xp big' }, el('i', { style: `width:${pct(g.xp - xpForLevel(g.level), xpForLevel(g.level + 1) - xpForLevel(g.level))}` })),
     el('p', { class: 'muted', text: `${g.xp} XP · ${xpForLevel(g.level + 1) - g.xp} XP to level ${g.level + 1} · ${g.coins} coins` }), allLevels(() => m, app),
     rankCard(g.rank_points ?? 0, g.ranked_played ?? 0),
-    el('div', { class: 'stats-grid' }, stat('Matches', s.matches_played), stat('Wins', s.wins), stat('Kills', s.kills), stat('Deaths', s.deaths), stat('Best wave', s.highest_wave), stat('Built', s.buildings_built), stat('Revives', s.revives), stat('Boss kills', s.boss_kills)),
+    el('div', { class: 'stats-grid three' }, stat('Matches', s.matches_played), stat('Wins', s.wins), stat('Kills', s.kills), stat('Deaths', s.deaths), stat('Best wave', s.highest_wave), stat('Built', s.buildings_built), stat('Revives', s.revives), stat('Boss kills', s.boss_kills), stat('Boss assists', s.boss_assists ?? 0)),
     el('h3', { text: 'Cosmetics (unlocked by level)' }), cos,
     el('p', { class: 'hint', text: 'Cosmetics are purely visual — they never change gameplay.' })));
 }

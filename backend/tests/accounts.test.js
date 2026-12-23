@@ -172,6 +172,33 @@ describe('the most xp a match can bring', () => {
   });
 });
 
+describe('boss kills and boss assists', () => {
+  it('count on the profile, whether you finish the match or leave it', async () => {
+    const [ka, kb] = ['Slayer', 'Helper'].map((n) => repo.register(n));
+    const [a, b] = [await signIn(ka.token), await signIn(kb.token)];
+    const { room } = await a.call('lobby:create', { mode: 'coop', isPrivate: true });
+    await b.call('lobby:join', { code: room.code });
+    await b.call('lobby:ready', { ready: true });
+    await a.call('lobby:start');
+    await Promise.all([a, b].map((c) => c.waitFor('match:init')));
+    const { game } = server.rooms.rooms.get(room.code), who = game.players.get(a.session.id);
+    const boss = () => game.killZombie(game.zsys.spawn('boss', 'coop', 300, 300), who);
+    boss(); boss();
+    expect(await a.waitFor('match:notice', (n) => n.k === 'boss')).toMatchObject({ kill: true });
+    expect(await b.waitFor('match:notice', (n) => n.k === 'boss')).toMatchObject({ kill: false });
+    await b.call('lobby:leave');
+    await b.waitFor('match:rewards');
+    boss();
+    game.buildings.damage(game.buildings.coreOf('coop'), 1e7, null);
+    const { players } = await a.waitFor('match:end');
+    expect(players.map((p) => [p.name, p.bossKills, p.bossAssists]).sort()).toEqual([['Helper', 0, 2], ['Slayer', 3, 0]]);
+    await a.waitFor('match:rewards');
+    const stats = async (c) => { const { stats: s } = (await c.call('account:profile')).profile; return [s.boss_kills, s.boss_assists]; };
+    expect(await stats(a)).toEqual([3, 0]);
+    expect(await stats(b)).toEqual([0, 2]);
+  });
+});
+
 describe('rules parity: MemoryRepo vs SupabaseRepo on the real migrations', () => {
   const match = (o) => ({ mode: 'coop', duration: 90, place: 1, deaths: 0, built: 1, gathered: 1, revives: 0, bossKills: 0, wave: 1, kills: 0, won: false, xp: 0, ...o });
   let pg, sql;
@@ -194,6 +221,19 @@ describe('rules parity: MemoryRepo vs SupabaseRepo on the real migrations', () =
     expect([b.progression.xp, b.progression.coins, b.progression.level]).toEqual([a.progression.xp, a.progression.coins, a.progression.level]);
     expect(await sql.xpSince(uid, 0)).toBe(await mem.xpSince(m.id, 0));
     expect(b.cosmetics.map((c) => c.id).sort()).toEqual(a.cosmetics.map((c) => c.id).sort());
+  });
+
+  it('counts boss kills and boss assists the same way, every match once, and never as something you own', async () => {
+    const mem = new MemoryRepo(), m = mem.register('Bosses'), uid = await pg.user('77777777-7777-7777-7777-777777777777', 'Bosses');
+    const seen = async () => Promise.all([mem.getProfile(m.id), sql.getProfile(uid)].map(async (p) => { const { stats: s } = await p; return [s.matches_played, s.boss_kills, s.boss_assists]; }));
+    expect(await seen()).toEqual([[0, 0, 0], [0, 0, 0]]);
+    for (const [key, o] of [['a', { bossKills: 1, bossAssists: 2 }], ['b', { bossAssists: 3 }], ['b', { bossAssists: 3 }], ['c', { bossKills: 2, bossAssists: 0 }], ['d', {}]]) {
+      await mem.applyMatchResult(m.id, key, match(o)); await sql.applyMatchResult(uid, key, match(o));
+    }
+    expect(await seen()).toEqual([[4, 3, 5], [4, 3, 5]]);
+    const s = { accountId: uid };
+    await new AccountService({ repo: sql, sessions: new SessionStore() }).refreshLook(s);
+    expect(s.owned).toEqual([]);
   });
 
   it('a match can bring more than the 5,000 xp the database function saves: once, and the season and the clan race count it too', async () => {
