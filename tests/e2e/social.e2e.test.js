@@ -43,6 +43,8 @@ const inside = async (page, sel) => {
   expect(b.x, sel).toBeGreaterThanOrEqual(0); expect(b.y, sel).toBeGreaterThanOrEqual(0);
   expect(b.x + b.width, sel).toBeLessThanOrEqual(v.width + 0.5); expect(b.y + b.height, sel).toBeLessThanOrEqual(v.height + 0.5);
 };
+/** Pictures that are shown wider or taller than they were painted. */
+const squeezed = (page) => page.evaluate(() => [...document.querySelectorAll('canvas.look-pic')].filter((c) => c.offsetWidth && Math.abs((c.offsetWidth / c.offsetHeight) / (c.width / c.height) - 1) > 0.05).map((c) => `${c.className} ${c.offsetWidth}x${c.offsetHeight}`));
 
 describe('together', () => {
   it('two friends, one with a PC and one with a phone: they dance in step, and swap wood for a weapon', async () => {
@@ -142,6 +144,7 @@ describe('together', () => {
     await page.waitForSelector('.season-track');
     expect(await page.locator('.season-step[data-step]').count()).toBe(SEASON_TIERS);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(await squeezed(page)).toEqual([]);
     await page.screenshot({ path: `${SHOTS}/so3-season.png` });
     await page.keyboard.press('Escape');
     // --- the levels page: every level has something, the ten you are in is open
@@ -150,12 +153,15 @@ describe('together', () => {
     expect(await page.locator('.lv-step:visible').count()).toBe(10);
     await page.locator('.lv-ten').last().locator('summary').tap();
     await page.waitForSelector('.lv-step[data-level="100"]');
+    await page.evaluate(() => { for (const d of document.querySelectorAll('.lv-ten')) d.open = true; });
+    expect(await squeezed(page)).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.keyboard.press('Escape');
     // --- the wardrobe: a dance can be watched before you have it, a trail and a coloured name are put on
     await page.locator('#btn-customize').tap();
     await page.locator('.look-tabs [data-tab="emote"]').tap();
     expect(await page.locator('.look-tile').count()).toBe(EMOTES.filter((e) => !e.gift).length + 1); // (of the monthly ones only this month's)
+    expect(await squeezed(page)).toEqual([]);
     await page.locator('.look-tabs [data-tab="name"]').tap();
     await page.locator('.look-tile:not(.locked)').nth(1).tap();
     await page.locator('.look-tabs [data-tab="trail"]').tap();

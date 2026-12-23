@@ -609,7 +609,7 @@ body.in-game .toast.out { transform: translateX(16px); }
 .look-tile small .i { width: 16px; height: 16px; }
 .look-tile small.wave-reward { color: var(--accent); }
 .swatch-dot { width: 30px; height: 30px; margin-bottom: 3px; border-radius: 50%; border: 2px solid var(--ink); box-shadow: inset 0 -4px 0 rgba(0, 0, 0, 0.18), inset 0 3px 0 rgba(255, 255, 255, 0.35); }
-:is(.look-tile, .season-step, .lv-pics) .emote-pic { width: 58px; height: 58px; margin: -5px 0 -3px; } .look-tile.locked .emote-pic { opacity: 0.6; } .look-tile.on .emote-pic { opacity: 1; filter: none; }
+:is(.look-tile, .season-step, .lv-pics) .look-pic.emote-pic { width: 58px; height: 58px; max-width: none; margin: -8px 0 0; } .look-tile.locked .emote-pic { opacity: 0.6; } .look-tile.on .emote-pic { opacity: 1; filter: none; }
 /* names in colours */
 .nm { background: var(--nm) 0 0 / 100% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent; text-shadow: none; filter: drop-shadow(0 1px 0 rgba(16, 24, 38, 0.95)) drop-shadow(0 0 1.5px rgba(16, 24, 38, 0.9)); }
 .nm.flow { background-size: 200% 100%; animation: nm-flow 4.5s linear infinite; } @keyframes nm-flow { to { background-position: -200% 0; } }
@@ -774,7 +774,7 @@ table.lb th.sorted, table.lb td.sorted { color: var(--accent); }
 .season-track { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.65fr) repeat(4, minmax(0, 1fr)) minmax(0, 1.65fr); gap: 6px; }
 .season-step { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 82px; padding: 15px 2px 6px; border: 2px solid transparent; border-image: var(--ui-slot) 45 fill / 13px; text-align: center; }
 .season-step > .i { width: 30px; height: 30px; } .season-step b { font: 400 13px/1.05 var(--font-display); letter-spacing: 0.02em; } .season-step small { font: 800 10px/1.1 var(--font); color: var(--text-2); }
-.season-step .look-pic { width: 62px; height: 42px; } .season-step .swatch-dot { width: 28px; height: 28px; }
+.season-step .look-pic { width: 58px; height: 42px; } .season-step .swatch-dot { width: 28px; height: 28px; }
 .season-step.look { border-image-source: var(--ui-card); } .season-step.got { border-image-source: var(--ui-card-on); }
 .season-step.next { filter: brightness(1.18); } .season-step.next::after { content: ''; position: absolute; inset: 1px; border: 2px dashed var(--tint); border-radius: 11px; pointer-events: none; }
 .season-track .season-step:not(.got, .next) > :is(.i, .swatch-dot) { opacity: 0.75; }
@@ -792,7 +792,7 @@ table.lb th.sorted, table.lb td.sorted { color: var(--accent); }
   .season-track { grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.7fr); gap: 5px; } .season-step { min-height: 74px; } .season-track .season-step b { font-size: 12px; }
 }
 @media (min-width: 560px) { .season-gain { flex-direction: row; align-items: center; } .season-gain .season-bar { flex: 1; min-width: 0; } .season-got { flex: 0 0 auto; max-width: 60%; justify-content: flex-end; } }
-@media (max-height: 520px) and (min-width: 560px) { .season-gain { padding: 4px 12px 6px; } .season-got .season-step { min-height: 58px; padding: 4px 8px; } .season-got .season-step .i { width: 24px; height: 24px; } .season-got .look-pic { width: 50px; height: 34px; } .season-got .swatch-dot { width: 22px; height: 22px; margin: 0; } .season-top { grid-template-columns: 210px minmax(0, 1fr); } .look-preview.season-preview { height: 170px; } .season-info h3 { font-size: 26px; } }
+@media (max-height: 520px) and (min-width: 560px) { .season-gain { padding: 4px 12px 6px; } .season-got .season-step { min-height: 58px; padding: 4px 8px; } .season-got .season-step .i { width: 24px; height: 24px; } .season-got .look-pic { width: 47px; height: 34px; } .season-got .look-pic.emote-pic { width: 42px; height: 42px; } .season-got .swatch-dot { width: 22px; height: 22px; margin: 0; } .season-top { grid-template-columns: 210px minmax(0, 1fr); } .look-preview.season-preview { height: 170px; } .season-info h3 { font-size: 26px; } }
 
 /* ---- levels ---- */
 .lv-medal { display: grid; place-items: center; width: 40px; height: 40px; flex: none; margin: -2px 0; padding-bottom: 4px; background: url('../src/assets/ui/round_gold.webp') center / 100% 100% no-repeat; }
@@ -809,11 +809,11 @@ table.lb th.sorted, table.lb td.sorted { color: var(--accent); }
 .lv-track { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(106px, 1fr)); gap: 6px; }
 .lv-step { --tint: #ffd34d; justify-content: flex-start; min-height: 126px; padding: 24px 5px 9px; }
 .lv-step .lv-no { position: absolute; top: 6px; left: 10px; font: 400 17px/1 var(--font-display); color: var(--text-2); } .lv-step:is(.got, .next) .lv-no { color: #ffe07a; }
-.lv-pics { display: flex; align-items: center; justify-content: center; gap: 3px; min-height: 42px; } .lv-pics .look-pic { width: 58px; height: 42px; } .lv-pics.two .look-pic { width: 48px; height: 35px; } .lv-pics .swatch-dot { width: 30px; height: 30px; margin: 0; } .lv-pics .i { width: 32px; height: 32px; }
+.lv-pics { display: flex; align-items: center; justify-content: center; gap: 3px; min-height: 42px; } .lv-pics .look-pic { width: 58px; height: 42px; } .lv-pics.two .look-pic { width: 48px; height: 35px; } .lv-pics.two .look-pic.emote-pic { width: 46px; height: 46px; } .lv-pics .swatch-dot { width: 30px; height: 30px; margin: 0; } .lv-pics .i { width: 32px; height: 32px; }
 .lv-step b { font-size: 14px; } .lv-step .lv-coins { display: inline-flex; align-items: center; gap: 3px; margin-top: auto; padding-top: 3px; font: 900 12px/1 var(--font); color: #ffe07a; } .lv-coins .i { width: 17px; height: 17px; }
 .lv-shop { display: flex; align-items: center; justify-content: center; gap: 3px; padding-top: 2px; } .lv-shop .i { width: 18px; height: 18px; flex: none; } .season-step .lv-shop small { font-size: 10.5px; text-align: left; }
 .lv-track .season-step:not(.got, .next) :is(.look-pic, .swatch-dot, .lv-pics > .i) { opacity: 0.8; }
-.lv-step.grand { grid-column: 1 / -1; border-image-source: var(--ui-card-on); padding-bottom: 12px; } .lv-step.grand .lv-pics { gap: 14px; margin-top: -6px; } .lv-step.grand .look-pic:not(.emote-pic) { width: 74px; height: 54px; } .lv-step.grand .emote-pic { width: 74px; height: 74px; } .lv-step.grand .name-pic { font-size: 34px; } .lv-step.grand b { font-size: 16px; }
+.lv-step.grand { grid-column: 1 / -1; border-image-source: var(--ui-card-on); padding-bottom: 12px; } .lv-step.grand .lv-pics { gap: 14px; margin-top: -6px; } .lv-step.grand .look-pic:not(.emote-pic) { width: 74px; height: 54px; } .lv-step.grand .look-pic.emote-pic { width: 84px; height: 84px; margin: -18px 0 0; } .lv-step.grand .name-pic { font-size: 34px; } .lv-step.grand b { font-size: 16px; }
 .lv-tens { display: flex; flex-direction: column; gap: 7px; }
 .lv-ten > summary { position: relative; display: flex; align-items: center; gap: 9px; min-height: 46px; padding: 3px 40px 6px 12px; border: 2px solid transparent; border-image: var(--ui-slot) 45 fill / 13px; cursor: pointer; list-style: none; } .lv-ten > summary::-webkit-details-marker { display: none; }
 .lv-ten > summary::after { content: ''; position: absolute; right: 17px; top: calc(50% - 7px); width: 8px; height: 8px; border: solid var(--text-2); border-width: 0 3px 3px 0; border-radius: 1px; transform: rotate(45deg); transition: transform var(--t-fast); } .lv-ten[open] > summary::after { transform: translateY(4px) rotate(225deg); }
