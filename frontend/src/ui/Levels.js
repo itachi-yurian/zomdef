@@ -1,0 +1,87 @@
+import {
+  levelForXp, xpForLevel, levelBonuses, levelReward, levelStep, levelCoins, levelCoinsBetween, lookItem, petInfo, CLASS_LEVEL, LEVELS_WITH_LOOKS, LAST_STRONGER_LEVEL,
+} from '@zd/shared';
+import { el, modal } from './dom.js';
+import { icon } from './icons.js';
+import { loadLook, lookPicture } from './Customize.js';
+
+const KIND = { hat: 'Hat', color: 'Colour', skin: 'Weapon skin' };
+const num = (n) => n.toLocaleString();
+const percent = (part) => `${Math.round(part * 1000) / 10}%`;
+
+/** Where `xp` stands between two levels: {level, left (xp to the next one), pct}. */
+export function levelAt(xp) {
+  const level = levelForXp(xp), from = xpForLevel(level), to = xpForLevel(level + 1);
+  return { level, left: Math.max(0, to - xp), pct: Math.max(0, Math.min(100, ((xp - from) / Math.max(1, to - from)) * 100)) };
+}
+
+/** The name of a look, so that it is clear what it is. */
+const called = (it) => (it.kind === 'color' ? `${it.name} colour` : it.kind === 'skin' ? `${it.name} weapon skin` : it.name);
+
+/** What the levels above `from`, up to `level`, give: in a few words. `even`: in this match they make nobody stronger. */
+export function levelGives(level, { from = level - 1, even = false } = {}) {
+  const a = levelBonuses(from, even), b = levelBonuses(level, even), got = [];
+  if (b.maxHp > a.maxHp) got.push(`+${Math.round(b.maxHp - a.maxHp)} health`, `+${percent(b.damageMult - a.damageMult)} damage`);
+  got.push(`${levelCoinsBetween(from, level)} coins`);
+  for (let l = from + 1; l <= Math.min(level, LEVELS_WITH_LOOKS); l++) { const r = levelReward(l); got.push(...r.looks.map(called), ...(r.classes ? ['classes'] : [])); }
+  return got.join(' · ');
+}
+
+const badge = (level) => el('div', { class: 'lvl-badge' }, el('small', { text: 'LEVEL' }), el('b', { text: String(level) }));
+const picture = (it, look) => (it.kind === 'color' ? el('i', { class: 'swatch-dot', style: `background:${lookItem(it.id).value}` }) : lookPicture(it.kind, it.id, look));
+
+/** One level: what you get, and which pets you can buy from then on. */
+function step(r, { level, look }) {
+  const got = r.level <= level, names = [...r.looks.map((it) => it.name), ...(r.classes ? ['Classes'] : [])];
+  return el('li', { class: `season-step lv-step${got ? ' got' : r.level === level + 1 ? ' next' : ''}`, 'data-level': r.level },
+    el('span', { class: 'lv-no', text: String(r.level) }),
+    el('span', { class: `lv-pics${r.looks.filter((it) => it.kind !== 'color').length > 1 ? ' two' : ''}` }, r.looks.map((it) => picture(it, look)), r.classes ? icon('star') : null),
+    el('b', { text: names.join(', ') }),
+    r.looks.length === 1 && !r.classes ? el('small', { text: KIND[r.looks[0].kind] }) : null,
+    el('span', { class: 'lv-coins' }, icon('coin'), `+${r.coins}`),
+    r.shop.length ? el('span', { class: 'lv-shop', title: `From this level on you can buy ${r.shop.map((it) => `${it.name} for ${it.price} coins`).join(', ')}` },
+      icon(petInfo(r.shop[0].id)?.body ?? 'dog'), el('small', { text: `To buy: ${r.shop.map((it) => it.name).join(', ')}` })) : null,
+    got ? el('span', { class: 'season-tick' }, icon('check')) : null);
+}
+
+/**
+ * The page that shows what levels are for: how strong yours makes you, and what every single one gives.
+ * `xp` and `coins` are yours; `onCustomize(tab)` opens the wardrobe.
+ */
+export function openLevels({ xp, coins = 0, onCustomize }) {
+  const at = levelAt(xp), look = loadLook(), power = levelBonuses(at.level), more = `+${percent(power.damageMult - 1)}`, each = levelStep(2);
+  const next = at.level + 1, ladder = [];
+  for (let l = 2; l <= LEVELS_WITH_LOOKS; l++) ladder.push(step(levelReward(l), { level: at.level, look }));
+  const has = (ic, value, what) => el('span', { class: 'lv-stat' }, icon(ic), el('span', {}, el('b', { text: value }), el('small', { text: what })));
+  const dialog = modal('Levels', el('div', { class: 'levels' },
+    el('div', { class: 'look-level' }, badge(at.level),
+      el('div', { class: 'grow' }, el('div', { class: 'bar xp' }, el('i', { style: `width:${at.pct}%` })),
+        el('small', { class: 'muted', text: `${num(at.left)} XP to level ${next}: ${levelGives(next)}` })),
+      el('div', { class: 'coin-badge', title: 'Your coins' }, icon('coin'), el('b', { text: num(coins) }))),
+    el('div', { class: 'lv-stats' }, has('heart', String(power.maxHp), 'your health'), has('swords', more, 'your damage'), has('mini_turret', more, 'your turrets and traps')),
+    el('p', { class: 'hint', text: `Every level up to ${LAST_STRONGER_LEVEL} adds ${each.hp} health and ${each.damage}% damage, from the first second of a match. In Versus, Brawl, Bomb and Ranked everybody is equally strong.` }),
+    el('ol', { class: 'lv-track', 'aria-label': 'What every level gives' }, ladder),
+    el('p', { class: 'hint', text: `After level ${LEVELS_WITH_LOOKS}: ${levelCoins(LEVELS_WITH_LOOKS + 1)} coins for every level. You get XP for zombies, cleared waves, building, gathering and helping friends, and a part of every zombie your friends beat.` }),
+    el('div', { class: 'row lv-end' }, el('button', { class: 'btn small', onClick: () => { dialog.close(); onCustomize?.(); } }, icon('shirt'), 'Customize'))), { wide: true });
+  return dialog;
+}
+
+/**
+ * After a match, for the scoreboard: the xp and coins it brought, how far it is to the next level, and what the levels
+ * you reached have given. `gain`: {from (your level before), xp, gained, coins, levelCoins, bonus (what made it more)}.
+ */
+export function levelGain({ from, xp, gained, coins, levelCoins, bonus = '' }) {
+  const at = levelAt(xp), look = loadLook(), got = [];
+  for (let l = from + 1; l <= Math.min(at.level, LEVELS_WITH_LOOKS); l++) got.push(...levelReward(l).looks);
+  const up = at.level > from, extra = levelCoins ?? levelCoinsBetween(from, at.level);
+  return el('div', { class: `season-gain level-gain${up ? ' up' : ''}` },
+    el('div', { class: 'season-bar' }, badge(at.level),
+      el('div', { class: 'grow' },
+        el('b', { text: `${up ? `Level ${at.level}! ` : ''}+${num(gained)} XP${coins ? ` · +${num(coins)} coins` : ''}` }),
+        el('div', { class: 'bar xp' }, el('i', { style: `width:${at.pct}%` })),
+        el('small', { class: 'muted', text: `${num(at.left)} XP to level ${at.level + 1}${bonus ? ` · ${bonus}` : ''}` }))),
+    up ? el('div', { class: 'season-got' },
+      el('span', { class: 'season-step got' }, icon('coin'), el('b', { text: `+${num(extra)}` })),
+      from < CLASS_LEVEL && at.level >= CLASS_LEVEL ? el('span', { class: 'season-step got' }, icon('star'), el('b', { text: 'Classes' })) : null,
+      got.map((it) => el('span', { class: 'season-step got look' }, picture(it, look), el('b', { text: it.name })))) : null);
+}

@@ -9,8 +9,9 @@ const whole = (n) => Number.isSafeInteger(n) && n >= 0;
  * editing the token. Format: base64url(JSON {v, xp, st, iat}) + "." + base64url(HMAC-SHA256).
  * `st` is the best wave they have cleared (the stages they may start from), `c` their coins and
  * `o` the looks they own (bought, or given by the server). `s` is the season: its number, the xp earned in it and
- * the steps of the reward track already given. `p`: from after pets were sold (an older one still turns the pets of
- * its level into looks they own).
+ * the steps of the reward track already given. `l`: the level up to which they got the coins for their levels (an
+ * older token has none: they get them for all levels so far). `p`: from after pets were sold (an older one still turns
+ * the pets of its level into looks they own).
  */
 export class ProgressTokens {
   constructor(secret) {
@@ -23,10 +24,10 @@ export class ProgressTokens {
 
   _sig(body) { return createHmac('sha256', this.key).update(body).digest('base64url'); }
 
-  sign(xp, stage = 0, coins = 0, owned = [], season = null) {
+  sign(xp, stage = 0, coins = 0, owned = [], season = null, paid = 0) {
     const body = Buffer.from(JSON.stringify({
       v: 1, xp: Math.max(0, Math.floor(xp)), st: Math.max(0, Math.floor(stage) || 0), c: Math.max(0, Math.floor(coins) || 0), o: owned.filter((id) => ownable(id)), p: 1,
-      ...(season ? { s: [season.n, season.xp, season.tier] } : null),
+      ...(season ? { s: [season.n, season.xp, season.tier] } : null), ...(paid > 0 ? { l: paid } : null),
       iat: Math.floor(Date.now() / 1000),
     })).toString('base64url');
     return `${body}.${this._sig(body)}`;
@@ -57,9 +58,9 @@ export class ProgressTokens {
   verify(token) { return this.read(token)?.xp ?? null; }
 
   /** A guest session's progress, signed. */
-  signSession(s) { return this.sign(s.xp ?? 0, s.stage ?? 0, s.coins ?? 0, s.owned ?? [], s.season ?? null); }
+  signSession(s) { return this.sign(s.xp ?? 0, s.stage ?? 0, s.coins ?? 0, s.owned ?? [], s.season ?? null, s.paid ?? 0); }
 
-  /** @returns {{xp:number, stage:number, coins:number, owned:string[], season:{n,xp,tier}|null}|null} everything stored in a valid token */
+  /** @returns {{xp:number, stage:number, coins:number, owned:string[], paid:number, season:{n,xp,tier}|null}|null} everything stored in a valid token */
   read(token) {
     if (typeof token !== 'string') return null;
     const [body, sig, extra] = token.split('.');
@@ -71,7 +72,7 @@ export class ProgressTokens {
       if (d?.v !== 1 || !Number.isSafeInteger(d.xp) || d.xp < 0) return null;
       const owned = Array.isArray(d.o) ? [...new Set(d.o.filter((id) => typeof id === 'string' && ownable(id)))] : [];
       if (!d.p) for (const id of petsBefore(d.xp)) if (!owned.includes(id)) owned.push(id);
-      return { xp: d.xp, stage: Number.isSafeInteger(d.st) && d.st > 0 ? d.st : 0, coins: Number.isSafeInteger(d.c) && d.c > 0 ? d.c : 0, owned, season: Array.isArray(d.s) && d.s.length === 3 && d.s.every(whole) ? { n: d.s[0], xp: d.s[1], tier: d.s[2] } : null };
+      return { xp: d.xp, stage: Number.isSafeInteger(d.st) && d.st > 0 ? d.st : 0, coins: Number.isSafeInteger(d.c) && d.c > 0 ? d.c : 0, owned, paid: whole(d.l) ? d.l : 0, season: Array.isArray(d.s) && d.s.length === 3 && d.s.every(whole) ? { n: d.s[0], xp: d.s[1], tier: d.s[2] } : null };
     } catch { return null; }
   }
 }

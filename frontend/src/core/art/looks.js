@@ -36,7 +36,8 @@ export function gooColor(type, look = 0) {
 
 /** Hats that press the hair flat (the rest sit on top of it). */
 export const FULL_HATS = new Set(['helmet', 'viking', 'miner', 'cowboy', 'chef_hat', 'pirate_hat', 'wizard_hat', 'cap', 'bandana',
-  'cadet', 'lucky_hat', 'straw_hat', 'captain_hat', 'grad_cap', 'pumpkin_head', 'fox_hat', 'santa_hat']);
+  'cadet', 'lucky_hat', 'straw_hat', 'captain_hat', 'grad_cap', 'pumpkin_head', 'fox_hat', 'santa_hat',
+  'pilot_cap', 'propeller_cap', 'traffic_cone', 'knight_helmet', 'space_helmet']);
 const FLAT = new Set(['short', 'ponytail', 'long', 'bob', 'pigtails', 'curly', 'beard']); // hairdos of which something of their own shows below such a hat
 /** The sprite of a hairdo, or of what is left of it below a hat that presses it flat. '' = nothing to draw. */
 export function hairSprite(style, flat) {
@@ -48,7 +49,12 @@ export function hairSprite(style, flat) {
 export const WSKINS = {
   camo: { metal: '#5f7d46', wood: '#7d6a45', blade: '#93a56c', dot: '#2f4226', print: 'camo' },
   neon: { metal: '#1fd0ff', wood: '#ff3fd2', blade: '#b6ff3a', dot: '#ffffff', print: 'lines' },
+  slime: { metal: '#47354f', wood: '#2c2436', blade: '#a4ff4d', dot: '#8df03a', dot2: '#e2ff9a', print: 'bubbles' },
+  circuit: { metal: '#12695a', wood: '#1d3340', blade: '#b9ffe6', dot: '#63f5b0', dot2: '#ffd84a', print: 'circuit' },
   gold: { metal: '#f7c848', wood: '#a8742a', blade: '#ffdf82', dot: '#fff6cf', print: 'none' },
+  galaxy: { metal: '#43318c', wood: '#1d1748', blade: '#b9a0ff', dot: '#ffffff', dot2: '#ff8fe4', print: 'stars' },
+  dragon: { metal: '#d23a2c', wood: '#3b2622', blade: '#ffcf70', dot: '#8c1d22', dot2: '#ff8a3c', print: 'scales' },
+  diamond: { metal: '#bfe9ff', wood: '#7fa8e0', blade: '#ffffff', dot: '#ffffff', dot2: '#86cdf6', print: 'facets' },
   bone: { metal: '#ece5d2', wood: '#8a7a5e', blade: '#f8f3e6', dot: '#b5a78a', print: 'cracks' },
   inferno: { metal: '#4a2f2a', wood: '#d2480f', blade: '#ff8a2a', dot: '#ffb23a', print: 'flames' },
   tiger: { metal: '#f59231', wood: '#4a3524', blade: '#ffb851', dot: '#241a14', print: 'stripes' },

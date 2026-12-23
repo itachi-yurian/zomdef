@@ -23,8 +23,9 @@ import { BuildMenu, InspectPanel } from '../ui/BuildingMenu.js';
 import { InventoryUI } from '../ui/InventoryUI.js';
 import { showResults } from '../ui/ResultsScreen.js';
 import { seasonGain } from '../ui/Season.js';
+import { levelGain, levelGives } from '../ui/Levels.js';
 import { showTrained } from '../ui/Tutorial.js';
-import { toast } from '../ui/dom.js';
+import { clearNotes, note, toast } from '../ui/dom.js';
 import { MAP_SIGNS } from '../ui/icons.js';
 import { graphicsLevel, lowerAutoQuality } from '../ui/Settings.js';
 import { LIFT } from './art/looks.js';
@@ -540,7 +541,12 @@ export class Game {
   onFx(e) {
     this.fx.on(e);
     switch (e.f) {
-      case 'level': { const pl = this.entities.get(e.p); if (pl) pl.lv = e.l; break; }
+      case 'level': {
+        const pl = this.entities.get(e.p), from = pl?.lv ?? e.l - 1;
+        if (pl) pl.lv = e.l;
+        if (e.p === this.me) note(`⭐ Level ${e.l}!`, { kind: 'good', ms: 6500, sub: levelGives(e.l, { from: Math.min(from, e.l - 1), even: this.even }) }); // (its sound comes with the confetti)
+        break;
+      }
       case 'boss': {
         const v = BOSS_VARIANTS[e.v ?? 0];
         this.hud.flash(v?.big ? `⚠ ${v.name}: ${v.attack.toLowerCase()}` : `⚠ ${v?.name ?? 'A boss'} approaches!`, 'bad', v?.big ? 5500 : 4000);
@@ -581,11 +587,24 @@ export class Game {
       onLeave: () => { this.resultsOpen = false; this.onLeave?.(); },
     });
     this.fx.over(won);
+    clearNotes();
+    this._showGain();
     this._showRewards();
     this._showSeason();
   }
 
-  /** Server-computed account rewards (signed-in players only), shown on the scoreboard. */
+  /** The xp and coins of this match, and the levels you reached with them (may come before the scoreboard is open). */
+  onGain(gain) { this.gain = gain; this._showGain(); }
+
+  _showGain() {
+    const box = this.root.querySelector('.results-card .gains');
+    if (!this.gain || !box || box.querySelector('.level-gain')) return;
+    box.hidden = false;
+    box.prepend(levelGain(this.gain));
+    this.audio.play('reward', { delay: 1.8 }); // (after the fanfare has begun)
+  }
+
+  /** What the account got for the match: the rank goes onto the scoreboard (xp and coins: see onGain). */
   onRewards(r) {
     this.rewards = r;
     if (r?.gift) this.trained?.show(r.gift); else this._showRewards();
@@ -595,33 +614,26 @@ export class Game {
   onSeason(view, got) { this.season = { view, got }; this._showSeason(); }
 
   _showSeason() {
-    const card = this.root.querySelector('.results-card');
-    if (!this.season || !card || card.querySelector('.season-gain')) return;
-    card.querySelector('.dialog-body > .row').before(seasonGain(this.season.view, this.season.got));
+    const box = this.root.querySelector('.results-card .gains');
+    if (!this.season || !box || box.querySelector('.season-gain:not(.level-gain)')) return;
+    box.hidden = false;
+    box.append(seasonGain(this.season.view, this.season.got));
     if (this.season.got.length) this.audio.play('reward', { delay: 2.4 });
   }
 
   _showRewards() {
     const r = this.rewards;
     const card = this.root.querySelector('.results-card');
-    if (!r?.applied || !card || card.querySelector('.rewards')) return;
-    const bits = [`+${r.xp} XP`, `+${r.coins} coins`, `Level ${r.level}`];
-    const p = document.createElement('p');
-    p.className = 'rewards';
-    p.textContent = `${bits.join(' · ')}${r.leveled_up ? ' · LEVEL UP!' : ''}`;
-    card.querySelector('.table-wrap').after(p);
-    this.audio.play('reward', { delay: 1.8 }); // (after the fanfare has begun)
-    if (r.rank) {
-      const d = r.rank.delta;
-      const line = document.createElement('p');
-      line.className = 'reward-rank';
-      line.append(rankBadge(r.rank.rp));
-      const n = document.createElement('span');
-      n.className = d >= 0 ? 'up' : 'down';
-      n.textContent = `${d >= 0 ? '+' : ''}${d} RP${r.rank.name !== r.rank.before ? (d >= 0 ? ' — RANK UP!' : ' — rank down') : ''}`;
-      line.append(n);
-      p.after(line);
-    }
+    if (!r?.applied || !r.rank || !card || card.querySelector('.reward-rank')) return;
+    const d = r.rank.delta;
+    const line = document.createElement('p');
+    line.className = 'reward-rank';
+    line.append(rankBadge(r.rank.rp));
+    const n = document.createElement('span');
+    n.className = d >= 0 ? 'up' : 'down';
+    n.textContent = `${d >= 0 ? '+' : ''}${d} RP${r.rank.name !== r.rank.before ? (d >= 0 ? ' — RANK UP!' : ' — rank down') : ''}`;
+    line.append(n);
+    card.querySelector('.table-wrap').after(line);
   }
 
   // ---- spectating while dead ------------------------------------------------------------------------

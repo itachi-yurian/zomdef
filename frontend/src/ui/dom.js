@@ -24,9 +24,9 @@ const drop = (t) => { clearTimeout(t.timer); t.classList.add('out'); setTimeout(
 /**
  * Puts a short message at the edge of the screen: at the top in the menus, small and at the right (under the
  * map) during a match, where only a few fit at a time. The same message again just stays longer.
- * `strong`: stands out more. Returns whether it is a new one.
+ * `strong`: stands out more. `sub`: more about it, in smaller letters. Returns whether it is a new one.
  */
-export function note(msg, { kind = 'info', ms = 3200, action = null, strong = false } = {}) {
+export function note(msg, { kind = 'info', ms = 3200, action = null, strong = false, sub = '' } = {}) {
   toastHost ??= document.body.appendChild(el('div', { id: 'toasts', 'aria-live': 'polite' }));
   const live = [...toastHost.children].filter((x) => !x.classList.contains('out'));
   let t = live.find((x) => x.said === msg);
@@ -36,7 +36,9 @@ export function note(msg, { kind = 'info', ms = 3200, action = null, strong = fa
       const most = window.innerHeight < 620 ? 2 : 3;
       live.filter((x) => !x.querySelector('button')).slice(0, Math.max(0, live.length + 1 - most)).forEach(drop);
     }
-    t = el('div', { class: `toast ${kind}${strong ? ' strong' : ''}` }, pictured(msg),
+    const words = pictured(msg);
+    if (sub) words.push(el('span', { class: 'more' }, words.pop(), ' ', el('small', { text: sub })));
+    t = el('div', { class: `toast ${kind}${strong ? ' strong' : ''}` }, words,
       action ? el('button', { class: 'btn small accent', onClick: () => { drop(t); action.onClick(); }, text: action.label }) : null);
     t.said = msg;
     toastHost.append(t);
@@ -45,6 +47,9 @@ export function note(msg, { kind = 'info', ms = 3200, action = null, strong = fa
   t.timer = setTimeout(() => drop(t), ms);
   return fresh;
 }
+
+/** The messages of a match make room for the scoreboard (the ones with a button stay). */
+export function clearNotes() { for (const t of toastHost?.children ?? []) if (!t.querySelector('button')) drop(t); }
 
 /** A short message with a sound. `snd`: which one (null: none; left out: one that fits its kind). */
 export function toast(msg, kind = 'info', ms = 3200, action = null, snd = undefined) {

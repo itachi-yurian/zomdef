@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { levelForXp, unlocksAt, waveUnlocks, rankDelta, rankFor, STAGE_MODES, ROOM_STATUS, isNameAllowed, ownable, petsBefore } from '@zd/shared';
+import { levelForXp, levelPay, unlocksAt, waveUnlocks, rankDelta, rankFor, STAGE_MODES, ROOM_STATUS, isNameAllowed, ownable, petsBefore } from '@zd/shared';
 import { SupabaseRepo } from './SupabaseRepo.js';
 import { wonFairly } from './rewards.js';
 
 const INVITE_WAITS = 15 * 60e3; // so long an invite waits for a friend who isn't there
 const PETS_KEPT = 'pets_kept'; // the marker of an account that was asked which pets it had before they were sold
+const LEVELS_PAID = 'level_coins'; // the marker that says up to which level an account got the coins for its levels
 
 /**
  * Glue between the game server and an account repository: turns a finished match into
@@ -33,6 +34,7 @@ export class AccountService {
       seasons ? seasons.load(session).catch(oops) : [], this.refreshLook(session), this.repo.getMark(session.accountId, PETS_KEPT).catch(() => 1), // (can't tell: next time)
     ]);
     if (known && !asked) await this._keepPets(session);
+    if (known) session.levelCoins = await this._payLevels(session); // (told once, see socketHandlers)
     if (!seasons) return;
     try {
       const paid = await seasons.rank(session);
@@ -49,6 +51,24 @@ export class AccountService {
       await this.repo.moveMark(id, PETS_KEPT, 0, 1);
       if (had.length) await this._owned(session);
     } catch (e) { console.error('[accounts] could not hand over the pets of', id, e.message); }
+  }
+
+  /**
+   * Coins for the levels this account has reached since it was last paid for one (the first time: for all of them).
+   * The marker moves first, so no two servers, tabs or matches ever pay the same level. Returns the coins given.
+   */
+  async _payLevels(session) {
+    const id = session.accountId;
+    try {
+      for (let tries = 0; tries < 4; tries++) {
+        const mark = await this.repo.getMark(id, LEVELS_PAID), pay = levelPay(session.xp, mark);
+        if (!pay.coins) return 0;
+        if (!(await this.repo.moveMark(id, LEVELS_PAID, mark, pay.level))) continue; // it was paid elsewhere at this very moment
+        session.coins = await this.repo.addCoins(id, pay.coins);
+        return pay.coins;
+      }
+    } catch (e) { console.error('[accounts] could not pay the levels of', id, e.message); }
+    return 0;
   }
 
   /** RoomManager hook: `results` is built by the server's GameRoom. */
@@ -87,7 +107,8 @@ export class AccountService {
           const level = levelForXp(s.xp ?? 0), unlocked = [];
           for (let l = before + 1; l <= level; l++) unlocked.push(...unlocksAt(l));
           unlocked.push(...waveUnlocks(stageBefore, s.stage ?? 0)); // milestone rewards
-          this.net?.toSession(s, 'progress', { account: true, xp: s.xp, level, gained: p.xp, unlocked, rp: s.rp ?? 0, stage: s.stage ?? 0, coins: s.coins ?? 0, owned: s.owned ?? [], coinsGained: reward?.coins ?? 0, season: this.seasons?.view(s) ?? null, seasonGot: got });
+          const levelCoins = level > before ? await this._payLevels(s) : 0;
+          this.net?.toSession(s, 'progress', { account: true, xp: s.xp, level, gained: p.xp, unlocked, rp: s.rp ?? 0, stage: s.stage ?? 0, coins: s.coins ?? 0, owned: s.owned ?? [], coinsGained: reward?.coins ?? 0, levelCoins, season: this.seasons?.view(s) ?? null, seasonGot: got });
         }
       } catch (e) {
         console.error('[accounts] could not apply match result for', p.accountId, e.message);

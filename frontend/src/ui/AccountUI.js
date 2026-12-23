@@ -57,12 +57,15 @@ function guestProfile(app) {
   const stat = (k, v) => el('div', { class: 'stat' }, el('b', { text: String(v) }), el('small', { text: k }));
   const m = modal(`Guest — Level ${level}`, el('div', { class: 'profile', id: 'guest-profile' },
     el('div', { class: 'bar xp big' }, el('i', { style: `width:${pct(xp - cur, next - cur)}` })),
-    el('p', { class: 'muted', text: `${xp} XP · ${next - xp} XP to level ${level + 1}` }),
+    el('p', { class: 'muted', text: `${xp} XP · ${next - xp} XP to level ${level + 1}` }), allLevels(() => m, app),
     el('div', { class: 'stats-grid' }, stat('Level', level), stat('XP', xp), stat('Coins', progress.coins), stat('Best wave', progress.best)),
     el('p', { class: 'muted', text: 'Guest progress is saved on this device only. Sign in to keep it on an account, get full stats, ranked play, friends and clans.' }),
     accountsConfigured ? el('button', { class: 'btn primary block', id: 'profile-signin', onClick: () => { m.close(); openAccount(app); } }, icon('user'), 'Sign in') : null));
   return m;
 }
+
+/** Closes the profile and shows what levels are for. */
+const allLevels = (dialog, app) => el('button', { class: 'btn small', onClick: () => { dialog().close(); app.openLevels(); } }, icon('star'), 'What every level gives');
 
 export async function openProfile(app) {
   if (!app.account?.signedIn) return guestProfile(app);
@@ -77,7 +80,7 @@ export async function openProfile(app) {
   }, c.kind === 'color' ? el('span', { class: 'avatar', style: `background:${c.value ?? c.color ?? 'var(--accent)'}` }) : icon('star'), el('b', { text: c.name }), el('small', { text: c.equipped ? 'Equipped' : 'Tap to equip' }))));
   const m = modal(`${p.username} — Level ${g.level}`, el('div', { class: 'profile' },
     el('div', { class: 'bar xp big' }, el('i', { style: `width:${pct(g.xp - xpForLevel(g.level), xpForLevel(g.level + 1) - xpForLevel(g.level))}` })),
-    el('p', { class: 'muted', text: `${g.xp} XP · ${xpForLevel(g.level + 1) - g.xp} XP to level ${g.level + 1} · ${g.coins} coins` }),
+    el('p', { class: 'muted', text: `${g.xp} XP · ${xpForLevel(g.level + 1) - g.xp} XP to level ${g.level + 1} · ${g.coins} coins` }), allLevels(() => m, app),
     rankCard(g.rank_points ?? 0, g.ranked_played ?? 0),
     el('div', { class: 'stats-grid' }, stat('Matches', s.matches_played), stat('Wins', s.wins), stat('Kills', s.kills), stat('Deaths', s.deaths), stat('Best wave', s.highest_wave), stat('Built', s.buildings_built), stat('Revives', s.revives), stat('Boss kills', s.boss_kills)),
     el('h3', { text: 'Cosmetics (unlocked by level)' }), cos,

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { levelForXp, sanitizeLook, normalizeChallenges, challengeView, shopItem, filterChat, seasonAt, CLASS_LEVEL } from '@zd/shared';
+import { levelForXp, sanitizeLook, normalizeChallenges, challengeView, shopItem, filterChat, seasonAt, levelPay, CLASS_LEVEL } from '@zd/shared';
 import {
   chatSchema, saySchema, lookSchema, leaderboardSchema, friendNameSchema, clanCreateSchema, clanJoinSchema, clanBoardSchema, clanChatSchema, shopBuySchema, classSchema, friendInviteSchema, friendDeclineSchema, equipSchema, createRoomSchema, joinRoomSchema, actionSchema, quickMatchSchema, listRoomsSchema, readySchema, setModeSchema, setStageSchema, setThemeSchema, setBotsSchema, inputSchema,
 } from '@zd/shared/schemas';
@@ -39,13 +39,21 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
       return { ok: true, ...challengeView(session.ch), token: progress ? progress.signChallenges(session.ch) : null };
     };
     const xp = session.xp ?? 0;
-    if (!session.accountId) seasons?.guest(session); // a new month starts a new track
+    if (!session.accountId) {
+      seasons?.guest(session); // a new month starts a new track
+      const pay = levelPay(xp, session.paid); // levels from before they gave coins
+      session.paid = pay.level;
+      session.coins = (session.coins ?? 0) + pay.coins;
+      session.levelCoins = pay.coins;
+    }
     socket.emit('session', {
       id: session.id, token: session.token, username: session.username, signedIn: !!session.accountId, room: session.roomCode ?? null,
       xp, level: levelForXp(xp), rp: session.accountId ? session.rp ?? 0 : null, stage: session.stage ?? 0, progress: !session.accountId && progress ? progress.signSession(session) : null,
       coins: session.coins ?? 0, owned: session.owned ?? [], season: seasons?.view(session) ?? null,
       cls: session.cls, // (that this is here at all tells the client that there are classes)
+      levelCoins: session.levelCoins || undefined, // coins for levels, given just now
     });
+    session.levelCoins = 0;
 
     if (session.accountId) accounts?.welcome(session);
 

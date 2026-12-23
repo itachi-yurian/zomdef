@@ -1,9 +1,11 @@
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
-import { xpForLevel } from '@zd/shared';
+import { COLORS, HATS, SKINS, LEVELS_WITH_LOOKS, levelCoinsBetween, xpForLevel } from '@zd/shared';
+import { readFileSync } from 'node:fs';
 
 const store = new Map();
 vi.stubGlobal('localStorage', { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) });
 const { progress, loadLook } = await import('../src/ui/Customize.js');
+const { levelAt, levelGives } = await import('../src/ui/Levels.js');
 afterAll(() => vi.unstubAllGlobals());
 
 /** What a server signs (the signature is none of the device's business). */
@@ -39,5 +41,37 @@ describe('what the device remembers', () => {
     expect(loadLook()).toMatchObject({ hat: 'none', pet: 'dog' });
     store.set('zd.look', JSON.stringify({ ...loadLook(), pet: 'none' }));
     expect(loadLook().pet).toBe('none');
+  });
+});
+
+describe('what the levels page and the messages say', () => {
+  it('where you are between two levels', () => {
+    expect(levelAt(0)).toEqual({ level: 1, left: xpForLevel(2), pct: 0 });
+    const half = (xpForLevel(7) + xpForLevel(8)) / 2;
+    expect(levelAt(half)).toMatchObject({ level: 7, left: xpForLevel(8) - half });
+    expect(levelAt(half).pct).toBeCloseTo(50);
+    expect(levelAt(xpForLevel(8) - 1).level).toBe(7);
+  });
+
+  it('what a level gives, in a few words', () => {
+    expect(levelGives(8)).toBe('+4 health · +1.5% damage · 80 coins · Army Helmet');
+    expect(levelGives(5)).toMatch(/50 coins.* · classes$/);
+    expect(levelGives(9)).toContain('Navy colour');
+    expect(levelGives(13)).toContain('Slime weapon skin');
+    expect(levelGives(4, { from: 1 })).toBe('+12 health · +4.5% damage · 90 coins · Cap · Teal colour · Bandana');
+    expect(levelGives(LEVELS_WITH_LOOKS + 1)).toBe('300 coins');
+  });
+
+  it('in a match where everybody is equally strong it promises no strength', () => {
+    expect(levelGives(8, { even: true })).toBe('80 coins · Army Helmet');
+    expect(levelGives(20, { from: 1, even: true })).toMatch(new RegExp(`^${levelCoinsBetween(1, 20)} coins · `));
+  });
+
+  it('every look you can get has a picture or a pattern', () => {
+    const looks = readFileSync(new URL('../src/core/art/looks.js', import.meta.url), 'utf8'), art = JSON.parse(readFileSync(new URL('../src/assets/art/h.json', import.meta.url), 'utf8'));
+    const names = JSON.stringify(art);
+    for (const h of HATS.filter((it) => it.id !== 'none')) expect(names.includes(h.id) || looks.includes(h.id), `hat ${h.id}`).toBe(true);
+    for (const s of SKINS.filter((it) => it.id !== 'none')) expect(looks, `skin ${s.id}`).toMatch(new RegExp(`\\b${s.id}\\b`));
+    for (const c of COLORS.filter((it) => it.id !== 'auto')) expect(c.value, `colour ${c.id}`).toMatch(/^#[0-9a-f]{6}$/);
   });
 });

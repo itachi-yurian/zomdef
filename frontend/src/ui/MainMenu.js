@@ -1,9 +1,10 @@
 import { el, modal, errorText } from './dom.js';
-import { MODE_RULES, STAGE_MODES, SEASON_TIERS, eventAt, nextEvent, seasonOf } from '@zd/shared';
+import { MODE_RULES, STAGE_MODES, SEASON_TIERS, eventAt, nextEvent, seasonOf, xpForLevel } from '@zd/shared';
 import { lateStart, stagePicker } from './StagePicker.js';
 import { mapButton, mapInfo } from './MapPicker.js';
 import { classButton, classStore } from './ClassPicker.js';
 import { seasonStore, seasonStep, timeLeft } from './Season.js';
+import { levelAt } from './Levels.js';
 import { openSettings } from './Settings.js';
 import { icon } from './icons.js';
 import { MenuScene } from './MenuScene.js';
@@ -58,6 +59,11 @@ export class MainMenu {
     this.seasonBtn = el('button', { class: 'btn block ch-btn season-btn', id: 'btn-season', onClick: () => this.api.onSeason?.() },
       icon('gift'), el('span', { class: 'col' }, this.seasonName, el('span', { class: 'bar xp' }, this.seasonBar), this.seasonSub));
     this.seasonBadge = el('button', { class: 'season-badge', id: 'btn-season-mini', onClick: () => this.api.onSeason?.() }, el('span', {}, icon('gift')), this.seasonPip);
+    // your level: the same, in the other corner
+    this.levelNos = [el('b'), el('b')]; this.levelName = el('b'); this.levelSub = el('small', { class: 'ch-sub' }); this.levelBar = el('i');
+    this.levelBtn = el('button', { class: 'btn block ch-btn level-btn', id: 'btn-levels', onClick: () => this.api.onLevels?.() },
+      el('span', { class: 'lv-medal' }, this.levelNos[0]), el('span', { class: 'col' }, this.levelName, el('span', { class: 'bar xp' }, this.levelBar), this.levelSub));
+    this.levelBadge = el('button', { class: 'season-badge level-badge', id: 'btn-levels-mini', onClick: () => this.api.onLevels?.() }, el('span', {}, el('small', { text: 'LEVEL' }), this.levelNos[1]));
     this.eventEl = el('div', { class: 'event-banner', id: 'event-banner', role: 'note' });
     this.playText = el('span', { text: 'PLAY' });
     this.playSub = el('small');
@@ -90,6 +96,7 @@ export class MainMenu {
       this.bg,
       el('div', { class: 'menu-wrap main-menu' },
         this.seasonBadge,
+        this.levelBadge,
         this.title,
         this.modeCard,
         this.go,
@@ -101,7 +108,7 @@ export class MainMenu {
             el('div', { class: 'divider', text: 'OR JOIN WITH A CODE' }),
             el('div', { class: 'join-row' }, this.codeInput, el('button', { class: 'btn info', id: 'btn-join', onClick: () => this._join(), text: 'Join' })),
             el('button', { class: 'btn block', id: 'btn-browse', onClick: () => this.api.onBrowse(this._name()) }, icon('globe'), 'Browse Public Rooms')),
-          el('div', { class: 'side-row' }, this.seasonBtn, this.chBtn),
+          el('div', { class: 'side-row' }, this.levelBtn, this.seasonBtn, this.chBtn),
           this.eventEl),
         el('nav', { class: 'menu-nav panel glass', 'aria-label': 'More' },
           this.customizeBtn = nav('btn-customize', 'shirt', 'Customize', () => this.api.onCustomize?.()),
@@ -184,11 +191,12 @@ export class MainMenu {
   _renderStage() {
     const show = STAGE_MODES.has(this.mode);
     this.stageBox.hidden = !show;
+    this.modeCard?.classList.toggle('waves', show && this.bestStage > 1); // (small screens make room for it)
     if (!show) return;
     const max = Math.max(1, this.bestStage), stage = this.startStage();
     this.stageBox.classList.toggle('only', max <= 1);
     this.stageBox.replaceChildren(
-      el('div', { class: `stage-head${max > 1 ? '' : ' only'}` }, max > 1 ? el('span', { class: 'label', text: 'Start at wave' }) : null,
+      el('div', { class: `stage-head${max > 1 ? '' : ' only'}${lateStart(stage) ? ' late' : ''}` }, max > 1 ? el('span', { class: 'label', text: 'Start at wave' }) : null,
         el('small', { class: 'muted', text: lateStart(stage) || (this.bestStage ? `Best cleared: wave ${this.bestStage}` : 'Clear waves to unlock later starts') })),
       // (replaceChildren would print a null as text: only pass the picker when there is one)
       ...(max > 1 ? [stagePicker({ stage, max, onPick: (n) => { this.stage = n; localStorage.setItem('zd.stage', String(n)); this._renderStage(); } })] : []));
@@ -273,12 +281,19 @@ export class MainMenu {
     this.status.replaceChildren(...(text ? [el('i', { class: `dot ${kind}` }), el('span', { text })] : []));
   }
   prefillCode(code) { this.codeInput.value = code; }
-  /** Level badge on the Customize button. */
-  setLevel(level) {
+  /** Your level: the number on the Customize button, and how far it is to the next one. */
+  setLevel(level, xp = xpForLevel(level)) {
     let b = this.customizeBtn.querySelector('.lvl-pip');
     if (!b) { b = el('b', { class: 'lvl-pip' }); this.customizeBtn.append(b); }
     b.textContent = `Lv ${level}`;
     this.level = level;
+    const at = levelAt(xp), left = `${at.left.toLocaleString()} XP to level ${level + 1}`;
+    for (const n of this.levelNos) n.textContent = String(level);
+    this.levelName.textContent = `Level ${level}`;
+    this.levelSub.textContent = left;
+    this.levelBar.style.width = `${at.pct}%`;
+    this.levelBadge.style.setProperty('--p', `${at.pct}%`);
+    for (const n of [this.levelBtn, this.levelBadge]) n.setAttribute('aria-label', `Level ${level}: ${left}. See what every level gives`);
     this._renderPicks();
   }
 }

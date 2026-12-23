@@ -17,6 +17,7 @@ export * from './gameConfig/seasons.js';
 export * from './gameConfig/cosmetics.js';
 export * from './gameConfig/pets.js';
 export * from './gameConfig/classes.js';
+export * from './gameConfig/levels.js';
 export * from './gameConfig/names.js';
 export * from './gameConfig/ranks.js';
 export * from './gameConfig/challenges.js';

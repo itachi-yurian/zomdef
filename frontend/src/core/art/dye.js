@@ -166,13 +166,14 @@ function printed(kind, x, y) {
     case 'stripes': return Math.sin(x * 1.5 - y * 0.8 + Math.sin(y * 1.1) * 0.7) > 0.55;
     case 'flames': return Math.sin(x * 1.1 + Math.sin(y * 1.9) * 1.2) + Math.sin(y * 0.8) * 0.4 > 0.85;
     case 'lines': return Math.sin(x * 0.9 + y * 1.6) > 0.9;
+    case 'facets': { const v = y / 3.4, u = x / 4 - v / 2, up = frac(u) + frac(v) > 1 ? 1 : 0, t = dice(Math.floor(u) * 2 + up, Math.floor(v)); return t > 0.68 ? 1 : t < 0.34 ? 2 : 0; }
     case 'cracks': return Math.abs(Math.sin(x * 0.7 + Math.sin(y * 1.3) * 1.6)) < 0.07;
     default: return false;
   }
 }
 
 /** Patterns made of small pictures, and how far apart those are (world units). */
-const MOTIFS = { hearts: 4.9, clovers: 5.4, dots: 3.9, flowers: 5.4, gills: 9, web: 11, leaves: 4.8 };
+const MOTIFS = { hearts: 4.9, clovers: 5.4, dots: 3.9, flowers: 5.4, gills: 9, web: 11, leaves: 4.8, bubbles: 4.3, circuit: 4.6, stars: 4.4, scales: 3.5 };
 function motif(kind, x, y, col, row) {
   switch (kind) {
     case 'hearts': { const X = x / 1.5, Y = 0.15 - y / 1.5, k = X * X + Y * Y - 1; return k * k * k < X * X * Y * Y * Y ? 1 : 0; }
@@ -182,6 +183,10 @@ function motif(kind, x, y, col, row) {
     case 'gills': return Math.abs(y) < 2 && Math.abs(x) < 2.4 && Math.abs(frac((x + y * 0.4) / 1.6) - 0.5) < 0.21 ? 1 : 0;
     case 'web': { const r = Math.hypot(x, y); return Math.abs(Math.sin(4 * Math.atan2(y, x))) * r < 0.85 || frac(r / 2.3) < 0.2 ? 1 : 0; }
     case 'leaves': { const a = dice(col, row) * 6.3, c = Math.cos(a), s = Math.sin(a), l = (x * c + y * s) / 2.2, w = y * c - x * s; return Math.abs(l) < 1 && Math.abs(w) < 1.15 * (1 - l * l) ? ((col + row * 2) % 3 ? 1 : 2) : 0; }
+    case 'bubbles': { const s = 0.7 + dice(col, row) * 1.3, X = x - (dice(row, col) - 0.5) * 1.6, Y = y - (dice(col + 9, row) - 0.5) * 1.6; return X * X + Y * Y > s * s ? 0 : s > 1.1 && (X + s * 0.35) ** 2 + (Y + s * 0.35) ** 2 < s * s * 0.14 ? 2 : 1; }
+    case 'circuit': return x * x + y * y < 1.1 && dice(col, row) > 0.35 ? 2 : (Math.abs(y) < 0.42 && dice(col, row) > 0.3) || (Math.abs(x) < 0.42 && dice(row, col) > 0.4) ? 1 : 0;
+    case 'stars': { const s = 0.55 + dice(col, row) * 1.5, X = x - (dice(row, col) - 0.5) * 1.8, Y = y - (dice(col + 9, row) - 0.5) * 1.8; return Math.sqrt(Math.abs(X)) + Math.sqrt(Math.abs(Y)) < Math.sqrt(s * 1.35) ? (dice(col, row + 5) > 0.72 ? 2 : 1) : 0; }
+    case 'scales': { const r = Math.hypot(x, y + 1.75); return r > 1.75 && r < 2.6 ? 1 : r < 0.8 ? 2 : 0; }
     default: return 0;
   }
 }

@@ -37,7 +37,8 @@ export const progress = {
     return true;
   },
   setAccountXp(xp) { this.accountXp = xp; },
-  shownLevel() { return levelForXp(this.accountXp ?? this.xp); },
+  get shownXp() { return this.accountXp ?? this.xp; },
+  shownLevel() { return levelForXp(this.shownXp); },
   /** Coins and bought shop looks, as the server last said (accounts: from the database; guests: their signed token). */
   get coins() { return Math.max(0, Number(localStorage.getItem('zd.coins')) || 0); },
   get owned() {
@@ -149,10 +150,10 @@ const KINDS = [['you', 'You'], ['hat', 'Hats', HATS, 'cadet'], ['color', 'Colour
 /**
  * Opens the Customize dialog on `tab`. `onChange(look)` is called with every (server-safe) change;
  * `onBuy(id)` asks the server to buy a shop look ({ok, coins, owned} back);
- * `onSeason()` opens the season page (for a look of this season that you do not have yet).
+ * `onSeason()` opens the season page (for a look of this season that you do not have yet), `onLevels()` the levels page.
  */
-export function openCustomize({ onChange, onBuy, onSeason, tab = 'you' }) {
-  const level = progress.shownLevel(), xp = progress.accountXp ?? progress.xp;
+export function openCustomize({ onChange, onBuy, onSeason, onLevels, tab = 'you' }) {
+  const level = progress.shownLevel(), xp = progress.shownXp;
   const best = progress.best, { month } = seasonAt();
   let look = sanitizeLook(loadLook(), level, best, progress.owned);
   let trying = null; // a shop item being tried on: {kind, it}
@@ -163,10 +164,11 @@ export function openCustomize({ onChange, onBuy, onSeason, tab = 'you' }) {
   const preview = el('canvas', { class: 'look-preview', 'aria-label': 'Character preview' });
   const next = xpForLevel(level + 1), cur = xpForLevel(level);
   const head = el('div', { class: 'look-level' },
-    el('div', { class: 'lvl-badge' }, el('small', { text: 'LEVEL' }), el('b', { text: String(level) })),
+    el('button', { class: 'lvl-badge', title: 'What every level gives', 'aria-label': `Level ${level}. See what every level gives`, onClick: () => { dialog.close(); onLevels?.(); } }, el('small', { text: 'LEVEL' }), el('b', { text: String(level) })),
     el('div', { class: 'grow' },
       el('div', { class: 'bar xp' }, el('i', { style: `width:${Math.min(100, ((xp - cur) / Math.max(1, next - cur)) * 100)}%` })),
-      el('small', { class: 'muted', text: `${(next - xp).toLocaleString()} XP to level ${level + 1}. Play matches to unlock more looks. Trophy: a reward for clearing waves. Gift: part of this month's season.` })),
+      el('small', { class: 'muted', text: `${(next - xp).toLocaleString()} XP to level ${level + 1}. Trophy: a reward for clearing waves. Gift: part of this month's season.` }),
+      el('button', { class: 'link', id: 'btn-all-levels', text: 'What every level gives', onClick: () => { dialog.close(); onLevels?.(); } })),
     el('div', { class: 'coin-badge', id: 'coin-balance', title: 'Coins: earned in every match' }, icon('coin'), el('b', { text: '0' })));
   const buyBar = el('div', { class: 'buy-bar', id: 'buy-bar' });
   const buy = async () => {

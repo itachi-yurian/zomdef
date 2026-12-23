@@ -25,6 +25,7 @@ import { openClasses, classStore } from './ui/ClassPicker.js';
 import { faceOf } from './ui/portrait.js';
 import { openChallenges, challengeStore } from './ui/Challenges.js';
 import { openSeason, seasonStore } from './ui/Season.js';
+import { openLevels, levelGives } from './ui/Levels.js';
 import { openClan, clanMessage } from './ui/Clan.js';
 import { trainingSeen, markTrainingSeen, offerTraining } from './ui/Tutorial.js';
 import { bodyOf, CLASS_LEVEL, isNameAllowed, lookItem, rankFor, sanitizeLook, shopAt, WAVE_REWARDS } from '@zd/shared';
@@ -70,10 +71,11 @@ class App {
       onCustomize: () => this.openCustomize(),
       onChallenges: () => this.openChallenges(),
       onSeason: () => this.openSeason(),
+      onLevels: () => this.openLevels(),
       onClan: () => openClan(this),
       onClass: () => this.openClasses(),
     });
-    this.menu.setLevel(progress.shownLevel());
+    this.showLevel();
     this.menu.setFace(faceOf(loadLook()));
     this.lobby = new Lobby(this.screens.lobby, {
       onReady: (ready) => this.socket.request('lobby:ready', { ready }).then((r) => this.check(r)),
@@ -118,9 +120,10 @@ class App {
       this.myId = sess.id;
       if (sess.signedIn) { progress.setAccountXp(sess.xp ?? 0); this.menu.setRank(sess.rp ?? 0); this.rp = sess.rp ?? 0; this.loadFriends(); }
       else { progress.setAccountXp(undefined); progress.save(sess.progress, sess.xp ?? 0); this.menu.setRank(null); this.rp = null; }
-      this.menu.setLevel(progress.shownLevel());
+      this.showLevel();
       this.menu.setBestStage(sess.stage ?? 0);
       progress.setShop(sess.coins, sess.owned);
+      if (sess.levelCoins > 0) toast(`🪙 Levels give coins now: +${sess.levelCoins.toLocaleString()} for the ones you have`, 'good', 9000, { label: 'See', onClick: () => this.openLevels() }, 'reward');
       this.setSeason(sess.season);
       this.sendLook(loadLook());
       this.hasClasses = 'cls' in sess; // (an old server has none)
@@ -136,7 +139,8 @@ class App {
     s.on('progress', (p) => this.onProgress(p));
     s.on('xp:bonus', (b) => { // event / clan bonus xp, added by the server at the end of a match
       const what = (b.list ?? []).map((x) => `${x.label} +${x.pct}%`).join(' · ');
-      setTimeout(() => toast(`⭐ Bonus +${b.xp} XP: ${what}`, 'good', 5500), 1800);
+      this.bonus = what; // (for the scoreboard, see onProgress)
+      if (!this.game) setTimeout(() => toast(`⭐ Bonus +${b.xp} XP: ${what}`, 'good', 5500), 1800);
     });
     s.on('clan:msg', (m) => { if (!clanMessage(m) && !this.game) toast(`[${m.tag}] ${m.name}: ${m.text}`, 'info', 5000, { label: 'Reply', onClick: () => openClan(this) }); });
     s.on('friends:invited', (inv) => {
@@ -251,7 +255,11 @@ class App {
     } });
   }
 
-  openCustomize(tab) { openCustomize({ tab, onChange: (look) => { this.sendLook(look); this.menu.setFace(faceOf(look)); }, onBuy: (id) => this.shopBuy(id), onSeason: () => this.openSeason() }); }
+  openCustomize(tab) { openCustomize({ tab, onChange: (look) => { this.sendLook(look); this.menu.setFace(faceOf(look)); }, onBuy: (id) => this.shopBuy(id), onSeason: () => this.openSeason(), onLevels: () => this.openLevels() }); }
+
+  /** Your level, wherever the menu shows it. */
+  showLevel() { this.menu.setLevel(progress.shownLevel(), progress.shownXp); }
+  openLevels() { openLevels({ xp: progress.shownXp, coins: progress.coins, onCustomize: () => this.openCustomize() }); }
 
   /** Your place in the season, from the server ({n, xp, tier}, plus `rank` when your rank started over this month: told once). */
   setSeason(s) {
@@ -282,18 +290,19 @@ class App {
     this.setSeason(p.season);
     if (p.season && this.game) this.game.onSeason(p.season, p.seasonGot ?? []);
     else for (const r of p.seasonGot ?? []) if (r.item) toast(`🎁 Season step ${r.tier}: ${lookItem(r.item)?.name} is yours!`, 'good', 5000, null, 'reward');
-    if (p.coinsGained > 0) setTimeout(() => toast(`🪙 +${p.coinsGained} coins — spend them in Customize`, 'good', 4500, null, 'buy'), 3200);
-    this.menu.setLevel(progress.shownLevel());
+    this.showLevel();
+    const onBoard = this.game && p.gained > 0; // the scoreboard shows the xp, the coins and what a new level gave
+    const bonus = this.bonus;
+    this.bonus = '';
+    if (onBoard) this.game.onGain({ from: before, xp: p.xp, gained: p.gained, coins: p.coinsGained ?? 0, levelCoins: p.levelCoins, bonus });
+    else if (p.coinsGained > 0) setTimeout(() => toast(`🪙 +${p.coinsGained} coins — spend them in Customize`, 'good', 4500, null, 'buy'), 3200);
     if (p.stage !== undefined) {
       const was = this.menu.bestStage;
       this.menu.setBestStage(p.stage);
       if (p.stage > was) setTimeout(() => toast(`🏁 Wave ${p.stage} unlocked — you can start there next time`, 'good', 5000, null, 'reward'), 1200);
     }
     const fromWave = WAVE_REWARDS.filter((r) => p.unlocked?.some((u) => u.id === r.id && u.kind === r.kind));
-    if (p.level > before) {
-      const names = p.unlocked?.filter((u) => !fromWave.some((r) => r.id === u.id && r.kind === u.kind)).map((u) => u.name) ?? [];
-      toast(`Level ${p.level}!${names.length ? ` Unlocked: ${names.join(', ')} — open Customize.` : ''}`, 'good', 6000, null, 'reward');
-    }
+    if (p.level > before && !onBoard) toast(`⭐ Level ${p.level}! ${levelGives(p.level, { from: before })}`, 'good', 7000, { label: 'See', onClick: () => this.openLevels() }, 'reward');
     if (this.hasClasses && before < CLASS_LEVEL && p.level >= CLASS_LEVEL) {
       if (classStore.id) this.sendClass();
       else setTimeout(() => toast('⭐ You can play a class now', 'good', 9000, { label: 'Pick one', onClick: () => this.openClasses() }, 'reward'), 4300);

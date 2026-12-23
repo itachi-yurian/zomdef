@@ -9,7 +9,7 @@ import { createAuthMiddleware } from './auth/authMiddleware.js';
 import { ProgressTokens } from './auth/ProgressTokens.js';
 import { rewardFor, wonFairly } from './services/rewards.js';
 import { applyXpBonus } from './services/bonus.js';
-import { levelForXp, unlocksAt, waveUnlocks, STAGE_MODES, applyChallenges, challengeView, TUTORIAL } from '@zd/shared';
+import { levelForXp, levelPay, unlocksAt, waveUnlocks, STAGE_MODES, applyChallenges, challengeView, TUTORIAL } from '@zd/shared';
 import { AccountService, createAccountRepo } from './services/AccountService.js';
 import { SeasonService } from './services/SeasonService.js';
 import { registerSocketHandlers } from './networking/socketHandlers.js';
@@ -57,8 +57,11 @@ export function createGameServer(overrides = {}) {
       const unlocked = [];
       for (let l = before + 1; l <= level; l++) unlocked.push(...unlocksAt(l));
       unlocked.push(...waveUnlocks(stageBefore, s.stage ?? 0)); // milestone rewards
+      const pay = levelPay(s.xp, s.paid); // every level is worth coins
+      s.paid = pay.level;
+      s.coins += pay.coins;
       const seasonGot = seasons.guest(s, rewardFor(p).xp);
-      net?.toSession(s, 'progress', { token: progress.signSession(s), xp: s.xp, level, gained: rewardFor(p).xp, unlocked, stage: s.stage ?? 0, coins: s.coins, coinsGained: coins, owned: s.owned ?? [], season: seasons.view(s), seasonGot });
+      net?.toSession(s, 'progress', { token: progress.signSession(s), xp: s.xp, level, gained: rewardFor(p).xp, unlocked, stage: s.stage ?? 0, coins: s.coins, coinsGained: coins, levelCoins: pay.coins, owned: s.owned ?? [], season: seasons.view(s), seasonGot });
     }
   };
   /**

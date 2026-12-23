@@ -272,6 +272,7 @@ input[type="range"]:focus-visible { outline: 3px solid var(--accent); outline-of
 .toast.out { opacity: 0; transform: translateY(-10px); }
 .toast.bad::before { background: var(--danger); } .toast.good::before { background: var(--primary); } .toast.warn::before { background: var(--accent); }
 .toast .btn { pointer-events: auto; margin-left: var(--s2); }
+.toast .more small { font: 700 0.96em/1.25 var(--font); color: var(--text-2); }
 
 /* ==========================================================================================
    MENU + LOBBY
@@ -537,6 +538,7 @@ table.lb tr:nth-child(2) td:first-child { color: var(--res-gold); } table.lb tr:
 body.in-game #toasts { left: auto; right: var(--notes-right, 12px); top: var(--notes-top, 212px); width: min(280px, 66vw); align-items: flex-end; gap: 4px; padding: 0; transition: top 0.2s ease; }
 body.in-game.touch-portrait #toasts { width: 51vw; } /* (the wave panel is at the left there) */
 body.in-game.line-down #toasts { margin-top: 30px; }
+body.in-game:has(#results) #toasts { top: calc(8px + var(--safe-t)); margin-top: 0; } /* above the scoreboard, not over it */
 body.in-game .toast {
   max-width: 100%; gap: 6px; padding: 4px 10px 4px 5px; border: 0; border-image: none; border-radius: 9px; background: rgba(16, 24, 38, 0.8);
   font-size: 12.5px; line-height: 1.25; box-shadow: none; animation: note-in 0.22s var(--ease-out); transition: opacity 0.25s, transform 0.25s;
@@ -754,11 +756,63 @@ table.lb th.sorted, table.lb td.sorted { color: var(--accent); }
 .season-got { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; } .season-got .season-step { min-height: 74px; min-width: 74px; padding: 7px 10px 6px; }
 @media (max-width: 599px) {
   .season-top { grid-template-columns: minmax(130px, 44%) minmax(0, 1fr); gap: 10px; } .look-preview.season-preview { height: 206px; }
+  .season-got .season-step { min-width: 66px; padding: 7px 5px 6px; }
   .season-info h3 { font-size: 25px; } .season-info p { font-size: 12px; line-height: 1.25; } .season-info .lvl-badge { width: 52px; height: 52px; } .season-info .lvl-badge b { font-size: 21px; }
   .season-track { grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.7fr); gap: 5px; } .season-step { min-height: 74px; } .season-track .season-step b { font-size: 12px; }
 }
 @media (min-width: 560px) { .season-gain { flex-direction: row; align-items: center; } .season-gain .season-bar { flex: 1; min-width: 0; } .season-got { flex: 0 0 auto; max-width: 60%; justify-content: flex-end; } }
 @media (max-height: 520px) and (min-width: 560px) { .season-gain { padding: 4px 12px 6px; } .season-got .season-step { min-height: 58px; padding: 4px 8px; } .season-got .season-step .i { width: 24px; height: 24px; } .season-got .look-pic { width: 50px; height: 34px; } .season-got .swatch-dot { width: 22px; height: 22px; margin: 0; } .season-top { grid-template-columns: 210px minmax(0, 1fr); } .look-preview.season-preview { height: 170px; } .season-info h3 { font-size: 26px; } }
+
+/* ---- levels ---- */
+.lv-medal { display: grid; place-items: center; width: 40px; height: 40px; flex: none; margin: -2px 0; padding-bottom: 4px; background: url('../src/assets/ui/round_gold.webp') center / 100% 100% no-repeat; }
+.lv-medal b { font: 400 18px/1 var(--font-display); text-shadow: var(--lined); }
+.level-btn { --fill: linear-gradient(#6b7fae, #3f5079); } .level-btn .col { flex: 1; gap: 3px; } .level-btn .bar { height: 11px; margin: 0; }
+.level-badge { left: auto; right: calc(8px + var(--safe-r)); }
+.level-badge > span { grid-auto-rows: auto; align-content: center; gap: 0; background: radial-gradient(circle at 50% 30%, #ffe48a, #f2a72b); color: #fff; }
+.level-badge small { font: 900 8px/1 var(--font); letter-spacing: 0.04em; color: #4d3303; } .level-badge b { font: 400 21px/1 var(--font-display); text-shadow: var(--lined); }
+.levels { display: flex; flex-direction: column; gap: 10px; } .levels .hint { margin: 0; }
+.lv-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.lv-stat { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 7px 10px 10px; border: 2px solid transparent; border-image: var(--ui-slot) 45 fill / 13px; }
+.lv-stat > .i { width: 34px; height: 34px; flex: none; } .lv-stat > span { min-width: 0; }
+.lv-stat b { display: block; font: 400 21px/1.05 var(--font-display); letter-spacing: 0.02em; } .lv-stat small { display: block; font: 800 11px/1.15 var(--font); color: var(--text-2); }
+.lv-track { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(106px, 1fr)); gap: 6px; }
+.lv-step { --tint: #ffd34d; justify-content: flex-start; min-height: 126px; padding: 24px 5px 9px; }
+.lv-step .lv-no { position: absolute; top: 6px; left: 10px; font: 400 17px/1 var(--font-display); color: var(--text-2); } .lv-step:is(.got, .next) .lv-no { color: #ffe07a; }
+.lv-pics { display: flex; align-items: center; justify-content: center; gap: 3px; min-height: 42px; } .lv-pics .look-pic { width: 58px; height: 42px; } .lv-pics.two .look-pic { width: 48px; height: 35px; } .lv-pics .swatch-dot { width: 30px; height: 30px; margin: 0; } .lv-pics .i { width: 32px; height: 32px; }
+.lv-step b { font-size: 14px; } .lv-step .lv-coins { display: inline-flex; align-items: center; gap: 3px; margin-top: auto; padding-top: 3px; font: 900 12px/1 var(--font); color: #ffe07a; } .lv-coins .i { width: 17px; height: 17px; }
+.lv-shop { display: flex; align-items: center; justify-content: center; gap: 3px; padding-top: 2px; } .lv-shop .i { width: 18px; height: 18px; flex: none; } .season-step .lv-shop small { font-size: 10.5px; text-align: left; }
+.lv-track .season-step:not(.got, .next) :is(.look-pic, .swatch-dot, .lv-pics > .i) { opacity: 0.8; }
+.lv-end { justify-content: flex-end; } .lv-end > .btn { flex: 0 0 auto; }
+.level-gain { --tint: #ffd34d; } .level-gain .lvl-badge { width: 52px; height: 52px; } .level-gain .lvl-badge small { font-size: 8px; margin-top: 7px; } .level-gain .lvl-badge b { font-size: 21px; }
+.level-gain.up { border-image-source: var(--ui-card-on); }
+button.lvl-badge { padding: 0 0 5px; border: 0; cursor: pointer; } button.lvl-badge:active { transform: scale(0.95); }
+.link { align-self: flex-start; min-height: 24px; padding: 2px 0; border: 0; background: none; color: #ffe07a; font: 800 var(--fs-sm)/1.2 var(--font); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+@media (max-width: 374px) { .level-badge small { font-size: 0; } .level-badge small::after { content: 'LV'; font-size: 8px; } .level-badge b { font-size: 19px; } }
+@media (max-width: 599px) {
+  .lv-stats { gap: 5px; } .lv-stat { flex-direction: column; align-items: center; gap: 2px; padding: 6px 4px 9px; text-align: center; } .lv-stat > .i { width: 28px; height: 28px; } .lv-stat b { font-size: 18px; }
+  .lv-track { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; } .lv-step { min-height: 122px; } .lv-step b { font-size: 13px; }
+}
+@media (max-height: 520px) and (min-width: 560px) {
+  .side-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .side-row .ch-btn { flex-direction: column; justify-content: center; gap: 0; padding: 2px 0 6px; } .side-row .ch-btn > .i, .side-row .lv-medal { width: 26px; height: 26px; margin: 0; padding-bottom: 3px; } .side-row .lv-medal b { font-size: 12px; }
+  .side-row .ch-btn .col { flex: none; align-items: center; max-width: 100%; } .side-row .ch-btn .col > b { font-size: 11px; white-space: nowrap; letter-spacing: 0; } .side-row .ch-btn .bar { display: none; }
+}
+/* somebody who may start at a later wave has a row more in the menu: PLAY has to stay on the first screen */
+@media (max-width: 599px) {
+  .main-menu:has(.mode-panel.waves) .slogan { display: none; } .main-menu:has(.mode-panel.waves) .menu-title img { width: min(250px, 64vw, 27vh); }
+  .mode-panel.waves { margin-top: clamp(4px, calc(100dvh - 752px - var(--safe-t) - var(--safe-b)), 130px); } .mode-panel.waves .mode-desc { display: none; }
+}
+@media (min-width: 375px) and (max-width: 599px) and (max-height: 700px) { .menu-title img { width: min(290px, 28vh); } .main-menu:has(.mode-panel.waves) .menu-title img { width: 21vh; } }
+@media (max-width: 374px) {
+  .main-menu:has(.mode-panel.waves) { row-gap: 6px; } .main-menu:has(.mode-panel.waves) .menu-title img { width: min(170px, 21vh); } .mode-panel.waves { margin-top: 0; gap: 6px; padding-bottom: 12px; }
+  .waves .mode-card { min-height: 60px; padding: 4px 2px; } .waves .stage-head:not(.late) { display: none; } .waves .stage-head.late { justify-content: center; } .waves .stage-head.late .label { display: none; } .waves .stage-chip { height: 36px; min-width: 40px; }
+  .mode-panel.waves:has(.late) { gap: 4px; padding-bottom: 9px; } .waves .stage-head.late small { line-height: 1.2; }
+}
+@media (max-height: 520px) and (min-width: 560px) { .main-menu .waves .mode-desc { display: none; } .waves .stage-head { flex-wrap: nowrap; } .waves .stage-head > * { white-space: nowrap; font-size: 11px; letter-spacing: 0; } }
+@media (max-height: 520px) and (min-width: 560px) and (max-width: 760px) {
+  .mode-card b { font-size: 11px; letter-spacing: 0; white-space: nowrap; } .segmented.queue .seg { padding-inline: 3px; } .segmented.queue .seg b { font-size: 12px; letter-spacing: 0; white-space: nowrap; }
+  .stage-head.late { justify-content: center; } .stage-head.late .label { display: none; }
+}
 
 /* ---- clans ---- */
 .clan .tag-field { width: 90px; flex: none; text-transform: uppercase; text-align: center; letter-spacing: 0.1em; }

@@ -38,6 +38,7 @@ export function showResults(root, results, { me, face, onContinue, onLeave }) {
           el('h2', { class: won ? 'win' : 'lose', text: title }), el('p', { text: sub }),
           bestCombo >= 3 ? el('p', { class: 'results-combo', text: `Your best kill combo: ×${bestCombo}` }) : null),
         el('div', { class: 'table-wrap' }, el('table', {}, el('thead', {}, el('tr', {}, head.map((h) => el('th', { text: h })))), el('tbody', {}, rows))),
+        el('div', { class: 'gains', hidden: true }), // what it brought you (see Game: levels and the season)
         el('div', { class: 'row' },
           el('button', { class: 'btn', onClick: () => { node.remove(); onLeave(); } }, icon('logout'), 'Leave Room'),
           el('button', { class: 'btn primary', id: 'btn-results-lobby', onClick: () => { node.remove(); onContinue(); } }, icon('play'), 'Back to Lobby')))));

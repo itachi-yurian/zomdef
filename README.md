@@ -38,13 +38,20 @@ build a turret, survive a small wave); it can be skipped, and the button next to
   wave there is a free minute to loot, farm and build (it is over as soon as everybody has tapped **Start now**); the HUD, the minimap and arrows show where the next wave comes from.
   In Co-op and Homes the waves are a little easier than in Versus (`ease` in `shared/gameConfig/rules.js`), and during the
   break everybody's health and the crystal slowly recover.
+  Waves you have cleared can be the start of the next match: with three minutes to build, materials, and the perks of the bosses left out.
 * **Infection:** a bite can turn you into a zombie; an antidote heals it in time.
 * **18 buildings:** walls, gates, traps, landmines, turrets, frost tower, generator, storage, crafting and repair stations.
   Free placement on a grid with a green/red preview, three levels, repair, demolish (half the cost back).
 * **15 weapons and tools**, bought and found; knockback, critical hits, kill combos and a **dash** with a moment of
   invulnerability. Your own shots and swings show at once; the server decides every hit.
+* **Levels:** zombies, cleared waves, building, gathering and helping friends give XP, and a part of every zombie goes to the whole
+  team, so all ways to play are worth about the same (`shared/gameConfig/xp.js`). Every level up to 30 adds a little health and
+  damage from the first second of a match (for your turrets and traps, too), and gives coins and a look, a pet you can buy or the
+  classes; the level button in the menu shows all of them (`shared/gameConfig/levels.js`). Where players fight each other, and in
+  Ranked, everybody has the same health and damage.
 * **Classes** (from level 5): Medic, Engineer, Tank, Soldier or Demolisher. Each has something that is always on and a special move
-  with its own button. Pick one in the menu or the lobby before a match. There are none in Ranked (`shared/gameConfig/classes.js`).
+  with its own button. Pick one in the menu or the lobby before a match. Against players nobody gets more health, speed
+  or damage from it, and there are none in Ranked (`shared/gameConfig/classes.js`).
 * **Pets:** a dog or a drone follows you, fetches the loot zombies leave behind and bites (or zaps) one of them now and then. All pets
   are equally strong and leave players alone. None is free: the first ones can be bought with coins from level 3, others need a higher
   level (or are a reward). Whoever had pets before they were sold keeps them.
@@ -83,7 +90,8 @@ npm run build       # production frontend build
   weapons, turrets, traps, zombies + flow-field navigation, exploders, bosses, waves, downed/revive/respawn,
   competitive PvP/raids/elimination), over-the-wire gameplay with 2+ clients, hostile-input rejection, rate limits,
   snapshot interest management, a 6-player socket load test (tick rate ≥ 17 Hz, snapshots ≥ 15/s per client,
-  junk spam survived), a CPU-time test, bots in every mode, the training match, seasons (guests and accounts), pets and what they cost, classes, characters,
+  junk spam survived), a CPU-time test, bots in every mode, the training match, seasons (guests and accounts), what every level gives and pays, how strong it
+  makes you and where it does not, XP for every way to play, pets and what they cost, classes, characters,
   invitations between friends, and that every wave comes to an end.
 * SQL: the real migrations are executed in an in-process Postgres (**PGlite**): triggers, constraints, RLS
   (users can't write rewards/stats/inventory, can't read others' data, friend-request rules), the reward RPC
@@ -112,7 +120,7 @@ npm run build       # production frontend build
 ```
 shared/     code that MUST be identical on both sides
   constants/    tile size, tick rate, player stats, mode rules
-  gameConfig/   all rules and numbers (buildings, weapons, zombies, waves, maps, bots, classes, pets, seasons, looks …), seeded RNG,
+  gameConfig/   all rules and numbers (buildings, weapons, zombies, waves, maps, bots, XP, levels, classes, pets, seasons, looks …), seeded RNG,
                 deterministic map generator, collision world, stepPlayer()
   schemas/      zod schemas for every client->server payload
 backend/src/
@@ -174,7 +182,7 @@ interest-managed per player, and one-shot state (buildings, nodes, waves, effect
 | 6 | Competitive: separate bases, raiding, elimination | ✅ |
 | 7 | Supabase auth, progression, friends, leaderboard, cosmetics | ✅ |
 | 8 | Audio, mobile controls, performance/load tests, deployment config | ✅ · ⚠ Docker image not built here (no daemon) |
-| later | Homes, Brawl and Bomb, vehicles, infection, ranked, clans, challenges, events, coin shop, new art, effects, sound and music, bots, training, four maps, seasons, pets, classes | ✅ |
+| later | Homes, Brawl and Bomb, vehicles, infection, ranked, clans, challenges, events, coin shop, new art, effects, sound and music, bots, training, four maps, seasons, pets, classes, levels that give something | ✅ |
 
 ## What is verified — and what is NOT
 
@@ -213,8 +221,10 @@ The game is an installable Progressive Web App (`frontend/public/manifest.webman
   (purely visual; the equipped colour is used for your character). Nothing is pay-to-win.
 * **Rewards are server-trusted:** the game server computes results from its own simulation and calls the
   `apply_match_result` SQL function with the **service-role key**; that function is not executable by browsers,
-  is idempotent per (match, player) and caps XP per match. Clients have no event that can submit stats.
-* **Seasons** need no table of their own: the state travels in the signed progress token (guests) or in the account's inventory rows.
+  is idempotent per (match, player) and caps XP per match (events, clan bonuses and challenges come on top of what you can earn
+  by playing). Clients have no event that can submit stats.
+* **Seasons** need no table of their own: the state travels in the signed progress token (guests) or in the account's inventory rows. The
+  same goes for the level up to which somebody got the coins for their levels, so every level is paid once.
 * Setup: create a Supabase project, run the files in `supabase/migrations/` in order, set `SUPABASE_URL` +
   `SUPABASE_SERVICE_ROLE_KEY` on the **backend** and `VITE_SUPABASE_URL` + `VITE_SUPABASE_ANON_KEY` on the **frontend**.
   Without them the Account/Friends/Leaderboard/Stats buttons explain that accounts are not enabled.

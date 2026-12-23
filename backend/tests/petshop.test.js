@@ -1,5 +1,5 @@
 import { describe, it, expect, afterAll, afterEach } from 'vitest';
-import { PETS, SHOP_ITEMS, DEFAULT_LOOK, TUTORIAL, lookUnlocked, petInfo, sanitizeLook, shopAt, shopItem, unlocksAt, xpForLevel } from '@zd/shared';
+import { PETS, SHOP_ITEMS, DEFAULT_LOOK, TUTORIAL, levelCoinsBetween, lookUnlocked, petInfo, sanitizeLook, shopAt, shopItem, unlocksAt, xpForLevel } from '@zd/shared';
 import { ProgressTokens } from '../src/auth/ProgressTokens.js';
 import { MemoryRepo } from '../src/services/MemoryRepo.js';
 import { SupabaseRepo } from '../src/services/SupabaseRepo.js';
@@ -24,7 +24,7 @@ describe('the rules', () => {
     expect(DEFAULT_LOOK.pet).toBe('none');
     for (const p of PETS.filter((q) => petInfo(q.id))) expect(!!(p.price || p.wave || p.gift), p.id).toBe(true);
     expect(sold.map((p) => [p.name, p.level, p.price])).toEqual([
-      ['Rusty', 3, 100], ['Choco', 3, 150], ['Buzz', 5, 300], ['Shadow', 8, 500], ['Neon', 12, 800], ['Night Eye', 16, 1200], ['Goldie', 20, 2000],
+      ['Rusty', 3, 100], ['Choco', 3, 150], ['Buzz', 5, 300], ['Shadow', 8, 500], ['Neon', 12, 800], ['Night Eye', 16, 1200], ['Goldie', 20, 2000], ['Spooky', 24, 2600], ['Stardust', 28, 3500],
     ]);
     expect(TUTORIAL.reward.coins).toBeGreaterThanOrEqual(Math.min(...sold.map((p) => p.price))); // the training pays for the first one
   });
@@ -69,12 +69,12 @@ describe('in the shop', () => {
 
   it('takes the level first, then the coins', async () => {
     await up();
-    const low = await guest(tokens.sign(xpForLevel(3) - 1, 0, 5000));
+    const low = await guest(tokens.sign(xpForLevel(3) - 1, 0, 5000, [], null, 2));
     expect(await low.call('shop:buy', { id: 'dog' })).toEqual({ ok: false, error: 'level_too_low' });
     expect(await low.call('shop:get')).toMatchObject({ coins: 5000, owned: [] });
     expect((await low.call('look:set', { ...CLOTHES, pet: 'dog' })).look.pet).toBe('none');
 
-    const c = await guest(tokens.sign(xpForLevel(3), 0, 120));
+    const c = await guest(tokens.sign(xpForLevel(3), 0, 120, [], null, 3));
     expect((await c.call('shop:buy', { id: 'dog_choco' })).error).toBe('not_enough_coins');
     expect((await c.call('shop:buy', { id: 'drone' })).error).toBe('level_too_low');
     const r = await c.call('shop:buy', { id: 'dog' });
@@ -98,7 +98,7 @@ describe('in the shop', () => {
     u.prog.xp = xpForLevel(5);
     const b = await signIn(ann);
     expect(b.session.owned).toEqual([]); // reaching a level gives no pet
-    expect(await b.call('shop:buy', { id: 'drone' })).toMatchObject({ ok: true, coins: 100, owned: ['drone'] });
+    expect(await b.call('shop:buy', { id: 'drone' })).toMatchObject({ ok: true, coins: 400 + levelCoinsBetween(1, 5) - 300, owned: ['drone'] });
   });
 
   it('new players have none in a match', async () => {
@@ -129,7 +129,7 @@ describe('whoever had a pet keeps it', () => {
     try {
       const c = await TestClient.connect(server.url, 'Olli', { progress: oldToken(xpForLevel(4), 70) });
       expect(c.session.owned).toEqual(['dog', 'dog_choco']);
-      expect(tokens.read(c.session.progress)).toMatchObject({ coins: 70, owned: ['dog', 'dog_choco'] });
+      expect(tokens.read(c.session.progress)).toMatchObject({ coins: 70 + levelCoinsBetween(1, 4), owned: ['dog', 'dog_choco'] });
       expect((await c.call('look:set', { ...CLOTHES, pet: 'dog_choco' })).look.pet).toBe('dog_choco');
       c.close();
     } finally { await server.close(); }
@@ -159,13 +159,13 @@ describe('whoever had a pet keeps it', () => {
     const xp = (id, n) => client.db.query('update public.player_progression set xp = $2, coins = 700 where user_id = $1', [id, n]);
     await xp(ann, xpForLevel(6));
     const a = await signedIn(repo, { id: ann });
-    expect([a.owned.sort(), a.coins]).toEqual([['dog', 'dog_choco', 'drone'], 700]); // given, not sold
+    expect([a.owned.sort(), a.coins]).toEqual([['dog', 'dog_choco', 'drone'], 700 + levelCoinsBetween(1, 6)]); // given, not sold
     expect((await signedIn(repo, { id: ben })).owned).toEqual([]);
     await xp(ann, xpForLevel(13)); await xp(ben, xpForLevel(13));
     expect((await signedIn(repo, { id: ann })).owned.sort()).toEqual(['dog', 'dog_choco', 'drone']);
     const b = await signedIn(repo, { id: ben });
     expect(b.owned).toEqual([]);
-    expect(await new AccountService({ repo, sessions: new SessionStore() }).buy(b, shopItem('dog_shadow'))).toMatchObject({ ok: true, coins: 200, owned: ['dog_shadow'] });
+    expect(await new AccountService({ repo, sessions: new SessionStore() }).buy(b, shopItem('dog_shadow'))).toMatchObject({ ok: true, coins: 700 + levelCoinsBetween(1, 13) - 500, owned: ['dog_shadow'] });
   }, 60000);
 
   it('accounts: a database that does not answer costs nobody a pet', async () => {
