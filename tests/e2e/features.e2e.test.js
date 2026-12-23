@@ -28,6 +28,12 @@ beforeAll(async () => {
 });
 afterAll(async () => { await browser?.close(); await vite?.close(); await backend?.close(); });
 
+/** A window slides in when it opens: where it is, once it has arrived. */
+async function dialogBox(page, sel = '.dialog') {
+  await page.locator(sel).evaluate((e) => Promise.all(e.getAnimations().map((a) => a.finished)).then(() => {}));
+  return page.locator(sel).boundingBox();
+}
+
 async function soloCoop(page, name) {
   await page.goto(url);
   await page.fill('#player-name', name);
@@ -257,7 +263,7 @@ describe('new features in the browser', () => {
     expect(await page.locator('.lv-step').count()).toBe(LEVELS_WITH_LOOKS - 1);
     expect([await page.locator('.lv-step.got').count(), await page.getAttribute('.lv-step.next', 'data-level')]).toEqual([8, '10']);
     expect(await page.locator('.lv-step img, .lv-step canvas, .lv-step i').count()).toBeGreaterThan(LEVELS_WITH_LOOKS);
-    const box = await page.locator('.dialog').boundingBox(), vp = page.viewportSize();
+    const box = await dialogBox(page), vp = page.viewportSize();
     expect([box.x >= 0, box.x + box.width <= vp.width, box.y + box.height <= vp.height + 1]).toEqual([true, true, true]);
     await page.keyboard.press('Escape');
     // the first time the server knows them it pays for the levels they have, and says so
@@ -306,8 +312,7 @@ describe('new features in the browser', () => {
     await be(4, 0);
     await page.tap('#btn-tree-mini');
     await free(3);
-    await page.waitForTimeout(400); // (it slides in)
-    const box = await page.locator('.dialog').boundingBox(), vp = page.viewportSize();
+    const box = await dialogBox(page), vp = page.viewportSize();
     expect([box.x >= 0, box.x + box.width <= vp.width, box.y + box.height <= vp.height + 1]).toEqual([true, true, true]);
     await page.tap('.sk-dialog [data-cls="soldier"]');
     expect(await info()).toMatch(/Opens at level 5/);
@@ -368,8 +373,7 @@ describe('new features in the browser', () => {
     await soloCoop(page, 'Thumbs');
     await page.waitForFunction(() => !document.querySelector('.curtain'));
     await page.tap('#btn-skills');
-    await page.waitForSelector('.sk-dialog');
-    await page.waitForTimeout(300);
+    await dialogBox(page, '.sk-dialog');
     const vp = page.viewportSize();
     for (const part of ['.sk-dialog', '.sk-info', '#btn-learn']) {
       const box = await page.locator(part).boundingBox();
