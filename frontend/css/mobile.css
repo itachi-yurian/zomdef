@@ -12,67 +12,66 @@
      │                      (reload) (ATTACK) │  ← attack is also the aim stick
      └───────────────────────────────────────┘
    ========================================================================================== */
-.touch { --stick: 136px; --stick-pad: 18px; --cluster-w: 204px; --hotbar-bottom: 214px; --slot: 44px; }
+.touch { --stick: 120px; --stick-pad: 16px; --cluster: 0.86; --hotbar-bottom: 182px; --slot: 42px; }
 .touch #game-canvas { cursor: default; }
 
 /* ---- top bar ---- */
-.touch .hud-left { width: 172px; gap: 6px; left: calc(8px + var(--safe-l)); top: calc(8px + var(--safe-t)); }
-.touch .panel.glass:not(.sheet):not(.inspect) { border-image-width: 13px; }
-.touch .hud-card { padding: 7px 10px 7px 9px; gap: 9px; }
-.touch .swatch .portrait { width: 38px; height: 38px; }
-.touch .lvl { min-width: 20px; height: 20px; font-size: 11px; right: -7px; bottom: -6px; }
-.touch .hud-name { font-size: 12px; }
-.touch .bar.hp { height: 16px; }
-.touch .hp-row .i { width: 16px; height: 16px; }
-.touch .hud-res { gap: 3px 8px; padding: 7px 11px; }
-.touch .chip { font-size: 14px; gap: 4px; } .touch .chip .i { width: 20px; height: 20px; }
-.touch .hud-res .cap { font-size: 10px; margin-top: 0; }
+.touch .hud-left { width: 130px; gap: 5px; left: calc(8px + var(--safe-l)); top: calc(8px + var(--safe-t)); }
+.touch .hud-card { padding: 5px 8px 5px 7px; gap: 8px; }
+.touch .swatch .portrait { width: 31px; height: 31px; }
+.touch .lvl { min-width: 17px; height: 17px; font-size: 10px; right: -6px; bottom: -5px; }
+.touch .hud-info { gap: 2px; }
+.touch .hud-name { font-size: 11px; }
+.touch .hud-card .bar.hp { height: 13px; }
+.touch .hp-row { gap: 3px; } .touch .hp-row .i { width: 13px; height: 13px; }
+.touch .hud-res { gap: 2px 6px; padding: 5px 9px; }
+.touch .hud-res .chip { font-size: 12.5px; gap: 4px; } .touch .hud-res .chip .i { width: 16px; height: 16px; }
 .touch .hud-top { top: calc(8px + var(--safe-t)); }
-.touch .hud-wave { min-width: 0; padding: 7px 11px 8px; gap: 4px; }
-.touch .w-title { font-size: 15px; } .touch .w-row .i { width: 21px; height: 21px; } .touch .w-sub { font-size: 12px; }
-.touch .w-comp { font-size: 12px; gap: 2px 8px; } .touch .zc .i { width: 18px; height: 18px; }
-.touch .hud-tr { right: calc(8px + var(--safe-r)); top: calc(8px + var(--safe-t)); gap: 6px; }
-.touch .minimap-wrap { padding: 6px; }
-.touch .minimap { width: 96px; height: 96px; border-radius: 7px; }
-.touch #btn-pause { width: var(--tap-sm); min-height: var(--tap-sm); }
+.touch .hud-wave { min-width: 0; padding: 5px 9px 7px; gap: 4px; }
+.touch .w-title { font-size: 13.5px; } .touch .w-row > .i { width: 17px; height: 17px; } .touch .w-sub { font-size: 11.5px; }
+.touch .w-go { min-height: 40px; padding: 2px 13px 5px; font-size: 13px; }
+.touch .hud-tr { --map: 80px; right: calc(8px + var(--safe-r)); top: calc(8px + var(--safe-t)); gap: 4px; }
+.touch .minimap-wrap { padding: 4px; gap: 2px; }
+.touch .hud-status { gap: 0 3px; margin: 0 -3px; max-width: calc(var(--map) + 6px); font-size: 9.5px; } .touch .hud-status .i { width: 12px; height: 12px; } .touch .hud-status .sep { display: none; }
+.touch .hud-tr > .btn { width: var(--tap-sm); min-height: var(--tap-sm); } .touch .hud-tr > .btn::before { inset: 4px; } /* (a thumb needs more room than the eye) */
+.touch .hud-tr > .btn .i { width: 19px; height: 19px; }
+.touch .hud-left > .btn { width: 100%; } .touch .perk-pill { min-height: 40px; padding: 3px 6px 6px; gap: 4px; font-size: 12.5px; white-space: nowrap; }
 
 /* ---- movement stick ---- */
-#joystick { position: fixed; z-index: 3; width: var(--stick, 136px); height: var(--stick, 136px); margin: calc(var(--stick, 136px) / -2) 0 0 calc(var(--stick, 136px) / -2); border-radius: 50%; pointer-events: none;
-  background: radial-gradient(circle, rgba(18, 26, 38, 0.18) 40%, rgba(18, 26, 38, 0.42)); border: 3px solid rgba(255, 255, 255, 0.55); box-shadow: inset 0 0 0 6px rgba(255, 255, 255, 0.06); transition: opacity var(--t); }
-#joystick .knob { position: absolute; left: 50%; top: 50%; width: 62px; height: 62px; margin: -31px 0 0 -31px; border-radius: 50%; background: var(--ui-round-ivory) center / 100% 100% no-repeat; }
-#joystick.fixed:not(.active) { left: calc(var(--stick-pad) + var(--safe-l) + var(--stick) / 2) !important; top: calc(100% - var(--stick-pad) - var(--safe-b) - var(--stick) / 2) !important; opacity: 0.75; }
+#joystick { position: fixed; z-index: 3; width: var(--stick, 120px); height: var(--stick, 120px); margin: calc(var(--stick, 120px) / -2) 0 0 calc(var(--stick, 120px) / -2); border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, rgba(18, 26, 38, calc(0.24 * var(--hud-a))) 40%, rgba(18, 26, 38, calc(0.6 * var(--hud-a)))); border: 2.5px solid rgba(255, 255, 255, calc(0.25 + 0.3 * var(--hud-a))); transition: opacity var(--t); }
+#joystick .knob { position: absolute; left: 50%; top: 50%; width: 44%; height: 44%; margin: -22% 0 0 -22%; border-radius: 50%; background: var(--ui-round-ivory) center / 100% 100% no-repeat; opacity: calc(0.4 + 0.5 * var(--hud-a)); }
+#joystick.fixed:not(.active) { left: calc(var(--stick-pad) + var(--safe-l) + var(--stick) / 2) !important; top: calc(100% - var(--stick-pad) - var(--safe-b) - var(--stick) / 2) !important; opacity: 0.85; }
 #joystick.active { opacity: 1; }
 
 /* ---- action cluster (bottom-right, every button within thumb reach) ---- */
-.touch .action-btns { display: block; width: var(--cluster-w); height: 190px; right: calc(10px + var(--safe-r)); bottom: calc(10px + var(--safe-b)); }
+.touch .action-btns { display: block; width: 204px; height: 190px; right: calc(9px + var(--safe-r)); bottom: calc(9px + var(--safe-b)); transform: scale(var(--cluster)); transform-origin: bottom right; }
 .touch .action-btns .abtn { position: absolute; width: 58px; height: 58px; }
+.touch .abtn small { font-size: calc(9.2px / var(--cluster)); letter-spacing: 0.01em; } .touch .abtn.big small { font-size: calc(10.5px / var(--cluster)); }
 .touch .action-btns #btn-attack { width: 98px; height: 98px; right: -2px; bottom: -2px; }
 .touch #btn-dash { right: 108px; bottom: 0; }
 .touch #btn-reload { right: 84px; bottom: 142px; width: 52px; height: 52px; }
 .touch #btn-use { right: 92px; bottom: 76px; }
 .touch #btn-build { right: 14px; bottom: 112px; width: 54px; height: 54px; }
 .touch #btn-bag { right: 146px; bottom: 132px; width: 52px; height: 52px; }
-.touch #btn-ride { right: 160px; bottom: 62px; width: 50px; height: 50px; }
+.touch #btn-ride { right: 160px; bottom: 62px; width: 52px; height: 52px; }
 .touch .action-btns #btn-special { right: 157px; bottom: 60px; } .touch .has-move #btn-ride { right: 206px; bottom: 120px; } /* the move has the better place, right beside the thumb */
 .touch #hud.building #btn-special { visibility: hidden; }
 /* what people say: between the panels at the left and the hotbar (or the stick). When it gets too much, the oldest lines fade out at the top */
-.touch .chat-log { --low: calc(var(--hotbar-bottom) + var(--slot) + 46px + var(--safe-b)); top: min(var(--log-top, 160px), 100% - var(--low) - 26px); bottom: var(--low); width: min(240px, 60vw); justify-content: flex-end; overflow: hidden; -webkit-mask: linear-gradient(transparent, #000 12px); mask: linear-gradient(transparent, #000 12px); }
-.touch .use-hint { bottom: calc(220px + var(--safe-b)); }
+.touch .chat-log { --low: var(--log-low, 260px); left: calc(8px + var(--safe-l)); top: var(--log-top, 160px); bottom: var(--low); width: min(230px, 60vw); flex-wrap: wrap; align-content: flex-start; column-gap: 100vw; overflow: hidden; } /* (whole messages only: one that does not fit wraps to a column out of sight) */
 
 /* ---- hotbar: portrait sits above the thumbs ---- */
 .touch .hud-bottom { bottom: calc(var(--hotbar-bottom) + var(--safe-b)); gap: 4px; max-width: calc(100vw - 16px - var(--safe-l) - var(--safe-r)); }
-.touch .hotbar { padding: 6px; gap: 3px; }
-.touch .slot { width: var(--slot); height: var(--slot); border-image-width: 11px; }
-.touch .slot .i { width: 34px; height: 34px; }
+.touch .hotbar { padding-top: 3px; gap: 3px; }
 .touch .slot .k { display: none; }
 .touch .slot.sel { transform: translateY(-2px); }
-.touch .ammo { font-size: 12px; padding: 2px 10px; } .touch .ammo .a-count { font-size: 15px; }
+.touch .ammo { font-size: 11.5px; padding: 0 9px 1px; } .touch .ammo .a-count { font-size: 14px; }
+.touch .use-hint { padding: 2px 11px 3px; font-size: 12px; }
 
 /* ---- build mode on touch: Rotate / Cancel / Place replace the hotbar ---- */
-.touch #hud.building .hud-bottom { display: none; }
-.touch .place-bar { bottom: calc(var(--hotbar-bottom) + var(--safe-b)); padding: 8px; gap: 6px; }
-.touch .place-bar .btn { min-width: 0; padding: 8px 14px; min-height: 52px; }
-.touch #hud.building .place-info { bottom: calc(var(--hotbar-bottom) + 72px + var(--safe-b)); font-size: 12px; }
+.touch #hud.building :is(.hotbar, .ammo) { display: none; }
+.touch .place-bar { padding: 6px; gap: 5px; }
+.touch .place-bar .btn { min-width: 0; padding: 5px 13px 8px; min-height: 48px; }
 
 /* ---- sheets become real bottom sheets ---- */
 .touch .sheet, .touch .inspect { left: 0; right: 0; bottom: 0; transform: none; width: 100%; max-height: min(72dvh, 560px); border-radius: 20px 20px 0 0; border-image: var(--ui-panel-top) 66 66 1 66 fill / 22px 22px 0; padding-bottom: 0; animation: sheet-up var(--t-slow) var(--ease-out); }
@@ -84,73 +83,79 @@
 .touch .tab { min-height: var(--tap-sm); }
 
 /* ---- down or dead ---- */
-.touch .state-overlay { --low: var(--hotbar-bottom); }
-.touch .state-overlay h2 { font-size: 24px; } .touch .state-overlay p { font-size: 12.5px; }
-.touch .cd-num { font-size: 22px; }
+.touch .state-overlay { --low: var(--hotbar-bottom); } .touch .gone .state-overlay { --low: 14px; }
+#hud.gone ~ #joystick { visibility: hidden; }
+.touch .state-overlay h2 { font-size: 21px; } .touch .state-overlay p { font-size: 12px; }
+.touch .cd-num { font-size: 20px; }
+.touch .chat-panel { right: calc(8px + var(--safe-r)); top: calc(8px + var(--safe-t)); } /* (over the map: the phone's keyboard needs the lower half) */
+.touch .chat-panel .btn.icon { width: 40px; min-height: 40px; }
+.touch .perk-box { bottom: calc(var(--hotbar-bottom) + var(--safe-b)); }
 
-/* ---- narrow portrait phones: no room for a centre column, so the wave panel joins the left
-   stack (moved there by HUD.layout()) and the menu button tucks under the minimap ---- */
-.touch .hud-left > .hud-wave { width: 100%; }
-.touch .hud-left > .hud-wave .w-comp, .touch .hud-left > .hud-wave .w-in { display: none; }
-.touch .hud-left > .hud-wave .w-row { flex-wrap: wrap; gap: 1px 6px; } .touch .hud-left > .hud-wave .w-sub { max-width: 100%; overflow: hidden; text-overflow: ellipsis; } /* long texts (scores) go on a second line */
+/* ---- training: the coach's card (on a phone held upright below all panels, above your character) ---- */
+.touch .coach { padding: 6px 8px 7px; gap: 8px; } .touch-portrait .coach { top: calc(var(--panels-end, 200px) + 8px); }
+.touch .coach-pic { width: 38px; height: 38px; } .touch .coach-pic .i { width: 31px; height: 31px; }
+.touch .coach-body > span { font-size: 13px; } .touch .coach-top b { font-size: 15.5px; }
+
+/* ---- phones held upright: no room for a centre column, so the wave panel joins the left
+   stack (moved there by HUD.layout()) and the menu and chat buttons go below the map ---- */
+.touch .hud-left > .hud-wave :is(.w-comp, .w-in, .w-row > .i) { display: none; }
+.touch .hud-left > .hud-wave .w-row { flex-wrap: wrap; gap: 0 6px; } .touch .hud-left > .hud-wave .w-sub { max-width: 100%; overflow: hidden; text-overflow: ellipsis; } /* long texts (scores) go on a second line */
+.touch .hud-left > .hud-wave .w-intel { flex-wrap: nowrap; } .touch .hud-left > .hud-wave .w-word { display: none; } /* the picture and the direction say it */
+.touch .hud-left > .hud-wave .w-go { align-self: stretch; }
 @media (max-width: 599px) and (orientation: portrait) {
-  .touch .hud-left { width: 150px; }
-  .touch .chat-log { width: calc(50vw - 34px); } /* left of you */
-  .touch .hud-tr { flex-direction: column; align-items: flex-end; }
-  .touch #btn-pause { order: 2; }
+  .touch .chat-log { width: min(50vw - 45px, 142px); } /* left of you, and of the messages */
+  .touch .hud-tr { width: 88px; flex-wrap: wrap; justify-content: space-between; gap: 2px 0; }
+  .touch .minimap-wrap { order: -1; }
   .touch .hud-top .hud-tc { display: none; } /* no room next to the map; the menu shows it too */
 }
-@media (max-width: 760px) and (orientation: landscape) { .touch .hud-top { left: calc(50% - 28px); } .touch .hud-top .w-intel .w-in, .touch .hud-top .w-row > .i { display: none; } } /* between the bag and the chat button */
-@media (max-width: 374px) and (max-height: 600px) { .touch .hud-left > .hud-wave .w-intel { display: none; } } /* room for "Start now"; the map and the arrows show it too */
+@media (max-width: 599px) and (max-height: 760px) and (orientation: portrait), (orientation: landscape) and (max-height: 540px) { /* abilities to pick from, on short screens */
+  .touch .perk-box { padding: 6px; gap: 4px; }
+  .touch .perk-head { font-size: 14px; }
+  .touch .perk-card { display: grid; grid-template-columns: auto 1fr; align-content: start; align-items: center; justify-items: start; gap: 1px 4px; padding: 4px 6px 6px; text-align: left; }
+  .touch .perk-card .i { width: 24px; height: 24px; } .touch .perk-card :is(b, small) { grid-column: 1 / -1; font-size: 12.5px; } .touch .perk-card small { font-size: 10.5px; line-height: 1.2; }
+  .touch .perk-card .perk-stack { grid-area: 1 / 2; margin: 0; justify-self: end; font-size: 9px; letter-spacing: 0; } /* next to the picture */
+}
+@media (max-width: 374px), (max-width: 599px) and (max-height: 620px) and (orientation: portrait) { /* narrow ones, and small ones between the bars of a browser */
+  .touch { --stick: 108px; --stick-pad: 10px; --slot: 40px; --cluster: 0.8; --hotbar-bottom: 165px; }
+  .touch .hud-bottom { gap: 3px; } .touch .ammo .reload { bottom: -3px; height: 3px; }
+  .touch .place-bar { padding: 4px; } .touch .place-info { font-size: 11.5px; padding: 4px 12px 7px; }
+}
 @media (max-width: 374px) {
-  .touch { --stick: 116px; --stick-pad: 10px; --slot: 42px; --cluster-w: 176px; --hotbar-bottom: 196px; }
-  .touch .hud-left { width: 136px; } .touch .bar.hp span { font-size: 9.5px; word-spacing: -2px; }
-  .touch .minimap { width: 78px; height: 78px; }
-  .touch .action-btns { transform: scale(0.86); transform-origin: bottom right; }
-  .touch .chip { font-size: 12px; } .touch .chip .i { width: 16px; height: 16px; }
+  .touch .hud-left { width: 122px; } .touch .hud-card .bar.hp span { font-size: 9.5px; word-spacing: -1px; }
+  .touch .hud-tr { --map: 72px; }
+  .touch .coach-pic { display: none; } .touch .coach-top b { font-size: 14px; white-space: nowrap; } .touch .coach-top small { font-size: 11px; } .touch .coach-body > span { font-size: 12px; }
 }
 
-/* ---- landscape phones: wide and short ---- */
+/* ---- phones held sideways: wide and short ---- */
 @media (orientation: landscape) and (max-height: 540px) {
-  .touch { --stick: 124px; --hotbar-bottom: 10px; --slot: 42px; }
-  .touch .hud-left { width: 164px; }
+  .touch { --stick: 112px; --hotbar-bottom: 8px; --slot: 40px; --cluster: 0.82; --between: calc(100vw - 2 * (190px + max(var(--safe-l), var(--safe-r)))); } /* --between: the room between the two thumbs */
   .touch .chat-log { --low: calc(var(--stick) + var(--stick-pad) + var(--safe-b) + 4px); }
-  .touch .hud-top { left: 50%; right: auto; transform: translateX(-50%); }
   .touch .hud-top .hud-tc, .touch .w-comp { display: none; }
-  .touch .minimap { width: 84px; height: 84px; }
-  .touch .hud-bottom { max-width: calc(100vw - var(--stick) - var(--cluster-w) - 48px - var(--safe-l) - var(--safe-r)); }
-  .touch .action-btns { height: 170px; transform: scale(0.92); transform-origin: bottom right; }
-  .touch .place-bar { bottom: calc(10px + var(--safe-b)); }
-  .touch #hud.building .place-info { bottom: calc(80px + var(--safe-b)); }
+  .touch .hud-tr { --map: 74px; gap: 2px; } .touch .inf-pill { width: max-content; max-width: 180px; }
+  .touch .hud-bottom, .touch .state-overlay > * { max-width: var(--between); }
+  .touch .perk-box { bottom: calc(6px + var(--safe-b)); width: min(460px, var(--between)); }
+  .touch .chat-panel { width: min(440px, calc(100vw - 24px)); gap: 5px; padding: 7px; }
+  .touch .chat-phrases { grid-template-columns: repeat(4, 1fr); gap: 4px; }
+  .touch .chat-phrases .btn { min-height: 34px; padding: 3px 5px 5px; font-size: 12px; }
+  .touch .chat-emojis .emoji { font-size: 18px; padding: 5px 0; }
+  .touch .coach { width: min(370px, calc(100vw - 300px - var(--safe-l) - var(--safe-r))); }
   .touch .sheet, .touch .inspect { left: 50%; right: auto; transform: translateX(-50%); width: min(640px, calc(100vw - 24px - var(--safe-l) - var(--safe-r))); max-height: calc(100dvh - 38px - var(--safe-t)); border-radius: 20px 20px 0 0; animation: sheet-in var(--t-slow) var(--ease-out); }
 }
-@media (orientation: landscape) and (max-height: 400px) {
-  .touch .hud-left { width: 150px; }
-  .touch .hud-res { padding: 5px 10px; } .touch .chip { font-size: 13px; }
+@media (max-width: 700px) and (orientation: landscape) { .touch .hud-top :is(.w-in, .w-row > .i) { display: none; } } /* between the bag and the chat button */
+@media (max-width: 640px) and (orientation: landscape), (max-height: 320px) and (orientation: landscape) { .touch { --stick: 100px; --stick-pad: 12px; --cluster: 0.78; } }
+@media (max-width: 640px) and (orientation: landscape) { /* the smallest: everything in the middle moves over a little, the stick needs less room than the buttons */
+  .touch { --between: calc(100vw - 298px); }
+  .touch .hud-top { left: calc(50% - 24px); }
+  .touch .hud-left { width: 122px; }
+  .touch :is(.hud-bottom, .perk-box) { left: calc(50% - 22px); }
+  .touch .coach-pic { display: none; } .touch .coach-top b { font-size: 14px; white-space: nowrap; } .touch .coach-top small { font-size: 11px; } .touch .coach-body > span { font-size: 12px; }
+  .touch .place-bar .btn { padding: 4px 8px 7px; gap: 4px; } .touch .place-info { padding: 3px 12px 6px; font-size: 11px; white-space: normal; }
 }
 
-/* very wide desktop-like touch devices (tablets) get a bit more breathing room */
-@media (min-width: 900px) and (min-height: 600px) {
-  .touch { --stick: 150px; --stick-pad: 28px; --slot: 50px; }
-  .touch .minimap { width: 120px; height: 120px; }
-  .touch .hud-left { width: 210px; }
+/* tablets have more room, and are further away */
+@media (min-width: 700px) and (min-height: 600px) {
+  .touch { --stick: 136px; --stick-pad: 26px; --slot: 46px; --cluster: 0.95; --hotbar-bottom: 20px; --between: calc(100vw - 2 * (215px + max(var(--safe-l), var(--safe-r)))); }
+  .touch .hud-left { width: 166px; } .touch .hud-tr { --map: 108px; } .touch .w-comp { max-width: 290px; }
+  .touch .hud-bottom, .touch .state-overlay > * { max-width: var(--between); } .touch .perk-box { width: min(480px, var(--between)); }
+  .touch .chat-log { --low: calc(var(--stick) + var(--stick-pad) + var(--safe-b) + 6px); }
 }
-.touch #btn-chat { width: var(--tap-sm); min-height: var(--tap-sm); }
-.touch .chat-panel { right: calc(8px + var(--safe-r)); top: calc(54px + var(--safe-t)); }
-@media (orientation: portrait) { .touch .hud-tr #btn-chat { order: 3; } }
-@media (max-height: 500px) {
-  .touch .chat-panel { width: min(460px, calc(100vw - 24px)); gap: 6px; padding: 9px; }
-  .touch .chat-phrases { grid-template-columns: repeat(4, 1fr); gap: 4px; }
-  .touch .chat-phrases .btn { min-height: 34px; padding: 4px 6px; font-size: 12px; }
-  .touch .chat-emojis .emoji { font-size: 18px; padding: 4px 0; }
-}
-
-/* ---- training: the coach's card sits between the panels at the top and your character ---- */
-.touch .coach { top: calc(242px + var(--safe-t)); padding: 7px 8px 8px; gap: 9px; }
-.touch .coach-pic { width: 42px; height: 42px; } .touch .coach-pic .i { width: 34px; height: 34px; }
-.touch .coach-body > span { font-size: 13.5px; } .touch .coach-top b { font-size: 17px; }
-@media (orientation: landscape) and (max-height: 540px) {
-  .touch .coach { top: calc(62px + var(--safe-t)); width: min(390px, calc(100vw - 330px - var(--safe-l) - var(--safe-r))); }
-  .touch .coach.up { top: calc(8px + var(--safe-t)); }
-}
-@media (min-width: 900px) and (min-height: 600px) { .touch .coach { top: calc(120px + var(--safe-t)); } }

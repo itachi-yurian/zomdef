@@ -1,7 +1,7 @@
-import { WORLD_SIZE, TILE_SIZE, MAP_TILES, TERRAIN, MODE_RULES, BOMB, RES, WEAPONS, AMMO, ZOMBIES, WAVE_ORDER, QUICK_CHAT, isEmojiChat, PERKS, CLASSES, COMPASS_SHORT, slotsUsed, bagRoom } from '@zd/shared';
+import { WORLD_SIZE, TILE_SIZE, MAP_TILES, TERRAIN, MODE_RULES, BOMB, RES, WEAPONS, AMMO, ZOMBIES, WAVE_ORDER, QUICK_CHAT, isEmojiChat, PERKS, CLASSES, RULES, RANK_LEAVE_PENALTY, COMPASS_SHORT, slotsUsed, bagRoom } from '@zd/shared';
 import { worldOf } from '../core/art/worlds.js';
 import { el, note, setOpen } from './dom.js';
-import { openSettings } from './Settings.js';
+import { hudSolid, openSettings } from './Settings.js';
 import { icon, iconHtml, ZOMBIE_ICONS, PERK_ICONS } from './icons.js';
 import { Portrait } from './portrait.js';
 import { RES_NAME } from './format.js';
@@ -11,11 +11,18 @@ const ROOF_COLORS = ['#6f97cf', '#d9694a', '#d9b063']; // the three houses, as t
 const WRECK_COLORS = ['#d9d2bd', '#d86250', '#5b8fcb'];
 const MARK_COLORS = { horde: '#ff3b3b', raid: '#ff8a3c', surv: '#7be8ff' };
 const Z_ORDER = WAVE_ORDER.map((t, i) => [t, i]).sort((a, b) => (a[0] === 'boss') - (b[0] === 'boss')); // [type, place in the server's wave counts], bosses last
-export const slotKey = (i) => String((i + 1) % 10); // hotbar keys 1-9, then 0
+export const slotKey = (i) => (i < 10 ? String((i + 1) % 10) : ''); // hotbar keys 1-9, then 0; from the 11th on there is none
 const MINI = 288; // minimap backing resolution (CSS scales it per layout)
 const MINI_VIEW = 2400; // the minimap shows this much of the world around you (the full map is twice as wide)
 const TERRAIN_RES = 864; // pixels of the whole-world minimap image
 const COUNTDOWN_FROM = 10; // the wave panel counts the last N seconds before a wave out loud
+/** What leaving a ranked match means (rankDelta in shared/gameConfig/ranks.js). */
+const leaveText = (mode) => {
+  const cost = `leaving costs ${RANK_LEAVE_PENALTY} rank points`;
+  if (mode === 'brawl' || mode === 'bomb') return `Ranked: ${cost}.`;
+  if (mode === 'competitive') return `Ranked: ${cost}, unless you are knocked out: then your place counts.`;
+  return `Ranked: if you leave, the waves you cleared count. Before the first one, ${cost}.`;
+};
 const fmtTime = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 /**
@@ -66,7 +73,8 @@ export class HUD {
     this.armorEl = icon('armor');
     this.moneyEl = el('div', { class: 'hud-money panel glass', hidden: init.mode !== 'bomb' }, el('b', { text: '$0' }), this.armorEl);
     this.infBtn = el('button', { class: 'btn danger inf-pill', id: 'btn-antidote', hidden: true, onClick: () => actions.cure?.() });
-    this.left = el('div', { class: 'hud-left' }, card, res, this.moneyEl, this.infBtn);
+    this.perkPill = el('button', { class: 'btn small accent perk-pill', id: 'perk-pill', hidden: true, onClick: () => { this._perkLater = false; this._perkKey = ''; } }, icon('star'), 'Pick an ability');
+    this.left = el('div', { class: 'hud-left' }, card, res, this.moneyEl, this.infBtn, this.perkPill);
 
     // ---- top-centre: wave status -------------------------------------------------------------
     this.stage = init.stage ?? 1;
@@ -113,7 +121,8 @@ export class HUD {
       if (e.key === 'Escape') { this.chatInput.blur(); this.toggleChat(false); }
     });
     this.chatInput.addEventListener('keyup', (e) => e.stopPropagation());
-    const form = el('form', { class: 'chat-form' }, this.chatInput, el('button', { class: 'btn small primary', type: 'submit', 'aria-label': 'Send' }, icon('chat')));
+    const form = el('form', { class: 'chat-form' }, this.chatInput, el('button', { class: 'btn small icon primary', type: 'submit', 'aria-label': 'Send' }, icon('next')),
+      el('button', { class: 'btn small icon', type: 'button', id: 'btn-chat-close', 'aria-label': 'Close', onClick: () => this.toggleChat(false) }, icon('close')));
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const text = this.chatInput.value.trim();
@@ -129,13 +138,20 @@ export class HUD {
 
     // ---- bottom: weapon hotbar + ammo --------------------------------------------------------
     this.slots = new Map();
-    this.hotbar = el('div', { class: 'hotbar panel glass', id: 'hotbar', role: 'toolbar', 'aria-label': 'Weapons and tools' });
+    this.hotbar = el('div', { class: 'hotbar', id: 'hotbar', role: 'toolbar', 'aria-label': 'Weapons and tools', onScroll: () => this._more() });
     this.ammoName = el('span', { class: 'a-name' });
     this.ammoCount = el('b', { class: 'a-count' });
-    this.ammoEl = el('div', { class: 'ammo', id: 'ammo' }, this.ammoName, this.ammoCount);
     this.reloadFill = el('i');
     this.reloadBar = el('div', { class: 'bar thin reload', hidden: true }, this.reloadFill);
-    this.bottom = el('div', { class: 'hud-bottom' }, this.reloadBar, this.ammoEl, this.hotbar);
+    this.ammoEl = el('div', { class: 'ammo', id: 'ammo' }, this.ammoName, this.ammoCount, this.reloadBar);
+    // Build-mode controls (shown only while placing on touch)
+    this.placeBar = el('div', { class: 'place-bar panel glass', id: 'place-bar', hidden: true },
+      el('button', { class: 'btn', id: 'btn-rotate', onClick: () => actions.rotate() }, icon('rotate'), 'Rotate'),
+      el('button', { class: 'btn danger', id: 'btn-cancel-build', onClick: () => actions.cancelBuild() }, icon('close'), 'Cancel'),
+      el('button', { class: 'btn primary', id: 'btn-place', onClick: () => actions.placeAtPreview() }, icon('check'), 'Place'));
+    this.placeInfo = el('div', { class: 'place-info', hidden: true });
+    this.useHint = el('div', { class: 'use-hint', id: 'use-hint', hidden: true });
+    this.bottom = el('div', { class: 'hud-bottom' }, this.useHint, this.placeInfo, this.ammoEl, this.hotbar, this.placeBar); // one column: nothing in it can cover the rest
 
     // ---- action buttons (touch) + build/bag (all devices) -----------------------------------
     this.attackBtn = this._attack();
@@ -155,13 +171,6 @@ export class HUD {
     this.rideBtn.hidden = true;
     this.btns.append(this.rideBtn);
 
-    // Build-mode controls (shown only while placing on touch)
-    this.placeBar = el('div', { class: 'place-bar panel glass', id: 'place-bar', hidden: true },
-      el('button', { class: 'btn', id: 'btn-rotate', onClick: () => actions.rotate() }, icon('rotate'), 'Rotate'),
-      el('button', { class: 'btn danger', id: 'btn-cancel-build', onClick: () => actions.cancelBuild() }, icon('close'), 'Cancel'),
-      el('button', { class: 'btn primary', id: 'btn-place', onClick: () => actions.placeAtPreview() }, icon('check'), 'Place'));
-    this.placeInfo = el('div', { class: 'place-info', hidden: true });
-    this.useHint = el('div', { class: 'use-hint', id: 'use-hint', hidden: true });
     this.zArrow = el('div', { class: 'z-arrow', id: 'z-arrow', hidden: true, 'aria-hidden': 'true' }, el('i'), el('b'));
 
     // ---- full-screen state overlays ------------------------------------------------------------
@@ -179,11 +188,10 @@ export class HUD {
 
     // ---- perk choice after a cleared wave ---------------------------------------------------------
     this.perkBox = el('div', { class: 'perk-box panel glass', id: 'perk-box', hidden: true, role: 'dialog', 'aria-label': 'Choose a wave ability' });
-    this.perkPill = el('button', { class: 'btn small accent perk-pill', id: 'perk-pill', hidden: true, onClick: () => { this._perkLater = false; this._perkKey = ''; } }, icon('star'), 'Pick an ability');
     this._perkKey = '';
     this._perkLater = false;
 
-    this.layer.append(this.vignette, this.left, this.top, this.tr, this.chatPanel, this.chatLogEl, this.banner, this.placeInfo, this.useHint, this.zArrow, this.perkBox, this.perkPill, this.bottom, this.btns, this.placeBar, this.stateOverlay);
+    this.layer.append(this.vignette, this.left, this.top, this.tr, this.chatPanel, this.chatLogEl, this.banner, this.zArrow, this.perkBox, this.bottom, this.btns, this.stateOverlay);
 
     this.pause = el('div', { class: 'overlay', hidden: true, onClick: (e) => e.target === this.pause && this.togglePause(false) },
       el('div', { class: 'dialog panel pause', role: 'dialog', 'aria-label': 'Paused' },
@@ -194,6 +202,7 @@ export class HUD {
           el('div', { class: 'pause-room sunk' }, el('span', { class: 'label', text: MODE_RULES[init.mode]?.label }), el('b', { text: `Room ${init.code}` })),
           el('button', { class: 'btn primary block', onClick: () => this.togglePause(false) }, icon('play'), 'Resume'),
           el('button', { class: 'btn block', onClick: () => openSettings(this.settings) }, icon('gear'), 'Settings'),
+          init.ranked ? el('p', { class: 'muted', id: 'pause-ranked', text: leaveText(init.mode) }) : null,
           el('button', { class: 'btn danger block', onClick: () => { this.togglePause(false); this.onLeave(); } }, icon('logout'), 'Leave Match'))));
     this.layer.append(this.pause);
     this.layer.classList.toggle('training', !!init.tutorial);
@@ -204,7 +213,9 @@ export class HUD {
     this._lastWaveKey = '';
     this._last = {};
     this._sizes = new ResizeObserver(() => this._placeNotes());
-    for (const n of [this.tr, this.left, this.chatPanel, this.coach?.card]) if (n) this._sizes.observe(n);
+    for (const n of [this.tr, this.left, this.top, this.chatPanel, this.hotbar, this.coach?.card]) if (n) this._sizes.observe(n);
+    this._outside = (e) => { if (!this.chatPanel.hidden && !this.chatPanel.contains(e.target) && !this.chatBtn.contains(e.target)) this.toggleChat(false); };
+    root.addEventListener('pointerdown', this._outside, true); // a tap beside the chat closes it
     this.layout();
   }
 
@@ -213,20 +224,34 @@ export class HUD {
     const touch = this.root.classList.contains('touch');
     const narrow = touch && window.innerWidth < 600 && window.innerHeight > window.innerWidth;
     document.body.classList.toggle('touch-portrait', narrow);
-    if (narrow) { if (this.left.lastChild !== this.wavePanel) this.left.append(this.wavePanel); }
+    if (narrow) { if (this.wavePanel.parentNode !== this.left) this.moneyEl.after(this.wavePanel); }
     else if (this.top.firstChild !== this.wavePanel) this.top.prepend(this.wavePanel);
     if (narrow) this.wavePanel.append(this.goBtn); else this.waveTitle.after(this.goBtn); // in the first row the panel stays low
     this._placeNotes();
   }
 
-  /** The small messages have their place at the right, below the map (or the chat, or the training card, when those are there), what people say at the left. */
+  /**
+   * What has no fixed place: the small messages are at the right, below the map (or the chat, or the training card) and
+   * above the round buttons, or your character on a phone held upright. What people say is at the left, below the panels
+   * and above the weapons (or the stick, see mobile.css). The training card is below the wave panel (or below all panels
+   * of an upright phone).
+   */
   _placeNotes() {
-    const card = document.body.classList.contains('touch-portrait') ? this.coach?.card : null;
-    const y = Math.max(...[this.tr, this.chatPanel, card].map((n) => (n?.offsetHeight ? n.offsetTop + n.offsetHeight : 0)));
-    const { style } = document.body;
-    style.setProperty('--notes-top', `${y + 8}px`);
-    style.setProperty('--log-top', `${this.left.offsetTop + this.left.offsetHeight + 4}px`);
-    style.setProperty('--notes-right', `${this.layer.offsetWidth - this.tr.offsetLeft - this.tr.offsetWidth}px`);
+    const H = this.layer.offsetHeight, touch = this.root.classList.contains('touch'), narrow = document.body.classList.contains('touch-portrait');
+    const end = (n) => (n?.offsetHeight ? n.offsetTop + n.offsetHeight : 0);
+    const put = (k, v) => document.body.style.setProperty(k, `${Math.round(v)}px`);
+    put('--panels-end', Math.max(end(this.left), end(this.tr)));
+    put('--wave-end', end(this.top));
+    const below = Math.max(end(this.tr), end(this.chatPanel), narrow ? end(this.coach?.card) : 0) + 6;
+    const y = below + (this.banner.hidden ? 0 : 24); // (the line is down: that comes first)
+    const low = Math.min(touch ? this.btns.getBoundingClientRect().top : H - 90, narrow ? H / 2 - 50 : H);
+    put('--banner-top', below);
+    put('--notes-top', y);
+    put('--notes-room', Math.max(0, low - y));
+    document.body.classList.toggle('no-notes', !(this.chatPanel.hidden && this.banner.hidden && !this.coach) && low - y < 40); // (none while something else needs their place)
+    put('--notes-right', this.layer.offsetWidth - this.tr.offsetLeft - this.tr.offsetWidth);
+    put('--log-top', end(this.left) + 4);
+    put('--log-low', H - this.bottom.offsetTop - this.ammoEl.offsetTop + 30); // (room for a hint above the ammo)
   }
 
   /** Attack doubles as an aim stick: drag from it to aim+fire in that direction; just hold it to fire (with aim assist). */
@@ -310,9 +335,10 @@ export class HUD {
   destroy() {
     this.coach?.destroy();
     this._sizes.disconnect();
+    this.root.removeEventListener('pointerdown', this._outside, true);
     this.layer.replaceChildren();
-    document.body.classList.remove('touch-portrait', 'line-down');
-    for (const v of ['--notes-top', '--notes-right']) document.body.style.removeProperty(v);
+    document.body.classList.remove('touch-portrait', 'no-notes');
+    for (const v of ['--panels-end', '--wave-end', '--banner-top', '--notes-top', '--notes-room', '--notes-right', '--log-top', '--log-low']) document.body.style.removeProperty(v);
   }
 
   toggleChat(force) {
@@ -335,7 +361,7 @@ export class HUD {
   /** Chat lines on the side of the screen; each stays 5 minutes and fades out near the end. */
   renderChatLog(log, now, life) {
     this._log = { log, life };
-    this.chatLogEl.replaceChildren(...log.map((m) => {
+    this.chatLogEl.replaceChildren(...[...log].reverse().map((m) => { // (the newest first: it stands at the bottom, and what has no room is left out)
       const line = el('div', { class: `chat-line${m.me ? ' me' : ''}` }, el('b', { text: `${m.name}: ` }), el('span', { text: m.text }));
       line.firstChild.style.color = m.color;
       line._at = m.at;
@@ -361,7 +387,6 @@ export class HUD {
     this.actions.chat?.(i);
   }
 
-  /** Three perk cards while the server has an offer for us; "Later" folds them into a small button. */
   /** Name of the player being watched (null hides the bar); `many` shows the switch buttons. */
   setSpectating(name, many = false) {
     this._set('specn', this.specName, 'text', name ?? '');
@@ -369,6 +394,7 @@ export class HUD {
     if (this._specMany !== many) { this._specMany = many; this.specBar.classList.toggle('one', !many); }
   }
 
+  /** Three perk cards while the server has an offer for us; "Later" folds them into a small button. */
   _perks(perks) {
     const offer = perks?.offer;
     if (!offer?.length) { this.perkBox.hidden = true; this.perkPill.hidden = true; this._perkKey = ''; this._perkLater = false; return; }
@@ -451,21 +477,21 @@ export class HUD {
     }
     if (me) this.face.set({ color: me.color, hat: me.hat, hair: me.hair, skin: me.skin, style: me.style, woman: me.woman, zombie: me.zombie, mood: !me.zombie && (me.state === 1 || me.hp < me.maxHp * 0.3) ? 'dizzy' : 'brave' });
     if (you) this._you(you, game);
-    if (this.coach) { this._wave(game.wave); this.coach.card.classList.toggle('up', this.wavePanel.hidden); if (game.modeInfo) this.coach.update(game.modeInfo, game); } else if (game.modeInfo) this._modePanel(game.modeInfo, game); else this._wave(game.wave);
+    if (this.coach) { this._wave(game.wave); if (game.modeInfo) this.coach.update(game.modeInfo, game); } else if (game.modeInfo) this._modePanel(game.modeInfo, game); else this._wave(game.wave);
 
     const s = game.socket;
     this.connDot.className = `dot ${s.status}`;
     const rtt = s.rtt || 0;
     this._set('ping', this.pingEl, 'text', s.status === 'connected' ? `${rtt || '…'} ms` : '…');
     this.pingEl.className = rtt > 180 ? 'ping bad' : rtt > 100 ? 'ping warn' : 'ping';
-    this._set('fps', this.fpsEl, 'text', this.settings.showFps ? ` · ${game.fps} fps` : '');
+    this._set('fps', this.fpsEl, 'text', this.settings.showFps ? `${game.fps} fps` : '');
     this._set('mini', this.miniWrap, 'hidden', !this.settings.showMinimap);
     const down = s.status === 'connected' ? '' : s.status === 'reconnecting' ? 'Reconnecting…' : navigator.onLine === false ? 'You are offline' : 'Disconnected';
     if (this._last.down !== down) {
       this._last.down = down;
       this.banner.hidden = !down;
       this.banner.textContent = down;
-      document.body.classList.toggle('line-down', !!down);
+      this._placeNotes();
     }
 
     this._logT = (this._logT ?? 0) + dt;
@@ -542,7 +568,7 @@ export class HUD {
       title = `Round ${m.r} · ${m.s[mine]} : ${m.s[1 - mine]}`;
       if (m.ph === 1) sub = m.w ? `${m.w === game.myTeam ? 'You won the round' : 'Round lost'}` : 'Next round…';
       else if (m.b === 'planted') { sub = `Bomb at ${m.site}: ${m.t}s`; cls = 'boss'; }
-      else sub = `${fmtTime(m.t)}${m.buy ? ` · buy ${m.buy}s` : ''} · ${m.al[mine]} vs ${m.al[1 - mine]}`;
+      else sub = `${fmtTime(m.t)} · ${m.buy ? `buy ${m.buy}s` : `${m.al[mine]} vs ${m.al[1 - mine]}`}`;
       frac = m.ph === 1 ? 0 : m.t / (m.b === 'planted' ? BOMB.bombSeconds : BOMB.roundSeconds);
       this._set('wcomp', this.waveComp, 'text', game.myTeam === 't' ? `You: ${names.t ?? 'Attackers'} — plant the bomb` : `You: ${names.ct ?? 'Defenders'} — protect the sites`);
     } else {
@@ -611,10 +637,12 @@ export class HUD {
         this.slots.set(id, slot);
         this.hotbar.append(slot);
       });
+      this._last.cur = undefined;
     }
     if (this._last.cur !== you.cur) {
       this._last.cur = you.cur;
       for (const [id, slot] of this.slots) { slot.classList.toggle('sel', id === you.cur); slot.setAttribute('aria-pressed', String(id === you.cur)); }
+      this._reveal(this.slots.get(you.cur));
     }
     const w = WEAPONS[you.cur];
     this._set('aname', this.ammoName, 'text', w?.name ?? '');
@@ -623,7 +651,7 @@ export class HUD {
       this._set('acount', this.ammoCount, 'text', `${mag} / ${res}`);
       this.ammoEl.classList.toggle('low', mag === 0);
     } else {
-      this._set('acount', this.ammoCount, 'text', w?.tool ? 'farming tool' : 'melee');
+      this._set('acount', this.ammoCount, 'text', ''); // (tools and melee weapons need none)
       this.ammoEl.classList.remove('low');
     }
     const reloading = you.rd > 0 && w?.reload;
@@ -633,18 +661,33 @@ export class HUD {
     // state overlays
     const st = you.st;
     let title = '', sub = '';
-    if (st === 1) { title = 'You are down!'; sub = `A teammate can revive you (hold Use near you). Bleeding out in ${you.dl}s…`; }
+    if (st === 1) { title = 'You are down!'; sub = game.drawPlayers.some((p) => p.id !== game.me && p.team === game.myTeam && p.state === 0) ? `A teammate can still help you up · ${you.dl}s` : `Nobody can help you up · ${you.dl}s`; }
     else if (st === 2 && this.mode === 'bomb') { title = 'You died'; sub = 'You are back next round.'; }
-    else if (st === 2) { title = 'You died'; sub = this.mode === 'brawl' ? `Back in the fight in ${you.rl}s` : `Respawning in ${you.rl}s (small gold penalty)`; }
+    else if (st === 2) { title = 'You died'; sub = this.mode === 'brawl' ? `Back in the fight in ${you.rl}s` : `Back in ${you.rl}s${you.res.gold ? ` · costs ${Math.min(you.res.gold, RULES.respawnGoldPenalty)} gold` : ''}`; }
     else if (st === 3) { title = 'Eliminated'; sub = 'Spectating until the match ends.'; }
     if (title && st === 1) this.setSpectating(null);
     if (this.stateOverlay.hidden === !!title) { this.stateOverlay.hidden = !title; this.layer.classList.toggle('dead', !!title); }
+    this.layer.classList.toggle('gone', st >= 2); // (nothing to press until you are back)
     this.stateOverlay.dataset.state = String(st);
     if (title) { this._set('stt', this.stateTitle, 'text', title); this._set('sts', this.stateSub, 'text', sub); }
     this._perks(st === 3 ? null : you.perks);
     const canAct = st === 0;
     this.btns.classList.toggle('disabled', !canAct);
     this.hotbar.classList.toggle('disabled', !canAct);
+  }
+
+  /** With many weapons on a narrow screen the bar scrolls: bring this one into view. */
+  _reveal(slot) {
+    const bar = this.hotbar;
+    if (slot && bar.scrollWidth > bar.clientWidth) bar.scrollLeft = slot.offsetLeft - (bar.clientWidth - slot.offsetWidth) / 2;
+    this._more();
+  }
+
+  /** It fades out at the side where there are more. */
+  _more() {
+    const { scrollLeft: x, scrollWidth, clientWidth } = this.hotbar;
+    this.hotbar.classList.toggle('more-l', x > 4);
+    this.hotbar.classList.toggle('more-r', x < scrollWidth - clientWidth - 4);
   }
 
   _wave(w) {
@@ -662,7 +705,7 @@ export class HUD {
     this.wavePanel.classList.toggle('boss', !!w.boss);
     this.wavePanel.classList.toggle('soon', w.ph === 0 && w.t <= COUNTDOWN_FROM);
     if (w.ph === 0) {
-      this.waveSub.textContent = `in ${fmtTime(w.t)}`;
+      this.waveSub.replaceChildren(el('span', { class: 'w-in', text: 'in ' }), fmtTime(w.t));
       this.waveBar.style.width = `${Math.max(0, Math.min(100, (w.t / Math.max(w.t, this._prepLen(w))) * 100))}%`;
       this.waveBar.className = 'prep';
     } else {
@@ -680,8 +723,8 @@ export class HUD {
     if (key === this._intelKey) return;
     this._intelKey = key;
     const parts = [];
-    if (hd) parts.push(el('span', { class: 'wi horde', title: 'A big group of zombies arrives from this side' }, icon('zombie'), 'Horde', el('span', { class: 'w-in', text: 'from' }), el('b', { text: COMPASS_SHORT[hd[2]] })));
-    if (rd) parts.push(el('span', { class: 'wi raid', title: 'Armed humans attack from this side' }, icon('pistol'), `${rd[3]} raiders`, el('span', { class: 'w-in', text: 'from' }), el('b', { text: COMPASS_SHORT[rd[2]] })));
+    if (hd) parts.push(el('span', { class: 'wi horde', title: 'A big group of zombies arrives from this side' }, icon('zombie'), el('span', { class: 'w-word', text: 'Horde' }), el('span', { class: 'w-in', text: 'from' }), el('b', { text: COMPASS_SHORT[hd[2]] })));
+    if (rd) parts.push(el('span', { class: 'wi raid', title: 'Armed humans attack from this side' }, icon('pistol'), String(rd[3]), el('span', { class: 'w-word', text: 'raiders' }), el('span', { class: 'w-in', text: 'from' }), el('b', { text: COMPASS_SHORT[rd[2]] })));
     this.waveIntel.replaceChildren(...parts);
     this.waveIntel.hidden = !parts.length;
   }
@@ -725,8 +768,10 @@ export class HUD {
     const cx = a ? (a.x0 + a.x1) / 2 : Math.max(MINI_VIEW / 2, Math.min(WORLD_SIZE - MINI_VIEW / 2, me?.x ?? WORLD_SIZE / 2));
     const cy = a ? (a.y0 + a.y1) / 2 : Math.max(MINI_VIEW / 2, Math.min(WORLD_SIZE - MINI_VIEW / 2, me?.y ?? WORLD_SIZE / 2));
     const ox = cx - MINI_VIEW / 2, oy = cy - MINI_VIEW / 2, tk = TERRAIN_RES / WORLD_SIZE;
-    g.fillStyle = '#31503a'; g.fillRect(0, 0, MINI, MINI);
+    g.clearRect(0, 0, MINI, MINI);
+    g.globalAlpha = 0.25 + 0.75 * hudSolid(this.settings); // see-through like the rest of the HUD; everything on it stays clear
     g.drawImage(this.terrain, ox * tk, oy * tk, MINI_VIEW * tk, MINI_VIEW * tk, 0, 0, MINI, MINI);
+    g.globalAlpha = 1;
     g.save(); g.translate(-ox * k, -oy * k);
     for (const st of this.map.sites ?? []) {
       g.strokeStyle = '#ffd34d'; g.lineWidth = 1.5 * u; g.beginPath(); g.arc(st.x * k, st.y * k, st.r * k, 0, 7); g.stroke();

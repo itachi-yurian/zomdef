@@ -1,5 +1,6 @@
 import { el, modal, toast } from './dom.js';
 import { icon } from './icons.js';
+import { mapPicture } from './MapPicker.js';
 import { detectPlatform, getInstallState, onInstallChange, promptInstall, iosSteps, manualSteps } from '../pwa/install.js';
 import { accountsConfigured } from '../auth/AccountClient.js';
 
@@ -9,14 +10,20 @@ export const DEFAULTS = {
   quality: 'auto', showNames: true, showMinimap: true, showFps: false,
   aimAssist: true, stickMode: 'fixed', vibrate: true,
   particles: true, shadows: true, shake: true, stickSens: 1,
+  hudClear: 0.5, // how see-through the HUD is: 0 solid … 1 only its icons and texts
 };
 export const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'dev'; // eslint-disable-line no-undef
 
 export function loadSettings() {
   let s;
   try { s = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { s = { ...DEFAULTS }; }
+  showHud(s);
   return s;
 }
+
+/** How solid the HUD's plates are, 0 … 1. */
+export const hudSolid = (settings) => { const v = Number(settings.hudClear); return v >= 0 && v <= 1 ? 1 - v : 1 - DEFAULTS.hudClear; };
+const showHud = (settings) => document.documentElement.style.setProperty('--hud-a', hudSolid(settings).toFixed(2)); // (used all over game.css)
 
 const LEVELS = ['low', 'medium', 'high'];
 const CAP_KEY = 'zd.autoCap';
@@ -50,6 +57,7 @@ export function lowerAutoQuality(settings) {
 
 function save(settings) {
   localStorage.setItem(KEY, JSON.stringify(settings));
+  showHud(settings);
   window.dispatchEvent(new CustomEvent('zd:settings', { detail: settings }));
 }
 
@@ -90,6 +98,26 @@ export function openSettings(settings, { tab = 'audio' } = {}) {
     paint();
     return el('label', { class: 'setting slider', for: `set-${key}` }, el('span', {}, el('b', { text: label }), out), range);
   };
+  /**
+   * How see-through the HUD is, with a piece of it over all four maps. During a match the windows step aside
+   * while the slider moves, so the real HUD shows (`body.peek`, main.css).
+   */
+  const hudClear = () => {
+    const row = slider('hudClear', 'HUD transparency', { min: 0, max: 1, step: 0.05, fmt: (v) => (v === 0 ? 'Solid' : v === 1 ? 'Only icons and texts' : `${Math.round(v * 100)}%`) });
+    const range = row.querySelector('input'), body = document.body.classList;
+    let timer;
+    const peek = (ms) => { body.add('peek'); clearTimeout(timer); timer = setTimeout(() => body.remove('peek'), ms); };
+    range.addEventListener('input', () => { if (body.contains('in-game')) peek(4000); });
+    for (const e of ['change', 'pointerup', 'touchend']) range.addEventListener(e, () => { if (body.contains('peek')) peek(500); }); // (let go: the windows come back)
+    offs.push(() => { clearTimeout(timer); body.remove('peek'); });
+    row.classList.add('peeker');
+    return [row, el('div', { class: 'hud-demo', id: 'hud-demo', 'aria-hidden': 'true', style: `background-image: url("${mapPicture('random')}")` },
+      el('div', { class: 'hud-wave panel glass prep' },
+        el('div', { class: 'w-row' }, icon('zombie'), el('b', { class: 'w-title', text: 'Wave 7' }), el('span', { class: 'w-sub', text: '0:42' })),
+        el('div', { class: 'bar thin' }, el('i', { class: 'prep', style: 'width: 70%' }))),
+      el('span', { class: 'slot sel' }, icon('pistol')), el('span', { class: 'slot' }, icon('bat')),
+      el('span', { class: 'abtn' }, icon('hand'), el('small', { text: 'Use' })))];
+  };
   const group = (title, ic, ...rows) => el('div', { class: 'settings-group' }, el('h3', { class: 'section-title' }, icon(ic), title), ...rows);
 
   const sections = {
@@ -107,15 +135,17 @@ export function openSettings(settings, { tab = 'audio' } = {}) {
         detectPlatform().os === 'ios' ? el('p', { class: 'muted', style: 'font-size:12px', text: 'Hear nothing? Silent mode on your iPhone or iPad mutes the game too: switch it off.' }) : null)];
     },
     graphics() {
-      return [group('Graphics', 'monitor',
+      return [group('HUD', 'crosshair',
+        ...hudClear(),
+        toggle('showMinimap', 'Minimap', 'Show the minimap in matches'),
+        toggle('showNames', 'Player names', 'Names above characters'),
+        toggle('showFps', 'FPS counter', 'Frames per second below the ping')),
+      group('Graphics', 'monitor',
         choice('quality', 'Quality', 'Lower it if the game stutters', [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Med'], ['high', 'High']]),
         el('p', { class: 'muted', style: 'font-size:12px', text: 'Low: lower resolution, only the most important effects, no shadows — gameplay is identical.' }),
         toggle('particles', 'Effects', 'Sparks, smoke, debris, splashes, light and weather'),
         toggle('shadows', 'Shadows', 'Ground shadows under players and zombies'),
-        toggle('shake', 'Screen shake', 'Explosions and boss slams shake the view'),
-        toggle('showNames', 'Player names', 'Names above characters'),
-        toggle('showMinimap', 'Minimap', 'Show the minimap in matches'),
-        toggle('showFps', 'FPS counter', 'Frames per second next to the ping'))];
+        toggle('shake', 'Screen shake', 'Explosions and boss slams shake the view'))];
     },
     controls() {
       const rows = [
@@ -126,7 +156,7 @@ export function openSettings(settings, { tab = 'audio' } = {}) {
       if ('vibrate' in navigator) rows.push(toggle('vibrate', 'Vibration', 'Short buzz when you take damage (Android)'));
       return [group('Touch controls', 'gamepad', ...rows),
         group('Keyboard & mouse', 'monitor', el('dl', { class: 'kv' },
-          ...[['Move', 'WASD / Arrows'], ['Aim / attack', 'Mouse / Left click, Space'], ['Weapons & tools', '1 – 8'], ['Use / revive / loot', 'E'], ['Dash', 'Shift'], ['Special move of your class', 'F'], ['Reload · Rotate', 'R'], ['Build menu', 'B'], ['Inventory', 'I or Tab'], ['Inspect building', 'Right click'], ['Zoom', 'Mouse wheel']]
+          ...[['Move', 'WASD / Arrows'], ['Aim / attack', 'Mouse / Left click, Space'], ['Weapons & tools', '1 – 9, 0'], ['Use / revive / loot', 'E'], ['Dash', 'Shift'], ['Special move of your class', 'F'], ['Reload · Rotate', 'R'], ['Build menu', 'B'], ['Inspect building', 'Right click'], ['Start the wave now', 'G'], ['Inventory', 'I or Tab'], ['Ride / get off', 'V'], ['Quick chat · Type', 'T · Enter'], ['Zoom', 'Mouse wheel'], ['Menu', 'Esc']]
             .flatMap(([k, v]) => [el('dt', { text: k }), el('dd', { text: v })])))];
     },
     app() {

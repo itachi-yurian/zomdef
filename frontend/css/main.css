@@ -102,6 +102,10 @@
   /* white lettering with an ink outline, like the title's */
   --lined: 1.5px 0 0 var(--ink), -1.5px 0 0 var(--ink), 0 1.5px 0 var(--ink), 0 -1.5px 0 var(--ink), 1px 1px 0 var(--ink), -1px 1px 0 var(--ink), 1px -1px 0 var(--ink), -1px -1px 0 var(--ink), 0 3px 0 var(--ink);
   --lined-thin: 1px 0 0 var(--ink), -1px 0 0 var(--ink), 0 1px 0 var(--ink), 0 -1px 0 var(--ink), 0 2px 0 var(--ink);
+  --halo: 1px 0 0 var(--ink), -1px 0 0 var(--ink), 0 1px 0 var(--ink), 0 -1px 0 var(--ink), 0 0 4px rgba(16, 24, 38, 0.6); /* text over the game itself */
+
+  /* the HUD: how solid its plates are, 0 … 1 (Settings sets it), and those of windows you read or choose something in */
+  --hud-a: 0.5; --hud-b: max(var(--hud-a), 0.86);
 
   color-scheme: dark;
 }
@@ -230,6 +234,13 @@ input[type="range"]::-moz-range-track { height: 10px; border-radius: 99px; backg
 input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; margin-top: -10px; border-radius: 50%; background: #fff; border: var(--bw) solid var(--ink); box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35); }
 input[type="range"]::-moz-range-thumb { width: 24px; height: 24px; border-radius: 50%; background: #fff; border: var(--bw) solid var(--ink); }
 input[type="range"]:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
+
+/* Settings → HUD transparency: a piece of the HUD over all four maps */
+.hud-demo { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 40px 5px; height: 68px; padding: 0 8px; margin-bottom: 8px; overflow: hidden; border: 2px solid var(--ink); border-radius: 13px; background: center / cover; color: #fff; }
+.hud-demo .hud-wave { flex: 0 1 150px; min-width: 110px; margin-right: 4px; padding-inline: 9px; } .hud-demo .w-row { gap: 4px; } .hud-demo .slot { width: 38px; height: 38px; cursor: inherit; } .hud-demo .abtn { width: 48px; height: 48px; margin-left: 4px; cursor: inherit; } .hud-demo .abtn .i { width: 24px; height: 24px; }
+/* in a match only the slider stays while it moves: the HUD behind it can be seen */
+body.peek .overlay { background: none; } body.peek :is(.dialog, #toasts) { visibility: hidden; }
+body.peek .peeker input { visibility: visible; border-radius: 99px; background: rgba(16, 24, 38, 0.6); box-shadow: 0 0 0 5px rgba(16, 24, 38, 0.6); }
 
 /* ---------- dialogs (centered on desktop, bottom sheet / full screen on phones) ---------- */
 .overlay {
@@ -401,8 +412,8 @@ input[type="range"]:focus-visible { outline: 3px solid var(--accent); outline-of
 .stab.on { color: var(--text); border-bottom-color: var(--accent); }
 .settings-group { display: flex; flex-direction: column; }
 .settings-group + .settings-group { margin-top: var(--s4); }
-.qual { width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); }
-.qual .seg { min-height: var(--tap-sm); }
+.qual { width: 100%; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+.qual .seg { min-height: var(--tap-sm); padding-inline: 4px; }
 
 .app-card { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s4); }
 .app-card-head { display: flex; align-items: center; gap: var(--s3); }
@@ -535,18 +546,19 @@ table.lb tr:nth-child(2) td:first-child { color: var(--res-gold); } table.lb tr:
 
 .app-card + .settings-group { margin-top: var(--s4); }
 /* in a match the messages are small and stay at the right, under the map: never over the middle of the game */
-body.in-game #toasts { left: auto; right: var(--notes-right, 12px); top: var(--notes-top, 212px); width: min(280px, 66vw); align-items: flex-end; gap: 4px; padding: 0; transition: top 0.2s ease; }
-body.in-game.touch-portrait #toasts { width: 51vw; } /* (the wave panel is at the left there) */
-body.in-game.line-down #toasts { margin-top: 30px; }
-body.in-game:has(#results) #toasts { top: calc(8px + var(--safe-t)); margin-top: 0; } /* above the scoreboard, not over it */
+body.in-game #toasts { left: auto; right: var(--notes-right, 12px); top: var(--notes-top, 212px); width: min(280px, 50vw - 44px - var(--notes-right, 12px)); align-items: flex-end; gap: 3px; padding: 0; transition: top 0.2s ease; }
+body.in-game.touch-portrait #toasts { width: calc(100vw - 158px); } /* (the panels are at the left there) */
+body.in-game.no-notes #toasts { visibility: hidden; }
+body.in-game:has(> .overlay) #toasts { z-index: 40; } /* behind an open window */
+body.in-game:has(#results) #toasts { top: calc(8px + var(--safe-t)); } /* above the scoreboard, not over it */
 body.in-game .toast {
-  max-width: 100%; gap: 6px; padding: 4px 10px 4px 5px; border: 0; border-image: none; border-radius: 9px; background: rgba(16, 24, 38, 0.8);
-  font-size: 12.5px; line-height: 1.25; box-shadow: none; animation: note-in 0.22s var(--ease-out); transition: opacity 0.25s, transform 0.25s;
+  max-width: 100%; gap: 5px; padding: 3px 9px 3px 4px; border: 0; border-image: none; border-radius: 8px; background: rgba(16, 24, 38, calc(0.3 + 0.55 * var(--hud-a)));
+  font-size: 12px; line-height: 1.25; text-shadow: var(--halo); box-shadow: none; animation: note-in 0.22s var(--ease-out); transition: opacity 0.25s, transform 0.25s;
 }
 body.in-game .toast::before { width: 4px; border-radius: 2px; }
-body.in-game .toast .i { width: 19px; height: 19px; flex: 0 0 auto; }
+body.in-game .toast .i { width: 18px; height: 18px; flex: 0 0 auto; }
 body.in-game .toast .btn { margin-left: 2px; }
-body.in-game .toast.strong.bad { background: rgba(142, 30, 42, 0.88); } body.in-game .toast.strong.warn { background: rgba(140, 84, 14, 0.88); } body.in-game .toast.strong.good { background: rgba(36, 104, 48, 0.88); }
+body.in-game .toast.strong.bad { background: rgba(142, 30, 42, calc(0.5 + 0.4 * var(--hud-a))); } body.in-game .toast.strong.warn { background: rgba(140, 84, 14, calc(0.5 + 0.4 * var(--hud-a))); } body.in-game .toast.strong.good { background: rgba(36, 104, 48, calc(0.5 + 0.4 * var(--hud-a))); }
 body.in-game .toast.out { transform: translateX(16px); }
 .toast.again { animation: note-again 0.3s var(--ease-out); }
 @keyframes note-in { from { transform: translateX(28px); opacity: 0; } }

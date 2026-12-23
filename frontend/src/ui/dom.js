@@ -21,6 +21,16 @@ const TOAST_SOUND = { good: 'good', bad: 'bad' };
 const inMatch = () => document.body.classList.contains('in-game');
 const drop = (t) => { clearTimeout(t.timer); t.classList.add('out'); setTimeout(() => t.remove(), 300); };
 
+/** In a match three messages at most, and only as many as fit there: the oldest make room (never one with a button on it). */
+function makeRoom(older) {
+  const room = parseFloat(document.body.style.getPropertyValue('--notes-room')) || Infinity;
+  let most = 2;
+  for (const x of older.reverse().filter((o) => !o.querySelector('button'))) {
+    if (most-- <= 0) drop(x);
+    else if (toastHost.scrollHeight > room) { clearTimeout(x.timer); x.remove(); }
+  }
+}
+
 /**
  * Puts a short message at the edge of the screen: at the top in the menus, small and at the right (under the
  * map) during a match, where only a few fit at a time. The same message again just stays longer.
@@ -32,16 +42,13 @@ export function note(msg, { kind = 'info', ms = 3200, action = null, strong = fa
   let t = live.find((x) => x.said === msg);
   const fresh = !t;
   if (fresh) {
-    if (inMatch()) { // the oldest one makes room (never one with a button on it)
-      const most = window.innerHeight < 620 ? 2 : 3;
-      live.filter((x) => !x.querySelector('button')).slice(0, Math.max(0, live.length + 1 - most)).forEach(drop);
-    }
     const words = pictured(msg);
     if (sub) words.push(el('span', { class: 'more' }, words.pop(), ' ', el('small', { text: sub })));
     t = el('div', { class: `toast ${kind}${strong ? ' strong' : ''}` }, words,
       action ? el('button', { class: 'btn small accent', onClick: () => { drop(t); action.onClick(); }, text: action.label }) : null);
     t.said = msg;
     toastHost.append(t);
+    if (inMatch()) makeRoom(live);
   } else { t.classList.remove('again'); void t.offsetWidth; t.classList.add('again'); }
   clearTimeout(t.timer);
   t.timer = setTimeout(() => drop(t), ms);

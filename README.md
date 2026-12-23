@@ -52,6 +52,10 @@ build a turret, survive a small wave); it can be skipped, and the button next to
 * **Classes** (from level 5): Medic, Engineer, Tank, Soldier or Demolisher. Each has something that is always on and a special move
   with its own button. Pick one in the menu or the lobby before a match. Against players nobody gets more health, speed
   or damage from it, and there are none in Ranked (`shared/gameConfig/classes.js`).
+* **Ranked** (with an account, always public): everybody starts equal, without bots or classes, and pets only keep you company. In Co-op
+  and Homes the wave you reach gives or takes points (the higher your rank, the further you have to get), elsewhere your place does.
+  Leaving early costs 30 points, but waves you have cleared count, and so does your place once you are knocked out in Versus
+  (`shared/gameConfig/ranks.js`).
 * **Pets:** a dog or a drone follows you, fetches the loot zombies leave behind and bites (or zaps) one of them now and then. All pets
   are equally strong and leave players alone. None is free: the first ones can be bought with coins from level 3, others need a higher
   level (or are a reward). Whoever had pets before they were sold keeps them.
@@ -63,6 +67,8 @@ build a turret, survive a small wave); it can be skipped, and the button next to
   rank reached. Looks never change how you play, and nothing costs real money.
 * **Together:** friends you can see online and invite into your lobby (or send anybody a link), clans with their own chat and leaderboard, quick phrases, emojis and typed chat in a match
   (with a word filter, also for names), daily and weekly challenges, and events on the weekend and on some weekdays.
+* **The match screen** is small and see-through. *Settings → Graphics → HUD transparency* goes from solid plates to only icons and
+  texts; in a match the windows step aside while the slider moves, so you see what it does.
 
 | | PC | Mobile |
 |---|---|---|
@@ -112,6 +118,8 @@ npm run build       # production frontend build
   Shadows and joystick-sensitivity settings change the running game; an invite link opened in the home-screen app
   joins the right room; losing the connection mid-match shows "reconnecting" and resumes the same match; results,
   account, friends and leaderboard fit a 360×640 screen.
+* e2e (match screen): with everything on it at once nothing lies over anything else, on phones both ways, a tablet and a PC; the
+  transparency slider works in a match and is remembered; the chat closes again on a phone; in Ranked the menu says what leaving costs.
 * e2e (friends): asking and accepting, an invitation that reaches a friend in the menu, one that waits until they open the game,
   the link without an account, and a leader who leaves the app for a while to send it.
 
