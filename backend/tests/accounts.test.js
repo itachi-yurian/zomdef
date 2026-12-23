@@ -293,6 +293,16 @@ describe('one global level and ranked play', () => {
     const r = await c.waitFor('match:rewards');
     expect(r.rank.delta).toBe(-30);
     expect(r.rank.rp).toBe(70);
+    // with waves cleared it is worth what they are worth
+    const { code } = (await c.call('lobby:quick', { mode: 'coop', ranked: true })).room;
+    await c.call('lobby:start');
+    await c.waitFor('match:init', (m) => m.code === code);
+    const coop = server.rooms.rooms.get(code).game;
+    coop.maxWave = 9; coop.cleared = 8;
+    await c.call('lobby:leave');
+    const w = await c.waitFor('match:rewards', (x) => x.rank.delta !== -30);
+    expect(w.rank.delta).toBeGreaterThan(20);
+    expect(w.rank.rp).toBe(70 + w.rank.delta);
     // classic
     const before = (await d.call('account:profile')).profile.progression.rank_points;
     expect(before).toBeGreaterThanOrEqual(0);

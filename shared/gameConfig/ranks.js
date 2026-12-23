@@ -31,15 +31,17 @@ export function rankFor(rp) {
  * gains less (or loses) as you climb.
  *   co-op / homes: the highest wave (stage) you cleared against the wave expected for your RP.
  *     Starting at a later stage counts: clear wave 12 and it scores as 12, however you got there.
- *     Clearing nothing scores as 2 waves below where you started.
+ *     Clearing nothing scores as 2 waves below where you started, and never wins points.
  *   versus / brawl / bomb: finishing place among the players
- * Leaving early always costs RANK_LEAVE_PENALTY.
+ * Leaving early: the waves cleared until then count, and in versus your place, once you are knocked out.
+ * Without either of them it costs RANK_LEAVE_PENALTY.
  */
 export function rankDelta({ mode, wave = 0, cleared, stage = 1, place = 0, players = 1, left = false, won = false }, rp = 0) {
-  if (left) return -RANK_LEAVE_PENALTY;
+  const pvp = mode === 'competitive' || mode === 'brawl' || mode === 'bomb';
+  if (left && !(pvp ? place : cleared)) return -RANK_LEAVE_PENALTY;
   rp = Math.max(0, rp);
   let d;
-  if (mode === 'competitive' || mode === 'brawl' || mode === 'bomb') {
+  if (pvp) {
     const n = Math.max(2, players), p = Math.min(Math.max(1, place || n), n);
     d = Math.round(40 - ((p - 1) / (n - 1)) * 65) - Math.floor(rp / 400);
     if (won) d += 5;
@@ -48,6 +50,7 @@ export function rankDelta({ mode, wave = 0, cleared, stage = 1, place = 0, playe
     const reached = cleared === undefined ? wave : cleared > 0 ? cleared : Math.max(0, stage - 3);
     d = Math.round((reached - expected) * 7);
     if (won) d += 15;
+    if (cleared === 0) d = Math.min(0, d); // (a late start alone is worth nothing)
   }
   return Math.max(-35, Math.min(50, d));
 }

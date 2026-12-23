@@ -3,6 +3,7 @@ import { AMMO, DROP, DROPS, PET, createRng, petDamage, rollDrop } from '@zd/shar
 /**
  * Loot that zombies leave behind, and the pets that fetch it. A pet has no place of its own here: the server only
  * decides what it does ("fetch this", "bite that") and every client lets it run there. That way pets cost next to nothing.
+ * In Ranked they only keep you company: nobody has more help than anybody else.
  */
 export class Pets {
   constructor(room) {
@@ -84,7 +85,7 @@ export class Pets {
     for (const p of room.players.values()) {
       if (p.state > 1 || p.zombie) continue; // dead (your pet waits for you), or turned (it keeps its distance)
       if (p.alive && this.drops.size) this._pickUp(p);
-      if (p.pet === 'none' || p.riding || p.seatOf || (p.petCd -= dt) > 0) continue; // (on wheels it just rides along)
+      if (room.ranked || p.pet === 'none' || p.riding || p.seatOf || (p.petCd -= dt) > 0) continue; // (on wheels it just rides along)
       p.petCd = 0.2; // nothing to do: look again soon
       if (p.alive && this._fetch(p)) continue;
       this._strike(p); // also while you are down: it stands by you

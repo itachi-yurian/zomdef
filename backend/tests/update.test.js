@@ -229,7 +229,7 @@ describe('ranks', () => {
     expect(rankDelta({ mode: 'coop', wave: 10 }, 2000)).toBeLessThan(rankDelta({ mode: 'coop', wave: 10 }, 0));
     expect(rankDelta({ mode: 'coop', wave: 200 }, 0)).toBe(50); // capped
   });
-  it('versus: placing first gains, last loses; leaving always costs', () => {
+  it('versus: placing first gains, last loses; leaving without a result costs', () => {
     expect(rankDelta({ mode: 'competitive', place: 1, players: 4, won: true }, 0)).toBeGreaterThan(30);
     expect(rankDelta({ mode: 'competitive', place: 4, players: 4 }, 0)).toBeLessThan(0);
     expect(rankDelta({ mode: 'coop', wave: 50, left: true }, 0)).toBe(-RANK_LEAVE_PENALTY);

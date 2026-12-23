@@ -911,10 +911,11 @@ export class GameRoom {
 
   _waveReached() { return Math.max(this.maxWave, ...[...this.waves.values()].map((w) => w.wave), 0); }
 
-  /** Results for just these players (someone leaving mid-match). */
+  /** Results for just these players (someone leaving mid-match). Whoever is knocked out already has a place, and keeps it. */
   _resultsFor(list, reason, winnerId) {
-    const players = this._rows(list, winnerId).map((r) => ({ ...r, left: false, place: 0 }));
-    return { mode: this.mode, ranked: this.ranked, size: this.players.size + this.departed.length, people: this._people(), reason, winnerId, wave: this._waveReached(), durationSec: Math.round(this.time), players, outcome: 'left', stage: this.stage, cleared: this.cleared, special: this.special?.id ?? null, xpMult: this.special?.xp ?? 1 };
+    const size = this.players.size + this.departed.length, out = this.rules.placement ?? [];
+    const players = this._rows(list, winnerId).map((r) => ({ ...r, left: false, place: out.includes(r.id) ? size - out.indexOf(r.id) : 0 }));
+    return { mode: this.mode, ranked: this.ranked, size, people: this._people(), reason, winnerId, wave: this._waveReached(), durationSec: Math.round(this.time), players, outcome: 'left', stage: this.stage, cleared: this.cleared, special: this.special?.id ?? null, xpMult: this.special?.xp ?? 1 };
   }
 
   finish({ reason, winnerId }) {

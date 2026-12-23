@@ -206,7 +206,7 @@ export function openCustomize({ onChange, onBuy, onSeason, onLevels, tab = 'you'
       el('button', { class: 'btn small', id: 'btn-surprise', onClick: () => be(randomBody()) }, icon('refresh'), 'Surprise me'));
   };
   const section = ([kind, title, list]) => el('div', { class: 'look-section' },
-    kind === 'pet' ? el('p', { class: 'look-note', text: 'A pet fetches loot and goes for zombies. They all help you equally well.' }) : null,
+    kind === 'pet' ? el('p', { class: 'look-note', text: 'A pet fetches loot and goes for zombies. They all help you equally well. In Ranked they are only there for company.' }) : null,
     el('div', { class: 'look-tiles', role: 'radiogroup', 'aria-label': title }, list.filter((it) => lookShown(it, month, progress.owned)).map((it) => {
       const locked = !lookUnlocked(it, level, best, progress.owned);
       const forSale = locked && !!it.price; // a shop item you can try on and buy...

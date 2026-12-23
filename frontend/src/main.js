@@ -151,8 +151,8 @@ class App {
     s.on('friends:declined', (f) => { if (!this.game) toast(`${f.from} can't come right now`, 'info', 4000); });
     s.on('friends:asked', (f) => { this.cards.ask(f.from, () => this.accountRequest('friends:accept', { username: f.from }).then((r) => { if (this.check(r)) toast(`🤝 ${f.from} is your friend now`, 'good'); this.loadFriends(); })); this.loadFriends(); });
     s.on('friends:new', (f) => { if (!this.game) toast(`🤝 ${f.from} is your friend now`, 'good', 4000); this.loadFriends(); });
-    s.on('match:rewards', (r) => { // left a ranked match early: say what it cost
-      if (!this.game && r?.rank) toast(`Ranked: ${r.rank.delta >= 0 ? '+' : ''}${r.rank.delta} RP · ${r.rank.name}`, r.rank.delta >= 0 ? 'good' : 'bad', 4500);
+    s.on('match:rewards', (r) => { // left a ranked match early: say what it was worth
+      if ((!this.game || this.leaving) && r?.rank) toast(`Ranked: ${r.rank.delta >= 0 ? '+' : ''}${r.rank.delta} RP · ${r.rank.name}`, r.rank.delta >= 0 ? 'good' : 'bad', 4500);
     });
     s.on('room:state', (st) => this.onRoomState(st));
     s.on('room:left', () => this.toMenu());
