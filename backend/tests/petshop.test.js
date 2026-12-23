@@ -2,10 +2,12 @@ import { describe, it, expect, afterAll, afterEach } from 'vitest';
 import { PETS, SHOP_ITEMS, DEFAULT_LOOK, TUTORIAL, lookUnlocked, petInfo, sanitizeLook, shopAt, shopItem, unlocksAt, xpForLevel } from '@zd/shared';
 import { ProgressTokens } from '../src/auth/ProgressTokens.js';
 import { MemoryRepo } from '../src/services/MemoryRepo.js';
+import { SupabaseRepo } from '../src/services/SupabaseRepo.js';
 import { AccountService } from '../src/services/AccountService.js';
 import { SessionStore } from '../src/auth/SessionStore.js';
 import { botMembers } from '../src/game/bots/roster.js';
 import { startServer, TestClient } from './helpers.js';
+import { pgClient } from './pgrest.helpers.js';
 
 const SECRET = 'pet-secret', tokens = new ProgressTokens(SECRET);
 const CLOTHES = { hat: 'none', color: 'auto', skin: 'none' };
@@ -150,6 +152,21 @@ describe('whoever had a pet keeps it', () => {
     repo.users.get(ben.id).prog.xp = xpForLevel(13);
     expect((await signedIn(repo, ben)).owned).toEqual([]);
   });
+
+  it('accounts: the same with the real tables and functions', async () => {
+    const client = await pgClient(), repo = new SupabaseRepo({ client });
+    const [ann, ben] = [await client.user('aaaaaaaa-0000-4000-8000-000000000001', 'Ann'), await client.user('aaaaaaaa-0000-4000-8000-000000000002', 'Ben')];
+    const xp = (id, n) => client.db.query('update public.player_progression set xp = $2, coins = 700 where user_id = $1', [id, n]);
+    await xp(ann, xpForLevel(6));
+    const a = await signedIn(repo, { id: ann });
+    expect([a.owned.sort(), a.coins]).toEqual([['dog', 'dog_choco', 'drone'], 700]); // given, not sold
+    expect((await signedIn(repo, { id: ben })).owned).toEqual([]);
+    await xp(ann, xpForLevel(13)); await xp(ben, xpForLevel(13));
+    expect((await signedIn(repo, { id: ann })).owned.sort()).toEqual(['dog', 'dog_choco', 'drone']);
+    const b = await signedIn(repo, { id: ben });
+    expect(b.owned).toEqual([]);
+    expect(await new AccountService({ repo, sessions: new SessionStore() }).buy(b, shopItem('dog_shadow'))).toMatchObject({ ok: true, coins: 200, owned: ['dog_shadow'] });
+  }, 60000);
 
   it('accounts: a database that does not answer costs nobody a pet', async () => {
     const repo = new MemoryRepo(), ann = repo.register('Ann');
