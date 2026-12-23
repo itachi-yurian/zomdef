@@ -288,13 +288,14 @@ class App {
     else if (!progress.save(p.token, p.xp)) return;
     if (p.coins !== undefined) progress.setShop(p.coins, p.owned);
     this.setSeason(p.season);
-    if (p.season && this.game) this.game.onSeason(p.season, p.seasonGot ?? []);
+    const board = this.leaving ? null : this.game; // whose scoreboard shows what the match gave (nobody sees one who leaves early)
+    if (p.season && board) board.onSeason(p.season, p.seasonGot ?? []);
     else for (const r of p.seasonGot ?? []) if (r.item) toast(`🎁 Season step ${r.tier}: ${lookItem(r.item)?.name} is yours!`, 'good', 5000, null, 'reward');
     this.showLevel();
-    const onBoard = this.game && p.gained > 0; // the scoreboard shows the xp, the coins and what a new level gave
+    const onBoard = board && p.gained > 0; // the scoreboard shows the xp, the coins and what a new level gave
     const bonus = this.bonus;
     this.bonus = '';
-    if (onBoard) this.game.onGain({ from: before, xp: p.xp, gained: p.gained, coins: p.coinsGained ?? 0, levelCoins: p.levelCoins, bonus });
+    if (onBoard) board.onGain({ from: before, xp: p.xp, gained: p.gained, coins: p.coinsGained ?? 0, levelCoins: p.levelCoins, bonus });
     else if (p.coinsGained > 0) setTimeout(() => toast(`🪙 +${p.coinsGained} coins — spend them in Customize`, 'good', 4500, null, 'buy'), 3200);
     if (p.stage !== undefined) {
       const was = this.menu.bestStage;
@@ -515,7 +516,8 @@ class App {
   }
 
   async leave() {
-    await this.socket.request('lobby:leave');
+    this.leaving = true;
+    try { await this.socket.request('lobby:leave'); } finally { this.leaving = false; }
     this.toMenu();
   }
 

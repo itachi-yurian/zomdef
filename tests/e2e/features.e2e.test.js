@@ -303,6 +303,39 @@ describe('new features in the browser', () => {
     await ctx.close();
   });
 
+  it('chat lines stay between your bag and the stick on a phone held sideways', async () => {
+    const ctx = await browser.newContext({ ...devices['iPhone 13 landscape'], viewport: { width: 844, height: 390 } });
+    const page = await ctx.newPage();
+    watch(page, 'chat-lines');
+    await page.goto(url);
+    await soloCoop(page, 'Talky');
+    const [log, left, stick] = await page.evaluate(() => {
+      window.__zd.game.hud.renderChatLog(['Help!', 'Thanks!', 'Come to the base, I have a lot of ammo for you', 'Nice!', 'Help!'].map((text, i) => ({ name: 'Marble', text, color: '#7ed957', at: i })), 5, 300);
+      return ['#chat-log', '.hud-left', '#joystick'].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; });
+    });
+    expect(log.top).toBeGreaterThanOrEqual(left.bottom);
+    expect(log.bottom).toBeLessThanOrEqual(stick.top);
+    expect(log.bottom - log.top).toBeGreaterThan(60);
+    expect(problems).toEqual([]);
+    await ctx.close();
+  });
+
+  it('somebody who leaves in the middle of a match is told what it gave', async () => {
+    const page = await browser.newPage();
+    watch(page, 'leaving');
+    await page.goto(url);
+    await page.evaluate(() => localStorage.clear());
+    const room = await soloCoop(page, 'Quitter');
+    room.addXp([...room.players.values()][0], 360);
+    await page.waitForSelector('.toast:has-text("Level 2!")'); // (the one in the match)
+    await page.evaluate(() => { document.querySelector('#toasts').replaceChildren(); window.__zd.leave(); });
+    await page.waitForSelector('.toast:has-text("Level 2! +4 health · +1.5% damage · 20 coins · Cap")');
+    await page.waitForSelector('#btn-play', { state: 'visible' });
+    expect(await page.evaluate(() => [localStorage.getItem('zd.xp'), localStorage.getItem('zd.coins')])).toEqual(['360', '20']);
+    expect(problems).toEqual([]);
+    await page.close();
+  });
+
   it('guest earns XP at match end and the token is stored', async () => {
     const page = await browser.newPage();
     watch(page, 'xp');

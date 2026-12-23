@@ -204,7 +204,7 @@ export class HUD {
     this._lastWaveKey = '';
     this._last = {};
     this._sizes = new ResizeObserver(() => this._placeNotes());
-    for (const n of [this.tr, this.chatPanel, this.coach?.card]) if (n) this._sizes.observe(n);
+    for (const n of [this.tr, this.left, this.chatPanel, this.coach?.card]) if (n) this._sizes.observe(n);
     this.layout();
   }
 
@@ -219,12 +219,13 @@ export class HUD {
     this._placeNotes();
   }
 
-  /** The small messages have their place at the right, below the map (or the chat, or the training card, when those are there). */
+  /** The small messages have their place at the right, below the map (or the chat, or the training card, when those are there), what people say at the left. */
   _placeNotes() {
     const card = document.body.classList.contains('touch-portrait') ? this.coach?.card : null;
     const y = Math.max(...[this.tr, this.chatPanel, card].map((n) => (n?.offsetHeight ? n.offsetTop + n.offsetHeight : 0)));
     const { style } = document.body;
     style.setProperty('--notes-top', `${y + 8}px`);
+    style.setProperty('--log-top', `${this.left.offsetTop + this.left.offsetHeight + 4}px`);
     style.setProperty('--notes-right', `${this.layer.offsetWidth - this.tr.offsetLeft - this.tr.offsetWidth}px`);
   }
 

@@ -55,7 +55,8 @@
 .touch #btn-ride { right: 160px; bottom: 62px; width: 50px; height: 50px; }
 .touch .action-btns #btn-special { right: 157px; bottom: 60px; } .touch .has-move #btn-ride { right: 206px; bottom: 120px; } /* the move has the better place, right beside the thumb */
 .touch #hud.building #btn-special { visibility: hidden; }
-.touch .chat-log { bottom: calc(260px + var(--safe-b)); width: min(260px, 60vw); }
+/* what people say: between the panels at the left and the hotbar (or the stick). When it gets too much, the oldest lines fade out at the top */
+.touch .chat-log { --low: calc(var(--hotbar-bottom) + var(--slot) + 46px + var(--safe-b)); top: min(var(--log-top, 160px), 100% - var(--low) - 26px); bottom: var(--low); width: min(240px, 60vw); justify-content: flex-end; overflow: hidden; -webkit-mask: linear-gradient(transparent, #000 12px); mask: linear-gradient(transparent, #000 12px); }
 .touch .use-hint { bottom: calc(220px + var(--safe-b)); }
 
 /* ---- hotbar: portrait sits above the thumbs ---- */
@@ -94,6 +95,7 @@
 .touch .hud-left > .hud-wave .w-row { flex-wrap: wrap; gap: 1px 6px; } .touch .hud-left > .hud-wave .w-sub { max-width: 100%; overflow: hidden; text-overflow: ellipsis; } /* long texts (scores) go on a second line */
 @media (max-width: 599px) and (orientation: portrait) {
   .touch .hud-left { width: 150px; }
+  .touch .chat-log { width: calc(50vw - 34px); } /* left of you */
   .touch .hud-tr { flex-direction: column; align-items: flex-end; }
   .touch #btn-pause { order: 2; }
   .touch .hud-top .hud-tc { display: none; } /* no room next to the map; the menu shows it too */
@@ -112,6 +114,7 @@
 @media (orientation: landscape) and (max-height: 540px) {
   .touch { --stick: 124px; --hotbar-bottom: 10px; --slot: 42px; }
   .touch .hud-left { width: 164px; }
+  .touch .chat-log { --low: calc(var(--stick) + var(--stick-pad) + var(--safe-b) + 4px); }
   .touch .hud-top { left: 50%; right: auto; transform: translateX(-50%); }
   .touch .hud-top .hud-tc, .touch .w-comp { display: none; }
   .touch .minimap { width: 84px; height: 84px; }
