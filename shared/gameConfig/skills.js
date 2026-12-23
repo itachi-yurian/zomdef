@@ -37,7 +37,7 @@ export const SKILLS = {
   supplies: { name: 'Fresh Supplies', icon: 'clock', max: 2, per: 4, say: (v) => `Your circle is ready ${sec(v)} sooner`, move: (m, v) => { m.cooldown -= v; } },
   angel: { name: 'Guardian Angel', icon: 'wings', max: 1, per: 1, say: () => 'Whoever is knocked down in your circle gets back up without help, even you', move: (m) => { m.lift = true; } },
   burning: { name: 'Burning Light', icon: 'flame', max: 3, per: 0.25, say: (v) => `Your circle burns zombies ${pct(v)} harder`, move: (m, v) => { m.burn *= 1 + v; } },
-  blood: { name: 'Bloodthirst', icon: 'blood', max: 3, per: 2, say: (v) => `Every zombie you beat gives you ${v} health back`, mods: (v) => ({ vampire: v }) },
+  blood: { name: 'Bloodthirst', icon: 'blood', max: 3, per: 3, say: (v) => `Every zombie you beat gives you ${v} health back`, mods: (v) => ({ vampire: v }) },
   adrenaline: { name: 'Adrenaline', icon: 'antidote', max: 2, per: 0.1, say: (v) => `+${pct(v)} damage while your circle is there`, move: (m, v) => { m.boost = 1 + v; } },
   walk: { name: 'Walking Circle', icon: 'boot', max: 1, per: 1, say: () => 'Your circle walks with you', move: (m) => { m.follow = true; } },
 
