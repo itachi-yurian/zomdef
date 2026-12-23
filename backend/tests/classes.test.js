@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
-import { CLASSES, CLASS_IDS, CLASS_LEVEL, MEND_RADIUS, AMMO, BUILDINGS, RULES, STARTING_RESERVE, TILE_SIZE, WEAPONS, classFor, classMods, costFor, perkMods, playerMods, repairCost, xpForLevel } from '@zd/shared';
+import { CLASSES, CLASS_IDS, CLASS_LEVEL, MEND_RADIUS, AMMO, BUILDINGS, RULES, STARTING_RESERVE, TILE_SIZE, WEAPONS, classFor, classMods, costFor, playerMods, repairCost, xpForLevel } from '@zd/shared';
 import { PSTATE } from '../src/game/Player.js';
 import { ProgressTokens } from '../src/auth/ProgressTokens.js';
 import { botMembers } from '../src/game/bots/roster.js';
@@ -20,10 +20,10 @@ describe('the rules', () => {
     expect(classFor('medic', xpForLevel(5))).toBe('medic');
     for (const [id, xp] of [['medic', xpForLevel(5) - 1], ['constructor', 1e6], [null, 1e6], [undefined, 1e6]]) expect(classFor(id, xp)).toBe(null);
   });
-  it('goes together with the abilities you pick', () => {
-    expect(playerMods({ reload: 1 }, 'soldier').reload).toBeCloseTo(perkMods({ reload: 1 }).reload * 0.75);
-    expect(playerMods({ tough: 2 }, 'tank').hp).toBeCloseTo(perkMods({ tough: 2 }).hp * 1.3);
-    expect(playerMods({}, null)).toMatchObject({ ...perkMods({}), ...classMods(null) });
+  it('goes together with your skills', () => {
+    expect(playerMods({ hands: 1 }, 'soldier').reload).toBeCloseTo(playerMods({ hands: 1 }).reload * 0.75);
+    expect(playerMods({ tough: 2 }, 'tank').hp).toBeCloseTo(playerMods({ tough: 2 }).hp * 1.3);
+    expect(playerMods({}, null)).toMatchObject(classMods(null));
   });
   it('cheaper is never free', () => {
     expect(costFor({ wood: 10, gold: 1, iron: 0 }, 0.75)).toEqual({ wood: 8, gold: 1, iron: 0 });

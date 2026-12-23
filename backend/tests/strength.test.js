@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { BUILDINGS, CLASSES, MODE_RULES, PERKS, WEAPONS, isEven, levelBonuses, playerMods, xpForLevel } from '@zd/shared';
+import { BUILDINGS, CLASSES, MODE_RULES, SKILLS, WEAPONS, isEven, levelBonuses, playerMods, skillText, xpForLevel } from '@zd/shared';
 import { makeRoom, P, run, idle, place, core, act, give, tile, zombieOf } from './gameplay.helpers.js';
 
 const at = (...levels) => levels.map((l) => ({ xp: xpForLevel(l) }));
@@ -68,10 +68,9 @@ describe('where everybody is to be equally strong', () => {
     expect([p.level, p.maxHealth, p.health, p.dmgMult]).toEqual([4, 100, 50, 1]);
   });
 
-  it('what you pick up in the match counts for everybody alike', () => {
-    const r = makeRoom('competitive', 2, {}, 42, at(1, 30));
-    for (const p of r.players.values()) { p.addPerk('sharp'); p.addPerk('tough'); }
-    for (const p of r.players.values()) expect([p.maxHealth, p.dmgMult]).toEqual([120, 1.15]);
+  it('the skill tree does nothing there', () => {
+    const r = makeRoom('competitive', 2, {}, 42, [{ skills: { sharp: 3, tough: 3 } }, { xp: xpForLevel(30) }]);
+    for (const p of r.players.values()) expect([p.maxHealth, p.dmgMult, p.skills]).toEqual([100, 1, null]);
   });
 
   it('a class keeps its talents there, only not more health', () => {
@@ -79,7 +78,7 @@ describe('where everybody is to be equally strong', () => {
     expect(playerMods({}, 'tank')).toMatchObject({ hp: CLASSES.tank.mods.hp, speed: CLASSES.tank.mods.speed });
     expect(playerMods({}, 'soldier', true)).toMatchObject({ dmg: 1, reload: 0.75, ammo: 1.5 });
     expect(playerMods({}, 'medic', true)).toMatchObject({ revive: CLASSES.medic.mods.revive, regen: 0 });
-    expect(playerMods({ regen: 1 }, 'medic', true).regen).toBe(playerMods({ regen: 1 }).regen); // (what you pick in the match counts)
+    expect(playerMods({ wind: 2, eye: 3 }, 'medic', true)).toEqual(playerMods({}, 'medic', true)); // (no skills)
   });
 });
 
@@ -94,7 +93,6 @@ describe('what you build is as strong as you are', () => {
     expect(b.ok, b.error).toBe(true);
     const B = r.buildings.list.get(b.id);
     if (opts.leave) { r.tick(); r.removePlayer('p0'); }
-    if (opts.perk) P(r).addPerk('sharp');
     const hits = [];
     const f = r.combat.damageZombie.bind(r.combat);
     r.combat.damageZombie = (z, n, ...a) => { hits.push(n); return f(z, n, ...a); };
@@ -106,12 +104,12 @@ describe('what you build is as strong as you are', () => {
     it(`${type}`, () => {
       expect(by(type, [])).toBeCloseTo(n);
       expect(by(type, at(30))).toBeCloseTo(n * L30.damageMult);
-      expect(by(type, [], { perk: true })).toBeCloseTo(n * 1.15);
+      expect(by(type, [{ skills: { sharp: 2 } }])).toBeCloseTo(n * (1 + SKILLS.sharp.per * 2));
       expect(by(type, at(30), { mode: 'competitive' })).toBeCloseTo(n); // equally strong there
     });
   }
   it('it stays that way when its owner leaves', () => {
     expect(by('basic_turret', at(30), { leave: true })).toBeCloseTo(BUILDINGS.basic_turret.turret.damage[0] * L30.damageMult);
   });
-  it('the ability says so', () => { expect(PERKS.sharp.desc).toMatch(/turret/); });
+  it('the skill says so', () => { expect(skillText('sharp', 1)).toMatch(/turret/); });
 });

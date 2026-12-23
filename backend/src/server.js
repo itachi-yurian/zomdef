@@ -12,6 +12,7 @@ import { applyXpBonus } from './services/bonus.js';
 import { levelForXp, levelPay, unlocksAt, waveUnlocks, STAGE_MODES, applyChallenges, challengeView, TUTORIAL } from '@zd/shared';
 import { AccountService, createAccountRepo } from './services/AccountService.js';
 import { SeasonService } from './services/SeasonService.js';
+import { SkillService } from './services/SkillService.js';
 import { registerSocketHandlers } from './networking/socketHandlers.js';
 
 /**
@@ -36,8 +37,9 @@ export function createGameServer(overrides = {}) {
   // Accounts are optional: without a repository everybody plays as a guest and nothing is persisted.
   const repo = overrides.accountRepo ?? createAccountRepo(config);
   const seasons = new SeasonService({ repo, now: overrides.now });
-  const accounts = repo ? new AccountService({ repo, sessions, seasons }) : null;
   const progress = new ProgressTokens(config.progressSecret);
+  const skills = new SkillService({ repo, progress });
+  const accounts = repo ? new AccountService({ repo, sessions, seasons, skills }) : null;
   const auth = accounts ? { verifyAccessToken: accounts.verifyAccessToken, onSignIn: (s) => accounts.signIn(s) } : (overrides.auth ?? {});
   io.use(createAuthMiddleware(sessions, { ...auth, progress, rooms: () => rooms }));
   let net = null;
@@ -113,7 +115,7 @@ export function createGameServer(overrides = {}) {
       overrides.hooks?.onMatchEnd?.(results, room);
     },
   };
-  const rooms = registerSocketHandlers(io, { sessions, config, hooks, accounts, progress, seasons });
+  const rooms = registerSocketHandlers(io, { sessions, config, hooks, accounts, progress, seasons, skills });
   net = rooms.net;
 
   const startedAt = Date.now();
@@ -129,7 +131,7 @@ export function createGameServer(overrides = {}) {
   const listen = (port = config.port, host = config.host) =>
     new Promise((resolve) => httpServer.listen(port, host, () => resolve(httpServer.address().port)));
 
-  return { app, httpServer, io, rooms, sessions, accounts, seasons, config, listen, close };
+  return { app, httpServer, io, rooms, sessions, accounts, seasons, skills, config, listen, close };
 }
 
 // ---- entry point -----------------------------------------------------------

@@ -1,10 +1,10 @@
-import { perkMods } from './perks.js';
 import { levelForXp } from './cosmetics.js';
 
 /**
  * Classes: what you are good at. From level CLASS_LEVEL on you pick one before a match. Each has something that is
- * always on (`mods`, see playerMods) and a special move with a button of its own (`move`), which is ready again
- * `cooldown` seconds after it was used. There are none in Ranked, where everybody is the same, and in the training.
+ * always on (`mods`) and a special move with a button of its own (`move`), which is ready again `cooldown` seconds
+ * after it was used; the skill tree can make both better (skills.js: playerMods, moveOf). There are none in Ranked,
+ * where everybody is the same, and in the training.
  */
 export const CLASS_LEVEL = 5;
 
@@ -17,7 +17,7 @@ export const CLASSES = {
   engineer: {
     name: 'Engineer', icon: 'hammer', tint: '#ffb52e', text: 'Builds 25% cheaper, and repairs mend what is around, too',
     mods: { build: 0.75, mend: 0.4 },
-    move: { name: 'Mini Turret', short: 'Turret', icon: 'mini_turret', text: 'Drops a little turret that shoots for 20\u00a0s', cooldown: 40, seconds: 20, damage: 12, interval: 0.3, range: 260, speed: 640, spread: 0.05, vsPlayers: 0.5 },
+    move: { name: 'Mini Turret', short: 'Turret', icon: 'mini_turret', text: 'Drops a little turret that shoots for 20\u00a0s', cooldown: 40, seconds: 20, count: 1, damage: 12, interval: 0.3, range: 260, speed: 640, spread: 0.05, vsPlayers: 0.5 },
   },
   tank: {
     name: 'Tank', icon: 'shield', tint: '#4aa3ff', text: '30% more health, but a tiny bit slower',
@@ -44,12 +44,6 @@ const PLAIN = { hp: 1, speed: 1, dmg: 1, armor: 1, reload: 1, ammo: 1, blast: 1,
 const SAME = { hp: 1, speed: 1, dmg: 1, armor: 1, regen: 0 };
 /** What a class changes about you (without one: nothing). */
 export const classMods = (cls, even = false) => ({ ...PLAIN, ...CLASSES[cls]?.mods, ...(even && SAME) });
-
-/** Everything that changes how a player plays: the wave abilities they picked ({id: count}) and their class. */
-export function playerMods(perks = {}, cls = null, even = false) {
-  const m = perkMods(perks), c = classMods(cls, even);
-  return { ...m, ...c, hp: m.hp * c.hp, dmg: m.dmg * c.dmg, armor: m.armor * c.armor, reload: m.reload * c.reload, regen: m.regen + c.regen };
-}
 
 /** The class somebody with this much xp plays: what they picked, once their level allows one. */
 export const classFor = (id, xp) => (CLASS_IDS.includes(id) && levelForXp(xp ?? 0) >= CLASS_LEVEL ? id : null);

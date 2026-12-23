@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
-import { ZOMBIES, WEAPONS, PLAYER, QUICK_CHAT, PERKS, isNameAllowed, sanitizeLook, levelForXp, waveSpec, WAVE_ORDER, UNLOCK } from '@zd/shared';
+import { ZOMBIES, WEAPONS, PLAYER, QUICK_CHAT, isNameAllowed, sanitizeLook, levelForXp, waveSpec, WAVE_ORDER, UNLOCK } from '@zd/shared';
 import { ProgressTokens } from '../src/auth/ProgressTokens.js';
 import { makeRoom, P, run, idle, place, core, act, zombieOf } from './gameplay.helpers.js';
 import { startServer, startedMatch, TestClient, sleep } from './helpers.js';
@@ -66,40 +66,6 @@ describe('new weapons', () => {
     run(room, 15, 'p0', { aim: 0 });
     expect(room.events.some((e) => e.k === 'fx' && e.f === 'boom')).toBe(true);
     for (const z of group) expect(z.hp).toBeLessThan(z.maxHp);
-  });
-});
-
-describe('perks', () => {
-  it('every survivor is offered 3 perks after a cleared wave and can pick one of them only', () => {
-    const room = makeRoom('coop', 2);
-    const wm = room.waves.get('coop');
-    wm.wave = 4; wm.start(); wm.queue = []; idle(room, 2); // wave 5 is a boss wave: abilities come after it
-    expect(wm.wave).toBe(5);
-    for (const z of [...room.zombies.values()]) room.removeZombie(z, false);
-    idle(room, 2);
-    const p = P(room);
-    expect(p.perkOffer).toHaveLength(3);
-    expect(p.perkPending).toBe(1);
-    expect(act(room, 0, { t: 'perk', id: 'not_a_perk' }).ok).toBe(false);
-    const notOffered = Object.keys(PERKS).find((id) => !p.perkOffer.includes(id));
-    expect(act(room, 0, { t: 'perk', id: notOffered }).ok).toBe(false);
-    expect(act(room, 0, { t: 'perk', id: p.perkOffer[0] }).ok).toBe(true);
-    expect(p.perkOffer).toBe(null);
-    expect(Object.values(p.perks)).toEqual([1]);
-  });
-  it('perks change the numbers: tough raises max HP, regen heals after a while', () => {
-    const room = makeRoom('coop', 1);
-    const p = P(room);
-    const hp = p.maxHealth;
-    p.addPerk('tough');
-    expect(p.maxHealth).toBe(Math.round(hp * 1.2));
-    p.addPerk('regen');
-    room.combat.damagePlayer(p, 50, null);
-    const hurt = p.health;
-    idle(room, 20); // 1 s: too soon
-    expect(p.health).toBe(hurt);
-    idle(room, 60);
-    expect(p.health).toBeGreaterThan(hurt);
   });
 });
 

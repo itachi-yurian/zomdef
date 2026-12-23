@@ -212,10 +212,12 @@ export class MemoryRepo {
     return { ok: true, coins: u.prog.coins };
   }
   async addCoins(userId, n) { const u = this.users.get(userId); u.prog.coins += n; return u.prog.coins; }
+  async spendCoins(userId, n) { return (this.users.get(userId)?.prog.coins ?? 0) < n ? null : this.addCoins(userId, -n); }
 
   // ---- seasons (see SeasonService) ----
   async xpSince(userId, from) { return (this.users.get(userId)?.history ?? []).filter((h) => h.at >= from).reduce((a, h) => a + h.xp_earned, 0); }
   async getMark(userId, id) { return this.users.get(userId)?.marks.get(id) ?? 0; }
+  async getMarks(userId, ids) { return Object.fromEntries(ids.map((id) => [id, this.users.get(userId)?.marks.get(id) ?? 0])); }
   async moveMark(userId, id, from, to) {
     const m = this.users.get(userId)?.marks;
     if (!m || (m.get(id) ?? 0) !== from) return false;

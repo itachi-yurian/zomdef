@@ -1,4 +1,4 @@
-import { WEAPONS, ZOMBIES, ZOMBIE_BY_ID, PLAYER, TICK_DT, ATTACKS_PER_TICK, CLASSES, playerMods } from '@zd/shared';
+import { WEAPONS, ZOMBIES, ZOMBIE_BY_ID, PLAYER, TICK_DT, ATTACKS_PER_TICK, moveOf, playerMods, readSkillNumbers } from '@zd/shared';
 import { LIFT, muzzleAt } from '../core/art/looks.js';
 
 // Projectiles the client draws itself for its own shots (the server's copies are hidden).
@@ -49,14 +49,24 @@ export class LocalCombat {
   switching(id) { this.wantWeapon = id; this.block = this.game.time + 0.6; }
   reloadAsked() { this.block = Math.max(this.block, this.game.time + 0.5); }
 
-  get mods() {
-    const you = this.game.you, have = you?.perks?.have, cls = you?.cls?.id;
-    if (have !== this._modsKey || cls !== this._modsCls) { this._modsKey = have; this._modsCls = cls; this._mods = playerMods(have ?? {}, cls, this.game.even); }
-    return this._mods;
+  /** What your class and your skill tree make of you: {skills, mods, move}, see shared/skills. */
+  get own() {
+    const you = this.game.you;
+    if (you !== this._ownOf || !this._own) {
+      const cls = you?.cls?.id ?? null, key = `${cls} ${Object.values(you?.sk ?? {})}`;
+      if (key !== this._ownKey) {
+        const skills = readSkillNumbers(you?.sk);
+        this._own = { skills, mods: playerMods(skills, cls, this.game.even), move: moveOf(cls, skills) };
+      }
+      this._ownOf = you;
+      this._ownKey = key;
+    }
+    return this._own;
   }
+  get mods() { return this.own.mods; }
 
   /** Seconds between two attacks with `w`: a Soldier in a rage is twice as fast. */
-  _pace(w) { return w.interval * this.mods.interval * (this.game.moveOn > 0 && this.game.you?.cls?.id === 'soldier' ? CLASSES.soldier.move.interval : 1); }
+  _pace(w) { return w.interval * this.mods.interval * (this.game.moveOn > 0 && this.game.you?.cls?.id === 'soldier' ? this.own.move.interval : 1); }
 
   /**
    * One input step (20 per second, like the server's ticks). `fire`: the fire button is held this step.
@@ -121,7 +131,7 @@ export class LocalCombat {
 
   _tracer(kid, wid, x, y, a, w, x0, y0) {
     if (this.tracers.length > 90) this.tracers.shift();
-    const pierce = w.pierce === true ? Infinity : (w.pierce | 0);
+    const pierce = w.pierce === true ? Infinity : (w.pierce | 0) + this.mods.pierce;
     this.tracers.push({
       id: `L${this._n++}`, x, y, x0, y0, aim: a, vx: Math.cos(a), vy: Math.sin(a), speed: w.speed, left: w.range,
       w: wid, row: [this._n, kid], t0: this.game.time, pierce, hits: null, dead: false, fade: 0,

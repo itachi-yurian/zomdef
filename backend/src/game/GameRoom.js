@@ -1,7 +1,7 @@
 import {
   generateMap, mapChecksum, CollisionWorld, stepPlayer, TICK_DT, PLAYER_COLORS, GAME_MODES, WORLD_SIZE, SOLID_KINDS, RULES,
-  ZOMBIES, WEAPONS, AMMO, createRng, BUILDINGS, canAfford, MODE_RULES, PLAYER, PERKS, rollPerkOffer, QUICK_CHAT, QUICK_CHAT_COOLDOWN,
-  sanitizeLook, DECOR_KINDS, BOT_SKILLS, DEFAULT_BOT_SKILL, XP, zombieXp, BAG, bagSlots, STAGE_MODES, stageKit, MAX_STAGE, VEHICLES, VEHICLE_ABSORB, VEHICLE_REGEN, filterChat, RES_NAMES, GEAR, BOMB, ZOMBIE_MODES, skippedAbilities,
+  ZOMBIES, WEAPONS, AMMO, createRng, canAfford, MODE_RULES, PLAYER, QUICK_CHAT, QUICK_CHAT_COOLDOWN,
+  sanitizeLook, DECOR_KINDS, BOT_SKILLS, DEFAULT_BOT_SKILL, XP, zombieXp, BAG, bagSlots, STAGE_MODES, stageKit, MAX_STAGE, VEHICLES, VEHICLE_ABSORB, VEHICLE_REGEN, filterChat, RES_NAMES, GEAR, BOMB, ZOMBIE_MODES,
   tickDash, DASH, COMBO, comboXp, THEMES, CHILL, NO_EASE, isEven,
 } from '@zd/shared';
 import { GamePlayer, PSTATE } from './Player.js';
@@ -51,6 +51,7 @@ export class GameRoom {
     this.special = special && (STAGE_MODES.has(mode) || !(special.bossEvery || special.night)) ? special : null;
     this.ranked = !!ranked; // ranked matches move rank points; classic ones don't
     this.even = isEven(mode, ranked); // everybody equally strong
+    this.tree = !this.even && !this.tutorial; // skill trees count
     this.seed = seed >>> 0;
     this.emit = emit;
     this.emitTo = emitTo;
@@ -139,13 +140,12 @@ export class GameRoom {
   _addPlayer(m, index) {
     const team = this.rules.teamFor(m, index);
     const look = sanitizeLook(m.look, 999, 999, true); // already checked against the player's level and waves by the lobby
-    const p = new GamePlayer({ id: m.id, name: m.name, color: this._colorFor(m, index), x: 0, y: 0, team, accountId: m.accountId ?? null, look, xp: m.xp ?? 0, tag: typeof m.tag === 'string' ? m.tag : null, champ: !!m.champ, bot: !!m.bot, cls: this.ranked || this.tutorial ? null : m.cls, even: this.even });
+    const p = new GamePlayer({ id: m.id, name: m.name, color: this._colorFor(m, index), x: 0, y: 0, team, accountId: m.accountId ?? null, look, xp: m.xp ?? 0, tag: typeof m.tag === 'string' ? m.tag : null, champ: !!m.champ, bot: !!m.bot, cls: this.ranked || this.tutorial ? null : m.cls, skills: this.tree ? m.skills ?? {} : null, even: this.even });
     this.players.set(p.id, p);
-    if (this.stage > 1) { // a late start comes with a bigger bag, materials to build with and the abilities of the bosses before it
+    if (this.stage > 1) { // a late start comes with a bigger bag and materials to build with
       const kit = stageKit(this.stage);
       p.bagLv = kit.bagLv;
       this.pools.set(p.id, new ResourcePool(kit.res, bagSlots(kit.bagLv)));
-      for (let n = skippedAbilities(this.stage); n > 0; n--) this.offerPerk(p);
     } else this.pools.set(p.id, new ResourcePool(this.rules.startResources ?? this.cfg.startResources, bagSlots(1)));
     this.rules.loadout?.(p);
     return p;
@@ -174,7 +174,6 @@ export class GameRoom {
     return true;
   }
 
-  /** Bag sizes: own bag level + Pack Rat perks + one slot per Storage level the team owns. Never takes anything away. */
   /** True when nothing solid (map obstacles, walls of houses, live resource nodes) is between the two points. */
   lineClear(x0, y0, x1, y1) {
     const d = Math.hypot(x1 - x0, y1 - y0), n = Math.ceil(d / 14);
@@ -182,6 +181,7 @@ export class GameRoom {
     return true;
   }
 
+  /** Bag sizes: own bag level + Pack Rat + one slot per Storage level the team owns. Never takes anything away. */
   recomputeCaps() {
     const storage = new Map();
     for (const b of this.buildings.list.values()) if (b.type === 'storage') storage.set(b.team, (storage.get(b.team) ?? 0) + b.level);
@@ -385,6 +385,8 @@ export class GameRoom {
       if (z.type !== 'boss') this.addTeamXp(src, xp);
       this.pets.left(z);
       if (this.rng() < src.mods.ammoDrop) this._dropAmmo(src);
+      if (src.mods.bombDrop && this.rng() < src.mods.bombDrop) this._dropBomb(src);
+      this.classes.kill(src);
       if (z.lastHand === src.id) { // a kill with your own weapon: chain them into a combo
         src.combo = this.time - src.comboAt <= COMBO.window ? src.combo + 1 : 1;
         src.comboAt = this.time;
@@ -410,6 +412,13 @@ export class GameRoom {
     p.dirty = true;
   }
 
+  /** Lucky Finds: a grenade (also for somebody who had no idea they needed one), or a rocket for the launcher. */
+  _dropBomb(p) {
+    if (p.weapons.has('rocket_launcher') && this.rng() < 0.5) p.addAmmo('rocket', 1);
+    else if (!p.giveWeapon('grenade')) p.addAmmo('grenade', 1); // (a new one is ready to throw)
+    p.dirty = true;
+  }
+
   /** Splitter death: a few weaker crawlers burst out (they count towards the wave). */
   _split(z, sp) {
     const T = ZOMBIES[z.type];
@@ -422,25 +431,17 @@ export class GameRoom {
     this.fx('split', z.x, z.y, { z: z.id });
   }
 
-  // ---- perks -----------------------------------------------------------------------------
-  /** One more perk pick for `p` (after a cleared wave). Picks queue up if the player is busy. */
-  offerPerk(p) {
-    if (!p.perkOffer) p.perkOffer = rollPerkOffer(p.perks, this.rng);
-    if (!p.perkOffer.length) { p.perkOffer = null; return; } // everything maxed
-    p.perkPending++;
-    p.dirty = true;
-  }
-
-  choosePerk(p, id) {
-    if (!p.perkOffer || !p.perkOffer.includes(id) || !PERKS[id]) return fail('not_offered');
-    p.addPerk(id);
-    if (id === 'packrat') this.recomputeCaps();
-    p.perkPending = Math.max(0, p.perkPending - 1);
-    p.perkOffer = p.perkPending > 0 ? rollPerkOffer(p.perks, this.rng) : null;
-    if (p.perkOffer && !p.perkOffer.length) { p.perkOffer = null; p.perkPending = 0; }
-    p.dirty = true;
-    this.fx('perk', p.x, p.y, { p: p.id });
-    return { ok: true };
+  // ---- skills -----------------------------------------------------------------------------
+  /** Somebody has put a point into their tree in the middle of the match: it counts from now on. */
+  setSkills(playerId, skills) {
+    const p = this.players.get(playerId);
+    if (!p || !this.tree) return;
+    p.skills = skills;
+    p.recalc();
+    p.setSpeed();
+    this.recomputeCaps();
+    this.buildings.ownerLearns(p);
+    this.fx('skill', p.x, p.y, { p: p.id });
   }
 
   // ---- vehicles ---------------------------------------------------------------------------
@@ -662,7 +663,7 @@ export class GameRoom {
     if (p && !this.over && a.t === 'spectate') return this.spectate(p, a.p);
     if (!p || this.over || p.state === PSTATE.ELIMINATED) return fail('not_in_match');
     p.activeAt = this.time;
-    if (p.zombie && a.t !== 'perk' && a.t !== 'start') return fail('you_are_a_zombie');
+    if (p.zombie && a.t !== 'start') return fail('you_are_a_zombie');
     switch (a.t) {
       case 'cure': return this.cure(p);
       case 'special': return this.classes.use(p);
@@ -680,7 +681,6 @@ export class GameRoom {
         return { ok: true };
       }
       case 'reload': return { ok: p.alive && this.combat.startReload(p) };
-      case 'perk': return this.choosePerk(p, a.id);
       case 'start': return this.waves.get(p.team)?.vote(p, a.on) ?? fail('no_waves');
       case 'buy': {
         if (!p.alive) return fail('not_alive');

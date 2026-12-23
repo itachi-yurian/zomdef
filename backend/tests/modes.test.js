@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { generateMap, VEHICLES, BOMB, MAP_TILES, TILE_SIZE, SOLID_KINDS, RULES, skippedAbilities } from '@zd/shared';
+import { generateMap, VEHICLES, BOMB, MAP_TILES, TILE_SIZE, SOLID_KINDS, RULES } from '@zd/shared';
 import { PSTATE } from '../src/game/Player.js';
 import { makeRoom, P, run, idle, place, give, act, zombieOf, step } from './gameplay.helpers.js';
 
@@ -298,24 +298,15 @@ describe('stages: start from a wave you have cleared', () => {
     expect(late.waves.get('coop').wave).toBe(8); // the first wave played is wave 8
   });
 
-  it('a late start gives three minutes to build and the abilities of the bosses you skipped', () => {
+  it('a late start gives three minutes to build', () => {
     const at = (stage, n = 1, opts = {}) => makeRoom('coop', n, { firstPrepSeconds: RULES.firstPrepSeconds, latePrepSeconds: RULES.latePrepSeconds }, 42, [], { stage, ...opts });
-    expect([1, 5, 6, 10, 11, 16, 21].map(skippedAbilities)).toEqual([0, 0, 1, 1, 2, 3, 4]);
     expect(at(1).waves.get('coop').timer).toBe(60);
-    expect(P(at(1)).perkOffer).toBe(null);
     const r = at(16, 2);
     expect(r.waves.get('coop').timer).toBe(180);
-    for (const p of r.players.values()) {
-      expect([p.perkPending, p.perkOffer.length]).toEqual([3, 3]);
-      for (let i = 0; i < 3; i++) expect(act(r, Number(p.id[1]), { t: 'perk', id: p.perkOffer[0] }).ok).toBe(true);
-      expect(Object.values(p.perks).reduce((a, n) => a + n, 0)).toBe(3);
-      expect(p.perkOffer).toBe(null);
-    }
     // everybody ready: no need to wait for three minutes
     act(r, 0, { t: 'start', on: true }); act(r, 1, { t: 'start', on: true });
     r.tick();
     expect(r.waves.get('coop').timer).toBeLessThanOrEqual(RULES.earlySeconds);
-    for (const id of ['p0', 'p1']) expect(at(9, 2, { ranked: true }).players.get(id).perkPending).toBe(1); // the same for everybody
   });
 
   it('brawl and bomb ignore stages', () => {

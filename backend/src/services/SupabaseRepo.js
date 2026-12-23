@@ -248,11 +248,15 @@ export class SupabaseRepo {
     return { ok: true, coins: Number(data) || 0 };
   }
 
+  /** Takes coins for something that is no look. Returns the new balance, or null if there are not enough. */
+  spendCoins(userId, n) { return this.addCoins(userId, -n); }
+
   /** Adds coins (a gift from the server). Written only if the balance hasn't changed since it was read. */
   async addCoins(userId, n) {
     for (let i = 0; i < 6; i++) {
       const { data: g, error } = await this.db.from('player_progression').select('coins').eq('user_id', userId).maybeSingle();
       if (error || !g) throw new Error(error?.message ?? 'no progression');
+      if (g.coins + n < 0) return null;
       const { data } = await this.db.from('player_progression').update({ coins: g.coins + n }).eq('user_id', userId).eq('coins', g.coins).select('coins');
       if (data?.length) return data[0].coins;
     }
@@ -276,6 +280,13 @@ export class SupabaseRepo {
     const { data, error } = await this.db.from('player_inventory').select('qty').eq('user_id', userId).eq('item_id', id).maybeSingle();
     if (error) throw new Error(error.message);
     return data?.qty ?? 0;
+  }
+
+  /** Several of them at once: {id: number}. */
+  async getMarks(userId, ids) {
+    const { data, error } = await this.db.from('player_inventory').select('item_id, qty').eq('user_id', userId).in('item_id', ids);
+    if (error) throw new Error(error.message);
+    return Object.fromEntries((data ?? []).map((r) => [r.item_id, r.qty]));
   }
 
   /** Moves it from `from` to `to`; false if it isn't `from` any more (somebody else was faster). */

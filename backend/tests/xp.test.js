@@ -35,7 +35,7 @@ describe('XP for a kill', () => {
     P(r, 5).state = PSTATE.DOWNED; // knocked down is still playing
     r.time = XP.idle + 1;
     step(r, 'p5', { aim: 1 });
-    act(r, 0, { t: 'perk', id: 'x' });
+    act(r, 0, { t: 'special' });
     kill(r);
     expect([1, 2, 3, 4].map((i) => xp(r, i))).toEqual([0, 0, 0, 0]);
     expect(xp(r, 5)).toBeCloseTo(WALKER * XP.share);

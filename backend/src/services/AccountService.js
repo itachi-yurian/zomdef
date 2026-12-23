@@ -13,10 +13,11 @@ const LEVELS_PAID = 'level_coins'; // the marker that says up to which level an 
  * leaderboard requests. Guests (no accountId) are always allowed to play; they just earn nothing.
  */
 export class AccountService {
-  constructor({ repo, sessions, seasons = null, net = null }) {
+  constructor({ repo, sessions, seasons = null, skills = null, net = null }) {
     this.repo = repo;
     this.sessions = sessions;
     this.seasons = seasons;
+    this.skills = skills;
     this.net = net; // {toSession(session, event, payload)} — set once the socket layer exists
     this.rooms = null; // the RoomManager, set together with it
     this.invites = new Map(); // account id -> [{from, code, mode, at}] (memory only)
@@ -29,10 +30,12 @@ export class AccountService {
 
   /** Everything the session needs to know about an account that just signed in. */
   async signIn(session) {
-    const { seasons } = this, oops = (e) => { console.error('[seasons] could not load the season of', session.accountId, e.message); return []; };
+    const { seasons, skills } = this, oops = (e) => { console.error('[seasons] could not load the season of', session.accountId, e.message); return []; };
     const [got, known, asked] = await Promise.all([
       seasons ? seasons.load(session).catch(oops) : [], this.refreshLook(session), this.repo.getMark(session.accountId, PETS_KEPT).catch(() => 1), // (can't tell: next time)
+      skills?.read(session).catch((e) => console.error('[skills] could not read the tree of', session.accountId, e.message)),
     ]);
+    if (session.skillMarks) skills.fit(session);
     if (known && !asked) await this._keepPets(session);
     if (known) session.levelCoins = await this._payLevels(session); // (told once, see socketHandlers)
     if (!seasons) return;

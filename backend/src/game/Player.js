@@ -1,10 +1,10 @@
-import { NET, WEAPONS, WEAPON_ORDER, STARTING_WEAPONS, STARTING_RESERVE, AMMO, levelBonuses, levelForXp, xpForLevel, playerMods, XP, CLASSES, DEFAULT_LOOK, bodyOf, VEHICLES, VEHICLE_ORDER, RULES, CHILL } from '@zd/shared';
+import { NET, WEAPONS, WEAPON_ORDER, STARTING_WEAPONS, STARTING_RESERVE, AMMO, levelBonuses, levelForXp, xpForLevel, playerMods, moveOf, critOf, skillNumbers, XP, CLASSES, DEFAULT_LOOK, bodyOf, VEHICLES, VEHICLE_ORDER, RULES, CHILL } from '@zd/shared';
 
 export const PSTATE = { ALIVE: 0, DOWNED: 1, DEAD: 2, ELIMINATED: 3 };
 
 /** Server-side player entity. Clients never write to any of these fields. */
 export class GamePlayer {
-  constructor({ id, name, color, x, y, team, accountId = null, look = DEFAULT_LOOK, xp = 0, tag = null, champ = false, bot = false, cls = null, even = false }) {
+  constructor({ id, name, color, x, y, team, accountId = null, look = DEFAULT_LOOK, xp = 0, tag = null, champ = false, bot = false, cls = null, skills = null, even = false }) {
     this.id = id;
     this.name = name;
     this.bot = bot; // played by the server (see bots/): fills an empty seat
@@ -35,19 +35,19 @@ export class GamePlayer {
     this.cls = CLASSES[cls] ? cls : null;
     this.moveCd = 0;
     this.moveLeft = 0;
+    this.moveMore = 0; // seconds it has been made longer (a Soldier's Blood Rush)
+    this.boost = 1; // what your own attacks are multiplied with for `boostLeft` seconds (a Medic's Adrenaline)
+    this.boostLeft = 0;
 
-    // perks: stacks owned, the current offer (ids) and how many picks are still owed
-    this.perks = {};
-    this.perkOffer = null;
-    this.perkPending = 0;
-    this.mods = playerMods({}, this.cls, this.even);
+    this.skills = skills; // your skill tree ({id: points}, see shared/skills), or null where it doesn't count
+    this.mods = playerMods(this.skills ?? {}, this.cls, this.even);
     this.maxHealth = this.health = 0; // (recalc below fills them in)
     this.dmgMult = 1;
     this.lastHurt = -Infinity;
     this.chatAt = -Infinity;
     this.sayAt = -Infinity;
 
-    // bag: level (slots come from it + team storage + perks) and fractional gathering left-overs
+    // bag: level (slots come from it + team storage + skills) and fractional gathering left-overs
     this.bagLv = 1;
     this.frac = { wood: 0, stone: 0, iron: 0, gold: 0 };
 
@@ -129,7 +129,11 @@ export class GamePlayer {
   /** The special move that is working right now ('tank' behind the shield, 'soldier' in a rage), or null. */
   get move() { return this.moveLeft > 0 ? this.cls : null; }
   /** What the time between two attacks is multiplied with. */
-  get pace() { return this.mods.interval * (this.move === 'soldier' ? CLASSES.soldier.move.interval : 1); }
+  get pace() { return this.mods.interval * (this.move === 'soldier' ? this.ownMove.interval : 1); }
+  /** How hard your own weapons hit right now. */
+  get punch() { return this.dmgMult * this.boost; }
+  /** What a critical hit is multiplied with. */
+  get critMult() { return critOf(this.mods); }
   /** How much ammo of a kind fits in the pockets. */
   ammoMax(kind) { return Math.round(AMMO[kind].max * this.mods.ammo); }
   addAmmo(kind, n) { this.reserve[kind] = Math.max(this.reserve[kind], Math.min(this.ammoMax(kind), this.reserve[kind] + n)); }
@@ -176,21 +180,17 @@ export class GamePlayer {
     return leveled;
   }
 
-  /** Re-derives max health and damage from level + perks + class. Any max-HP gain is also healed, plus `healFrac` of max. */
+  /** Re-derives max health, damage and the special move from level + skills + class. Any max-HP gain is also healed, plus `healFrac` of max. */
   recalc(healFrac = 0) {
     const b = levelBonuses(this.level, this.even);
-    this.mods = playerMods(this.perks, this.cls, this.even);
+    this.mods = playerMods(this.skills ?? {}, this.cls, this.even);
+    this.ownMove = moveOf(this.cls, this.skills ?? {}); // the move of the class, the way your skills have made it
     const maxHp = Math.round(b.maxHp * this.mods.hp * (this.zombie ? RULES.zombieHpMult : 1));
     const gain = maxHp - this.maxHealth;
     this.maxHealth = maxHp;
     if (this.alive) this.health = Math.min(maxHp, this.health + Math.max(0, gain) + maxHp * healFrac);
     this.dmgMult = b.damageMult * this.mods.dmg;
     this.dirty = true;
-  }
-
-  addPerk(id) {
-    this.perks[id] = (this.perks[id] ?? 0) + 1;
-    this.recalc();
   }
 
   giveWeapon(id) {
@@ -253,7 +253,7 @@ export class GamePlayer {
       rl: Math.ceil(this.respawnLeft),
       rd: Math.round(this.reloadLeft * 100) / 100,
       kills: this.kills,
-      perks: { have: this.perks, offer: this.perkOffer, pending: this.perkPending },
+      sk: this.skills ? skillNumbers(this.skills) : undefined,
     };
   }
 }

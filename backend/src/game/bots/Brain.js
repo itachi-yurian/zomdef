@@ -1,5 +1,6 @@
-import { WEAPONS, ZOMBIES, PLAYER, BOT_SKILLS, BOSS_ABILITY, TICK_DT } from '@zd/shared';
+import { WEAPONS, ZOMBIES, PLAYER, BOT_SKILLS, BOSS_ABILITY, TICK_DT, freePoints } from '@zd/shared';
 import { PSTATE } from '../Player.js';
+import { growTree } from './roster.js';
 
 const TAU = Math.PI * 2;
 export const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -7,7 +8,6 @@ export const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const SIGHT = 430;
 /** People look at a wide, flat piece of the world: a bot only goes for someone who could see it too. */
 const inView = (dx, dy) => Math.hypot(dx, dy * 1.45) < SIGHT;
-const PERK_TASTE = { sharp: 5, tough: 4, rapid: 4, regen: 4, armor: 3, vampire: 3, reload: 2, scavenger: 2, harvest: 2, packrat: 1 };
 
 /**
  * One bot. It plays through the same door as a person: every tick it sends one input command, and it
@@ -48,7 +48,6 @@ export class Brain {
     this.holdFire = 0;
     this.burstAt = 0;
     this.armAt = 0;
-    this.perkAt = 0;
     this.chatAt = 20 + rng() * 40;
     this.lookAt = 0;
     this.px = p.x; this.py = p.y; this.stuckAt = 0; this.stuck = 0; this.nudge = null;
@@ -77,7 +76,7 @@ export class Brain {
     if (now >= this.thinkAt) {
       this.thinkAt = now + this.k.think * (0.8 + this.rng() * 0.4);
       this.look(now);
-      this.upkeep(now);
+      this.upkeep();
       this.decide(now);
       this.arm(now);
       this.special();
@@ -151,15 +150,9 @@ export class Brain {
   }
 
   // ---- looking after yourself -------------------------------------------------------------------
-  upkeep(now) {
+  upkeep() {
     const p = this.p;
-    if (p.perkOffer && now >= this.perkAt) {
-      if (!this.perkAt || now - this.perkAt > 6) { this.perkAt = now + 1 + this.rng() * 2; } else {
-        const best = [...p.perkOffer].sort((a, b) => (PERK_TASTE[b] ?? 1) + this.rng() * 2 - (PERK_TASTE[a] ?? 1) - this.rng() * 2)[0];
-        this.act1({ t: 'perk', id: best });
-        this.perkAt = 0;
-      }
-    }
+    if (p.skills && freePoints(p.skills, p.level) > 0) this.room.setSkills(p.id, growTree(p.skills, p.level, p.cls, this.rng)); // (a new level)
     if (p.infected > 0 && p.gear.antidote > 0) this.act1({ t: 'cure' });
     if (p.zombie) return;
     const w = p.weapon;

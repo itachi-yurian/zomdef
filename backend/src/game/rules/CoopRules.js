@@ -82,6 +82,15 @@ export class CoopRules extends GameRules {
     room.fx('respawn', p.x, p.y, { p: p.id });
   }
 
+  /** Somebody who was knocked down is back on their feet, thanks to `by` (if it was somebody else). */
+  raise(p, by) {
+    const room = this.room;
+    this.restore(p, RULES.reviveHpFraction);
+    p.invuln = 1.5;
+    if (by) { by.revives++; room.addXp(by, XP.revive); }
+    room.fx('revive', p.x, p.y, { p: p.id });
+  }
+
   /** Holding `use` next to a downed teammate for `reviveSeconds` revives them (a Medic is quicker). */
   _revive(dt) {
     const room = this.room;
@@ -97,12 +106,8 @@ export class CoopRules extends GameRules {
       p.reviveProgress += dt * p.mods.revive;
       room.rv.set(target.id, p.reviveProgress / RULES.reviveSeconds);
       if (p.reviveProgress >= RULES.reviveSeconds) {
-        this.restore(target, RULES.reviveHpFraction);
-        target.invuln = 1.5;
-        p.revives++;
-        room.addXp(p, XP.revive);
+        this.raise(target, p);
         p.reviveTarget = null; p.reviveProgress = 0;
-        room.fx('revive', target.x, target.y, { p: target.id });
       }
     }
   }

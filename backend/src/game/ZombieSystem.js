@@ -1,4 +1,4 @@
-import { ZOMBIES, ZOMBIE_BY_ID, BOSS_VARIANTS, BOSS_ABILITY, PLAYER, TILE_SIZE, MAP_TILES, SOLID_KINDS, WORLD_SIZE, CLASSES } from '@zd/shared';
+import { ZOMBIES, ZOMBIE_BY_ID, BOSS_VARIANTS, BOSS_ABILITY, PLAYER, TILE_SIZE, MAP_TILES, SOLID_KINDS, WORLD_SIZE } from '@zd/shared';
 import { FlowField, buildBlockedTiles } from './FlowField.js';
 import { Pockets } from './Pockets.js';
 
@@ -183,7 +183,7 @@ export class ZombieSystem {
 
   /** A Tank behind the shield, close by: this one has their attention, whoever else is around. */
   _lured(z, p) {
-    return p.move === 'tank' && p.alive && (this.preys(z, p) || !this.room.rules.pvp) && Math.hypot(p.x - z.x, p.y - z.y) < CLASSES.tank.move.taunt;
+    return p.move === 'tank' && p.alive && (this.preys(z, p) || !this.room.rules.pvp) && Math.hypot(p.x - z.x, p.y - z.y) < p.ownMove.taunt;
   }
 
   /** Closest player (or survivor) of the zombie's team within its aggro range. */
@@ -223,11 +223,19 @@ export class ZombieSystem {
     }
   }
 
+  /** Slow a zombie down to `mult` of its speed for a while. A slow that is stronger already stays. */
+  slow(z, mult, seconds) {
+    const now = this.room.time;
+    if (z.type === 'boss') mult = (1 + mult) / 2; // (bosses shrug off half of it)
+    if (!(z.slowUntil > now && z.slowMult < mult)) z.slowMult = mult;
+    z.slowUntil = Math.max(z.slowUntil, now + seconds);
+  }
+
   /** Damage a target that may be a player or a survivor. A zombie's bite can infect a player. */
   _hurt(t, amount, z = null) {
     if (t.isAlly) { this.room.survivors.damage(t, amount); return; }
     this.room.combat.damagePlayer(t, amount, null);
-    if (z && t.move === 'tank') this.room.combat.damageZombie(z, CLASSES.tank.move.thorns * t.dmgMult, t.id, Math.atan2(t.y - z.y, t.x - z.x), { kb: 26 }); // it bites into the shield
+    if (z && t.move === 'tank') this.room.combat.damageZombie(z, t.ownMove.thorns * t.dmgMult, t.id, Math.atan2(t.y - z.y, t.x - z.x), { kb: 26 }); // it bites into the shield
     if (z && ZOMBIES[z.type].chill) this.room.chill(t);
     if (z && !ZOMBIES[z.type].human && z.type !== 'boss') this.room.maybeInfect(t);
   }

@@ -29,7 +29,7 @@ export class BuildingSystem {
     const b = {
       id: this.room.nextId(), type, team, ownerId, tx, ty, rot, w, h, x, y,
       level: 1, hp: def.hp[0], maxHp: def.hp[0], open: false, collider: null,
-      cool: 0, acc: 0, aim: 0,
+      cool: 0, acc: 0, aim: 0, solid: 1, // (times the usual health: a Builder's Solid Work)
     };
     this.list.set(b.id, b);
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) this.occ.set((ty + j) * N + tx + i, b.id);
@@ -114,12 +114,26 @@ export class BuildingSystem {
     }
     pool.spend(cost);
     const b = this._create(type, room.teamOf(p), p.id, tx, ty, rot, res.w, res.h, res.x, res.y);
+    this._harden(b, p);
     if (type === 'storage') room.recomputeCaps();
     p.built++;
     this._reward(p, b, def.build);
     room.event({ k: 'b+', b: this._netOf(b) });
     room.fx('build', b.x, b.y, {});
     return { ok: true, id: b.id };
+  }
+
+  /** A building gets the health for its level and for whoever works on it. What it gains is there at once. */
+  _harden(b, p) {
+    b.solid = Math.max(b.solid, p?.mods.solid ?? 1);
+    const max = Math.round(buildingHp(b.type, b.level) * b.solid);
+    b.hp += max - b.maxHp;
+    b.maxHp = max;
+  }
+
+  /** `p` has learned something: what they have built so far gets better, too. */
+  ownerLearns(p) {
+    if (p.mods.solid > 1) for (const b of this.list.values()) if (b.ownerId === p.id && b.solid < p.mods.solid) { this._harden(b, p); this._emitUpdate(b); }
   }
 
   _manage(p, id) {
@@ -140,10 +154,8 @@ export class BuildingSystem {
     const pool = this.room.poolOf(p);
     if (!pool.can(cost)) return fail('cannot_afford');
     pool.spend(cost);
-    const oldMax = b.maxHp;
     b.level++;
-    b.maxHp = buildingHp(b.type, b.level);
-    b.hp += b.maxHp - oldMax;
+    this._harden(b, p);
     if (b.type === 'storage') this.room.recomputeCaps();
     this._reward(p, b, price);
     this._emitUpdate(b);
@@ -164,7 +176,7 @@ export class BuildingSystem {
     this._emitUpdate(b);
     this.room.fx('repair', b.x, b.y, {});
     if (p.mods.mend) for (const o of this.list.values()) { // an Engineer's repair is good for everything around it, except the crystal
-      if (o === b || o.team !== b.team || o.type === 'core' || o.hp >= o.maxHp || Math.hypot(o.x - b.x, o.y - b.y) > MEND_RADIUS) continue;
+      if (o === b || o.team !== b.team || o.type === 'core' || o.hp >= o.maxHp || Math.hypot(o.x - b.x, o.y - b.y) > MEND_RADIUS + p.mods.mendFar) continue;
       const part = Math.min(o.maxHp - o.hp, o.maxHp * p.mods.mend);
       o.hp += part;
       mended += part;
@@ -263,15 +275,28 @@ export class BuildingSystem {
   hasPower(team) { for (const b of this.list.values()) if (b.team === team && b.type === 'generator') return true; return false; }
 
   // ---- active buildings -----------------------------------------------------
-  /** A turret, trap or mine hits as hard as whoever built it: their level and abilities count. */
-  _power(b) { return this.room.players.get(b.ownerId)?.dmgMult ?? b.power ?? 1; }
+  /** A turret, trap or mine hits as hard as whoever built it: their level and skills count. */
+  _power(b) {
+    const p = this.room.players.get(b.ownerId);
+    return p ? this._powerOf(p, b) : b.power ?? 1;
+  }
+  _powerOf(p, b) { return p.dmgMult * p.mods.towers * (BUILDINGS[b.type].mine ? p.mods.boom : 1); }
 
   /** Somebody leaves: what they built stays as strong as it is. */
-  ownerLeaves(p) { for (const b of this.list.values()) if (b.ownerId === p.id) b.power = p.dmgMult; }
+  ownerLeaves(p) { for (const b of this.list.values()) if (b.ownerId === p.id) b.power = this._powerOf(p, b); }
+
+  /** Self-Repair: what some players have built mends itself, a little every second. */
+  _selfRepair() {
+    const { room } = this;
+    for (const p of room.players.values()) {
+      if (p.mods.fix) for (const b of this.list.values()) if (b.ownerId === p.id && b.hp < b.maxHp) { b.hp = Math.min(b.maxHp, b.hp + b.maxHp * p.mods.fix); this._emitUpdate(b); }
+    }
+  }
 
   update(dt) {
     const room = this.room;
     if (room.tick_n % 2 === 0) this._autoGates();
+    if (room.tick_n % room.tickRate === 0) this._selfRepair();
     for (const b of this.list.values()) {
       const def = BUILDINGS[b.type];
       if (def.turret) this._turret(b, def, dt);
@@ -371,9 +396,7 @@ export class BuildingSystem {
     let any = false;
     room.zhash.forEachNear(b.x, b.y, R + 30, (z) => {
       if (z.dead || Math.hypot(z.x - b.x, z.y - b.y) > R + z.radius) return;
-      const mult = z.type === 'boss' ? (1 + f.slow[i]) / 2 : f.slow[i];
-      if (!(z.slowUntil > room.time && z.slowMult < mult)) z.slowMult = mult;
-      z.slowUntil = Math.max(z.slowUntil, room.time + f.every + 0.3);
+      room.zsys.slow(z, f.slow[i], f.every + 0.3);
       any = true;
     });
     b.acc = 0;

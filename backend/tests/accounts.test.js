@@ -247,6 +247,26 @@ describe('rules parity: MemoryRepo vs SupabaseRepo on the real migrations', () =
     expect((await pg.from('clan_weekly').select('tag, xp')).data).toEqual([{ tag: 'BIGM', xp: 12600 }]);
   });
 
+  it('skill trees and what starting over costs: the same in both', async () => {
+    const mem = new MemoryRepo(), m = mem.register('Tree'), uid = await pg.user('88888888-8888-8888-8888-888888888888', 'Tree');
+    for (const [repo, id] of [[mem, m.id], [sql, uid]]) {
+      expect(Object.values(await repo.getMarks(id, ['skills_trunk', 'skills_medic'])).every((n) => n === 0)).toBe(true);
+      expect(await repo.moveMark(id, 'skills_trunk', 0, 3)).toBe(true);
+      expect(await repo.moveMark(id, 'skills_medic', 0, 2 ** 18 - 1)).toBe(true); // as big as such a number gets
+      expect(await repo.moveMark(id, 'skills_trunk', 0, 9)).toBe(false); // somebody was faster
+      expect(await repo.getMarks(id, ['skills_trunk', 'skills_medic'])).toEqual({ skills_trunk: 3, skills_medic: 2 ** 18 - 1 });
+      expect(await repo.moveMark(id, 'skills_trunk', 3, 0)).toBe(true);
+      expect(await repo.moveMark(id, 'skills_trunk', 0, 1)).toBe(true); // from nothing again, with the row still there
+      expect(await repo.addCoins(id, 150)).toBe(150);
+      expect(await repo.spendCoins(id, 100)).toBe(50);
+      expect(await repo.spendCoins(id, 100)).toBe(null);
+      expect((await repo.getProfile(id)).progression.coins).toBe(50);
+    }
+    const seen = { accountId: uid, look: null }; // the rows of the tree are no looks
+    await new AccountService({ repo: sql, sessions: new SessionStore() }).refreshLook(seen);
+    expect(seen.owned).toEqual([]);
+  });
+
   it('adds the rest of the xp even if something else changes it at the same moment', async () => {
     const uid = await pg.user('66666666-6666-6666-6666-666666666666', 'Busy');
     let pokes = 0;

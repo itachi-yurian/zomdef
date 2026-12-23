@@ -43,6 +43,7 @@ export function createAuthMiddleware(sessions, { verifyAccessToken = null, onSig
     session.owned = saved?.owned ?? [];
     session.paid = saved?.paid ?? 0; // the level up to which they got their coins for levels
     session.season = saved?.season ?? null;
+    session.skills = saved?.skills ?? {}; // the skill tree
     socket.data.session = session;
     next();
   };

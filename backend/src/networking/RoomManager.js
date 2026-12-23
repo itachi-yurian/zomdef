@@ -83,6 +83,15 @@ export class RoomManager {
   /** The class somebody plays in this room: none in Ranked, where everybody is the same, and in the training. */
   _classOf(room, s) { return room.ranked || room.tutorial || !s ? null : classFor(s.cls, s.xp); }
 
+  /** The level somebody has right now: in a match it can be higher than the one that is saved. */
+  levelOf(session) { return Math.max(levelForXp(session.xp ?? 0), this._room(session)?.game?.players.get(session.id)?.level ?? 0); }
+
+  /** Are they in a match that is still going on? */
+  playing(session) { return this._room(session)?.status === ROOM_STATUS.PLAYING; }
+
+  /** Somebody has learned something: in the match they are in it counts from now on. */
+  skillsChanged(session) { this._room(session)?.game?.setSkills(session.id, session.skills); }
+
   /** Somebody changed their looks or their class: the others in their lobby see it. */
   showLook(session) {
     const room = this._room(session);
@@ -274,7 +283,7 @@ export class RoomManager {
     const seed = room.tutorial ? TUTORIAL.seed : randomInt(1, 2 ** 31);
     const members = [...room.members.keys()].map((id) => {
       const s = this.sessions.get(id);
-      return { id, name: s.username, accountId: s.accountId, color: colorValue(s.look?.color) ?? s.color ?? null, look: s.look ?? null, xp: s.xp ?? 0, tag: s.accountId ? s.clanTag ?? null : null, champ: !!(s.accountId && s.champ), cls: this._classOf(room, s) };
+      return { id, name: s.username, accountId: s.accountId, color: colorValue(s.look?.color) ?? s.color ?? null, look: s.look ?? null, xp: s.xp ?? 0, tag: s.accountId ? s.clanTag ?? null : null, champ: !!(s.accountId && s.champ), cls: this._classOf(room, s), skills: s.skills };
     });
     if (bots) {
       const extra = botMembers(room.code, bots, seed, members);

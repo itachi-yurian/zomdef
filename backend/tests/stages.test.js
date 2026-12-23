@@ -40,12 +40,12 @@ describe('stage picking in the lobby', () => {
   it('guest progress tokens carry the best cleared wave and cannot be edited', () => {
     const t = new ProgressTokens('secret');
     const tok = t.sign(500, 7);
-    expect(t.read(tok)).toEqual({ xp: 500, stage: 7, coins: 0, owned: [], paid: 0, season: null });
+    expect(t.read(tok)).toEqual({ xp: 500, stage: 7, coins: 0, owned: [], paid: 0, season: null, skills: {} });
     const [body, sig] = tok.split('.');
     const forged = Buffer.from(JSON.stringify({ v: 1, xp: 500, st: 99, iat: 1 })).toString('base64url');
     expect(t.read(`${forged}.${sig}`)).toBe(null);
     expect(t.verify(tok)).toBe(500);
-    expect(t.read(t.sign(10))).toEqual({ xp: 10, stage: 0, coins: 0, owned: [], paid: 0, season: null });
+    expect(t.read(t.sign(10))).toEqual({ xp: 10, stage: 0, coins: 0, owned: [], paid: 0, season: null, skills: {} });
     expect(body.length).toBeGreaterThan(0);
   });
 });

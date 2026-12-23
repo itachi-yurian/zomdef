@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { rankFor, rankDelta, RANK_LEAVE_PENALTY, VEHICLES, PLAYER, RULES, isBossWave, isHordeWave, givesAbility, waveSpec, xpToNext, levelForXp, filterChat, BUILDINGS } from '@zd/shared';
+import { rankFor, rankDelta, RANK_LEAVE_PENALTY, VEHICLES, PLAYER, RULES, isBossWave, isHordeWave, waveSpec, xpToNext, levelForXp, filterChat, BUILDINGS } from '@zd/shared';
 import { GameRoom } from '../src/game/GameRoom.js';
 import { PSTATE } from '../src/game/Player.js';
 import { makeRoom, P, run, idle, place, give, core, act, zombieOf, BASE_TILE } from './gameplay.helpers.js';
@@ -8,16 +8,14 @@ const startWave = (room, n, team = 'coop') => { const w = room.waves.get(team); 
 const clearWave = (room) => { const w = room.waves.get('coop'); w.queue = []; for (const z of [...room.zombies.values()]) room.removeZombie(z, false); idle(room, 2); return w; };
 
 describe('waves: bosses, hordes, raids and survivors', () => {
-  it('a boss comes every 5 waves, and wave abilities are offered only after a boss wave', () => {
+  it('a boss comes every 5 waves; when they are beaten there is no choice to make', () => {
     for (const n of [5, 10, 15, 20]) { expect(isBossWave(n)).toBe(true); expect(waveSpec(n).counts.boss).toBeGreaterThan(0); }
     for (const n of [1, 4, 6, 9, 11]) { expect(isBossWave(n)).toBe(false); expect(waveSpec(n).counts.boss).toBe(0); }
     const room = makeRoom('coop', 1);
-    startWave(room, 4); idle(room, 2); clearWave(room);
-    expect(P(room).perkOffer).toBe(null); // wave 4: no ability
     startWave(room, 5); idle(room, 2); clearWave(room);
-    expect(givesAbility(5)).toBe(true);
-    expect(P(room).perkOffer).toHaveLength(3);
-    expect(room.events.some((e) => e.k === 'clear' && e.n === 5 && e.ability)).toBe(true);
+    expect(room.events.find((e) => e.k === 'clear')).toMatchObject({ n: 5 });
+    expect(room.events.find((e) => e.k === 'clear')).not.toHaveProperty('ability');
+    expect(act(room, 0, { t: 'perk', id: 'tough' }).ok).toBe(false); // (the wave abilities of before: older apps may still ask)
   });
   it('from wave 7, every second wave brings a horde from one direction, bigger later', () => {
     expect(isHordeWave(5)).toBe(false);

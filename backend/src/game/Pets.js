@@ -129,9 +129,7 @@ export class Pets {
   _hit({ p, z }) {
     const room = this.room;
     if (z.dead || z.under || !room.zombies.has(z.id) || room.players.get(p.id) !== p) return;
-    const slow = z.type === 'boss' ? (1 + PET.slow) / 2 : PET.slow;
-    if (!(z.slowUntil > room.time && z.slowMult < slow)) z.slowMult = slow;
-    z.slowUntil = Math.max(z.slowUntil, room.time + PET.slowFor);
+    room.zsys.slow(z, PET.slow, PET.slowFor);
     room.combat.damageZombie(z, petDamage(z.maxHp), p.id, Math.atan2(p.y - z.y, p.x - z.x), { kb: 4 });
   }
 

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { USERNAME_RE, ROOM_CODE_LENGTH, ROOM_CODE_ALPHABET, MAP_TILES } from '../constants/index.js';
 import { THEME_CHOICES } from '../gameConfig/themes.js';
 import { CLASS_IDS } from '../gameConfig/classes.js';
+import { SKILL_IDS } from '../gameConfig/skills.js';
 
 // All client -> server payloads are validated with these schemas before use.
 
@@ -60,7 +61,6 @@ export const actionSchema = z.discriminatedUnion('t', [
   z.object({ t: z.literal('reload') }).strict(),
   z.object({ t: z.literal('buy'), what: z.enum(['weapon', 'ammo', 'gear']), item: buildType }).strict(),
   z.object({ t: z.literal('cure') }).strict(),
-  z.object({ t: z.literal('perk'), id: buildType }).strict(),
   z.object({ t: z.literal('bag') }).strict(),
   z.object({ t: z.literal('start'), on: z.boolean() }).strict(), // the next wave may come now (or not yet, after all)
   z.object({ t: z.literal('special') }).strict(), // the special move of your class
@@ -69,6 +69,7 @@ export const actionSchema = z.discriminatedUnion('t', [
 ]);
 /** The class to play from the next match on ('none': without one). */
 export const classSchema = z.object({ id: z.enum(['none', ...CLASS_IDS]) }).strict();
+export const skillSchema = z.object({ id: z.enum(SKILL_IDS) }).strict();
 /** Typed chat: short free text, filtered by the server before anyone sees it. */
 export const saySchema = z.object({ text: z.string().trim().min(1).max(80) }).strict();
 export const chatSchema = z.object({ i: z.number().int().min(0).max(63) }).strict();

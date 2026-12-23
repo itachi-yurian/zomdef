@@ -23,6 +23,7 @@ export class SessionStore {
       xp: 0, // lifetime xp (guests: from their signed progress token; accounts: from the profile)
       look: null, // chosen hat / colour / skin, checked against the level
       cls: null, // the class they want to play (once their level allows it, see classFor)
+      skills: {}, // their skill tree ({id: points}, see SkillService)
     };
     this.byId.set(session.id, session);
     this.byToken.set(session.token, session);
@@ -31,7 +32,7 @@ export class SessionStore {
 
   /** A guest signs in: the same session (and place in a lobby), but with everything that is the account's, not the guest's. */
   signIn(session, username, accountId) {
-    return Object.assign(session, { username, accountId, xp: 0, stage: 0, coins: 0, owned: [], paid: 0, season: null, look: null, friends: null });
+    return Object.assign(session, { username, accountId, xp: 0, stage: 0, coins: 0, owned: [], paid: 0, season: null, look: null, friends: null, skills: {}, skillMarks: null });
   }
 
   getByToken(token) { return this.byToken.get(token) ?? null; }

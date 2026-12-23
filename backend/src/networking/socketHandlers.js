@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { levelForXp, sanitizeLook, normalizeChallenges, challengeView, shopItem, filterChat, seasonAt, levelPay, CLASS_LEVEL } from '@zd/shared';
 import {
-  chatSchema, saySchema, lookSchema, leaderboardSchema, friendNameSchema, clanCreateSchema, clanJoinSchema, clanBoardSchema, clanChatSchema, shopBuySchema, classSchema, friendInviteSchema, friendDeclineSchema, equipSchema, createRoomSchema, joinRoomSchema, actionSchema, quickMatchSchema, listRoomsSchema, readySchema, setModeSchema, setStageSchema, setThemeSchema, setBotsSchema, inputSchema,
+  chatSchema, saySchema, lookSchema, leaderboardSchema, friendNameSchema, clanCreateSchema, clanJoinSchema, clanBoardSchema, clanChatSchema, shopBuySchema, classSchema, skillSchema, friendInviteSchema, friendDeclineSchema, equipSchema, createRoomSchema, joinRoomSchema, actionSchema, quickMatchSchema, listRoomsSchema, readySchema, setModeSchema, setStageSchema, setThemeSchema, setBotsSchema, inputSchema,
 } from '@zd/shared/schemas';
 import { RateLimiter, SOCKET_RATE_RULES } from './RateLimiter.js';
 import { RoomManager } from './RoomManager.js';
@@ -16,10 +16,11 @@ export function createNet(io) {
   };
 }
 
-export function registerSocketHandlers(io, { sessions, config, hooks, accounts = null, progress = null, seasons = null }) {
+export function registerSocketHandlers(io, { sessions, config, hooks, accounts = null, progress = null, seasons = null, skills }) {
   const net = createNet(io);
   const rooms = new RoomManager({ net, config, sessions, hooks });
   if (accounts) { accounts.net = net; accounts.rooms = rooms; }
+  skills.rooms = rooms;
 
   io.on('connection', (socket) => {
     const session = socket.data.session;
@@ -51,6 +52,7 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
       xp, level: levelForXp(xp), rp: session.accountId ? session.rp ?? 0 : null, stage: session.stage ?? 0, progress: !session.accountId && progress ? progress.signSession(session) : null,
       coins: session.coins ?? 0, owned: session.owned ?? [], season: seasons?.view(session) ?? null,
       cls: session.cls, // (that this is here at all tells the client that there are classes)
+      skills: skills.view(session), // (...and this, that there is a skill tree; null: could not be read)
       levelCoins: session.levelCoins || undefined, // coins for levels, given just now
     });
     session.levelCoins = 0;
@@ -133,6 +135,10 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
       if (cls !== session.cls) { session.cls = cls; rooms.showLook(session); }
       return { ok: true, cls };
     });
+
+    // The skill tree: one more point, or all of them back (for coins).
+    on('skills:learn', skillSchema, (d) => skills.learn(session, d.id));
+    on('skills:reset', z.any(), () => skills.reset(session));
 
     // Accounts (always answered; guests / servers without a database get {ok:false,error}).
     const acct = (fn) => (d) => (accounts ? fn(d) : { ok: false, error: 'accounts_unavailable' });
