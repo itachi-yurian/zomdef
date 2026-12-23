@@ -39,14 +39,16 @@ export const CLASS_IDS = Object.keys(CLASSES);
 /** An Engineer's repair mends the buildings this close to the repaired one, too. */
 export const MEND_RADIUS = 110;
 
-const PLAIN = { hp: 1, speed: 1, reload: 1, ammo: 1, blast: 1, revive: 1, build: 1, mend: 0 };
+const PLAIN = { hp: 1, speed: 1, dmg: 1, reload: 1, ammo: 1, blast: 1, revive: 1, build: 1, mend: 0, regen: 0 };
+/** What a class leaves alone where everybody is to be equally strong (see isEven): a level 1 player has no class yet. */
+const SAME = { hp: 1, speed: 1, dmg: 1 };
 /** What a class changes about you (without one: nothing). */
-export const classMods = (cls) => ({ ...PLAIN, ...CLASSES[cls]?.mods });
+export const classMods = (cls, even = false) => ({ ...PLAIN, ...CLASSES[cls]?.mods, ...(even && SAME) });
 
 /** Everything that changes how a player plays: the wave abilities they picked ({id: count}) and their class. */
-export function playerMods(perks = {}, cls = null) {
-  const m = perkMods(perks), c = classMods(cls);
-  return { ...m, ...c, hp: m.hp * c.hp, reload: m.reload * c.reload };
+export function playerMods(perks = {}, cls = null, even = false) {
+  const m = perkMods(perks), c = classMods(cls, even);
+  return { ...m, ...c, hp: m.hp * c.hp, dmg: m.dmg * c.dmg, reload: m.reload * c.reload, regen: m.regen + c.regen };
 }
 
 /** The class somebody with this much xp plays: what they picked, once their level allows one. */

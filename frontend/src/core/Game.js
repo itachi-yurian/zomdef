@@ -46,6 +46,7 @@ export class Game {
     this.init = init;
     this.code = init.code;
     this.mode = init.mode;
+    this.even = !!init.even; // everybody is equally strong here, whatever their level and class
     this.me = init.you;
     this.onLeave = onLeave;
     this.onContinue = onContinue;

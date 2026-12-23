@@ -4,7 +4,7 @@
  */
 export const PERKS = {
   tough: { name: 'Tough', desc: '+20% max health', max: 3 },
-  sharp: { name: 'Sharp', desc: '+15% damage', max: 3 },
+  sharp: { name: 'Sharp', desc: '+15% damage, for your turrets too', max: 3 },
   rapid: { name: 'Trigger Happy', desc: 'Attack 15% faster', max: 3 },
   reload: { name: 'Quick Hands', desc: 'Reload 25% faster', max: 2 },
   harvest: { name: 'Lumberjack', desc: '+35% wood, stone, steel and gold', max: 2 },

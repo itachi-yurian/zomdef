@@ -6,7 +6,7 @@ export const PSTATE = { ALIVE: 0, DOWNED: 1, DEAD: 2, ELIMINATED: 3 };
 
 /** Server-side player entity. Clients never write to any of these fields. */
 export class GamePlayer {
-  constructor({ id, name, color, x, y, team, accountId = null, look = DEFAULT_LOOK, xp = 0, tag = null, champ = false, bot = false, cls = null }) {
+  constructor({ id, name, color, x, y, team, accountId = null, look = DEFAULT_LOOK, xp = 0, tag = null, champ = false, bot = false, cls = null, even = false }) {
     this.id = id;
     this.name = name;
     this.bot = bot; // played by the server (see bots/): fills an empty seat
@@ -16,6 +16,8 @@ export class GamePlayer {
     // One global level: the match starts at your profile level and xp earned here raises it directly.
     this.xpBase = Math.max(0, Math.floor(Number(xp) || 0));
     this.lv = levelForXp(this.xpBase); // shown next to the name; same as this.level
+    this.level = this.lv;
+    this.even = !!even; // a match where everybody is equally strong, whatever their level (see isEven)
     this.color = color;
     this.hat = look.hat;
     this.skin = look.skin;
@@ -40,11 +42,8 @@ export class GamePlayer {
     this.perks = {};
     this.perkOffer = null;
     this.perkPending = 0;
-    this.mods = playerMods({}, this.cls);
-
-    this.level = this.lv;
-    this.maxHealth = Math.round(levelBonuses(this.level).maxHp * this.mods.hp);
-    this.health = this.maxHealth;
+    this.mods = playerMods({}, this.cls, this.even);
+    this.maxHealth = this.health = 0; // (recalc below fills them in)
     this.dmgMult = 1;
     this.lastHurt = -Infinity;
     this.chatAt = -Infinity;
@@ -120,6 +119,7 @@ export class GamePlayer {
     // Movement budget in ticks: refills 1/tick, capped. Caps the long-run command rate at
     // exactly the tick rate, so flooding the socket cannot make a player move faster.
     this.budget = 0;
+    this.recalc();
     this.setSpeed();
   }
 
@@ -165,15 +165,15 @@ export class GamePlayer {
     this.xpEarned += n;
     const level = levelForXp(this.totalXp);
     const leveled = level > this.level;
-    if (leveled) { this.level = level; this.lv = level; this.recalc(0.2); }
+    if (leveled) { this.level = level; this.lv = level; this.recalc(this.even ? 0 : 0.2); }
     this.dirty = true;
     return leveled;
   }
 
   /** Re-derives max health and damage from level + perks + class. Any max-HP gain is also healed, plus `healFrac` of max. */
   recalc(healFrac = 0) {
-    const b = levelBonuses(this.level);
-    this.mods = playerMods(this.perks, this.cls);
+    const b = levelBonuses(this.level, this.even);
+    this.mods = playerMods(this.perks, this.cls, this.even);
     const maxHp = Math.round(b.maxHp * this.mods.hp * (this.zombie ? RULES.zombieHpMult : 1));
     const gain = maxHp - this.maxHealth;
     this.maxHealth = maxHp;

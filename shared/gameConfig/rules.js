@@ -96,8 +96,12 @@ export const RULES = Object.freeze({
 
 // --- in-match levelling ------------------------------------------------------
 export const xpToNext = (level) => Math.round(60 * level ** 1.6);
-export function levelBonuses(level) {
-  const l = Math.min(level, RULES.maxPlayerLevel) - 1;
+/** Where players fight each other, and in Ranked, everybody is equally strong: neither the level nor the class adds anything. */
+const EVEN_MODES = new Set(['competitive', 'brawl', 'bomb']);
+export const isEven = (mode, ranked = false) => !!ranked || EVEN_MODES.has(mode);
+/** What a level is good for in a match: health, and damage (your turrets, traps and mines hit harder, too). */
+export function levelBonuses(level, even = false) {
+  const l = even ? 0 : Math.min(level, RULES.maxPlayerLevel) - 1;
   return { maxHp: 100 + 4 * l, damageMult: 1 + 0.015 * l };
 }
 

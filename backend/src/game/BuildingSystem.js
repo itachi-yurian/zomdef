@@ -246,6 +246,12 @@ export class BuildingSystem {
   hasPower(team) { for (const b of this.list.values()) if (b.team === team && b.type === 'generator') return true; return false; }
 
   // ---- active buildings -----------------------------------------------------
+  /** A turret, trap or mine hits as hard as whoever built it: their level and abilities count. */
+  _power(b) { return this.room.players.get(b.ownerId)?.dmgMult ?? b.power ?? 1; }
+
+  /** Somebody leaves: what they built stays as strong as it is. */
+  ownerLeaves(p) { for (const b of this.list.values()) if (b.ownerId === p.id) b.power = p.dmgMult; }
+
   update(dt) {
     const room = this.room;
     if (room.tick_n % 2 === 0) this._autoGates();
@@ -300,7 +306,7 @@ export class BuildingSystem {
     b.cool = st.interval;
     room.combat.spawn({
       kind: st.kind, x: b.x + Math.cos(ang) * 22, y: b.y + Math.sin(ang) * 22, angle: ang,
-      speed: st.speed, range: st.range, damage: st.damage, ownerId: b.ownerId, team: b.team, pierce: st.kind === 'flame',
+      speed: st.speed, range: st.range, damage: st.damage * this._power(b), ownerId: b.ownerId, team: b.team, pierce: st.kind === 'flame',
     });
   }
 
@@ -314,7 +320,7 @@ export class BuildingSystem {
     room.zhash.forEachNear(b.x, b.y, reach + 20, (z) => {
       if (Math.hypot(z.x - b.x, z.y - b.y) > reach + z.radius * 0.5) return;
       if (t.slow) { z.slowUntil = room.time + 0.6; z.slowMult = t.slow; }
-      if (b.cool <= 0) { room.combat.damageZombie(z, t.damage[b.level - 1], b.ownerId); hitAny = true; }
+      if (b.cool <= 0) { room.combat.damageZombie(z, t.damage[b.level - 1] * this._power(b), b.ownerId); hitAny = true; }
     });
     if (hitAny) {
       b.cool = t.interval;
@@ -335,7 +341,7 @@ export class BuildingSystem {
     if (!hit) for (const q of room.players.values()) if (q.alive && room.hostileTo(b.team, q) && Math.hypot(q.x - b.x, q.y - b.y) < 22) { hit = true; break; }
     if (!hit) return;
     this.remove(b, 'spent');
-    room.combat.explode({ x: b.x, y: b.y, aoe: m.radius[b.level - 1] * (room.players.get(b.ownerId)?.mods.blast ?? 1), damage: m.damage[b.level - 1], ownerId: b.ownerId, team: b.team });
+    room.combat.explode({ x: b.x, y: b.y, aoe: m.radius[b.level - 1] * (room.players.get(b.ownerId)?.mods.blast ?? 1), damage: m.damage[b.level - 1] * this._power(b), ownerId: b.ownerId, team: b.team });
   }
 
   /** A frost tower sends out a cold pulse that slows every zombie around it. Bosses shrug off half of it. */

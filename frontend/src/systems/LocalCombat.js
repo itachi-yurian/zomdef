@@ -50,7 +50,7 @@ export class LocalCombat {
 
   get mods() {
     const you = this.game.you, have = you?.perks?.have, cls = you?.cls?.id;
-    if (have !== this._modsKey || cls !== this._modsCls) { this._modsKey = have; this._modsCls = cls; this._mods = playerMods(have ?? {}, cls); }
+    if (have !== this._modsKey || cls !== this._modsCls) { this._modsKey = have; this._modsCls = cls; this._mods = playerMods(have ?? {}, cls, this.game.even); }
     return this._mods;
   }
 

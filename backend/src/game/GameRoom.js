@@ -2,7 +2,7 @@ import {
   generateMap, mapChecksum, CollisionWorld, stepPlayer, TICK_DT, PLAYER_COLORS, GAME_MODES, WORLD_SIZE, SOLID_KINDS, RULES,
   ZOMBIES, WEAPONS, AMMO, createRng, BUILDINGS, canAfford, MODE_RULES, PLAYER, PERKS, rollPerkOffer, QUICK_CHAT, QUICK_CHAT_COOLDOWN,
   sanitizeLook, DECOR_KINDS, BOT_XP, BAG, bagSlots, STAGE_MODES, stageKit, MAX_STAGE, VEHICLES, VEHICLE_ABSORB, VEHICLE_REGEN, filterChat, RES_NAMES, GEAR, BOMB, ZOMBIE_MODES,
-  tickDash, DASH, COMBO, comboXp, THEMES, CHILL, NO_EASE,
+  tickDash, DASH, COMBO, comboXp, THEMES, CHILL, NO_EASE, isEven,
 } from '@zd/shared';
 import { GamePlayer, PSTATE } from './Player.js';
 import { GameLoop } from './GameLoop.js';
@@ -50,6 +50,7 @@ export class GameRoom {
     // this week's event (boss rush, night hunt, double xp...); only the wave modes get boss rush / night
     this.special = special && (STAGE_MODES.has(mode) || !(special.bossEvery || special.night)) ? special : null;
     this.ranked = !!ranked; // ranked matches move rank points; classic ones don't
+    this.even = isEven(mode, ranked); // everybody equally strong
     this.seed = seed >>> 0;
     this.emit = emit;
     this.emitTo = emitTo;
@@ -137,7 +138,7 @@ export class GameRoom {
   _addPlayer(m, index) {
     const team = this.rules.teamFor(m, index);
     const look = sanitizeLook(m.look, 999, 999, true); // already checked against the player's level and waves by the lobby
-    const p = new GamePlayer({ id: m.id, name: m.name, color: this._colorFor(m, index), x: 0, y: 0, team, accountId: m.accountId ?? null, look, xp: m.xp ?? 0, tag: typeof m.tag === 'string' ? m.tag : null, champ: !!m.champ, bot: !!m.bot, cls: this.ranked || this.tutorial ? null : m.cls });
+    const p = new GamePlayer({ id: m.id, name: m.name, color: this._colorFor(m, index), x: 0, y: 0, team, accountId: m.accountId ?? null, look, xp: m.xp ?? 0, tag: typeof m.tag === 'string' ? m.tag : null, champ: !!m.champ, bot: !!m.bot, cls: this.ranked || this.tutorial ? null : m.cls, even: this.even });
     this.players.set(p.id, p);
     if (this.stage > 1) { // a late start comes with a bigger bag and materials to build with
       const kit = stageKit(this.stage);
@@ -582,6 +583,7 @@ export class GameRoom {
       const results = this._resultsFor([p], 'left', null);
       try { this.onLeave?.(results); } catch (e) { console.error('[game] onLeave failed', e); }
     }
+    this.buildings.ownerLeaves(p);
     this.rules.onPlayerRemoved(p);
     this.departed.push(p);
     this.players.delete(playerId);
@@ -687,6 +689,7 @@ export class GameRoom {
     const me = this.players.get(forPlayerId);
     return {
       ranked: this.ranked,
+      even: this.even || undefined,
       tutorial: this.tutorial || undefined,
       stage: this.stage,
       special: this.special && { id: this.special.id, name: this.special.name, night: !!this.special.night },
