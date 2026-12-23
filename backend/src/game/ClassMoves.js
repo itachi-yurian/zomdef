@@ -1,4 +1,4 @@
-import { CLASSES, PLAYER } from '@zd/shared';
+import { CLASSES, PLAYER, XP } from '@zd/shared';
 
 const fail = (error) => ({ ok: false, error });
 const HEAL_EVERY = 0.5;
@@ -97,11 +97,13 @@ export class ClassMoves {
   _heal(s, dt) {
     if ((s.next -= dt) > 0) return;
     s.next += HEAL_EVERY;
-    const { room } = this, part = s.heal * HEAL_EVERY;
+    const { room } = this, part = s.heal * HEAL_EVERY, by = room.players.get(s.by);
     for (const q of room.players.values()) {
       if (!q.alive || q.zombie || (room.rules.pvp && q.team !== s.team) || q.health >= q.maxHealth || Math.hypot(q.x - s.x, q.y - s.y) > s.r + PLAYER.radius) continue;
-      q.health = Math.min(q.maxHealth, q.health + q.maxHealth * part);
+      const n = Math.min(q.maxHealth - q.health, q.maxHealth * part);
+      q.health += n;
       q.dirty = true;
+      if (by && by !== q) room.addXp(by, n * XP.heal);
     }
     for (const q of room.survivors.list.values()) if (!q.dead && Math.hypot(q.x - s.x, q.y - s.y) < s.r + PLAYER.radius) q.hp = Math.min(q.maxHp, q.hp + q.maxHp * part);
   }

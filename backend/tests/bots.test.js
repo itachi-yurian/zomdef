@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
-import { BOT_FILL, BOT_NAMES, botRoster, MODE_RULES, WEAPONS } from '@zd/shared';
+import { BOT_FILL, BOT_NAMES, BOT_SKILLS, botRoster, MODE_RULES, WEAPONS, XP } from '@zd/shared';
 import { GameRoom } from '../src/game/GameRoom.js';
 import { botMembers } from '../src/game/bots/roster.js';
 import { wonFairly } from '../src/services/rewards.js';
@@ -197,6 +197,7 @@ describe('bots in a match', () => {
   it('beating only bots is a victory, but not one for the records', () => {
     const room = match('competitive', 1, 1);
     seconds(room, 1);
+    room.time = XP.full.competitive;
     const xp = P(room).xpEarned;
     room.rules._eliminate(room.bot(), 'p0');
     const res = room.result(), me = res.players.find((p) => p.id === 'p0');
@@ -204,7 +205,7 @@ describe('bots in a match', () => {
     expect(me.won).toBe(true);
     expect(wonFairly(res, me)).toBe(false);
     expect(wonFairly({ ...res, people: 2 }, me)).toBe(true);
-    expect(P(room).xpEarned - xp).toBe(36); // 60% of what a person is worth
+    expect(P(room).xpEarned - xp).toBe(Math.floor(XP.knockout.competitive * BOT_SKILLS.normal.xp)); // less than a person is worth
   });
 
   it('every mode with bots can fill up to its limit', () => {

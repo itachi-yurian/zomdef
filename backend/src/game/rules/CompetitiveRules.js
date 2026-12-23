@@ -1,4 +1,4 @@
-import { RULES } from '@zd/shared';
+import { RULES, XP } from '@zd/shared';
 import { GameRules } from './GameRules.js';
 import { PSTATE } from '../Player.js';
 import { WaveManager } from '../WaveManager.js';
@@ -65,7 +65,7 @@ export class CompetitiveRules extends GameRules {
     p.queue.length = 0;
     p.dirty = true;
     const killer = killerId ? room.players.get(killerId) : null;
-    if (killer && killer !== p) { killer.kills++; room.addXp(killer, room.prize(p, 60)); }
+    if (killer && killer !== p) { killer.kills++; room.prize(killer, p, XP.knockout.competitive * Math.min(1, room.time / XP.full.competitive)); }
     this.placement.push(p.id); // earlier elimination = worse placement
     room.fx('die', p.x, p.y, { p: p.id });
     room.event({ k: 'elim', id: p.id, by: killerId ?? null });

@@ -1,4 +1,4 @@
-import { RULES } from '@zd/shared';
+import { RULES, XP } from '@zd/shared';
 import { GameRules } from './GameRules.js';
 import { PSTATE } from '../Player.js';
 import { WaveManager } from '../WaveManager.js';
@@ -100,7 +100,7 @@ export class CoopRules extends GameRules {
         this.restore(target, RULES.reviveHpFraction);
         target.invuln = 1.5;
         p.revives++;
-        room.addXp(p, 30);
+        room.addXp(p, XP.revive);
         p.reviveTarget = null; p.reviveProgress = 0;
         room.fx('revive', target.x, target.y, { p: target.id });
       }

@@ -1,4 +1,4 @@
-import { RULES, RES, WEAPONS, SOLID_KINDS, AMMO, GEAR, bagRoom, slotsUsed, insideHouse, SEARCH_KINDS, searchDist } from '@zd/shared';
+import { RULES, RES, XP, WEAPONS, SOLID_KINDS, AMMO, GEAR, bagRoom, slotsUsed, insideHouse, SEARCH_KINDS, searchDist } from '@zd/shared';
 
 const NODE_KINDS = new Set(['tree', 'rock', 'iron', 'gold']);
 const NODE_RES = { tree: 'wood', rock: 'stone', iron: 'iron', gold: 'gold' };
@@ -84,7 +84,7 @@ export class ResourceManager {
     const got = this.give(player, res, gain);
     player.gathered += got;
     room.rules.onGather?.(player, res, got);
-    if (got > 0) room.addXp(player, res === 'gold' ? 4 : res === 'iron' ? 2 : 1);
+    room.addXp(player, got * XP.piece[res]);
     room.fx('gather', node.o.x, node.o.y, { res, n: got });
     return got;
   }
@@ -147,7 +147,7 @@ export class ResourceManager {
         if (pick.length) { item = pick[Math.floor(rng() * pick.length)]; p.giveWeapon(item); const am = WEAPONS[item].ammo; if (am) ammo(am, AMMO[am].pack); }
       } else if (roll < 0.2 && p.health < p.maxHealth) { p.health = Math.min(p.maxHealth, p.health + 35); item = 'medkit'; }
     }
-    room.addXp(p, 2);
+    room.addXp(p, XP.crate);
     room.fx('loot', c.o.x, c.o.y, { p: p.id, rare: !!item || found.some(([r]) => r === 'gold'), item, found });
     p.dirty = true;
     return { ok: true, found, item };
@@ -175,7 +175,7 @@ export class ResourceManager {
       const pick = ['shotgun', 'smg', 'crowbar', 'flamethrower'].filter((id) => !p.weapons.has(id));
       if (pick.length) { item = pick[Math.floor(rng() * pick.length)]; p.giveWeapon(item); const am = WEAPONS[item].ammo; if (am) ammo(am, AMMO[am].pack); }
     }
-    room.addXp(p, 3);
+    room.addXp(p, XP.wreck);
     room.fx('loot', c.o.x, c.o.y, { p: p.id, rare: !!item || found.some(([r]) => r === 'gold' || r === 'antidote'), item, found, wreck: 1 });
     p.dirty = true;
     return { ok: true, found, item };

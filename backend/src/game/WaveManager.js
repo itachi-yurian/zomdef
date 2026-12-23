@@ -1,5 +1,5 @@
 import {
-  RULES, waveSpec, ZOMBIES, WAVE_ORDER as ORDER, WORLD_SIZE, compassName, compassIndex, givesAbility, isBossWave, raidSize, bossHpScale,
+  RULES, waveSpec, ZOMBIES, WAVE_ORDER as ORDER, WORLD_SIZE, compassName, compassIndex, givesAbility, isBossWave, raidSize, bossHpScale, waveXp,
 } from '@zd/shared';
 
 const EDGE = 70; // hordes and raiders walk in from just inside the map edge
@@ -231,7 +231,7 @@ export class WaveManager {
     for (const p of room.players.values()) {
       if (p.team !== this.team || p.state === 3) continue;
       room.resources.give(p, 'gold', Math.floor(base + per * this.wave));
-      room.addXp(p, 8 + this.wave * 2);
+      room.addXp(p, waveXp(this.wave, room.mode));
       if (ability) room.offerPerk(p); // wave abilities: after every boss wave
     }
     room.maxWave = Math.max(room.maxWave, this.wave);

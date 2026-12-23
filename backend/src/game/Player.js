@@ -1,6 +1,4 @@
-import { NET, WEAPONS, WEAPON_ORDER, STARTING_WEAPONS, STARTING_RESERVE, AMMO, levelBonuses, levelForXp, xpForLevel, playerMods, CLASSES, DEFAULT_LOOK, bodyOf, VEHICLES, VEHICLE_ORDER, RULES, CHILL } from '@zd/shared';
-
-const MATCH_XP_CAP = 5000;
+import { NET, WEAPONS, WEAPON_ORDER, STARTING_WEAPONS, STARTING_RESERVE, AMMO, levelBonuses, levelForXp, xpForLevel, playerMods, XP, CLASSES, DEFAULT_LOOK, bodyOf, VEHICLES, VEHICLE_ORDER, RULES, CHILL } from '@zd/shared';
 
 export const PSTATE = { ALIVE: 0, DOWNED: 1, DEAD: 2, ELIMINATED: 3 };
 
@@ -109,6 +107,9 @@ export class GamePlayer {
     this.damageDealt = 0;
     this.bossKills = 0;
     this.xpEarned = 0;
+    this.xpPart = 0; // less than a whole point, so far
+    this.activeAt = 0; // when they last touched the game (match time)
+    this.beaten = new Map(); // player id -> how often they have beaten them in this match
 
     this.dirty = true; // private state needs re-sending
 
@@ -159,9 +160,13 @@ export class GamePlayer {
 
   get totalXp() { return this.xpBase + this.xpEarned; }
 
+  /** Parts of a point add up. Returns whether it was enough for a new level. */
   grantXp(n) {
-    n = Math.max(0, Math.min(n, MATCH_XP_CAP - this.xpEarned)); // same per-match cap as the saved rewards
-    if (!n) return false;
+    this.xpPart += Math.max(0, n);
+    const whole = Math.floor(this.xpPart + 1e-9);
+    this.xpPart -= whole;
+    n = Math.min(whole, XP.match - this.xpEarned);
+    if (n <= 0) return false;
     this.xpEarned += n;
     const level = levelForXp(this.totalXp);
     const leveled = level > this.level;

@@ -1,7 +1,7 @@
 import {
   generateMap, mapChecksum, CollisionWorld, stepPlayer, TICK_DT, PLAYER_COLORS, GAME_MODES, WORLD_SIZE, SOLID_KINDS, RULES,
   ZOMBIES, WEAPONS, AMMO, createRng, BUILDINGS, canAfford, MODE_RULES, PLAYER, PERKS, rollPerkOffer, QUICK_CHAT, QUICK_CHAT_COOLDOWN,
-  sanitizeLook, DECOR_KINDS, BOT_XP, BAG, bagSlots, STAGE_MODES, stageKit, MAX_STAGE, VEHICLES, VEHICLE_ABSORB, VEHICLE_REGEN, filterChat, RES_NAMES, GEAR, BOMB, ZOMBIE_MODES,
+  sanitizeLook, DECOR_KINDS, BOT_SKILLS, DEFAULT_BOT_SKILL, XP, zombieXp, BAG, bagSlots, STAGE_MODES, stageKit, MAX_STAGE, VEHICLES, VEHICLE_ABSORB, VEHICLE_REGEN, filterChat, RES_NAMES, GEAR, BOMB, ZOMBIE_MODES,
   tickDash, DASH, COMBO, comboXp, THEMES, CHILL, NO_EASE, isEven,
 } from '@zd/shared';
 import { GamePlayer, PSTATE } from './Player.js';
@@ -55,6 +55,7 @@ export class GameRoom {
     this.emit = emit;
     this.emitTo = emitTo;
     this.tickRate = tickRate;
+    this.botXp = (BOT_SKILLS[botSkill] ?? BOT_SKILLS[DEFAULT_BOT_SKILL]).xp;
     this.onEnd = onEnd;
     this.onLeave = onLeave; // (resultsForOnePlayer) when someone leaves before the end: their progress is saved
     this.cfg = { ...RULES, ...config };
@@ -212,12 +213,27 @@ export class GameRoom {
     return { ok: true, lv: p.bagLv };
   }
 
-  /** XP for beating a player: a bot is worth a little less than a person. */
-  prize(victim, n) { return victim.bot ? Math.round(n * BOT_XP) : n; }
+  /** What beating a player is worth: a bot less than a person, and an easy one the least. */
+  worth(victim, n) { return victim.bot ? n * this.botXp : n; }
+
+  /** `p` has beaten another player. The same one again and again pays less and less. */
+  prize(p, victim, n) {
+    const times = p.beaten.get(victim.id) ?? 0;
+    p.beaten.set(victim.id, times + 1);
+    this.addXp(p, this.worth(victim, n) * Math.max(XP.againLeast, XP.again ** times));
+  }
 
   addXp(p, n) {
     if (p.state === PSTATE.ELIMINATED || this.tutorial) return;
     if (p.grantXp(n)) this.fx('level', p.x, p.y, { p: p.id, l: p.level });
+  }
+
+  /** XP for a kill: all of it for `p`, and a share for every teammate who is really playing. */
+  addTeamXp(p, n) {
+    this.addXp(p, n);
+    for (const q of this.players.values()) {
+      if (q !== p && q.team === p.team && !q.zombie && (q.bot || (q.connected && this.time - q.activeAt < XP.idle))) this.addXp(q, n * XP.share);
+    }
   }
 
   // ---- who can hurt whom -------------------------------------------------------------------
@@ -292,7 +308,7 @@ export class GameRoom {
     const killer = sourceId ? this.players.get(sourceId) : null;
     this.event({ k: 'cured', id: p.id, by: killer?.id ?? null });
     if (this.rules.turnedDown) { this.rules.turnedDown(p, sourceId); return; }
-    if (killer && killer !== p) { killer.kills++; this.addXp(killer, this.prize(p, 25)); }
+    if (killer && killer !== p) { killer.kills++; this.prize(killer, p, XP.turned); }
     this.fx('die', p.x, p.y, { p: p.id });
     p.state = PSTATE.DEAD;
     p.deaths++;
@@ -345,7 +361,7 @@ export class GameRoom {
       this.resources.give(src, 'gold', gold * (src.mods.yield ?? 1));
       if (src.alive && src.mods.vampire > 0 && src.health < src.maxHealth) { src.health = Math.min(src.maxHealth, src.health + src.mods.vampire); src.dirty = true; }
       src.kills++;
-      this.addXp(src, Math.round(T.xp * (1 + (z.dmgMult - 1) * 0.5)));
+      this.addTeamXp(src, zombieXp(T.xp, z.dmgMult, this.mode));
       this.pets.left(z);
       if (z.type === 'boss') src.bossKills++;
       if (this.rng() < src.mods.ammoDrop) this._dropAmmo(src);
@@ -625,6 +641,7 @@ export class GameRoom {
     const p = this.players.get(playerId);
     if (p && !this.over && a.t === 'spectate') return this.spectate(p, a.p);
     if (!p || this.over || p.state === PSTATE.ELIMINATED) return fail('not_in_match');
+    p.activeAt = this.time;
     if (p.zombie && a.t !== 'perk' && a.t !== 'start') return fail('you_are_a_zombie');
     switch (a.t) {
       case 'cure': return this.cure(p);
@@ -755,6 +772,7 @@ export class GameRoom {
       p.budget -= 1;
       n++;
       p.lastProcessedSeq = cmd.seq;
+      if (cmd.mx || cmd.my || cmd.fire || cmd.use || cmd.aim !== p.aim) p.activeAt = this.time;
       tickDash(p); // every command, like the client's prediction, so both agree on when a dash is ready
       if (!p.alive) { p.fire = false; p.use = false; p.dashT = 0; continue; } // downed / dead / eliminated: inputs are acknowledged but ignored
       if (!p.seatOf && !this.rules.frozen?.(p)) stepPlayer(this.move, p, cmd, TICK_DT); // passengers ride along

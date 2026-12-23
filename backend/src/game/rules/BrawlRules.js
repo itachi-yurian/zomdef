@@ -1,4 +1,4 @@
-import { ZOMBIES, WORLD_SIZE, PLAYER } from '@zd/shared';
+import { ZOMBIES, WORLD_SIZE, PLAYER, XP } from '@zd/shared';
 import { GameRules } from './GameRules.js';
 import { PSTATE } from '../Player.js';
 
@@ -57,7 +57,7 @@ export class BrawlRules extends GameRules {
     p.dirty = true;
     room.setRide(p, null);
     const killer = sourceId ? room.players.get(sourceId) : null;
-    if (killer && killer !== p) { killer.kills++; killer.score += KILL_POINTS; killer.dirty = true; room.addXp(killer, room.prize(p, 40)); }
+    if (killer && killer !== p) { killer.kills++; killer.score += KILL_POINTS; killer.dirty = true; room.prize(killer, p, XP.knockout.brawl); }
     room.fx('die', p.x, p.y, { p: p.id });
     room.event({ k: 'elim', id: p.id, by: killer?.id ?? null, soft: 1 });
   }
@@ -65,7 +65,7 @@ export class BrawlRules extends GameRules {
   turnedDown(p, sourceId) {
     const room = this.room;
     const killer = sourceId ? room.players.get(sourceId) : null;
-    if (killer && killer !== p) { killer.kills++; killer.score += TURNED_POINTS; killer.dirty = true; room.addXp(killer, room.prize(p, 25)); }
+    if (killer && killer !== p) { killer.kills++; killer.score += TURNED_POINTS; killer.dirty = true; room.prize(killer, p, XP.turned); }
     p.state = PSTATE.DEAD;
     p.deaths++;
     p.respawnLeft = RESPAWN;

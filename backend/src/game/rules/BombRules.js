@@ -1,4 +1,4 @@
-import { BOMB, WEAPONS, AMMO, PLAYER } from '@zd/shared';
+import { BOMB, WEAPONS, AMMO, PLAYER, XP } from '@zd/shared';
 import { GameRules } from './GameRules.js';
 import { PSTATE } from '../Player.js';
 
@@ -132,7 +132,7 @@ export class BombRules extends GameRules {
       killer.kills++;
       killer.money = Math.min(BOMB.maxMoney, killer.money + BOMB.killMoney);
       killer.dirty = true;
-      room.addXp(killer, room.prize(p, 40));
+      room.prize(killer, p, XP.knockout.bomb);
     }
     room.fx('die', p.x, p.y, { p: p.id });
     room.event({ k: 'elim', id: p.id, by: killer?.id ?? null, soft: 1 });
@@ -153,6 +153,12 @@ export class BombRules extends GameRules {
     else if (this._alive('t') === 0 && this.bomb.state !== 'planted') this._roundOver('ct', 'eliminated');
   }
 
+  /** What something against the whole other team is worth: less, the more of them are bots. */
+  _worth(p, n) {
+    const them = [...this.room.players.values()].filter((q) => q.team !== p.team);
+    return them.length ? them.reduce((a, q) => a + this.room.worth(q, n), 0) / them.length : n;
+  }
+
   _roundOver(winner, why) {
     const room = this.room;
     if (this.phase !== 'live') return;
@@ -162,7 +168,8 @@ export class BombRules extends GameRules {
     this.result = { winner, why };
     for (const p of room.players.values()) {
       p.money = Math.min(BOMB.maxMoney, p.money + (p.team === winner ? BOMB.winMoney : BOMB.lossMoney));
-      if (p.team === winner) room.addXp(p, 30);
+      const played = p.bot || room.time - p.activeAt <= this.since + 1; // (touched the game since the round began)
+      if (played) room.addXp(p, this._worth(p, p.team === winner ? XP.round.won : XP.round.lost) * Math.min(1, this.since / XP.full.round));
       p.dirty = true;
     }
     room.event({ k: 'roundEnd', w: winner, why, s: [this.score.t, this.score.ct], n: this.round });
@@ -207,6 +214,7 @@ export class BombRules extends GameRules {
         carrier.bomb = false;
         carrier.money = Math.min(BOMB.maxMoney, carrier.money + BOMB.plantMoney);
         carrier.dirty = true;
+        room.addXp(carrier, this._worth(carrier, XP.plant));
         Object.assign(b, { state: 'planted', x: Math.round(carrier.x), y: Math.round(carrier.y), site: site.name, left: BOMB.bombSeconds, carrier: null });
         this.plant = { id: null, t: 0 };
         room.fx('plant', b.x, b.y, {});
@@ -223,7 +231,7 @@ export class BombRules extends GameRules {
         if (this.defuse.t >= BOMB.defuseSeconds) {
           who.money = Math.min(BOMB.maxMoney, who.money + BOMB.defuseMoney);
           who.dirty = true;
-          room.addXp(who, 40);
+          room.addXp(who, this._worth(who, XP.defuse));
           b.state = 'defused';
           room.fx('defuse', b.x, b.y, {});
           this._roundOver('ct', 'defused');

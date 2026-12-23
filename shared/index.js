@@ -5,6 +5,7 @@ export * from './gameConfig/mapGenerator.js';
 export * from './gameConfig/collision.js';
 export * from './gameConfig/movement.js';
 export * from './gameConfig/rules.js';
+export * from './gameConfig/xp.js';
 export * from './gameConfig/buildings.js';
 export * from './gameConfig/weapons.js';
 export * from './gameConfig/zombies.js';

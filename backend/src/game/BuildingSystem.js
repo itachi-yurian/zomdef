@@ -1,5 +1,5 @@
 import {
-  BUILDINGS, TILE_SIZE, MAP_TILES, RULES, checkPlacement, buildingHp, upgradeCost, repairCost, refundOf, turretStats, MAX_BUILDING_LEVEL, costFor, MEND_RADIUS,
+  BUILDINGS, TILE_SIZE, MAP_TILES, RULES, checkPlacement, buildingHp, upgradeCost, repairCost, refundOf, turretStats, MAX_BUILDING_LEVEL, costFor, MEND_RADIUS, XP, buildXp,
 } from '@zd/shared';
 import { PSTATE } from './Player.js';
 
@@ -13,6 +13,7 @@ export class BuildingSystem {
     this.list = new Map(); // id -> building
     this.occ = new Map(); // tile index -> building id
     this.byCollider = new Map(); // 'b<id>' -> building
+    this.paid = new Map(); // tile index -> the highest building level that has brought XP there
     this.version = 0; // bumps whenever navigation costs change
     this._costCache = null;
     this._costVersion = -1;
@@ -62,6 +63,18 @@ export class BuildingSystem {
   coreOf(team) { return this.core?.get(team) ?? null; }
 
   // ---- player actions -------------------------------------------------------
+  /** XP for a new building or level: only once for every spot, so selling it and building it again pays nothing. */
+  _reward(p, b, cost) {
+    let fresh = 0;
+    for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) {
+      const t = (b.ty + j) * N + b.tx + i;
+      if ((this.paid.get(t) ?? 0) >= b.level) continue;
+      this.paid.set(t, b.level);
+      fresh++;
+    }
+    this.room.addXp(p, (buildXp(cost) * fresh) / (b.w * b.h));
+  }
+
   /** May `p` build this there (whatever it costs and wherever they stand)? */
   check(p, { type, tx, ty, rot = 0 }) {
     const room = this.room;
@@ -103,7 +116,7 @@ export class BuildingSystem {
     const b = this._create(type, room.teamOf(p), p.id, tx, ty, rot, res.w, res.h, res.x, res.y);
     if (type === 'storage') room.recomputeCaps();
     p.built++;
-    room.addXp(p, 5);
+    this._reward(p, b, def.build);
     room.event({ k: 'b+', b: this._netOf(b) });
     room.fx('build', b.x, b.y, {});
     return { ok: true, id: b.id };
@@ -122,7 +135,7 @@ export class BuildingSystem {
     const [b, err] = this._manage(p, id);
     if (err) return err;
     if (b.type === 'core') return fail('not_upgradable');
-    const cost = costFor(upgradeCost(b.type, b.level), p.mods.build);
+    const price = upgradeCost(b.type, b.level), cost = costFor(price, p.mods.build);
     if (!cost) return fail('max_level');
     const pool = this.room.poolOf(p);
     if (!pool.can(cost)) return fail('cannot_afford');
@@ -132,7 +145,7 @@ export class BuildingSystem {
     b.maxHp = buildingHp(b.type, b.level);
     b.hp += b.maxHp - oldMax;
     if (b.type === 'storage') this.room.recomputeCaps();
-    this.room.addXp(p, 4);
+    this._reward(p, b, price);
     this._emitUpdate(b);
     this.room.fx('upgrade', b.x, b.y, {});
     return { ok: true };
@@ -146,15 +159,19 @@ export class BuildingSystem {
     const pool = this.room.poolOf(p);
     if (!pool.can(cost)) return fail('cannot_afford');
     pool.spend(cost);
+    let mended = b.maxHp - b.hp;
     b.hp = b.maxHp;
     this._emitUpdate(b);
     this.room.fx('repair', b.x, b.y, {});
     if (p.mods.mend) for (const o of this.list.values()) { // an Engineer's repair is good for everything around it, except the crystal
       if (o === b || o.team !== b.team || o.type === 'core' || o.hp >= o.maxHp || Math.hypot(o.x - b.x, o.y - b.y) > MEND_RADIUS) continue;
-      o.hp = Math.min(o.maxHp, o.hp + o.maxHp * p.mods.mend);
+      const part = Math.min(o.maxHp - o.hp, o.maxHp * p.mods.mend);
+      o.hp += part;
+      mended += part;
       this._emitUpdate(o);
       this.room.fx('repair', o.x, o.y, {});
     }
+    this.room.addXp(p, mended * XP.repair);
     return { ok: true };
   }
 

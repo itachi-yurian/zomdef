@@ -4,18 +4,17 @@ import { randomBody } from './cosmetics.js';
 /**
  * Bots: computer players that fill empty seats. Always optional (off until the room's leader switches
  * them on) and never in ranked. They play by the players' rules: same speed, health, weapons and bag.
+ * `xp`: what beating one pays, compared with beating a person.
  */
 export const BOT_SKILLS = {
-  easy: { name: 'Easy', think: 0.36, react: 0.6, aim: 0.15, turn: 6, lead: 0.25, dodge: 0.25, burst: 0.55 },
-  normal: { name: 'Normal', think: 0.26, react: 0.36, aim: 0.075, turn: 10, lead: 0.7, dodge: 0.6, burst: 0.8 },
-  hard: { name: 'Hard', think: 0.18, react: 0.2, aim: 0.03, turn: 17, lead: 1, dodge: 0.92, burst: 1 },
+  easy: { name: 'Easy', xp: 0.35, think: 0.36, react: 0.6, aim: 0.15, turn: 6, lead: 0.25, dodge: 0.25, burst: 0.55 },
+  normal: { name: 'Normal', xp: 0.5, think: 0.26, react: 0.36, aim: 0.075, turn: 10, lead: 0.7, dodge: 0.6, burst: 0.8 },
+  hard: { name: 'Hard', xp: 0.7, think: 0.18, react: 0.2, aim: 0.03, turn: 17, lead: 1, dodge: 0.92, burst: 1 },
 };
 export const BOT_SKILL_IDS = Object.keys(BOT_SKILLS);
 export const DEFAULT_BOT_SKILL = 'normal';
 /** Seats filled (people + bots) when bots are switched on. The leader can pick any other number. */
 export const BOT_FILL = Object.freeze({ coop: 4, homes: 4, competitive: 4, brawl: 6, bomb: 8 });
-/** XP for beating a bot, compared with beating a person. */
-export const BOT_XP = 0.6;
 
 export const BOT_NAMES = [
   'Rusty', 'Pixel', 'Bolt', 'Gizmo', 'Turbo', 'Nacho', 'Waffles', 'Biscuit', 'Ziggy', 'Cosmo', 'Pepper', 'Widget',

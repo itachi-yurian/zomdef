@@ -1,4 +1,4 @@
-import { WORLD_SIZE } from '@zd/shared';
+import { WORLD_SIZE, XP } from '@zd/shared';
 
 const SPEED = 150;
 const RANGE = 380;
@@ -52,7 +52,7 @@ export class Survivors {
   _recruit(s, p) {
     s.state = 1;
     this.room.event({ k: 'hjoin', id: s.id, by: p.id });
-    this.room.addXp(p, 25);
+    this.room.addXp(p, XP.rescue);
   }
 
   /** Use pressed next to a stranded survivor: they join. */
