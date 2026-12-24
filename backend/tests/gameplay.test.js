@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { BUILDINGS, RULES, WEAPONS, waveSpec, TILE_SIZE, MAP_TILES, BAG, STARTING_RESERVE, ZOMBIES } from '@zd/shared';
+import { BUILDINGS, RULES, WEAPONS, VEHICLES, GEAR, AMMO, waveSpec, TILE_SIZE, MAP_TILES, BAG, STARTING_RESERVE, ZOMBIES, slotsUsed, bagRoom } from '@zd/shared';
 import { PSTATE } from '../src/game/Player.js';
 import { makeRoom, P, step, run, idle, place, give, core, BASE_TILE, act, zombieOf } from './gameplay.helpers.js';
 
@@ -106,6 +106,42 @@ describe('resource gathering (server-authoritative)', () => {
     expect(act(room, 0, { t: 'bag' }).ok).toBe(true);
     expect(pool.slots).toBe(BAG.slots[1]);
     expect(pool.res.wood).toBe(500 - BAG.upgrade[0].wood);
+  });
+  it('gold has a pocket of its own: it takes no slots, and a full bag still takes gold', () => {
+    const heard = [], room = makeRoom('coop', 1, {}, 42, [], { emitTo: (id, ev, d) => { if (d.k === 'bag_full') heard.push(d.res); } }), p = P(room), pool = room.poolOf(p);
+    pool.res = { wood: BAG.slots[0] * BAG.stack.wood, stone: 0, iron: 0, gold: 0 }; // full
+    expect(room.resources.give(p, 'gold', 7)).toBe(7);
+    expect(pool.add('gold', 1000)).toBe(1000);
+    expect(pool.res.gold).toBe(1007);
+    expect(pool.used).toBe(BAG.slots[0]);
+    expect(bagRoom(pool.res, pool.slots, 'gold')).toBe(Infinity);
+    expect(heard).toEqual([]);
+    expect(room.resources.give(p, 'stone', 3)).toBe(0); // everything else still needs a slot
+    expect(heard).toEqual(['Stone']);
+    pool.res = { wood: 0, stone: 0, iron: 0, gold: 500 };
+    expect(slotsUsed(pool.res)).toBe(0);
+    expect(pool.add('wood', 10000)).toBe(BAG.slots[0] * BAG.stack.wood); // gold takes nothing away from it
+  });
+  it('there is nothing to buy or build that does not fit into the biggest bag', () => {
+    const prices = { ...Object.fromEntries(BAG.upgrade.map((c, i) => [`bag ${i + 2}`, c])) };
+    for (const [k, x] of Object.entries({ ...WEAPONS, ...VEHICLES, ...GEAR, ...AMMO })) if (x.cost) prices[k] = x.cost;
+    for (const [k, b] of Object.entries(BUILDINGS)) { if (b.build) prices[k] = b.build; (b.upgrade ?? []).forEach((c, i) => { prices[`${k} ${i + 2}`] = c; }); }
+    for (const [k, c] of Object.entries(prices)) expect(slotsUsed(c), k).toBeLessThanOrEqual(BAG.slots.at(-1));
+    BAG.upgrade.forEach((c, i) => expect(slotsUsed(c), `bag ${i + 2}`).toBeLessThanOrEqual(BAG.slots[i])); // and every bag into the one before it
+  });
+  it('the Car: whoever has the biggest bag can save up for it, with nothing else', () => {
+    const room = makeRoom('coop', 1), p = P(room), pool = room.poolOf(p), c = core(room);
+    place(room, 0, c.x + 150, c.y);
+    pool.res = { ...BUILDINGS.crafting_station.build, gold: 0 };
+    expect(act(room, 0, { t: 'build', type: 'crafting_station', ...BASE_TILE }).ok).toBe(true);
+    p.bagLv = BAG.slots.length;
+    room.recomputeCaps();
+    expect(pool.slots).toBe(BAG.slots.at(-1));
+    pool.res = { wood: 0, stone: 0, iron: 0, gold: 0 };
+    for (const [r, n] of Object.entries(VEHICLES.car.cost)) for (let i = 0; i < n; i++) room.resources.give(p, r, 1); // piece by piece
+    expect(pool.res).toEqual(VEHICLES.car.cost);
+    expect(act(room, 0, { t: 'vehicle', what: 'buy', item: 'car' })).toMatchObject({ ok: true });
+    expect(pool.res).toEqual({ wood: 0, stone: 0, iron: 0, gold: 0 });
   });
   it('gold is rare: veins are far from the base and mining them is slow', () => {
     const room = makeRoom('coop', 1);

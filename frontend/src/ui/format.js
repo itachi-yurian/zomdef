@@ -1,9 +1,15 @@
-import { RES } from '@zd/shared';
+import { RES, slotsUsed } from '@zd/shared';
 
 export const RES_NAME = { wood: 'Wood', stone: 'Stone', iron: 'Steel', gold: 'Gold' };
 
 export function canPay(res, cost) {
   return RES.every((r) => (res?.[r] ?? 0) >= (cost?.[r] ?? 0));
+}
+
+/** You can only save up for what fits into your bag. If this price doesn't fit into one with `slots` slots: what to say, else ''. */
+export function bagNote(res, cost, slots) {
+  const need = slotsUsed(cost);
+  return need > slots && !canPay(res, cost) ? `Needs ${need} bag slots, you have ${slots}` : '';
 }
 
 /** Cost chips as DOM nodes with resource icons (red when you can't afford that part). */

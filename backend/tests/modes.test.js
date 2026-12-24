@@ -293,6 +293,8 @@ describe('stages: start from a wave you have cleared', () => {
     const kit = stageKit(8);
     expect(kit.bagLv).toBeGreaterThan(1);
     expect(slotsUsed(kit.res)).toBeLessThanOrEqual(bagSlots(kit.bagLv));
+    const kits = [2, 5, 9, 13, 17, 50].map((n) => { const k = stageKit(n); return [k.bagLv, ...Object.values(k.res)]; }); // as much gold as a pocket holds would be far too much
+    expect(kits).toEqual([[1, 100, 50, 12, 4], [2, 100, 80, 40, 16], [3, 150, 120, 40, 20], [4, 200, 120, 60, 30], [5, 200, 160, 80, 40], [5, 200, 160, 80, 40]]);
     expect(late.poolOf(late.players.get('p0')).res.wood).toBe(kit.res.wood);
     late.tick(); late.tick();
     expect(late.waves.get('coop').wave).toBe(8); // the first wave played is wave 8

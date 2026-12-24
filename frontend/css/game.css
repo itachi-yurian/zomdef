@@ -207,6 +207,7 @@
 .card > .i { width: 54px; height: 54px; transition: transform var(--t) var(--ease-pop); }
 .card b { font: 400 var(--fs-sm)/1.1 var(--font-display); letter-spacing: 0.02em; }
 .card small { font: 700 11px/1.25 var(--font); color: var(--muted); }
+.card small.no-room { color: var(--danger-hi); }
 .card .tag { position: absolute; z-index: 1; top: 7px; right: 7px; font: 900 9px var(--font); padding: 2px 6px; border-radius: 7px; border: 1.5px solid var(--ink); background: var(--danger); color: #fff; letter-spacing: 0.04em; }
 .costs { display: flex; flex-wrap: wrap; gap: 3px 8px; justify-content: center; margin-top: auto; padding-top: 4px; }
 .cost { display: inline-flex; align-items: center; gap: 2px; font: 900 12px var(--font); }
@@ -334,6 +335,10 @@
 .bag-slot b { position: absolute; right: 6px; bottom: 3px; font-size: 12px; text-shadow: var(--lined-thin); }
 .bag-slot.fullstack { border-image-source: var(--ui-slot-on); }
 .bag-slot.empty { opacity: 0.55; }
+.bag-pocket { display: flex; align-items: center; gap: 7px; padding: 1px 10px 1px 5px; border: 2px solid transparent; border-image: var(--ui-slot) 45 fill / 13px; } /* gold lies beside the slots */
+.bag-pocket .i { flex: none; width: 34px; height: 34px; }
+.bag-pocket b { font-size: 16px; text-shadow: var(--lined-thin); }
+.bag-pocket span { font: 700 12px/1.25 var(--font); color: var(--muted); }
 #btn-bag-up { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
 #btn-ride.on { --disc: var(--ui-round-blue); }
 

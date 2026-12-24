@@ -177,6 +177,9 @@ describe('a deal', () => {
     room.put(1, 'give', 'stone', 40); // (makes one place free)
     expect(room.last(0).bad).toBeUndefined();
     room.put(0, 'give', 'iron', 0); room.put(1, 'give', 'stone', 0);
+    room.put(0, 'give', 'gold', 2); // (gold needs no place)
+    expect(room.last(0).bad).toBeUndefined();
+    room.put(0, 'give', 'gold', 0);
     b.gear.antidote = GEAR.antidote.max;
     room.put(0, 'give', 'antidote', 1);
     expect(room.last(1).bad).toEqual({ what: 'gear', who: 'you' });

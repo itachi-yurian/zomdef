@@ -15,7 +15,7 @@ export const TRADE = Object.freeze({
 /** Where people trade: in the modes in which they gather things and play together. */
 export const TRADE_MODES = new Set(['coop', 'homes']);
 
-const worth = (cost) => Object.entries(cost).reduce((sum, [r, n]) => sum + (n * BAG.stack.wood) / BAG.stack[r], 0); // (what fills more of a bag is worth more)
+const worth = (cost) => Object.entries(cost).reduce((sum, [r, n]) => sum + (n * BAG.stack.wood) / BAG.stack[r], 0); // (what comes in smaller stacks is worth more)
 const STEP = { wood: 10, stone: 10, iron: 5, gold: 2 };
 
 /**

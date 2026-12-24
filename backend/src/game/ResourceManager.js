@@ -6,6 +6,7 @@ const NODE_RES = { tree: 'wood', rock: 'stone', iron: 'iron', gold: 'gold' };
 /**
  * One player's bag. Holds whole units of each resource in a limited number of slots
  * (see BAG in shared rules): anything that doesn't fit is lost, so a full bag is a real choice.
+ * Gold lies in a pocket of its own and always fits.
  */
 export class ResourcePool {
   constructor(start, slots = 6) {

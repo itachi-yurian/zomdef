@@ -72,6 +72,10 @@ describe('loot from zombies', () => {
     idle(room, 1);
     expect(p.reserve.pistol).toBe(3 + DROPS.ammo.n);
     expect([...room.pets.drops.values()].map((d) => d.d)).toEqual(['wood']);
+    const gold = room.poolOf(p).res.gold;
+    room.pets.drop('gold', x, y); // a full bag has room for gold
+    idle(room, 1);
+    expect(room.poolOf(p).res.gold).toBe(gold + DROPS.gold.n);
   });
 
   it('ammo fits the gun in your hand', () => {

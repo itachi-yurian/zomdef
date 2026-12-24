@@ -7,7 +7,8 @@ export const RES_NAMES = { wood: 'Wood', stone: 'Stone', iron: 'Steel', gold: 'G
 /**
  * Everyone carries their own resources in a bag of slots. A slot holds one stack of one resource;
  * rarer resources stack smaller. Bags are upgraded with resources; each Storage level the team owns
- * adds one slot to everybody's bag.
+ * adds one slot to everybody's bag. Gold has a pocket of its own: it takes no slots and there is always
+ * room for more (the size of its stack only counts in a trade and in the kit of a late start).
  */
 export const BAG = Object.freeze({
   stack: { wood: 50, stone: 40, iron: 20, gold: 10 },
@@ -20,15 +21,18 @@ export const BAG = Object.freeze({
   ],
   storageSlotsPerLevel: 1,
 });
+/** What lies in the slots of the bag. */
+export const BAG_RES = RES.filter((r) => r !== 'gold');
 export const bagSlots = (level, storageLevels = 0) => BAG.slots[Math.min(BAG.slots.length, Math.max(1, level)) - 1] + storageLevels * BAG.storageSlotsPerLevel;
 /** Slots a set of amounts fills. */
 export function slotsUsed(res, except = null) {
   let n = 0;
-  for (const r of RES) if (r !== except) n += Math.ceil((res[r] ?? 0) / BAG.stack[r]);
+  for (const r of BAG_RES) if (r !== except) n += Math.ceil((res[r] ?? 0) / BAG.stack[r]);
   return n;
 }
 /** How much more of `r` fits into a bag with `slots` slots holding `res`. */
 export function bagRoom(res, slots, r) {
+  if (!BAG_RES.includes(r)) return Infinity;
   return Math.max(0, (slots - slotsUsed(res, r)) * BAG.stack[r] - (res[r] ?? 0));
 }
 
@@ -125,14 +129,13 @@ export function stageKit(stage) {
   const k = Math.max(0, Math.floor(stage) - 1);
   const bagLv = Math.min(BAG.slots.length, 1 + Math.floor(k / 4));
   const want = { wood: 60 + 60 * k, stone: 10 + 40 * k, iron: 12 * k, gold: 4 * k };
-  const slots = bagSlots(bagLv);
   const res = { wood: 0, stone: 0, iron: 0, gold: 0 };
-  // fill the bag a stack at a time, round-robin, so every material gets some room
-  for (let more = true; more;) {
+  // as many stacks as the bag has slots, gold's among them, dealt out in turn so there is some of everything
+  for (let stacks = bagSlots(bagLv), more = true; more;) {
     more = false;
     for (const r of RES) {
-      const add = Math.min(BAG.stack[r], want[r] - res[r], bagRoom(res, slots, r));
-      if (add > 0) { res[r] += add; more = true; }
+      const add = Math.min(BAG.stack[r], want[r] - res[r]);
+      if (add > 0 && stacks > 0) { res[r] += add; stacks--; more = true; }
     }
   }
   return { bagLv, res };
