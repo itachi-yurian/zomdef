@@ -1,5 +1,6 @@
-"""Sheets for the snow, desert and city maps: the forest's sheets again, with the map's name behind (see themes.py)."""
+"""Sheets for the other maps: the forest's sheets again, with the map's name behind (see themes.py and wilds.py)."""
 import themes as TH
+import wilds  # noqa: F401 (adds its two maps to TH.MAPS)
 import world as W
 from kit import *
 from sheets_world import put, sheet

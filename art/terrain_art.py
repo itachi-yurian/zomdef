@@ -1,7 +1,7 @@
 """
 Seamless ground textures (grass, dirt ...), painted with wrap-around strokes, and the stone plaza around the core.
-terrain_art.py <out dir> grass dirt snow ice sand clay slabs asphalt   ->  grass.png ...  (512 units at 2 px per unit)
-terrain_art.py <raw dir> plaza plaza_snow plaza_desert plaza_city      ->  w_plaza.npz ..., sheets with one frame (see pack.py)
+terrain_art.py <out dir> grass dirt snow ice sand clay slabs asphalt moss mud ash basalt    ->  grass.png ...  (512 units at 2 px per unit)
+terrain_art.py <raw dir> plaza plaza_snow plaza_desert plaza_city plaza_swamp plaza_volcano  ->  w_plaza.npz ..., sheets with one frame (see pack.py)
 """
 import math
 import os
@@ -338,11 +338,168 @@ def asphalt():
     return shrunk(img)
 
 
+def moss():
+    """The floor of the swamp: black soil under cushions of moss, fallen leaves and roots."""
+    f = 0.5 * noise(140, 91) + 0.32 * noise(44, 92) + 0.18 * noise(15, 93)
+    f = (f - f.min()) / (f.max() - f.min())
+    soil = ramp(noise(30, 94) * 0.7 + noise(7, 95) * 0.3, ['#3f3a30', '#4a4335', '#564c3b', '#5f5440'])
+    green = ramp(f, ['#374f43', '#435f48', '#526f4c', '#667f50'])
+    puff = noise(9, 96) * 3.4 + noise(4.2, 97) * 1.7  # cushions
+    bare = np.clip((noise(70, 98) * 0.6 + noise(24, 99) * 0.4 - 0.56) / 0.09, 0, 1)
+    k = (1 - bare)[..., None]
+    base = soil * lit(noise(6, 100) * 1.6, 0.8, 0.12, -0.2) * (1 - k) + green * lit(puff, 0.7, 0.14, -0.24) * k
+    rim = np.clip(1 - np.abs(bare - 0.35) / 0.3, 0, 1)[..., None]  # the moss stands a little above the soil
+    base = base * (1 - rim * 0.17) * (1 + (noise(2.6, 101) - 0.5)[..., None] * 0.09)
+    img = grown(picture(base))
+    d = ImageDraw.Draw(img, 'RGBA')
+    rng = random.Random(31)
+    for _ in range(64):  # roots just under the ground
+        x, y, a, w = rng.uniform(0, N), rng.uniform(0, N), rng.uniform(0, 2 * math.pi), rng.uniform(1.1, 2.1)
+        pts = [(0, 0)]
+        for _k in range(rng.randint(4, 7)):
+            a += rng.uniform(-0.6, 0.6)
+            L = rng.uniform(5, 9)
+            pts.append((pts[-1][0] + math.cos(a) * L, pts[-1][1] + math.sin(a) * L * 0.75))
+        n = len(pts) - 1
+
+        def root(X, Y, pts=pts, w=w, n=n):
+            for off, col, q in ((0.9, (30, 28, 26, 95), 1.5), (0, (92, 74, 56, 235), 1.0), (-0.35, (138, 114, 84, 150), 0.4)):
+                for i in range(n):
+                    a_, b_ = pts[i], pts[i + 1]
+                    d.line([(X + a_[0] * SS, Y + (a_[1] + off * w * 0.6) * SS), (X + b_[0] * SS, Y + (b_[1] + off * w * 0.6) * SS)], fill=col, width=max(1, int(w * q * (1.15 - i / n) * SS)), joint='curve')
+        wrap(root, x, y, 60)
+    for _ in range(620):  # leaves lying about, most of them rotten
+        x, y, a, L = rng.uniform(0, N), rng.uniform(0, N), rng.uniform(0, 2 * math.pi), rng.uniform(2.2, 4.4)
+        c = rng.choice([(110, 92, 54), (128, 104, 58), (88, 78, 52), (142, 128, 66), (78, 98, 58), (104, 74, 52)])
+
+        def leaf(X, Y, a=a, L=L, c=c):
+            u, v = (math.cos(a), math.sin(a) * 0.8), (-math.sin(a), math.cos(a) * 0.8)
+            pt = lambda s, t, o=0: (X + (u[0] * s + v[0] * t) * L * SS, Y + ((u[1] * s + v[1] * t) * L + o) * SS)
+            d.polygon([pt(-0.5, 0, 0.6), pt(-0.1, 0.27, 0.6), pt(0.5, 0, 0.6), pt(-0.1, -0.27, 0.6)], fill=(24, 26, 24, 90))
+            d.polygon([pt(-0.5, 0), pt(-0.1, 0.27), pt(0.5, 0), pt(-0.1, -0.27)], fill=c + (225,))
+            d.line([pt(-0.5, 0), pt(0.42, 0)], fill=tuple(int(q * 0.72) for q in c) + (200,), width=max(1, int(0.3 * SS)))
+        wrap(leaf, x, y, 6)
+    for _ in range(900):  # little sprouts
+        x, y, r = rng.uniform(0, N), rng.uniform(0, N), rng.uniform(0.5, 1.15)
+        if bare[int(y * 2) % (N * 2), int(x * 2) % (N * 2)] > 0.4:
+            continue
+        c = rng.choice([(138, 168, 96, 190), (116, 150, 84, 190), (158, 180, 104, 170)])
+        wrap(lambda X, Y: (d.ellipse([X - r * SS, Y - r * 0.4 * SS, X + r * SS, Y + r * 1.1 * SS], fill=(30, 50, 36, 90)), d.ellipse([X - r * SS, Y - r * 0.8 * SS, X + r * SS, Y + r * 0.6 * SS], fill=c)), x, y, 3)
+    return shrunk(img)
+
+
+def mud():
+    """A wet path through the swamp: ruts, puddles and sunken planks."""
+    f = 0.55 * noise(120, 111) + 0.3 * noise(36, 112) + 0.15 * noise(12, 113)
+    f = (f - f.min()) / (f.max() - f.min())
+    h = noise(18, 114) * 5 + noise(7, 115) * 2.2
+    base = ramp(f, ['#6a5140', '#785d49', '#876a52', '#96785c'])
+    pool = noise(27, 116)
+    wet = np.clip((pool - 0.7) / 0.05, 0, 1)[..., None]
+    rim = np.clip(1 - np.abs(pool - 0.68) / 0.04, 0, 1)[..., None]
+    base = base * lit(h, 0.85, 0.16, -0.22) * (1 + (noise(2.4, 117) - 0.5)[..., None] * 0.08)
+    base = base * (1 - rim * 0.26)
+    water = ramp(noise(46, 118), ['#3e4a45', '#4a5a50', '#5b6f5e'])
+    base = base * (1 - wet) + water * wet
+    img = grown(picture(base))
+    d = ImageDraw.Draw(img, 'RGBA')
+    rng = random.Random(17)
+    for _ in range(330):  # the sky in the puddles
+        x, y, L = rng.uniform(0, N), rng.uniform(0, N), rng.uniform(1.5, 5)
+        if wet[int(y * 2) % (N * 2), int(x * 2) % (N * 2), 0] < 0.95:
+            continue
+        wrap(lambda X, Y: d.line([(X - L * SS, Y), (X + L * SS, Y)], fill=(172, 196, 170, 96), width=max(1, int(0.55 * SS))), x, y, 8)
+    for _ in range(38):  # planks laid across the mud, half sunk
+        x, y, a, L, w = rng.uniform(0, N), rng.uniform(0, N), rng.uniform(-0.5, 0.5) + rng.choice((0, 0, math.pi / 2)), rng.uniform(9, 16), rng.uniform(1.9, 2.7)
+        c = rng.choice([(126, 100, 72), (112, 90, 68), (140, 112, 78)])
+
+        def plank(X, Y, a=a, L=L, w=w, c=c):
+            u, v = (math.cos(a), math.sin(a)), (-math.sin(a), math.cos(a))
+            pt = lambda s, t, o=0: (X + (u[0] * s * L + v[0] * t * w) * SS, Y + ((u[1] * s * L + v[1] * t * w) * 0.86 + o) * SS)
+            d.polygon([pt(-1.03, -1.3, 1), pt(1.02, -1.3, 1), pt(1.03, 1.35, 1), pt(-1.02, 1.3, 1)], fill=(48, 36, 30, 130))
+            d.polygon([pt(-1, -1), pt(0.97, -1), pt(1, 1), pt(-0.96, 1)], fill=c + (255,))
+            d.polygon([pt(-1, -1), pt(0.97, -1), pt(0.98, -0.55), pt(-0.99, -0.5)], fill=tuple(min(255, int(q * 1.2)) for q in c) + (255,))
+            for t in (-0.1, 0.45):
+                d.line([pt(-0.9, t), pt(0.9, t + 0.08)], fill=tuple(int(q * 0.74) for q in c) + (220,), width=max(1, int(0.35 * SS)))
+            for s in (-0.84, 0.84):
+                q = pt(s, 0)
+                d.ellipse([q[0] - 0.5 * SS, q[1] - 0.45 * SS, q[0] + 0.5 * SS, q[1] + 0.45 * SS], fill=(62, 54, 52, 255))
+        wrap(plank, x, y, 20)
+    pebbles(d, rng, 120, [(134, 118, 98), (120, 108, 92), (146, 130, 106)], (58, 44, 36, 120), 1.1, 2.7)
+    for _ in range(420):  # crumbs
+        x, y, r = rng.uniform(0, N), rng.uniform(0, N), rng.uniform(0.4, 1.2)
+        c = (70, 52, 42, 110) if rng.random() < 0.6 else (170, 142, 112, 110)
+        wrap(lambda X, Y: d.ellipse([X - r * SS, Y - r * 0.7 * SS, X + r * SS, Y + r * 0.7 * SS], fill=c), x, y, 3)
+    return shrunk(img)
+
+
+def ash():
+    """Grey ash over black rock, blown into low ripples, with a few embers that still glow."""
+    f = 0.6 * noise(150, 121) + 0.4 * noise(46, 122)
+    f = (f - f.min()) / (f.max() - f.min())
+    amp = np.clip(noise(120, 123) * 2.2 - 0.6, 0.1, 1)
+    h = waves(14.6, 124, 30) * amp * 1.7 + noise(26, 126) * 6
+    base = ramp(f, ['#6e636c', '#7b6f77', '#897c82', '#98898c'])
+    base = base * lit(h, 0.7, 0.13, -0.18) * (1 + (noise(2.3, 127) - 0.5)[..., None] * 0.08)
+    out = noise(64, 128) * 0.65 + noise(17, 129) * 0.35  # rock that the wind has laid bare
+    k = np.clip((out - 0.62) / 0.05, 0, 1)[..., None]
+    rock = ramp(noise(20, 130), ['#443c48', '#4f4652', '#5b515c']) * lit(noise(10, 131) * 4 + noise(4, 132) * 1.4, 0.9, 0.2, -0.26)
+    edge = np.clip(1 - np.abs(out - 0.61) / 0.025, 0, 1)[..., None]
+    base = base * (1 - k) * (1 - edge * 0.14) + rock * k
+    img = grown(picture(base))
+    d = ImageDraw.Draw(img, 'RGBA')
+    rng = random.Random(41)
+    crack_lines(d, rng, 26, (44, 36, 44, 170), (178, 164, 164, 90), 0.75, (3, 6), (4, 8))
+    for _ in range(1100):  # cinders and flakes
+        x, y, r = rng.uniform(0, N), rng.uniform(0, N), rng.uniform(0.35, 1.05)
+        c = (52, 44, 52, 130) if rng.random() < 0.55 else (196, 184, 182, 130)
+        wrap(lambda X, Y: d.ellipse([X - r * SS, Y - r * 0.7 * SS, X + r * SS, Y + r * 0.7 * SS], fill=c), x, y, 3)
+    pebbles(d, rng, 110, [(88, 78, 90), (74, 66, 78), (104, 92, 100)], (48, 40, 48, 130), 1.2, 3.0)
+    for _ in range(46):  # embers
+        x, y, r = rng.uniform(0, N), rng.uniform(0, N), rng.uniform(0.6, 1.15)
+        wrap(lambda X, Y: (d.ellipse([X - r * 2.6 * SS, Y - r * 2 * SS, X + r * 2.6 * SS, Y + r * 2 * SS], fill=(226, 92, 40, 40)), d.ellipse([X - r * 1.4 * SS, Y - r * SS, X + r * 1.4 * SS, Y + r * SS], fill=(222, 88, 38, 170)),
+                           d.ellipse([X - r * 0.7 * SS, Y - r * 0.55 * SS, X + r * 0.7 * SS, Y + r * 0.45 * SS], fill=(255, 190, 96, 235))), x, y, 5)
+    return shrunk(img)
+
+
+def basalt():
+    """The roads of the Burning Lands: the heads of basalt columns, a dull glow between some of them."""
+    e, i = cells(15.5, 141, 0.3)
+    rng = np.random.default_rng(9)
+    m = i.max() + 1
+    tone, tx, ty = rng.random(m)[i], rng.uniform(-1, 1, m)[i], rng.uniform(-1, 1, m)[i]
+    f = 0.45 * noise(110, 142) + 0.2 * noise(28, 143) + 0.35 * tone
+    base = ramp(f, ['#463f4b', '#524a57', '#5f5662', '#6d636d'])
+    y, x = np.mgrid[0:N * 2, 0:N * 2].astype(np.float32) / 2
+    up = np.clip(e / 2.4, 0, 1) ** 0.6
+    base = base * lit(up * 2.8 + noise(7, 144) * 0.9 + (tx * x + ty * y) * 0.0, 0.72, 0.2, -0.28) * (1 + (noise(2.4, 145) - 0.5)[..., None] * 0.09)
+    gap = np.clip((0.62 - e) / 0.45 + 0.5, 0, 1)[..., None]
+    base = base * (1 - gap) + np.array([34, 27, 36]) * gap
+    warm = np.clip((noise(58, 146) - 0.66) / 0.14, 0, 1)[..., None]  # here the heat comes through
+    hot = np.clip((0.85 - e) / 0.6 + 0.35, 0, 1)[..., None] * warm
+    base = base * (1 - hot * 0.8) + np.array([172, 60, 38]) * hot * 0.8
+    halo = np.clip((4.2 - e) / 4.2, 0, 1)[..., None] ** 2 * warm
+    base = base + np.array([62, 18, 4]) * halo * 0.6
+    over = np.clip((noise(72, 147) - 0.62) / 0.12, 0, 1)[..., None] * (1 - warm)  # ash lies on the rest
+    base = base * (1 - over * 0.62) + ramp(noise(40, 148), ['#7b6f77', '#897c82', '#98898c']) * over * 0.62
+    img = grown(picture(base))
+    d = ImageDraw.Draw(img, 'RGBA')
+    rng = random.Random(23)
+    pebbles(d, rng, 110, [(96, 86, 98), (82, 73, 86), (112, 100, 108)], (36, 28, 36, 130), 1.1, 2.6)
+    for _ in range(420):
+        x, y, r = rng.uniform(0, N), rng.uniform(0, N), rng.uniform(0.35, 0.95)
+        c = (40, 33, 42, 130) if rng.random() < 0.5 else (170, 156, 158, 110)
+        wrap(lambda X, Y: d.ellipse([X - r * SS, Y - r * 0.7 * SS, X + r * SS, Y + r * 0.7 * SS], fill=c), x, y, 3)
+    return shrunk(img)
+
+
 PAVED = {  # colours of the plaza: stones, the ring, what fills the joints
     'plaza': (['#8f949f', '#a0a4ad', '#adafb5', '#bab8b8'], ['#c3ab7d', '#cdb78b', '#d6c298', '#dccba6'], ['#5f5143', '#6d5c45', '#64863f', '#5fa03f']),
     'plaza_snow': (['#7e90ad', '#8c9db9', '#9aabc4', '#a8b6cb'], ['#5f86b8', '#6b93c4', '#7aa1cf', '#8badd6'], ['#b9cde6', '#cfdef1', '#dfeaf7', '#ebf3fb']),
     'plaza_desert': (['#c08a56', '#cb9762', '#d6a46f', '#dfb17d'], ['#3f8f94', '#4b9c9e', '#5aa9a8', '#6cb5b0'], ['#c99d62', '#d6ac70', '#e2bd82', '#ebca92']),
     'plaza_city': (['#7f848f', '#8d929c', '#9a9ea7', '#a7aab1'], ['#c9a63a', '#d4b244', '#dfbe52', '#e6c862'], ['#4f525c', '#5a5c62', '#5f7a3f', '#6b9440']),
+    'plaza_swamp': (['#6d786c', '#7a8577', '#889281', '#959d8b'], ['#4f7f86', '#5b8d92', '#699a9c', '#79a7a6'], ['#3f3a30', '#4a4a35', '#4f6f45', '#64884f']),
+    'plaza_volcano': (['#5a515e', '#675d69', '#746974', '#82767e'], ['#a5553a', '#b36144', '#c06d4d', '#cd7b59'], ['#4a2a2c', '#6e6068', '#7d7077', '#8d8085']),
 }
 
 

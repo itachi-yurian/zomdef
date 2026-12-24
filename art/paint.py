@@ -45,7 +45,8 @@ def decal(where, key, cell, R0):
         d.ellipse([cx + (x - rx) * R0, cy + (y - ry) * R0, cx + (x + rx) * R0, cy + (y + ry) * R0], fill=c)
     if k == 'mound':
         rx, ry = 8 + i * 2.2, 3.6 + i * 0.7
-        sh, hi, mid = {'snow': ('#8fb2dc', '#ffffff', '#e2eefb'), 'desert': ('#b98a52', '#fbe7bd', '#eccb95')}[where]
+        sh, hi, mid = {'snow': ('#8fb2dc', '#ffffff', '#e2eefb'), 'desert': ('#b98a52', '#fbe7bd', '#eccb95'),
+                       'swamp': ('#2f4436', '#8fb05e', '#6b8d4e'), 'volcano': ('#4c424c', '#b7a9aa', '#988b8f')}[where]
         layer(lambda d: ell(d, 1.0, 1.8, rx, ry, rgba(sh, 0.75)), 1.1)
         layer(lambda d: ell(d, 0, 0, rx, ry, rgba(mid, 1)), 0.7)
         layer(lambda d: ell(d, -rx * 0.2, -ry * 0.36, rx * 0.66, ry * 0.5, rgba(hi, 1)), 0.8)
@@ -74,6 +75,13 @@ def decal(where, key, cell, R0):
             walk(rng.uniform(-3, 3), rng.uniform(-2, 2), z * 2.6 + rng.uniform(0, 0.8) + i, 4, 1.15, lines)
         for off, c, a, k_ in ((0.55, hi, 0.75, 1.0), (0, dk, 0.95, 1.0)):
             layer(lambda d: [d.line([(cx + p * R0, cy + (q + off) * R0) for p, q in pts], fill=rgba(c, a), width=max(1, round(wd * k_ * R0)), joint='curve') for pts, wd in lines], 0.12)
+    elif k == 'puddle':  # still water with the sky in it
+        rx, ry = 9 + i * 2.6, 4.2 + i * 1.1
+        blob = [(math.cos(z * 0.7) * rx * 0.42, math.sin(z * 0.7) * ry * 0.4, rng.uniform(0.62, 0.86)) for z in range(9)]
+        layer(lambda d: [ell(d, x, y - 0.2, rx * q + 1.3, ry * q + 1.2, rgba('#33291f', 0.62)) for x, y, q in blob], 0.7)
+        layer(lambda d: [ell(d, x, y, rx * q, ry * q, rgba('#3c5a55', 1)) for x, y, q in blob], 0.25)
+        layer(lambda d: [ell(d, x * 0.8 - 1.2, y * 0.8 - 0.8, rx * q * 0.7, ry * q * 0.6, rgba('#52756c', 0.9)) for x, y, q in blob], 1.0)
+        layer(lambda d: (ell(d, -rx * 0.3, -ry * 0.42, rx * 0.3, 0.55, rgba('#cfe6d4', 0.8)), ell(d, rx * 0.26, ry * 0.3, rx * 0.17, 0.4, rgba('#cfe6d4', 0.55))), 0.2)
     elif k == 'stain':
         c = ['#33363f', '#5a4632'][i]
         layer(lambda d: [ell(d, rng.uniform(-6, 6), rng.uniform(-3, 3), rng.uniform(3, 8), rng.uniform(2, 4.4), rgba(c, 0.55)) for _ in range(5)], 1.4)

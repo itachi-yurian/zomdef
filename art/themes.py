@@ -1,5 +1,5 @@
 """
-The world on the other maps: snow, desert and a ruined city. `wearing(map)` changes the colours of the forest's
+The world on the other maps: snow, desert and a ruined city (the swamp and the Burning Lands: wilds.py). `wearing(map)` changes the colours of the forest's
 recipes in world.py (and lays snow or dust on everything), `MAPS[map]` names what is modelled anew.
 sheets_themes.py bakes them into the same kind of sheets as the forest's, with the map's name behind (w_nature_snow ...).
 """
@@ -1388,12 +1388,15 @@ DECALS = {
     'desert': ['tuft0', 'tuft1', 'tuft2', 'tuft3', 'pebble0', 'pebble1', 'stone0', 'stone1', 'stone2', 'bone0', 'stick0', 'skull0', 'cactus0', 'cactus1', 'scorpion0', 'shard0', 'mound0', 'mound1', 'mound2', 'crack0', 'crack1'],
     'city': ['tuft0', 'tuft1', 'pebble0', 'pebble1', 'stone0', 'stone1', 'stone2', 'bone0', 'leaf0', 'leaf1', 'paper0', 'paper1', 'can0', 'can1', 'bottle0', 'glass0', 'cone0', 'cone1', 'hydrant0', 'crack0', 'crack1', 'crack2', 'cover0', 'stain0', 'stain1'],
 }
-PAINTED = ('mound', 'print', 'crack', 'cover', 'stain')  # drawn flat by paint_decal, not modelled
+PAINTED = ('mound', 'print', 'crack', 'cover', 'stain', 'puddle')  # drawn flat by paint_decal, not modelled
+EXTRA_DECALS = {}  # more kinds: name -> fn(number); see wilds.py
 
 
 def decal(name):
     m = Model()
     k, i = name.rstrip('0123456789'), int(name[-1])
+    if k in EXTRA_DECALS:
+        return EXTRA_DECALS[k](i)
     if k in PAINTED:
         m.ball((0, 0, 1), 2, mat('#ffffff'))
     elif k == 'tuft':
