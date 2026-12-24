@@ -8,8 +8,8 @@ import { CRIT_MULT } from './weapons.js';
  *   - from level CLASS_LEVEL on the branches: every class has two paths (PATHS), and the first point in one of them
  *     closes the other. What is on a path works while you play that class.
  * All of it is paid from the same points. A skill opens once the one above it has a point; the last one of a path is
- * the big one, and it opens when everything above it is full. RESET_PRICE coins bring all points back. Where everybody
- * is equally strong (see isEven) and in the training the tree does nothing.
+ * the big one, and it opens when everything above it is full. RESET_PRICE coins bring all points back. The tree counts
+ * wherever classes do (see hasClasses).
  *
  * A skill has `max` points, and `v` = `per` × points in it says how strong it is: `say(v)` in words, `mods(v)` for the
  * player (see playerMods), `move(m, v)` for the special move of the class (see moveOf).
@@ -180,10 +180,9 @@ const USUAL = {
   regen: 0, mend: 0, mendFar: 0, vampire: 0, slots: 0, crit: 0, pierce: 0, fix: 0, daze: 0, bombDrop: 0, chain: 0, ammoDrop: 0.1,
 };
 
-/** Who you are in a match: your class and your skills (`even`: where everybody is equally strong, skills do nothing). */
-export function playerMods(skills = {}, cls = null, even = false) {
-  const m = { ...USUAL, ...classMods(cls, even) };
-  if (even) return m;
+/** Who you are in a match: your class and your skills. */
+export function playerMods(skills = {}, cls = null) {
+  const m = { ...USUAL, ...classMods(cls) };
   for (const id of SKILL_IDS) {
     const n = skills[id], s = SKILLS[id];
     if (!n || !s.mods || (s.cls && s.cls !== cls)) continue;

@@ -60,7 +60,6 @@ export class BombRules extends GameRules {
     this.plant = { id: null, t: 0 };
     this.defuse = { id: null, t: 0 };
     this.result = null;
-    room.classes.clear();
     room.combat.projectiles.length = 0;
     for (const p of room.players.values()) {
       const died = p.state !== PSTATE.ALIVE;

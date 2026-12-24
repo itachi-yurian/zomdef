@@ -1,7 +1,7 @@
 import { el } from './dom.js';
 import { sound } from '../core/audio/bus.js';
 import { rankBadge } from './AccountUI.js';
-import { MODE_RULES, STAGE_MODES, BOT_SKILLS, CLASS_LEVEL, isEven } from '@zd/shared';
+import { MODE_RULES, STAGE_MODES, BOT_SKILLS, CLASS_LEVEL, hasClasses } from '@zd/shared';
 import { lateStart, stagePicker } from './StagePicker.js';
 import { mapButton } from './MapPicker.js';
 import { classChip } from './ClassPicker.js';
@@ -88,14 +88,14 @@ export class Lobby {
         m.id === st.leaderId ? el('em', { class: 'crown', title: 'Room leader' }, icon('crown'), 'Leader') : null,
         m.rp !== undefined && m.rp !== null ? rankBadge(m.rp, 'small') : null,
         m.id === myId ? el('em', { class: 'you', text: '(you)' }) : null),
-      m.id === myId && m.cls !== undefined && !st.ranked && m.lv >= CLASS_LEVEL ? classChip(m.cls, () => this.api.onClass?.()) : classChip(m.cls),
+      m.id === myId && m.cls !== undefined && m.lv >= CLASS_LEVEL ? classChip(m.cls, () => this.api.onClass?.()) : classChip(m.cls),
       el('span', { class: `pill ${m.connected ? (m.ready ? 'good' : '') : 'bad'}`, text: !m.connected ? 'Offline' : m.ready ? 'Ready' : 'Not ready' })));
     bots.forEach((b, i) => members.push(el('li', { class: 'member bot' }, this._face(b, st.members.length + i, false), el('span', { class: 'mname' }, el('span', { text: b.name })), icon('bot'))));
     for (let i = st.members.length + bots.length, first = i; i < st.capacity; i++) {
       members.push(el('li', { class: 'member empty' }, el('button', { class: 'seat', onClick: invite }, el('span', { class: 'avatar', text: '+' }), el('span', { class: 'mname', text: i === first ? 'Invite a friend' : 'Open seat' }))));
     }
 
-    const points = isEven(st.mode, st.ranked) ? 0 : this.api.points?.() ?? 0; // skill points to spend, where they count
+    const points = hasClasses(st.mode) ? this.api.points?.() ?? 0 : 0; // skill points to spend, where they count
     let startHint = '';
     if (isLeader) startHint = !enoughPlayers ? (st.bots ? 'Invite someone or add bots' : `Need at least ${st.minPlayers} players`) : !allReady ? 'Waiting for everyone to be ready' : 'Everyone is ready!';
 

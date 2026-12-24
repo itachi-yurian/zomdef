@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { BUILDINGS, CLASSES, MODE_RULES, SKILLS, WEAPONS, isEven, levelBonuses, playerMods, skillText, xpForLevel } from '@zd/shared';
+import { BUILDINGS, MODE_RULES, SKILLS, WEAPONS, isEven, levelBonuses, skillText, xpForLevel } from '@zd/shared';
 import { makeRoom, P, run, idle, place, core, act, give, tile, zombieOf } from './gameplay.helpers.js';
 
 const at = (...levels) => levels.map((l) => ({ xp: xpForLevel(l) }));
@@ -44,7 +44,7 @@ describe('what your level is good for', () => {
   });
 });
 
-describe('where everybody is to be equally strong', () => {
+describe('where a level alone makes nobody stronger', () => {
   it('is wherever players fight each other, and in Ranked', () => {
     for (const mode of Object.keys(MODE_RULES)) {
       expect(isEven(mode)).toBe(['competitive', 'brawl', 'bomb'].includes(mode));
@@ -54,10 +54,9 @@ describe('where everybody is to be equally strong', () => {
 
   for (const [mode, ranked] of [['competitive', false], ['brawl', false], ['bomb', false], ['coop', true], ['homes', true]]) {
     it(`${ranked ? 'ranked ' : ''}${mode}: level 1 and level 30 have the same health, damage and pace`, () => {
-      const r = makeRoom(mode, 2, {}, 42, [{}, { xp: xpForLevel(30), cls: 'tank' }], { ranked });
+      const r = makeRoom(mode, 2, {}, 42, [{}, { xp: xpForLevel(30) }], { ranked });
       for (const p of r.players.values()) expect([p.maxHealth, p.health, p.dmgMult, p.speedMult]).toEqual([100, 100, 1, 1]);
       expect(P(r, 1).level).toBe(30); // it still shows
-      expect(r.initPayload('p0').even).toBe(true);
     });
   }
 
@@ -68,17 +67,10 @@ describe('where everybody is to be equally strong', () => {
     expect([p.level, p.maxHealth, p.health, p.dmgMult]).toEqual([4, 100, 50, 1]);
   });
 
-  it('the skill tree does nothing there', () => {
-    const r = makeRoom('competitive', 2, {}, 42, [{ skills: { sharp: 3, tough: 3 } }, { xp: xpForLevel(30) }]);
-    for (const p of r.players.values()) expect([p.maxHealth, p.dmgMult, p.skills]).toEqual([100, 1, null]);
-  });
-
-  it('a class keeps its talents there, only not more health', () => {
-    expect(playerMods({}, 'tank', true)).toMatchObject({ hp: 1, speed: 1, dmg: 1 });
-    expect(playerMods({}, 'tank')).toMatchObject({ hp: CLASSES.tank.mods.hp, speed: CLASSES.tank.mods.speed });
-    expect(playerMods({}, 'soldier', true)).toMatchObject({ dmg: 1, reload: 0.75, ammo: 1.5 });
-    expect(playerMods({}, 'medic', true)).toMatchObject({ revive: CLASSES.medic.mods.revive, regen: 0 });
-    expect(playerMods({ wind: 2, eye: 3 }, 'medic', true)).toEqual(playerMods({}, 'medic', true)); // (no skills)
+  it('a class and skills do: they add the same there as anywhere, on top of what everybody has', () => {
+    const r = makeRoom('competitive', 2, {}, 42, [{ skills: { sharp: 3, tough: 3 } }, { xp: xpForLevel(30), cls: 'soldier' }]), [p, q] = [P(r), P(r, 1)];
+    expect([p.maxHealth, p.dmgMult]).toEqual([121, 1.15]);
+    expect([q.maxHealth, q.dmgMult]).toEqual([100, 1.1]);
   });
 });
 
@@ -105,7 +97,7 @@ describe('what you build is as strong as you are', () => {
       expect(by(type, [])).toBeCloseTo(n);
       expect(by(type, at(30))).toBeCloseTo(n * L30.damageMult);
       expect(by(type, [{ skills: { sharp: 2 } }])).toBeCloseTo(n * (1 + SKILLS.sharp.per * 2));
-      expect(by(type, at(30), { mode: 'competitive' })).toBeCloseTo(n); // equally strong there
+      expect(by(type, at(30), { mode: 'competitive' })).toBeCloseTo(n); // the level adds nothing there
     });
   }
   it('it stays that way when its owner leaves', () => {

@@ -1,5 +1,5 @@
 import { el, modal, errorText } from './dom.js';
-import { MODE_RULES, STAGE_MODES, SEASON_TIERS, eventAt, nextEvent, seasonOf, xpForLevel } from '@zd/shared';
+import { MODE_RULES, STAGE_MODES, SEASON_TIERS, eventAt, hasClasses, nextEvent, seasonOf, xpForLevel } from '@zd/shared';
 import { lateStart, stagePicker } from './StagePicker.js';
 import { mapButton, mapInfo } from './MapPicker.js';
 import { classButton, classStore } from './ClassPicker.js';
@@ -182,6 +182,7 @@ export class MainMenu {
     this.modeDesc.textContent = MODE_RULES[m].desc;
     this._playLabel();
     this._renderStage();
+    this._renderPicks();
   }
 
   /** Best wave cleared, from the server (account or signed guest progress). */
@@ -219,7 +220,7 @@ export class MainMenu {
   _renderPicks() {
     this.mapBox.classList.toggle('two', this.classes);
     this.mapBox.replaceChildren(mapButton({ id: 'btn-map', theme: this.map, onPick: (m) => this.setMap(m) }),
-      ...(this.classes ? [classButton({ id: 'btn-class', cls: classStore.id, level: this.level, ranked: this.queue === 'ranked', onClick: () => this.api.onClass?.() })] : []));
+      ...(this.classes ? [classButton({ id: 'btn-class', cls: classStore.id, level: this.level, off: !hasClasses(this.mode), onClick: () => this.api.onClass?.() })] : []));
   }
 
   /** Another class was picked; `known`: whether the server has classes at all. */
@@ -233,7 +234,6 @@ export class MainMenu {
     this.playText.textContent = ranked ? 'PLAY RANKED' : 'PLAY';
     this.playBtn.classList.toggle('ranked', ranked);
     this._playLabel();
-    this._renderPicks();
   }
 
   _playLabel() {

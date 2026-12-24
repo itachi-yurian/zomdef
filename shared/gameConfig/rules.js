@@ -97,10 +97,10 @@ export const RULES = Object.freeze({
 
 // --- in-match levelling ------------------------------------------------------
 export const xpToNext = (level) => Math.round(60 * level ** 1.6);
-/** Where players fight each other, and in Ranked, everybody is equally strong: neither the level nor the class adds anything. */
+/** Where players fight each other, and in Ranked, a level alone makes nobody stronger: only your class and your skills do (see hasClasses). */
 const EVEN_MODES = new Set(['competitive', 'brawl', 'bomb']);
 export const isEven = (mode, ranked = false) => !!ranked || EVEN_MODES.has(mode);
-/** Skills do nothing there either, so the zombies' health grows a little slower instead: by this share for every wave. */
+/** The zombies' health grows a little slower there instead: by this share for every wave. */
 export const EVEN_RELIEF = 0.015;
 /** What a level is good for in a match: health, and damage (your turrets, traps and mines hit harder, too). */
 export function levelBonuses(level, even = false) {

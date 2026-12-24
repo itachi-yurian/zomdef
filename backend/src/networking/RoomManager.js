@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { GAME_MODES, MODE_RULES, ROOM_STATUS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, colorValue, levelForXp, STAGE_MODES, stageCap, clampStage, eventAt, botRoster, BOT_FILL, BOT_SKILLS, DEFAULT_BOT_SKILL, TUTORIAL, pickTheme, classFor } from '@zd/shared';
+import { GAME_MODES, MODE_RULES, ROOM_STATUS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, colorValue, levelForXp, STAGE_MODES, stageCap, clampStage, eventAt, botRoster, BOT_FILL, BOT_SKILLS, DEFAULT_BOT_SKILL, TUTORIAL, pickTheme, classFor, hasClasses } from '@zd/shared';
 import { GameRoom } from '../game/GameRoom.js';
 import { botMembers } from '../game/bots/roster.js';
 
@@ -80,8 +80,8 @@ export class RoomManager {
 
   _broadcast(room) { this.net.toRoom(room.code, 'room:state', this.lobbyState(room)); }
 
-  /** The class somebody plays in this room: none in Ranked, where everybody is the same, and in the training. */
-  _classOf(room, s) { return room.ranked || room.tutorial || !s ? null : classFor(s.cls, s.xp); }
+  /** The class somebody plays in this room: none in Bomb Defusal and in the training. */
+  _classOf(room, s) { return !hasClasses(room.mode) || room.tutorial || !s ? null : classFor(s.cls, s.xp); }
 
   /** The level somebody has right now: in a match it can be higher than the one that is saved. */
   levelOf(session) { return Math.max(levelForXp(session.xp ?? 0), this._room(session)?.game?.players.get(session.id)?.level ?? 0); }

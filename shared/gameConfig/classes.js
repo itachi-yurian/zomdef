@@ -3,10 +3,12 @@ import { levelForXp } from './cosmetics.js';
 /**
  * Classes: what you are good at. From level CLASS_LEVEL on you pick one before a match. Each has something that is
  * always on (`mods`) and a special move with a button of its own (`move`), which is ready again `cooldown` seconds
- * after it was used; the skill tree can make both better (skills.js: playerMods, moveOf). There are none in Ranked,
- * where everybody is the same, and in the training.
+ * after it was used; the skill tree can make both better (skills.js: playerMods, moveOf). They count in every mode but
+ * Bomb Defusal (hasClasses), and not in the training.
  */
 export const CLASS_LEVEL = 5;
+/** Do classes, their special moves and the skill tree count in this mode? In Bomb Defusal only what you buy makes a difference. */
+export const hasClasses = (mode) => mode !== 'bomb';
 
 export const CLASSES = {
   medic: {
@@ -40,10 +42,8 @@ export const CLASS_IDS = Object.keys(CLASSES);
 export const MEND_RADIUS = 110;
 
 const PLAIN = { hp: 1, speed: 1, dmg: 1, armor: 1, reload: 1, ammo: 1, blast: 1, revive: 1, build: 1, mend: 0, regen: 0 };
-/** What a class leaves alone where everybody is to be equally strong (see isEven): a level 1 player has no class yet. */
-const SAME = { hp: 1, speed: 1, dmg: 1, armor: 1, regen: 0 };
 /** What a class changes about you (without one: nothing). */
-export const classMods = (cls, even = false) => ({ ...PLAIN, ...CLASSES[cls]?.mods, ...(even && SAME) });
+export const classMods = (cls) => ({ ...PLAIN, ...CLASSES[cls]?.mods });
 
 /** The class somebody with this much xp plays: what they picked, once their level allows one. */
 export const classFor = (id, xp) => (CLASS_IDS.includes(id) && levelForXp(xp ?? 0) >= CLASS_LEVEL ? id : null);

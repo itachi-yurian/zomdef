@@ -2,7 +2,7 @@ import { rankBadge } from '../ui/AccountUI.js';
 import logoUrl from '../assets/art/logo.webp';
 import {
   BOSS_VARIANTS, EVENTS, isBossWave, isBigBossWave, generateMap, mapChecksum, TICK_MS, WORLD_SIZE, TILE_SIZE, MAP_TILES, BUILDINGS, buildingSize, RULES, WEAPON_ORDER, WEAPONS, RES, QUICK_CHAT, isEmojiChat,
-  VEHICLES, VEHICLE_ORDER, BOMB, DASH, EMOTE_ENDS, ZOMBIE_BY_ID, COMPASS, COMPASS_SHORT, WAVE_ORDER, bossVariantFor, CHILL, THEMES, createRng, randomBody,
+  VEHICLES, VEHICLE_ORDER, BOMB, DASH, EMOTE_ENDS, ZOMBIE_BY_ID, COMPASS, COMPASS_SHORT, WAVE_ORDER, bossVariantFor, CHILL, THEMES, createRng, randomBody, hasClasses, isEven,
 } from '@zd/shared';
 import { getAssets } from './AssetManager.js';
 import { Camera } from './Camera.js';
@@ -50,7 +50,7 @@ export class Game {
     this.init = init;
     this.code = init.code;
     this.mode = init.mode;
-    this.even = !!init.even; // everybody is equally strong here, whatever their level and class
+    this.even = isEven(init.mode, init.ranked); // a level alone makes nobody stronger here
     this.me = init.you;
     this.owned = owned; // the looks and emotes you bought or were given
     this.onLeave = onLeave;
@@ -521,7 +521,7 @@ export class Game {
   openSkills() {
     if (this.ended) return;
     if (this.you?.sk) this.onSkills?.(true);
-    else if (this.even && !this.init.tutorial) note('Everybody is equally strong here: skills do nothing', { ms: 2600 });
+    else if (!hasClasses(this.mode)) note('No classes and skills in Bomb', { ms: 2600 });
   }
 
   // Your own attacks are shown the moment you make them; the server confirms or corrects (see LocalCombat).

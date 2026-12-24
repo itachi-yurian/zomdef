@@ -50,16 +50,15 @@ build a turret, survive a small wave); it can be skipped, and the button next to
   whoever brings it down gets the boss kill and a quarter more, the others a boss assist. Every level up to 30 adds a little
   health and damage from the first second of a match (for your turrets and traps, too). Every level up to 100 gives coins and
   something to collect (a look, an emote, a pet you can buy) or the classes; the level button in the menu shows all of them
-  (`shared/gameConfig/levels.js`). Where players fight each other, and in Ranked, everybody has the same health and damage.
+  (`shared/gameConfig/levels.js`). Where players fight each other, and in Ranked, the level alone adds no health or damage.
 * **Skill tree:** every level from 2 to 30 gives a point for it, to spend in the menu or in the middle of a match. The first part
   is the same for everybody (fight, survive, loot). From level 5 every class has two paths, each with one big skill at its end,
-  and the first point in one closes the other. One pool of points for all classes; a reset costs 100 coins. Skills count in Co-op
-  and Homes, not in Ranked or where players fight each other: there the zombies' health grows a little slower instead
-  (`shared/gameConfig/skills.js`).
+  and the first point in one closes the other. One pool of points for all classes; a reset costs 100 coins. Skills count in every
+  mode but Bomb Defusal, Ranked too (`shared/gameConfig/skills.js`).
 * **Classes** (from level 5): Medic, Engineer, Tank, Soldier or Demolisher. Each has something that is always on and a special move
-  with its own button. Pick one in the menu or the lobby before a match. Against players nobody gets more health, speed
-  or damage from it, and there are none in Ranked (`shared/gameConfig/classes.js`).
-* **Ranked** (with an account, always public): everybody starts equal, without bots or classes, and pets only keep you company. In Co-op
+  with its own button. Pick one in the menu or the lobby before a match. They count in every mode but Bomb Defusal, Ranked too
+  (`shared/gameConfig/classes.js`).
+* **Ranked** (with an account, always public): no bots, your level adds no health or damage, and pets only keep you company. In Co-op
   and Homes the wave you reach gives or takes points (the higher your rank, the further you have to get), elsewhere your place does.
   Leaving early costs 30 points, but waves you have cleared count, and so does your place once you are knocked out in Versus
   (`shared/gameConfig/ranks.js`).

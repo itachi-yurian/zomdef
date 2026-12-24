@@ -73,7 +73,7 @@ describe('what the levels page and the messages say', () => {
     expect(levelReward(LEVELS_WITH_LOOKS).looks.length).toBeGreaterThan(2); // the end of the way is worth it
   });
 
-  it('in a match where everybody is equally strong it promises no strength', () => {
+  it('in a match where a level alone makes nobody stronger it promises no strength', () => {
     expect(levelGives(8, { even: true })).toBe('1 skill point · 80 coins · Army Helmet · Shrug emote');
     expect(levelGives(20, { from: 1, even: true })).toMatch(new RegExp(`^19 skill points · ${levelCoinsBetween(1, 20)} coins · `));
   });

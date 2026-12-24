@@ -56,7 +56,7 @@ export class LocalCombat {
       const cls = you?.cls?.id ?? null, key = `${cls} ${Object.values(you?.sk ?? {})}`;
       if (key !== this._ownKey) {
         const skills = readSkillNumbers(you?.sk);
-        this._own = { skills, mods: playerMods(skills, cls, this.game.even), move: moveOf(cls, skills) };
+        this._own = { skills, mods: playerMods(skills, cls), move: moveOf(cls, skills) };
       }
       this._ownOf = you;
       this._ownKey = key;

@@ -49,7 +49,7 @@ export function openSkills({ now, onLearn, onReset = null, onClass = null, onClo
   const map = el('div', { class: 'sk-map' },
     el('section', { class: 'sk-trunk', 'aria-label': 'For everybody' }, TRUNK.map((c) => el('div', { class: 'sk-col', style: `--tint: ${TINTS[c.id]}` }, el('h3', { text: c.name }), c.skills.map(node)))),
     branch,
-    el('p', { class: 'hint sk-note', text: 'In Ranked, Versus, Brawl and Bomb everybody is equally strong: skills do nothing there.' }));
+    el('p', { class: 'hint sk-note', text: 'Skills count in every mode but Bomb.' }));
   const info = el('div', { class: 'sk-info', 'aria-live': 'polite' });
   const dlg = modal('Skill tree', [head, map, info], { bodyClass: 'sk-body', onClose: () => { clearInterval(watch); onClose?.(); } });
   dlg.overlay.firstChild.classList.add('sk-dialog');

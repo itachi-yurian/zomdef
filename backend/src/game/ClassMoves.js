@@ -118,12 +118,6 @@ export class ClassMoves {
     this.room.event({ k: 'stayx', id: s.id });
   }
 
-  /** A new round: nothing is left over from the last one, and everybody's move is ready. */
-  clear() {
-    for (const s of [...this.stays.values()]) this._end(s);
-    for (const p of this.room.players.values()) { p.moveCd = 0; p.moveLeft = 0; p.boostLeft = 0; p.boost = 1; }
-  }
-
   update(dt) {
     for (const s of this.stays.values()) {
       s.left -= dt;

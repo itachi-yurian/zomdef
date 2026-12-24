@@ -11,11 +11,11 @@ export const classStore = {
 /** The sign of a class: its picture on its colour (a lock or a star while there is none). */
 export const classSign = (id, none = 'star') => el('span', { class: 'cls-sign', style: `--tint: ${CLASSES[id]?.tint ?? '#8a97ad'}` }, icon(CLASSES[id]?.icon ?? none));
 
-/** Shows your class in the menu; pressing it opens the choice. */
-export function classButton({ id, cls, level, ranked = false, onClick }) {
+/** Shows your class in the menu; pressing it opens the choice. `off`: the chosen mode has no classes. */
+export function classButton({ id, cls, level, off = false, onClick }) {
   const open = level >= CLASS_LEVEL, c = open ? CLASSES[cls] : null;
-  const text = !open ? `From level ${CLASS_LEVEL}` : ranked ? 'Not in Ranked' : c?.name ?? 'Pick one!';
-  return el('button', { class: `map-btn cls-btn can${open && !ranked ? '' : ' off'}${open && !ranked && !c ? ' new' : ''}`, id, 'aria-label': `Class: ${text}`, onClick },
+  const text = !open ? `From level ${CLASS_LEVEL}` : off ? 'Not in Bomb' : c?.name ?? 'Pick one!';
+  return el('button', { class: `map-btn cls-btn can${open && !off ? '' : ' off'}${open && !off && !c ? ' new' : ''}`, id, 'aria-label': `Class: ${text}`, onClick },
     classSign(open ? cls : null, open ? 'star' : 'lock'), el('span', { class: 'col' }, el('small', { text: 'Class' }), el('b', { text })));
 }
 
@@ -43,7 +43,7 @@ export function openClasses({ cls, level, skills = {}, onPick, onSkills = null }
     return open ? el('button', { ...attrs, 'aria-pressed': String(on), onClick: () => { dlg.close(); if (!on) onPick(id); } }, inside) : el('div', attrs, inside);
   });
   const dlg = modal('Choose your class', [
-    el('p', { class: `cls-hint${open ? '' : ' lock'}` }, icon(open ? 'star' : 'lock'), el('span', { text: open ? 'You can change it before every match. Against players everybody has the same health, speed and damage. There are no classes in Ranked.' : `Classes open at level ${CLASS_LEVEL}. You are level ${level}: play a few more matches!` })),
+    el('p', { class: `cls-hint${open ? '' : ' lock'}` }, icon(open ? 'star' : 'lock'), el('span', { text: open ? 'You can change it before every match. Classes count in every mode but Bomb.' : `Classes open at level ${CLASS_LEVEL}. You are level ${level}: play a few more matches!` })),
     el('div', { class: 'cls-cards', role: 'group', 'aria-label': 'Classes' }, cards),
     onSkills ? el('div', { class: 'row lv-end' }, el('button', { class: 'btn small', id: 'btn-class-tree', onClick: () => { dlg.close(); onSkills(open ? cls ?? CLASS_IDS[0] : null); } }, icon('tree'), 'Skill tree')) : null,
   ], { wide: true });

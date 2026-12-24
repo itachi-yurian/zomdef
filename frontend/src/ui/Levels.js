@@ -72,7 +72,7 @@ export function openLevels({ xp, coins = 0, onCustomize, onSkills = null }) {
         el('small', { class: 'muted', text: `${num(at.left)} XP to level ${next}: ${levelGives(next)}` })),
       el('div', { class: 'coin-badge', title: 'Your coins' }, icon('coin'), el('b', { text: num(coins) }))),
     el('div', { class: 'lv-stats' }, has('heart', String(power.maxHp), 'your health'), has('swords', more, 'your damage'), has('mini_turret', more, 'your turrets and traps')),
-    el('p', { class: 'hint', text: `Every level up to ${LAST_STRONGER_LEVEL} adds ${each.hp} health and ${each.damage}% damage, from the first second of a match, and a point for your skill tree. In Versus, Brawl, Bomb and Ranked everybody is equally strong.` }),
+    el('p', { class: 'hint', text: `Every level up to ${LAST_STRONGER_LEVEL} adds ${each.hp} health and ${each.damage}% damage, and a point for your skill tree. The extra health and damage don't count in Versus, Brawl, Bomb and Ranked. Classes and skills count everywhere but in Bomb.` }),
     el('div', { class: 'lv-tens' }, ladder),
     el('p', { class: 'hint', text: `After level ${LEVELS_WITH_LOOKS}: ${levelCoins(LEVELS_WITH_LOOKS + 1)} coins for every level. You get XP for zombies, cleared waves, building, gathering and helping friends, and a part of every zombie your friends beat.` }),
     el('div', { class: 'row lv-end' }, onSkills ? el('button', { class: 'btn small', id: 'btn-levels-tree', onClick: () => { dialog.close(); onSkills(); } }, icon('tree'), 'Skill tree') : null,

@@ -15,7 +15,7 @@ export class GamePlayer {
     this.xpBase = Math.max(0, Math.floor(Number(xp) || 0));
     this.lv = levelForXp(this.xpBase); // shown next to the name; same as this.level
     this.level = this.lv;
-    this.even = !!even; // a match where everybody is equally strong, whatever their level (see isEven)
+    this.even = !!even; // a match where a level alone makes nobody stronger (see isEven)
     this.color = color;
     this.hat = look.hat;
     this.skin = look.skin;
@@ -43,7 +43,7 @@ export class GamePlayer {
     this.boostLeft = 0;
 
     this.skills = skills; // your skill tree ({id: points}, see shared/skills), or null where it doesn't count
-    this.mods = playerMods(this.skills ?? {}, this.cls, this.even);
+    this.mods = playerMods(this.skills ?? {}, this.cls);
     this.maxHealth = this.health = 0; // (recalc below fills them in)
     this.dmgMult = 1;
     this.lastHurt = -Infinity;
@@ -188,7 +188,7 @@ export class GamePlayer {
   /** Re-derives max health, damage and the special move from level + skills + class. Any max-HP gain is also healed, plus `healFrac` of max. */
   recalc(healFrac = 0) {
     const b = levelBonuses(this.level, this.even);
-    this.mods = playerMods(this.skills ?? {}, this.cls, this.even);
+    this.mods = playerMods(this.skills ?? {}, this.cls);
     this.ownMove = moveOf(this.cls, this.skills ?? {}); // the move of the class, the way your skills have made it
     const maxHp = Math.round(b.maxHp * this.mods.hp * (this.zombie ? RULES.zombieHpMult : 1));
     const gain = maxHp - this.maxHealth;

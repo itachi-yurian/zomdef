@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
-import { CLASSES, CLASS_IDS, CLASS_LEVEL, MEND_RADIUS, AMMO, BUILDINGS, RULES, STARTING_RESERVE, TILE_SIZE, WEAPONS, classFor, classMods, costFor, playerMods, repairCost, xpForLevel } from '@zd/shared';
+import { CLASSES, CLASS_IDS, CLASS_LEVEL, MEND_RADIUS, MODE_RULES, AMMO, BUILDINGS, RULES, STARTING_RESERVE, TILE_SIZE, WEAPONS, classFor, classMods, costFor, hasClasses, playerMods, repairCost, xpForLevel } from '@zd/shared';
 import { PSTATE } from '../src/game/Player.js';
 import { ProgressTokens } from '../src/auth/ProgressTokens.js';
 import { botMembers } from '../src/game/bots/roster.js';
@@ -63,14 +63,19 @@ describe('the special move', () => {
     p.state = PSTATE.DOWNED;
     expect(special(r).error).toBe('not_alive');
   });
-  it('does not exist in Ranked, nor in the training', () => {
-    for (const opts of [{ ranked: true }, { tutorial: true }]) {
-      const r = room('tank', 'coop', 1, [], opts), p = P(r);
-      expect(p.cls).toBe(null);
-      expect([p.maxHealth, p.speedMult]).toEqual([100, 1]);
-      expect(special(r).error).toBe('no_class');
+  it('exists in every mode but Bomb Defusal, Ranked or not', () => {
+    for (const mode of Object.keys(MODE_RULES)) for (const ranked of [false, true]) {
+      const r = room('tank', mode, 2, [], { ranked }), p = P(r), at = `${mode}${ranked ? ' ranked' : ''}`;
+      expect(hasClasses(mode), at).toBe(mode !== 'bomb');
+      expect([p.cls, p.maxHealth, p.speedMult], at).toEqual(mode === 'bomb' ? [null, 100, 1] : ['tank', 130, tank.mods.speed]);
+      expect(special(r), at).toEqual(mode === 'bomb' ? { ok: false, error: 'no_class' } : { ok: true });
       r.stop();
     }
+  });
+  it('does not exist in the training', () => {
+    const r = room('tank', 'coop', 1, [], { tutorial: true }), p = P(r);
+    expect([p.cls, p.maxHealth, p.speedMult]).toEqual([null, 100, 1]);
+    expect(special(r).error).toBe('no_class');
   });
   it('everybody learns who plays what', () => {
     const r = room('medic', 'coop', 2);
@@ -376,16 +381,6 @@ describe('Demolisher', () => {
   });
 });
 
-describe('a new round of Bomb Defusal', () => {
-  it('starts with every move ready and nothing left lying around', () => {
-    const r = room('medic', 'bomb', 2);
-    special(r);
-    expect(P(r).moveCd).toBeGreaterThan(0);
-    r.rules._startRound();
-    expect([P(r).moveCd, r.classes.stays.size]).toEqual([0, 0]);
-  });
-});
-
 describe('bots', () => {
   it('play a class from level 5 on', () => {
     const cls = (xp) => botMembers('ABCDEF', 8, 7, [{ xp }]).map((b) => b.cls);
@@ -442,5 +437,18 @@ describe('over the wire', () => {
     expect(await a.call('class:set', { id: 'none' })).toEqual({ ok: true, cls: null });
     const { room: lobby } = await a.call('lobby:create', { mode: 'coop', isPrivate: true });
     expect(lobby.members[0].cls).toBe(undefined);
+  });
+  it('the lobby shows it in every mode but Bomb Defusal, and in Ranked', async () => {
+    const a = await player('Dan', 9);
+    await a.call('class:set', { id: 'soldier' });
+    const { room: lobby } = await a.call('lobby:create', { mode: 'coop', isPrivate: true });
+    for (const mode of ['bomb', 'competitive', 'brawl', 'homes', 'coop']) {
+      expect((await a.call('lobby:setMode', { mode })).ok).toBe(true);
+      const s = await a.waitFor('room:state', (x) => x.mode === mode);
+      expect(s.members[0].cls, mode).toBe(mode === 'bomb' ? undefined : 'soldier');
+    }
+    const room = server.rooms.rooms.get(lobby.code);
+    room.ranked = true;
+    expect(server.rooms.lobbyState(room).members[0].cls).toBe('soldier');
   });
 });

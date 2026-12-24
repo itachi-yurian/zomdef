@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import {
-  AMMO, BUILDINGS, CLASSES, CLASS_IDS, CLASS_LEVEL, CRIT_MULT, LAST_POINT_LEVEL, MEND_RADIUS, PATHS, RESET_PRICE, RULES, SKILLS, SKILL_GROUPS, SKILL_IDS, TRUNK, WEAPONS, XP,
+  AMMO, BUILDINGS, CLASSES, CLASS_IDS, CLASS_LEVEL, CRIT_MULT, LAST_POINT_LEVEL, MEND_RADIUS, MODE_RULES, PATHS, RESET_PRICE, RULES, SKILLS, SKILL_GROUPS, SKILL_IDS, TRUNK, WEAPONS, XP,
   buildingHp, classMods, costFor, fitSkills, freePoints, learnSkill, moveOf, pathOf, playerMods, readSkillNumbers, skillBlocked, skillNumbers, skillPoints, skillText, spentPoints, xpForLevel,
 } from '@zd/shared';
 import { PSTATE } from '../src/game/Player.js';
@@ -101,14 +101,13 @@ describe('the rules of the tree', () => {
     expect(readSkillNumbers({ trunk: 2 ** 31 - 1 })).toEqual(TRUNK_FULL); // never more than a skill has
   });
 
-  it('class skills count while you play that class, and the tree not at all where everybody is equal', () => {
+  it('class skills count while you play that class', () => {
     const skills = { sharp: 2, ...all('marksman'), ...all('builder') };
     const soldier = playerMods(skills, 'soldier'), medic = playerMods(skills, 'medic');
     expect(soldier.dmg).toBeCloseTo(1.1 * CLASSES.soldier.mods.dmg);
     expect([soldier.pierce, soldier.solid, soldier.build]).toEqual([1, 1, 1]);
     expect(medic.dmg).toBeCloseTo(1.1);
     expect([medic.pierce, medic.crit]).toEqual([0, 0]);
-    expect(playerMods(skills, 'soldier', true)).toEqual(playerMods({}, 'soldier', true));
     expect(moveOf('medic', all('berserker'))).toEqual(CLASSES.medic.move);
     expect(moveOf(null, skills)).toBe(null);
     expect(CLASSES.soldier.move.seconds).toBe(moveOf('soldier', {}).seconds); // (a skill never changes the class itself)
@@ -163,14 +162,25 @@ describe('the trunk, for everybody', () => {
     expect(r.events.find((e) => e.k === 'fx' && e.f === 'skill')).toMatchObject({ p: 'p0' });
     expect(readSkillNumbers(p.toYou(r.poolOf(p), 0).sk)).toEqual({ tough: 1, lumber: 1, pack: 1 });
   });
-  it('does nothing in Ranked, against others and in the training', () => {
-    for (const [mode, opts] of [['coop', { ranked: true }], ['coop', { tutorial: true }], ['competitive', {}], ['brawl', {}], ['bomb', {}]]) {
+  it('does nothing in Bomb Defusal and in the training', () => {
+    for (const [mode, opts] of [['bomb', {}], ['bomb', { ranked: true }], ['coop', { tutorial: true }]]) {
       const r = room('tank', { sharp: 3, tough: 3, ...all('guardian') }, { mode, n: 2, opts }), p = P(r);
-      expect([p.skills, p.dmgMult, p.mods.armor], mode).toEqual([null, 1, 1]);
+      expect([p.skills, p.cls, p.ownMove, p.dmgMult, p.mods.armor], mode).toEqual([null, null, null, 1, 1]);
       expect(p.toYou(r.poolOf(p), 0).sk).toBe(undefined); // (so the app shows no tree)
-      if (p.cls) expect(p.ownMove).toEqual(CLASSES.tank.move);
       r.setSkills('p0', { sharp: 1 });
       expect(p.dmgMult).toBe(1);
+      r.stop();
+    }
+  });
+  it('counts in every other mode, Ranked or not, and so does a point that is learned there', () => {
+    const skills = { sharp: 2, tough: 3, ...all('guardian') };
+    for (const mode of Object.keys(MODE_RULES).filter((m) => m !== 'bomb')) for (const ranked of [false, true]) {
+      const r = room('tank', skills, { mode, n: 2, opts: { ranked } }), p = P(r), at = `${mode}${ranked ? ' ranked' : ''}`;
+      expect([p.skills, p.mods, p.ownMove], at).toEqual([skills, playerMods(skills, 'tank'), moveOf('tank', skills)]);
+      expect([p.maxHealth, p.dmgMult], at).toEqual([Math.round(100 * 1.3 * 1.21), 1.1]);
+      expect(readSkillNumbers(p.toYou(r.poolOf(p), 0).sk), at).toEqual(skills);
+      r.setSkills('p0', { ...skills, sharp: 3 });
+      expect(p.dmgMult, at).toBeCloseTo(1.15);
       r.stop();
     }
   });

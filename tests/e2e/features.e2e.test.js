@@ -234,6 +234,10 @@ describe('new features in the browser', () => {
     await page.click('#btn-class');
     await page.click('[data-class="medic"]');
     expect(await page.textContent('#btn-class b')).toBe('Medic');
+    for (const [press, says] of [['#btn-ranked', 'Medic'], ['#btn-bomb', 'Not in Bomb'], ['#btn-classic', 'Not in Bomb'], ['#btn-brawl', 'Medic'], ['#btn-coop', 'Medic']]) { // (classes count everywhere but in Bomb)
+      await page.click(press);
+      expect(await page.textContent('#btn-class b'), press).toBe(says);
+    }
     await page.click('#btn-create');
     await page.waitForSelector('#btn-start:not([disabled])');
     expect(await page.textContent('#btn-my-class')).toMatch(/Medic/);
