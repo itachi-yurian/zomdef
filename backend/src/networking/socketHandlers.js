@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { levelForXp, sanitizeLook, normalizeChallenges, challengeView, shopItem, filterChat, seasonAt, levelPay, CLASS_LEVEL } from '@zd/shared';
+import { levelForXp, sanitizeLook, normalizeChallenges, challengeView, shopItem, filterChat, seasonAt, levelPay, isAutoName, CLASS_LEVEL } from '@zd/shared';
 import {
-  chatSchema, saySchema, emoteSchema, tradeSchema, lookSchema, leaderboardSchema, friendNameSchema, clanCreateSchema, clanJoinSchema, clanBoardSchema, clanChatSchema, shopBuySchema, classSchema, skillSchema, friendInviteSchema, friendDeclineSchema, equipSchema, createRoomSchema, joinRoomSchema, actionSchema, quickMatchSchema, listRoomsSchema, readySchema, setModeSchema, setStageSchema, setThemeSchema, setBotsSchema, inputSchema,
+  chatSchema, saySchema, emoteSchema, tradeSchema, lookSchema, leaderboardSchema, friendNameSchema, clanCreateSchema, clanJoinSchema, clanBoardSchema, clanChatSchema, shopBuySchema, classSchema, skillSchema, accountNameSchema, accountDeleteSchema, friendInviteSchema, friendDeclineSchema, equipSchema, createRoomSchema, joinRoomSchema, actionSchema, quickMatchSchema, listRoomsSchema, readySchema, setModeSchema, setStageSchema, setThemeSchema, setBotsSchema, inputSchema,
 } from '@zd/shared/schemas';
 import { RateLimiter, SOCKET_RATE_RULES } from './RateLimiter.js';
 import { RoomManager } from './RoomManager.js';
@@ -57,8 +57,11 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
       cls: session.cls, // (that this is here at all tells the client that there are classes)
       skills: skills.view(session), // (...and this, that there is a skill tree; null: could not be read)
       levelCoins: session.levelCoins || undefined, // coins for levels, given just now
+      newName: (!!session.accountId && isAutoName(session.username)) || undefined, // they have to choose a name (see account:name)
+      moved: session.moved || undefined, // what they had as a guest is on the account now: {level, coins}
     });
     session.levelCoins = 0;
+    session.moved = null;
 
     if (session.accountId) accounts?.welcome(session);
 
@@ -148,6 +151,8 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
     // Accounts (always answered; guests / servers without a database get {ok:false,error}).
     const acct = (fn) => (d) => (accounts ? fn(d) : { ok: false, error: 'accounts_unavailable' });
     on('account:profile', z.any(), acct(() => accounts.profile(session)));
+    on('account:name', accountNameSchema, acct((d) => accounts.rename(session, d)));
+    on('account:delete', accountDeleteSchema, acct(() => accounts.erase(session)));
     on('account:equip', equipSchema, acct((d) => accounts.equip(session, d)));
     on('leaderboard:get', leaderboardSchema, acct((d) => accounts.leaderboard(d)));
     on('friends:list', z.any(), acct(() => accounts.friends(session)));

@@ -89,6 +89,31 @@ export class SupabaseRepo {
     return Number(data) || 0;
   }
 
+  /** What an account starts with that has nothing yet (its player's progress as a guest). False if it has something. */
+  async startWith(userId, { xp, coins, wave }) {
+    const { data, error } = await this.db.from('player_progression').update({ xp, coins, level: levelForXp(xp) }).eq('user_id', userId).eq('xp', 0).eq('coins', 0).select('xp');
+    if (error) throw new Error(error.message);
+    if (!data.length) return false;
+    const { error: e } = wave > 0 ? await this.db.from('player_stats').update({ highest_wave: wave }).eq('user_id', userId) : {};
+    if (e) console.error('[accounts] could not hand over the best wave to', userId, e.message);
+    return true;
+  }
+
+  /** Another name, unless somebody has it or it is no longer `from`. */
+  async rename(userId, from, to) {
+    const other = await this._idOf(to);
+    if (other && other.id !== userId) return { ok: false, error: 'username_taken' }; // ("Bob" and "bob" are the same name)
+    const { data, error } = await this.db.from('profiles').update({ username: to }).eq('id', userId).eq('username', from).select('username');
+    if (error) { if (error.code === '23505') return { ok: false, error: 'username_taken' }; throw new Error(error.message); }
+    return data.length ? { ok: true } : { ok: false, error: 'has_a_name' };
+  }
+
+  /** The account and everything that hangs on it (the tables follow by themselves: on delete cascade). */
+  async erase(userId) {
+    const { error } = await this.db.auth.admin.deleteUser(userId);
+    if (error) throw new Error(error.message);
+  }
+
   async getProfile(userId) {
     const [p, s, g, c, h, cat, ba] = await Promise.all([
       this.db.from('profiles').select('username').eq('id', userId).maybeSingle(),

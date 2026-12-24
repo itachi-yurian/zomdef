@@ -28,6 +28,12 @@ export class SkillService {
     session.skillMarks = Object.fromEntries(SKILL_GROUPS.map((g) => [g, rows[markOf(g)] ?? 0]));
   }
 
+  /** A new account takes along the tree its player had as a guest. */
+  async move(session, skills) {
+    if (!session.skillMarks) await this.read(session);
+    if (await this._write(session, skills)) session.skills = skills;
+  }
+
   fit(session) { session.skills = fitSkills(readSkillNumbers(session.skillMarks), this.rooms.levelOf(session)); }
 
   /** An account's tree as it is in the database, before anything is done with it (a guest's is always complete). */

@@ -77,6 +77,28 @@ export class MemoryRepo {
     return u.prog.rank_points;
   }
 
+  async startWith(userId, { xp, coins, wave }) {
+    const u = this.users.get(userId);
+    if (!u || u.prog.xp || u.prog.coins) return false;
+    Object.assign(u.prog, { xp, coins, level: levelForXp(xp) });
+    u.stats.highest_wave = wave;
+    return true;
+  }
+
+  async rename(userId, from, to) {
+    const u = this.users.get(userId), other = this._byName(to);
+    if (other && other !== u) return { ok: false, error: 'username_taken' };
+    if (u?.username !== from) return { ok: false, error: 'has_a_name' };
+    u.username = to;
+    return { ok: true };
+  }
+
+  async erase(userId) {
+    this.users.delete(userId);
+    this.friends = this.friends.filter((f) => f.a !== userId && f.b !== userId);
+    for (const [t, id] of this.tokens) if (id === userId) this.tokens.delete(t);
+  }
+
   async getProfile(userId) {
     const u = this.users.get(userId);
     if (!u) return null;

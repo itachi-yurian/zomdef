@@ -51,6 +51,7 @@ class Query {
   gt(c, v) { this.where.push([c, '>', v]); return this; }
   gte(c, v) { this.where.push([c, '>=', v]); return this; }
   lt(c, v) { this.where.push([c, '<', v]); return this; }
+  ilike(c, v) { this.where.push([c, 'ilike', v]); return this; }
   in(c, v) { this.where.push([c, 'in', v]); return this; }
   not(c, op, v) { this.where.push([c, `not ${op}`, v]); return this; }
   order(c, { ascending = true } = {}) { this.sort.push(`${c} ${ascending ? 'asc' : 'desc'}`); return this; }

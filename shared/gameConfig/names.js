@@ -17,6 +17,9 @@ const WHOLE_SET = new Set(WHOLE);
 
 const leet = (s) => [...s.toLowerCase()].map((c) => LEET[c] ?? c).join('');
 
+/** The name an account gets that came without one (Google, Apple, Facebook): see handle_new_user() in the database. */
+export const isAutoName = (name) => /^player_[0-9a-f]{6}$/.test(name);
+
 export function isNameAllowed(name) {
   if (typeof name !== 'string') return false;
   const base = leet(name);

@@ -101,6 +101,8 @@ export const clanBoardSchema = z.object({ sort: z.enum(['highest_wave', 'kills',
 export const leaderboardSchema = z.object({ sort: z.enum(['kills', 'wins', 'highest_wave', 'level', 'rank_points']).default('kills') }).strict().nullish().transform((v) => v ?? { sort: 'kills' });
 export const friendNameSchema = z.object({ username: usernameSchema }).strict();
 export const friendInviteSchema = friendNameSchema;
+export const accountNameSchema = friendNameSchema;
+export const accountDeleteSchema = z.object({ sure: z.literal(true) }).strict();
 export const friendDeclineSchema = z.object({ code: roomCodeSchema }).strict();
 export const clanChatSchema = z.object({ text: z.string().trim().min(1).max(100) }).strict();
 export const shopBuySchema = z.object({ id: lookId }).strict();

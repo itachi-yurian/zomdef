@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { levelForXp, levelPay, unlocksAt, waveUnlocks, rankDelta, rankFor, STAGE_MODES, ROOM_STATUS, isNameAllowed, ownable, petsBefore } from '@zd/shared';
+import { levelForXp, levelPay, unlocksAt, waveUnlocks, rankDelta, rankFor, STAGE_MODES, ROOM_STATUS, isAutoName, isNameAllowed, ownable, petsBefore } from '@zd/shared';
 import { SupabaseRepo } from './SupabaseRepo.js';
 import { mapCoins, wonFairly } from './rewards.js';
 
@@ -28,8 +28,8 @@ export class AccountService {
 
   get verifyAccessToken() { return (t) => this.repo.verifyAccessToken(t); }
 
-  /** Everything the session needs to know about an account that just signed in. */
-  async signIn(session) {
+  /** Everything the session needs to know about an account that just signed in. `guest`: what its device has earned without one. */
+  async signIn(session, guest = null) {
     const { seasons, skills } = this, oops = (e) => { console.error('[seasons] could not load the season of', session.accountId, e.message); return []; };
     const [got, known, asked] = await Promise.all([
       seasons ? seasons.load(session).catch(oops) : [], this.refreshLook(session), this.repo.getMark(session.accountId, PETS_KEPT).catch(() => 1), // (can't tell: next time)
@@ -37,6 +37,7 @@ export class AccountService {
     ]);
     if (session.skillMarks) skills.fit(session);
     if (known && !asked) await this._keepPets(session);
+    if (known && guest) await this._moveGuest(session, guest);
     if (known) session.levelCoins = await this._payLevels(session); // (told once, see socketHandlers)
     if (!seasons) return;
     try {
@@ -44,6 +45,24 @@ export class AccountService {
       if (got.length || paid) await this.refreshPurse(session);
     } catch (e) { oops(e); }
     seasons.sweep(); // (goes on in the background, once per season)
+  }
+
+  /**
+   * The first sign-in of an account that has nothing yet: it goes on where its player was as a guest. `guest` comes
+   * from a token the server signed. Told once (`session.moved`), and then the device forgets its guest progress.
+   */
+  async _moveGuest(session, guest) {
+    const id = session.accountId, { xp, coins, stage } = guest;
+    if (session.xp || session.coins || session.stage || !(xp || coins)) return;
+    try {
+      if (!(await this.repo.startWith(id, { xp, coins, wave: stage }))) return; // (it has something by now)
+      session.moved = { level: levelForXp(xp), coins };
+      for (const item of guest.owned) await this.repo.buyItem(id, item, 0);
+      if (guest.paid) await this.repo.moveMark(id, LEVELS_PAID, 0, guest.paid);
+      await this.skills?.move(session, guest.skills);
+      await this.seasons?.move(session, guest.season);
+      await this.refreshLook(session);
+    } catch (e) { console.error('[accounts] could not hand over all the guest progress to', id, e.message); }
   }
 
   /** Pets used to come with the level: whoever had some before they were sold keeps them (once per account). */
@@ -120,6 +139,35 @@ export class AccountService {
         console.error('[accounts] could not apply match result for', p.accountId, e.message);
       }
     }
+  }
+
+  /** A name for an account that came without one: only as long as it still has the automatic one. */
+  rename(session, { username }) {
+    if (!isNameAllowed(username) || isAutoName(username)) return { ok: false, error: 'name_not_allowed' };
+    return this._need(session, async (id) => {
+      if (!isAutoName(session.username)) return { ok: false, error: 'has_a_name' };
+      const r = await this.repo.rename(id, session.username, username);
+      if (!r.ok) return r;
+      for (const s of this.sessions.byId.values()) if (s.accountId === id) { s.username = username; this.rooms?.showLook(s); }
+      return { ok: true, username };
+    });
+  }
+
+  /** The player wants their account gone, and everything in it. Their clan goes on without them. */
+  erase(session) {
+    return this._need(session, async (id) => {
+      const mine = [...this.sessions.byId.values()].filter((s) => s.accountId === id);
+      if (mine.some((s) => this.rooms?.playing(s))) return { ok: false, error: 'after_the_match' };
+      for (const s of mine) this.rooms?.leave(s);
+      if (this.repo.leaveClan) await this.repo.leaveClan(id); // (a clan whose owner disappears would disappear, too)
+      await this.repo.erase(id);
+      this.invites.delete(id);
+      for (const s of mine) {
+        this.sessions.delete(s);
+        if (s !== session) s.socket?.disconnect(true);
+      }
+      return { ok: true };
+    });
   }
 
   profile(session) { return this._need(session, (id) => this.repo.getProfile(id).then((profile) => (profile ? { ok: true, profile } : { ok: false, error: 'no_profile' }))); }

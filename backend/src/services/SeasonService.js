@@ -4,6 +4,8 @@ import { seasonAt, seasonOf, seasonTier, seasonReward, seasonRankStart, rankFor,
 const MARK = 'season_steps';
 /** The same from when the track had 20 steps. Whoever was past its end got only a few coins there: they get the new steps. */
 const OLD_MARK = 'season_pass';
+/** What an account had earned in a season as a guest, before it was made: season number × ROOM + xp. */
+const GUEST_MARK = 'season_guest', ROOM = 1e7;
 /** Up to this many points nothing is taken away when the ranks start over. */
 const UNTOUCHED = 300;
 
@@ -48,9 +50,19 @@ export class SeasonService {
   /** Reads an account's season and gives the steps it is owed. Returns those. */
   async load(session) {
     const { n, start } = seasonAt(this.now());
-    const id = session.accountId, [xp, mark] = await Promise.all([this.repo.xpSince(id, start), this.repo.getMark(id, MARK)]);
-    session.season = { n, xp, tier: await this._given(id, n, mark), mark };
+    const id = session.accountId, [xp, marks] = await Promise.all([this.repo.xpSince(id, start), this.repo.getMarks(id, [MARK, GUEST_MARK])]);
+    const mark = marks[MARK] ?? 0, before = marks[GUEST_MARK] ?? 0;
+    session.season = { n, xp: xp + (Math.floor(before / ROOM) === n ? before % ROOM : 0), tier: await this._given(id, n, mark), mark };
     return this._pay(session);
+  }
+
+  /** A new account takes along the season its player had as a guest (`had`: {n, xp, tier}). */
+  async move(session, had) {
+    const { n } = seasonAt(this.now()), id = session.accountId;
+    if (had?.n !== n) return;
+    await this.repo.moveMark(id, GUEST_MARK, 0, n * ROOM + Math.min(had.xp, ROOM - 1));
+    if (had.tier) await this.repo.moveMark(id, MARK, 0, n * 100 + Math.min(had.tier, 99));
+    await this.load(session);
   }
 
   /** The steps of season `n` this account was given already. */

@@ -39,5 +39,7 @@ export const SOCKET_RATE_RULES = {
   'friends:invite': { rate: 1, burst: 8 }, // a whole squad, one after the other
   'friends:request': { rate: 0.5, burst: 6 },
   'shop:buy': { rate: 1, burst: 5 },
+  'account:name': { rate: 0.5, burst: 6 },
+  'account:delete': { rate: 0.2, burst: 3 },
   default: { rate: 5, burst: 10 },
 };

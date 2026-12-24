@@ -29,7 +29,8 @@ export function createAuthMiddleware(sessions, { verifyAccessToken = null, onSig
           // The app was closed in the middle of something? Back to it. Signed in while waiting in a lobby? They keep their place.
           const session = rooms()?.seatOf(user.id) ?? (known && rooms()?.inLobby(known) ? sessions.signIn(known, name, user.id) : sessions.create(name, { accountId: user.id }));
           socket.data.session = session;
-          return Promise.resolve(onSignIn?.(session)).catch(() => {}).then(() => next());
+          // What this device has earned as a guest (only if the server signed it): a new account takes it along.
+          return Promise.resolve(onSignIn?.(session, progressToken ? progress?.read(progressToken) ?? null : null)).catch(() => {}).then(() => next());
         })
         .catch(() => next(new Error('invalid_token')));
     }
