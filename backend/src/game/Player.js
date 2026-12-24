@@ -68,6 +68,9 @@ export class GamePlayer {
     this.zombie = false;
     this.zombieLeft = 0;
     this.chill = 0; // seconds of cold legs left (Frostbiter)
+    this.burn = 0; // seconds until the fire you are in goes out (Cinder, lava)
+    this.burnDmg = 0; // what it does every BURN.every seconds
+    this.burnNext = 0;
     this.gear = { antidote: 0 };
     this.money = 0; // Bomb Defusal
     this.armor = false;
@@ -220,7 +223,7 @@ export class GamePlayer {
    * Public (network) representation: [id,x,y,aim,hp,flags,weaponIdx]. flags: bit0 connected, bit1 moving,
    * bits2-3 state, bits4-5 vehicle (0 none, else VEHICLE_ORDER index + 1), bit6 turned zombie, bit7 infected,
    * bit8 passenger, bit9 carries the bomb, bit10 armor, bit11 dashing, bit12 chilled, bit13 behind the Tank's shield,
-   * bit14 in the Soldier's rage, bit15 the shield covers friends close by, too.
+   * bit14 in the Soldier's rage, bit15 the shield covers friends close by, too, bit16 on fire.
    */
   toNet() {
     return [
@@ -231,7 +234,7 @@ export class GamePlayer {
       Math.max(0, Math.round(this.health)),
       (this.connected ? 1 : 0) | (this.moving ? 2 : 0) | (this.state << 2) | ((this.riding ? VEHICLE_ORDER.indexOf(this.riding) + 1 : 0) << 4)
         | (this.zombie ? 64 : 0) | (this.infected > 0 ? 128 : 0) | (this.seatOf ? 256 : 0) | (this.bomb ? 512 : 0) | (this.armor ? 1024 : 0)
-        | (this.dashT > 0 ? 2048 : 0) | (this.chill > 0 ? 4096 : 0) | (this.move === 'tank' ? (this.ownMove.cover ? 40960 : 8192) : this.move === 'soldier' ? 16384 : 0),
+        | (this.dashT > 0 ? 2048 : 0) | (this.chill > 0 ? 4096 : 0) | (this.move === 'tank' ? (this.ownMove.cover ? 40960 : 8192) : this.move === 'soldier' ? 16384 : 0) | (this.burn > 0 ? 65536 : 0),
       WEAPON_ORDER.indexOf(this.cur),
     ];
   }
@@ -248,6 +251,7 @@ export class GamePlayer {
       zombie: this.zombie,
       zl: Math.ceil(this.zombieLeft),
       cold: this.chill > 0 || undefined,
+      hot: this.burn > 0 || undefined,
       cls: this.cls ? { id: this.cls, cd: Math.round(this.moveCd * 10) / 10, on: Math.round(this.moveLeft * 10) / 10 } : undefined,
       gear: { ...this.gear },
       money: this.money,

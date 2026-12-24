@@ -1,4 +1,4 @@
-import { ZOMBIES, ZOMBIE_BY_ID, BOSS_VARIANTS, BOSS_ABILITY, PLAYER, TILE_SIZE, MAP_TILES, SOLID_KINDS, WORLD_SIZE } from '@zd/shared';
+import { ZOMBIES, ZOMBIE_BY_ID, BOSS_VARIANTS, BOSS_ABILITY, PLAYER, TILE_SIZE, MAP_TILES, SOLID_KINDS, WORLD_SIZE, BURN, PONDS, pondKind, pondTiles } from '@zd/shared';
 import { FlowField, buildBlockedTiles } from './FlowField.js';
 import { Pockets } from './Pockets.js';
 
@@ -24,6 +24,8 @@ export class ZombieSystem {
     this.flow = new FlowField();
     this.blocked = buildBlockedTiles(room.map, SOLID_KINDS);
     this.pockets = new Pockets(room.move, this.blocked);
+    this.pond = pondTiles(room.map); // (close enough for zombies)
+    this.pondKind = pondKind(room.map);
     this.fields = new Map(); // key -> {dist, goalKey, version, tick}
     this.tmp = { x: 0, y: 0 };
     this.tmp2 = { x: 0, y: 0 };
@@ -52,7 +54,7 @@ export class ZombieSystem {
       maxHp: T.hp * hpMult, hp: T.hp * hpMult, dmgMult, aim: 0, state: 0,
       cd: 0.5, retarget: 0, tp: null, blocked: false, stuck: 0, fieldMode: 0,
       slowUntil: 0, slowMult: 1, hasteUntil: 0, hasteMult: 1, fuse: 0, windup: 0, charge: 0, chargeDir: 0, chargeSpeed: 0, leapHit: false, dead: false,
-      los: false, burst: 0, dig: 0, under: 0, ux: 0, uy: 0, windKind: null,
+      los: false, burst: 0, dig: 0, under: 0, ux: 0, uy: 0, windKind: null, down: 0, risen: false, lavaAt: 0,
       variant, ab: {}, spawnedAt: room.time,
       wx: pos.x, wy: pos.y, wt: 0, strikes: 0, busyAt: 0, hunt: false, // stuck watchdog + straggler hunting
       kx: 0, ky: 0, stagger: 0, lastHitA: 0, lastHand: null, // knockback velocity, stagger time, last hit (direction, by whose hand)
@@ -114,10 +116,31 @@ export class ZombieSystem {
     for (const z of room.zombies.values()) {
       if (z.dead) continue;
       if (z.kx || z.ky) this._knockback(z, dt);
+      if (this.pondKind === 'lava' && this._inLava(z)) continue;
       if (z.stagger > 0) z.stagger -= dt;
       this._think(z, dt);
       if (!z.dead) this._watchdog(z, dt);
     }
+  }
+
+  /** Lava burns zombies, too, except bosses and those who come from there. Returns whether that was its end. */
+  _inLava(z) {
+    const T = ZOMBIES[z.type], room = this.room;
+    if (T.fire || z.type === 'boss' || z.under > 0 || room.time < z.lavaAt || !this.pond[tileOf(z.x, z.y)]) return false;
+    z.lavaAt = room.time + PONDS.lava.every;
+    if ((z.hp -= z.maxHp * PONDS.lava.zombies) <= 0) room.killZombie(z, null);
+    return z.dead;
+  }
+
+  /** A Drowned goes down for the first time: into the mud, and it gets up again unless somebody finishes it there. False: that was too much for it. */
+  fall(z, R) {
+    z.risen = true;
+    z.hp += z.maxHp * R.hp; // (what a mighty blow did beyond killing it counts)
+    if (z.hp <= 0) return false;
+    z.down = R.wait;
+    z.charge = 0;
+    this.room.fx('fall', z.x, z.y, { z: z.id, t: R.wait, a: Math.round((z.lastHitA ?? 0) * 100) / 100 });
+    return true;
   }
 
   /** A shoved zombie slides back (walls stop it); the shove fades out over a few ticks. */
@@ -210,12 +233,16 @@ export class ZombieSystem {
     if (z.team !== '*') this.room.survivors.forEachAlive(z.team, (s) => { if (Math.hypot(s.x - x, s.y - y) < r + 12) fn(s); });
   }
 
-  /** What a world's special zombie leaves behind when it is killed: a burst of cold, or a cloud of poison gas. */
+  /** What a world's special zombie leaves behind when it is killed: a burst of cold or fire, or a cloud of poison gas. */
   lastBreath(z, T) {
     const room = this.room;
     if (T.chill) {
       room.fx('frostburst', z.x, z.y, { r: T.chill.radius });
       this._near(z, z.x, z.y, T.chill.radius, (t) => { if (!t.isAlly) room.chill(t); });
+    }
+    if (T.fire) {
+      room.fx('fireburst', z.x, z.y, { r: T.fire.radius });
+      this._near(z, z.x, z.y, T.fire.radius, (t) => { if (!t.isAlly) room.ignite(t, BURN.dmg * z.dmgMult); });
     }
     if (T.gas) {
       this.clouds.push({ z, x: z.x, y: z.y, r: T.gas.radius, t: T.gas.seconds, next: 0.6 });
@@ -237,6 +264,7 @@ export class ZombieSystem {
     this.room.combat.damagePlayer(t, amount, null);
     if (z && t.move === 'tank') this.room.combat.damageZombie(z, t.ownMove.thorns * t.dmgMult, t.id, Math.atan2(t.y - z.y, t.x - z.x), { kb: 26 }); // it bites into the shield
     if (z && ZOMBIES[z.type].chill) this.room.chill(t);
+    if (z && ZOMBIES[z.type].fire) this.room.ignite(t, BURN.dmg * z.dmgMult);
     if (z && !ZOMBIES[z.type].human && z.type !== 'boss') this.room.maybeInfect(t);
   }
 
@@ -254,6 +282,12 @@ export class ZombieSystem {
       z.state = z.windKind === 'nova' ? 7 : 3;
       z.windup -= dt;
       if (z.windup <= 0) { if (z.windKind === 'nova') this._nova(z); else this._slam(z); z.windKind = null; }
+      return;
+    }
+    if (z.down > 0) { // lying in the mud
+      z.state = 9;
+      z.busyAt = room.time;
+      if ((z.down -= dt) <= 0) { z.state = 0; z.hasteUntil = room.time + 2.5; z.hasteMult = 1.35; room.fx('rise', z.x, z.y, { z: z.id }); }
       return;
     }
     if (z.dig > 0 || z.under > 0) { this._burrowing(z, dt, T.dig ?? BOSS_ABILITY.burrow); return; }
@@ -341,6 +375,7 @@ export class ZombieSystem {
     z.aim = Math.atan2(dy, dx);
     let speed = T.speed * (z.slowUntil > room.time ? z.slowMult : 1) * (z.hasteUntil > room.time ? z.hasteMult : 1);
     if (z.stagger > 0) speed *= 0.2; // reeling from a big hit
+    if (this.pondKind === 'bog' && !T.rise && this.pond[tileOf(z.x, z.y)]) speed *= PONDS.bog.slow; // knee-deep in the mud
     if (z.charge > 0) { // boss dash / leaper jump
       z.charge -= dt;
       z.state = 4;

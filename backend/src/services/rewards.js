@@ -1,5 +1,5 @@
 /** Reward rules. The coins must stay in step with supabase/migrations (apply_match_result, cosmetics seed). */
-import { XP, levelForXp } from '@zd/shared';
+import { XP, levelForXp, mapBonus } from '@zd/shared';
 
 export { levelForXp };
 /** What a player can earn by playing ends at XP.match, in the match itself. Bonuses and challenges come on top: this is only a guard against mistakes. */
@@ -9,6 +9,8 @@ export function rewardFor(d) {
   const coins = Math.min(Math.max(0, d.wave) * 5 + (d.won ? 25 : 0) + Math.floor(Math.max(0, d.kills) / 4), 500);
   return { xp, coins };
 }
+/** Coins on top of that for a match on a harder map (THEMES: xp). They stand in no migration: the server adds them itself. */
+export const mapCoins = (coins, results) => Math.round(coins * mapBonus(results.theme, results.mode));
 /** A win for the records: beating only bots gets you the victory screen and xp, but not a win on your profile. */
 export const wonFairly = (results, p) => !!p.won && (results.people ?? 2) >= 2;
 export const COSMETICS = [

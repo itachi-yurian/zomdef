@@ -1,4 +1,4 @@
-import { CollisionWorld, SOLID_KINDS, DECOR_KINDS, BUILDINGS, TILE_SIZE, MAP_TILES, checkPlacement, buildingSize, RULES, canAfford, costFor, insideHouse, SEARCH_KINDS, searchDist } from '@zd/shared';
+import { CollisionWorld, SOLID_KINDS, DECOR_KINDS, BUILDINGS, TILE_SIZE, MAP_TILES, checkPlacement, buildingSize, RULES, canAfford, costFor, insideHouse, SEARCH_KINDS, searchDist, wadeOf, inLava } from '@zd/shared';
 
 /**
  * Client mirror of the world state the server announces: buildings, harvest nodes, loot.
@@ -12,6 +12,7 @@ export class ClientWorld {
     this.houseById = new Map((map.houses ?? []).map((h) => [h.id, h]));
     this.move = new CollisionWorld(map.size); // statics + nodes + blocking buildings (walking, preview)
     for (const o of map.objects) if (SOLID_KINDS.has(o.kind)) this.move.add({ ...o });
+    this.move.wade = wadeOf(map); // (mud slows you down)
     this.decor = new CollisionWorld(map.size);
     for (const o of map.objects) if (DECOR_KINDS.has(o.kind)) this.decor.add({ ...o });
     this.nodeHp = new Map(); // id -> 1..100 (absent = untouched), 0 = gone
@@ -203,6 +204,7 @@ export class ClientWorld {
       restricted: (x0, y0, x1, y1) => {
         const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
         for (const n of this.map.nests) if (Math.hypot(cx - n.x, cy - n.y) < RULES.nestNoBuildRadius) return 'near_zombie_nest';
+        if (inLava(this.map, x0, y0, x1, y1)) return 'in_lava';
         return this.zoneRestriction?.(x0, y0, x1, y1) ?? null;
       },
     });
@@ -219,6 +221,7 @@ export const REASON_TEXT = {
   blocked_by_resource: 'Blocked by a resource / plant',
   out_of_bounds: 'Outside the map',
   near_zombie_nest: 'Too close to a zombie nest',
+  in_lava: 'Not in the lava',
   protected_spawn_zone: "Another player's protected zone",
   too_far: 'Too far away',
   cannot_afford: 'Not enough resources',

@@ -16,7 +16,7 @@ const SPECIALS = ['brute', 'splitter', 'shielder', 'screamer', 'spitter', 'explo
 /** The special zombie of a world (themes.js) comes from this wave on, for this share of the budget. */
 export const NATIVE = { unlock: 3, share: 0.13 };
 /** Order of the per-type counts in the wave info sent to clients (new types go at the END). */
-export const WAVE_ORDER = ['walker', 'crawler', 'runner', 'leaper', 'shielder', 'spitter', 'brute', 'splitter', 'screamer', 'exploder', 'raider', 'boss', 'freezer', 'digger', 'toxic'];
+export const WAVE_ORDER = ['walker', 'crawler', 'runner', 'leaper', 'shielder', 'spitter', 'brute', 'splitter', 'screamer', 'exploder', 'raider', 'boss', 'freezer', 'digger', 'toxic', 'drowned', 'cinder'];
 
 export const BOSS_EVERY = 5;
 export const isBossWave = (w, every = BOSS_EVERY) => (w >= every && w % every === 0) || (w >= 10 && w % 10 === 0);

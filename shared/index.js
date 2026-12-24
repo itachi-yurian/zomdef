@@ -1,6 +1,7 @@
 export * from './constants/index.js';
 export * from './gameConfig/rng.js';
 export * from './gameConfig/themes.js';
+export * from './gameConfig/ponds.js';
 export * from './gameConfig/mapGenerator.js';
 export * from './gameConfig/collision.js';
 export * from './gameConfig/movement.js';

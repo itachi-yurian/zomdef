@@ -1,10 +1,11 @@
 import { levelForXp, unlocksAt, shopAt } from './cosmetics.js';
 import { CLASS_LEVEL } from './classes.js';
 import { RULES, levelBonuses } from './rules.js';
+import { mapAt } from './themes.js';
 
 /**
  * LEVELS: what reaching one is worth. Every level gives coins (once) and, up to LEVELS_WITH_LOOKS, something of its
- * own: looks and emotes that are simply yours, a pet you can buy from then on, or the classes. In a match a level adds
+ * own: looks and emotes that are simply yours, a pet you can buy from then on, the classes, or a new map. In a match a level adds
  * health and damage, but only up to level 30 (rules.js: levelBonuses). The server gives all of it; the levels page and
  * the messages only show it.
  */
@@ -21,8 +22,8 @@ export function levelCoinsBetween(from, to) {
   return n;
 }
 
-/** Everything `level` gives: {level, coins, looks: [{kind, id, name}], shop: [{kind, id, name, price}], classes}. */
-export const levelReward = (level) => ({ level, coins: levelCoins(level), looks: unlocksAt(level), shop: shopAt(level), classes: level === CLASS_LEVEL });
+/** Everything `level` gives: {level, coins, looks: [{kind, id, name}], shop: [{kind, id, name, price}], classes, map (one of THEMES, or null)}. */
+export const levelReward = (level) => ({ level, coins: levelCoins(level), looks: unlocksAt(level), shop: shopAt(level), classes: level === CLASS_LEVEL, map: mapAt(level) });
 
 /**
  * Coins somebody with `xp` is still owed for their levels, when they were paid up to level `paid` (0 or 1: for none so

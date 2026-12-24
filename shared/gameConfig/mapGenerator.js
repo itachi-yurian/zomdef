@@ -57,13 +57,16 @@ const OUTER = Math.round(1200 * S); // outer edge of the playable band
 /**
  * What stands where. trees, rocks: [clusters, how many in each, how wide]; singles: [trees, rocks] all over the map;
  * parked: wrecks beside the roads, wild: wrecks out in the open; kinds: how often each kind of tree makes a cluster;
- * ponds: [how many, from radius, to radius, trees round each] (flat: you wade through them).
+ * ponds: how many (n), how big (r), trees round each (trees) and standing in it (wet), how far apart (gap). They are flat:
+ * you wade through them, see ponds.js.
  */
 const LAYOUTS = {
   forest: { houses: 24, ruins: 18, trees: [70, 16, 160], rocks: [34, 7, 90], singles: [300, 100], parked: 22, wild: 8, bushes: 520 },
-  snow: { houses: 24, ruins: 16, trees: [84, 18, 165], rocks: [32, 7, 90], singles: [340, 110], parked: 20, wild: 8, bushes: 360, lamps: 54, kinds: [0.62, 0.24, 0.14], ponds: [9, 70, 130, 0] },
-  desert: { houses: 24, ruins: 34, trees: [58, 11, 190], rocks: [46, 8, 110], singles: [240, 150], parked: 18, wild: 14, bushes: 560, lamps: 40, kinds: [0.74, 0, 0.26], ponds: [7, 62, 96, 13] },
+  snow: { houses: 24, ruins: 16, trees: [84, 18, 165], rocks: [32, 7, 90], singles: [340, 110], parked: 20, wild: 8, bushes: 360, lamps: 54, kinds: [0.62, 0.24, 0.14], ponds: { n: 9, r: [70, 130] } },
+  desert: { houses: 24, ruins: 34, trees: [58, 11, 190], rocks: [46, 8, 110], singles: [240, 150], parked: 18, wild: 14, bushes: 560, lamps: 40, kinds: [0.74, 0, 0.26], ponds: { n: 7, r: [62, 96], trees: 13 } },
   city: { houses: 0, ruins: 0, trees: [26, 9, 110], rocks: [44, 6, 100], singles: [330, 130], parked: 46, wild: 10, bushes: 380, lamps: 0, kinds: [0.45, 0.35, 0.2], streets: true },
+  swamp: { houses: 22, ruins: 18, trees: [84, 14, 170], rocks: [28, 6, 90], singles: [330, 100], parked: 16, wild: 12, bushes: 640, lamps: 40, kinds: [0.5, 0.3, 0.2], ponds: { n: 28, r: [78, 190], trees: 5, wet: 4, gap: 330, tries: 900 } },
+  volcano: { houses: 20, ruins: 28, trees: [58, 11, 180], rocks: [56, 8, 110], singles: [270, 180], parked: 18, wild: 14, bushes: 300, lamps: 40, kinds: [0.6, 0.25, 0.15], ponds: { n: 18, r: [66, 150], gap: 380, tries: 700 } },
 };
 
 function rectCircleOverlap(rx, ry, rw, rh, cx, cy, cr) {
@@ -207,7 +210,7 @@ function generateWorld(seed, L) {
     const ext = extent(o);
     if (x < EDGE_MARGIN + ext || y < EDGE_MARGIN + ext || x > WORLD_SIZE - EDGE_MARGIN - ext || y > WORLD_SIZE - EDGE_MARGIN - ext) return null;
     if (inKeepClear(x, y, ext + 12)) return null;
-    for (const q of ponds) if (Math.hypot(x - q.x, (y - q.y) * 1.3) < q.r + ext + 4) return null;
+    if (!opts.wet) for (const q of ponds) if (Math.hypot(x - q.x, (y - q.y) * 1.3) < q.r + ext + 4) return null;
     for (const h of houses) if (x > h.tx * TILE_SIZE - ext - 10 && x < (h.tx + h.tw) * TILE_SIZE + ext + 10 && y > h.ty * TILE_SIZE - ext - 10 && y < (h.ty + h.th) * TILE_SIZE + ext + 10) return null; // nothing grows inside or on a house
     // Keep roads free of solid obstacles so navigation never gets frustrating.
     if (SOLID_KINDS.has(kind) && !opts.onRoad && nearRoad(x, y, opts.roadGap ?? ext + 6)) return null;
@@ -303,17 +306,22 @@ function generateWorld(seed, L) {
 
   // Which kind of tree grows here (forest: the client picks by look alone, see Renderer).
   const treeKind = () => { const q = rng.next(); return q < L.kinds[0] ? 0 : q < L.kinds[0] + L.kinds[1] ? 1 : 2; };
-  // Frozen ponds in the snow, oases with palms in the desert.
-  for (let n = 0, tries = 0; L.ponds && n < L.ponds[0] && tries < 200; tries++) {
-    const a = rng.next() * Math.PI * 2, d = rng.range(560, OUTER - 80), r = Math.round(rng.range(L.ponds[1], L.ponds[2]));
+  // Frozen ponds in the snow, oases with palms in the desert, black water in the swamp and lava in the Burning Lands.
+  const W = L.ponds;
+  for (let n = 0, tries = 0; W && n < W.n && tries < (W.tries ?? 200); tries++) {
+    const a = rng.next() * Math.PI * 2, d = rng.range(560, OUTER - 80), r = Math.round(rng.range(...W.r));
     const p = { x: Math.round(CENTER + Math.cos(a) * d), y: Math.round(CENTER + Math.sin(a) * d), r };
     if (inKeepClear(p.x, p.y, r + 40) || nearRoad(p.x, p.y, r + 30) || overlapsExisting(p, 40)) continue;
-    if (ponds.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 420) || houses.some((h) => rectCircleOverlap(h.x, h.y, h.w, h.h, p.x, p.y, r + 60))) continue;
+    if (ponds.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < (W.gap ?? 420)) || houses.some((h) => rectCircleOverlap(h.x, h.y, h.w, h.h, p.x, p.y, r + 60))) continue;
     ponds.push(p);
     n++;
-    for (let i = 0; i < L.ponds[3]; i++) {
+    for (let i = 0; i < (W.trees ?? 0); i++) {
       const b = rng.next() * Math.PI * 2, q = r + rng.range(22, 84);
       tryPlace('tree', p.x + Math.cos(b) * q, p.y + (Math.sin(b) * q) / 1.3, 12, { variant: rng.int(0, 2), k: 1 });
+    }
+    for (let i = 0; i < (W.wet ?? 0); i++) { // up to their knees in it
+      const b = rng.next() * Math.PI * 2, q = r * rng.range(0.25, 0.8);
+      tryPlace('tree', p.x + Math.cos(b) * q, p.y + (Math.sin(b) * q) / 1.3, 34, { variant: rng.int(0, 2), k: 1, wet: true });
     }
   }
 

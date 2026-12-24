@@ -1,4 +1,4 @@
-import { RULES, MAP_TILES, TILE_SIZE } from '@zd/shared';
+import { RULES, MAP_TILES, TILE_SIZE, inLava } from '@zd/shared';
 import { PSTATE } from '../Player.js';
 
 /**
@@ -25,6 +25,7 @@ export class GameRules {
   restricted(player, x0, y0, x1, y1) {
     const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
     for (const n of this.room.map.nests) if (Math.hypot(cx - n.x, cy - n.y) < RULES.nestNoBuildRadius) return 'near_zombie_nest';
+    if (inLava(this.room.map, x0, y0, x1, y1)) return 'in_lava';
     return this.modeRestriction(player, x0, y0, x1, y1);
   }
   modeRestriction() { return null; }

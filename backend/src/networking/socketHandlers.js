@@ -6,6 +6,9 @@ import {
 import { RateLimiter, SOCKET_RATE_RULES } from './RateLimiter.js';
 import { RoomManager } from './RoomManager.js';
 
+/** Which worlds a page can draw (see THEMES: `since`). */
+const worldsOf = (auth) => (Number.isInteger(auth?.worlds) ? auth.worlds : auth?.maps === 1 ? 1 : 0);
+
 /** Socket.IO adapter for RoomManager's transport interface. */
 export function createNet(io) {
   return {
@@ -31,7 +34,7 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
       previous.emit('session:replaced');
       previous.disconnect(true);
     }
-    session.maps = socket.handshake.auth?.maps === 1; // see handshakeAuthSchema
+    session.worlds = worldsOf(socket.handshake.auth);
     rooms.onConnect(session, socket);
     // challenge progress: kept on the session; a new session picks it up from the device's signed token
     if (!session.ch) session.ch = normalizeChallenges(progress?.readChallenges(socket.handshake.auth?.challenges) ?? null);
@@ -85,7 +88,7 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
       return r;
     });
     on('lobby:quick', quickMatchSchema, (d) => rooms.quickMatch(session, d.mode, !!d.ranked, d.stage ?? 1, !!d.bots, d.theme));
-    on('lobby:list', listRoomsSchema, (d) => ({ ok: true, rooms: rooms.listPublic(d?.mode) }));
+    on('lobby:list', listRoomsSchema, (d) => ({ ok: true, rooms: rooms.listPublic(d?.mode, session) }));
     on('lobby:leave', z.any(), () => rooms.leave(session));
     on('lobby:ready', readySchema, (d) => rooms.setReady(session, d.ready));
     on('lobby:setMode', setModeSchema, (d) => rooms.setMode(session, d.mode));

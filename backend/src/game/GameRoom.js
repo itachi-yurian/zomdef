@@ -2,7 +2,7 @@ import {
   generateMap, mapChecksum, CollisionWorld, stepPlayer, TICK_DT, PLAYER_COLORS, GAME_MODES, WORLD_SIZE, SOLID_KINDS, RULES,
   ZOMBIES, WEAPONS, AMMO, createRng, canAfford, MODE_RULES, PLAYER, QUICK_CHAT, QUICK_CHAT_COOLDOWN,
   sanitizeLook, DECOR_KINDS, BOT_SKILLS, DEFAULT_BOT_SKILL, XP, zombieXp, BAG, bagSlots, STAGE_MODES, stageKit, MAX_STAGE, VEHICLES, VEHICLE_ABSORB, VEHICLE_REGEN, filterChat, RES_NAMES, GEAR, BOMB, ZOMBIE_MODES,
-  tickDash, DASH, COMBO, comboXp, THEMES, CHILL, NO_EASE, isEven, hasClasses, EMOTE_ENDS,
+  tickDash, DASH, COMBO, comboXp, THEMES, mapHardness, CHILL, BURN, PONDS, pondAt, pondKind, wadeOf, NO_EASE, isEven, hasClasses, EMOTE_ENDS,
 } from '@zd/shared';
 import { GamePlayer, PSTATE } from './Player.js';
 import { GameLoop } from './GameLoop.js';
@@ -62,7 +62,6 @@ export class GameRoom {
     this.onEnd = onEnd;
     this.onLeave = onLeave; // (resultsForOnePlayer) when someone leaves before the end: their progress is saved
     this.cfg = { ...RULES, ...config };
-    this.ease = tutorial ? NO_EASE : this.cfg.ease[mode] ?? NO_EASE;
     this.rng = createRng(this.seed ^ 0x9e3779b9).next;
     this.tick_n = 0;
     this.time = 0;
@@ -77,6 +76,11 @@ export class GameRoom {
     this.map = generateMap(this.seed, mode, theme);
     this.theme = this.map.theme;
     this.zombieMode = ZOMBIE_MODES.has(mode);
+    // the harder the map, the more zombies there are, and the tougher (not in the training, and there are none in Bomb)
+    this.hard = mapHardness(this.zombieMode && !tutorial ? this.theme : 'forest', this.even);
+    const ease = tutorial ? NO_EASE : this.cfg.ease[mode] ?? NO_EASE, H = this.hard;
+    this.ease = H.hp > 1 ? { ...ease, count: ease.count * H.count, hp: ease.hp * H.hp, dmg: ease.dmg * H.dmg } : ease;
+    this.lava = pondKind(this.map) === 'lava'; // its ponds burn
     this.native = this.zombieMode ? THEMES[this.theme].zombie : null; // the special zombie that lives here
     this.armorMult = BOMB.armor;
     this.checksum = mapChecksum(this.map);
@@ -84,6 +88,7 @@ export class GameRoom {
     // They hold separate collider copies so spatial-hash stamps never interfere.
     this.solid = this._staticWorld();
     this.move = this._staticWorld();
+    this.move.wade = wadeOf(this.map); // (mud slows you down)
     this.decor = new CollisionWorld(this.map.size);
     for (const o of this.map.objects) if (DECOR_KINDS.has(o.kind)) this.decor.add({ ...o });
 
@@ -305,6 +310,7 @@ export class GameRoom {
     p.reloadLeft = 0;
     p.cur = 'claws';
     p.chill = 0;
+    p.burn = 0;
     p.moveLeft = 0;
     p.speedMult = this.cfg.zombieSpeed;
     p.recalc();
@@ -348,6 +354,35 @@ export class GameRoom {
     if (fresh) { p.setSpeed(); this.fx('chilled', p.x, p.y, { p: p.id }); }
   }
 
+  /** On fire (a Cinder, lava): it hurts until it goes out. A dash puts it out, and nothing burns inside a vehicle. */
+  ignite(p, dmg = BURN.dmg, seconds = BURN.seconds) {
+    if (!p.alive || p.zombie || p.riding || p.seatOf || p.invuln > 0) return;
+    const fresh = p.burn <= 0;
+    p.burnDmg = fresh ? dmg : Math.max(p.burnDmg, dmg);
+    p.burn = Math.max(p.burn, seconds);
+    if (fresh) { p.burnNext = BURN.every; p.dirty = true; this.fx('ignited', p.x, p.y, { p: p.id }); }
+  }
+
+  /** The fire on somebody is out (`f`: tell everybody). */
+  douse(p, f = false) {
+    if (p.burn <= 0) return;
+    p.burn = 0;
+    p.dirty = true;
+    if (f) this.fx('doused', p.x, p.y, { p: p.id });
+  }
+
+  /** Fire and lava, for one player. */
+  _heatTick(p, dt) {
+    if (this.lava && p.alive && !p.seatOf && p.invuln <= 0 && pondAt(this.map, p.x, p.y)) {
+      if (this.time >= (p.lavaAt ?? 0)) { p.lavaAt = this.time + PONDS.lava.every; this.combat.damagePlayer(p, PONDS.lava.dmg, null); }
+      this.ignite(p);
+    }
+    if (p.burn <= 0) return;
+    if (!p.alive || p.zombie || p.riding || p.seatOf) { this.douse(p); return; }
+    if ((p.burnNext -= dt) <= 0) { p.burnNext += BURN.every; this.combat.damagePlayer(p, p.burnDmg, null); }
+    if ((p.burn -= dt) <= 0) { p.burn = 0; p.dirty = true; }
+  }
+
   _infectionTick(p, dt) {
     if (p.infected > 0 && p.state <= PSTATE.DOWNED) {
       const before = Math.ceil(p.infected);
@@ -376,10 +411,13 @@ export class GameRoom {
   killZombie(z, src) {
     if (z.dead) return;
     if (src?.state === PSTATE.ELIMINATED) src = null; // (what they have built fights on)
-    const T = ZOMBIES[z.type], xp = zombieXp(T.xp, z.dmgMult, this.mode);
+    const T = ZOMBIES[z.type];
+    if (T.rise && !z.risen && this.zsys.fall(z, T.rise)) return; // it isn't over yet
+    const tough = z.dmgMult / this.hard.dmg; // by the wave alone: what a map adds pays at the end (THEMES: xp)
+    const xp = zombieXp(T.xp, tough, this.mode);
     z.dead = true;
     const fxData = { t: T.id, z: z.id, a: Math.round((z.lastHitA ?? 0) * 100) / 100 };
-    const gold = T.gold * (1 + (z.dmgMult - 1) * 0.3); // an average: paid out in whole coins as it adds up
+    const gold = T.gold * (1 + (tough - 1) * 0.3); // an average: paid out in whole coins as it adds up
     if (z.type === 'boss') this.bossDown(src, src?.team ?? z.team, xp);
     if (src) {
       this.rules.onZombieKilled?.(src, z);
@@ -820,6 +858,7 @@ export class GameRoom {
       if (p.dashStarted) {
         p.dashStarted = false;
         p.invuln = Math.max(p.invuln, DASH.iframes);
+        this.douse(p, true); // stop, drop and roll
         this.fx('dash', p.x, p.y, { p: p.id, a: Math.round(Math.atan2(p.dashY, p.dashX) * 100) / 100 });
       }
       p.aim = cmd.aim;
@@ -833,6 +872,7 @@ export class GameRoom {
     this._infectionTick(p, TICK_DT);
     if (p.cls) this.classes.tick(p, TICK_DT);
     if (p.chill > 0 && ((p.chill -= TICK_DT) <= 0 || !p.alive)) { p.chill = 0; p.setSpeed(); }
+    if (p.burn > 0 || this.lava) this._heatTick(p, TICK_DT);
     if (p.seatOf && (!p.alive || !this.players.get(p.seatOf)?.riding)) this.unseat(p);
     if (p.riding && !p.alive) this.setRide(p, null);
     const regen = p.mods.regen + (this.ease.heal && this.waves.get(p.team)?.phase === 'prep' ? this.ease.heal * p.maxHealth : 0); // (a breather between two waves)
@@ -955,7 +995,7 @@ export class GameRoom {
   _resultsFor(list, reason, winnerId) {
     const size = this.players.size + this.departed.length, out = this.rules.placement ?? [];
     const players = this._rows(list, winnerId).map((r) => ({ ...r, left: false, place: out.includes(r.id) ? size - out.indexOf(r.id) : 0 }));
-    return { mode: this.mode, ranked: this.ranked, size, people: this._people(), reason, winnerId, wave: this._waveReached(), durationSec: Math.round(this.time), players, outcome: 'left', stage: this.stage, cleared: this.cleared, special: this.special?.id ?? null, xpMult: this.special?.xp ?? 1 };
+    return { mode: this.mode, ranked: this.ranked, size, people: this._people(), reason, winnerId, wave: this._waveReached(), durationSec: Math.round(this.time), players, outcome: 'left', stage: this.stage, cleared: this.cleared, theme: this.theme, special: this.special?.id ?? null, xpMult: this.special?.xp ?? 1 };
   }
 
   finish({ reason, winnerId }) {
@@ -974,7 +1014,7 @@ export class GameRoom {
     order.forEach((r, i) => { r.place = i + 1; });
     const results = {
       mode: this.mode, ranked: this.ranked, size: all.length, people: this._people(), reason, winnerId, wave: this._waveReached(),
-      durationSec: Math.round(this.time), players: order, stage: this.stage, cleared: this.cleared,
+      durationSec: Math.round(this.time), players: order, stage: this.stage, cleared: this.cleared, theme: this.theme,
       special: this.special?.id ?? null, xpMult: this.special?.xp ?? 1,
       outcome: this.rules.outcome ?? (this.mode === GAME_MODES.COMPETITIVE ? 'versus' : 'defeat'),
       winnerTeam: this.rules.winnerTeam ?? null,

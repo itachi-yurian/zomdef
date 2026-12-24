@@ -1,3 +1,5 @@
+import { THEMES } from './themes.js';
+
 /**
  * Ranked play: rank points (RP) move up and down with every ranked match; classic matches never
  * touch them. Tiers have three divisions (III -> II -> I) except the top one.
@@ -32,11 +34,12 @@ export function rankFor(rp) {
  *   co-op / homes: the highest wave (stage) you cleared against the wave expected for your RP.
  *     Starting at a later stage counts: clear wave 12 and it scores as 12, however you got there.
  *     Clearing nothing scores as 2 waves below where you started, and never wins points.
+ *     On a harder map a wave counts for more (THEMES: rank), as the same team doesn't get as far there.
  *   versus / brawl / bomb: finishing place among the players
  * Leaving early: the waves cleared until then count, and in versus your place, once you are knocked out.
  * Without either of them it costs RANK_LEAVE_PENALTY.
  */
-export function rankDelta({ mode, wave = 0, cleared, stage = 1, place = 0, players = 1, left = false, won = false }, rp = 0) {
+export function rankDelta({ mode, wave = 0, cleared, stage = 1, place = 0, players = 1, left = false, won = false, theme = 'forest' }, rp = 0) {
   const pvp = mode === 'competitive' || mode === 'brawl' || mode === 'bomb';
   if (left && !(pvp ? place : cleared)) return -RANK_LEAVE_PENALTY;
   rp = Math.max(0, rp);
@@ -47,7 +50,7 @@ export function rankDelta({ mode, wave = 0, cleared, stage = 1, place = 0, playe
     if (won) d += 5;
   } else {
     const expected = 4 + rp / 220;
-    const reached = cleared === undefined ? wave : cleared > 0 ? cleared : Math.max(0, stage - 3);
+    const reached = (cleared === undefined ? wave : cleared > 0 ? cleared : Math.max(0, stage - 3)) * (THEMES[theme]?.rank ?? 1);
     d = Math.round((reached - expected) * 7);
     if (won) d += 15;
     if (cleared === 0) d = Math.min(0, d); // (a late start alone is worth nothing)

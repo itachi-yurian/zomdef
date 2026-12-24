@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { levelForXp, levelPay, unlocksAt, waveUnlocks, rankDelta, rankFor, STAGE_MODES, ROOM_STATUS, isNameAllowed, ownable, petsBefore } from '@zd/shared';
 import { SupabaseRepo } from './SupabaseRepo.js';
-import { wonFairly } from './rewards.js';
+import { mapCoins, wonFairly } from './rewards.js';
 
 const INVITE_WAITS = 15 * 60e3; // so long an invite waits for a friend who isn't there
 const PETS_KEPT = 'pets_kept'; // the marker of an account that was asked which pets it had before they were sold
@@ -85,12 +85,15 @@ export class AccountService {
           mode: results.mode, wave: STAGE_MODES.has(results.mode) ? results.cleared ?? 0 : 0, duration: results.durationSec, won: wonFairly(results, p), place: p.place,
           kills: p.kills, deaths: p.deaths, built: p.built, gathered: p.gathered, revives: p.revives, bossKills: p.bossKills, bossAssists: p.bossAssists, xp: p.xp,
         });
-        const s = this.sessions.get(p.id);
+        const s = this.sessions.get(p.id), more = reward?.applied === false ? 0 : mapCoins(reward?.coins ?? 0, results);
+        if (more) {
+          try { await this.repo.addCoins(p.accountId, more); reward.coins += more; } catch (e) { console.error('[accounts] could not add the coins of the map for', p.accountId, e.message); }
+        }
         if (results.ranked && reward) {
           try {
             if (s && this.seasons) await this.seasons.rank(s); // the month changed while they were playing
             const before = s?.rp ?? (await this.repo.getProfile(p.accountId))?.progression?.rank_points ?? 0;
-            const delta = rankDelta({ mode: results.mode, wave: results.wave, cleared: results.cleared, stage: results.stage, place: p.place, players: results.size, left: results.outcome === 'left', won: p.won }, before);
+            const delta = rankDelta({ mode: results.mode, wave: results.wave, cleared: results.cleared, stage: results.stage, place: p.place, players: results.size, left: results.outcome === 'left', won: p.won, theme: results.theme }, before);
             const rp = await this.repo.applyRank(p.accountId, key, delta);
             reward.rank = { delta, rp, name: rankFor(rp).name, before: rankFor(before).name };
             if (s) s.rp = rp;

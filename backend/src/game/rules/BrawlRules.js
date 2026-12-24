@@ -1,4 +1,4 @@
-import { ZOMBIES, WORLD_SIZE, PLAYER, XP } from '@zd/shared';
+import { ZOMBIES, WORLD_SIZE, PLAYER, XP, pondAt } from '@zd/shared';
 import { GameRules } from './GameRules.js';
 import { PSTATE } from '../Player.js';
 
@@ -37,7 +37,7 @@ export class BrawlRules extends GameRules {
     for (let i = 0; i < 40; i++) {
       const a = room.rng() * Math.PI * 2, r = 200 + room.rng() * (C * 0.8);
       const x = C + Math.cos(a) * r, y = C + Math.sin(a) * r;
-      if (room.move.circleBlocked(x, y, PLAYER.radius + 4)) continue;
+      if (room.move.circleBlocked(x, y, PLAYER.radius + 4) || (room.lava && pondAt(room.map, x, y, 1.3))) continue;
       let near = Infinity;
       for (const q of room.players.values()) if (q.id !== playerId && q.alive) near = Math.min(near, Math.hypot(q.x - x, q.y - y));
       for (const z of room.zombies.values()) near = Math.min(near, Math.hypot(z.x - x, z.y - y) + 200);
@@ -112,16 +112,16 @@ export class BrawlRules extends GameRules {
     this._spawnZombies(dt);
   }
 
-  /** Zombies keep arriving around the players, more and tougher as the clock runs down. */
+  /** Zombies keep arriving around the players, more and tougher as the clock runs down (and on a harder map). */
   _spawnZombies(dt) {
-    const room = this.room;
+    const room = this.room, H = room.hard;
     this.spawnT -= dt;
     if (this.spawnT > 0) return;
     this.spawnT = 2.2;
     const minutes = (MATCH_SECONDS - this.left) / 60;
     const alive = [...room.players.values()].filter((p) => p.alive && !p.zombie);
     if (!alive.length) return;
-    const cap = Math.min(room.cfg.maxZombies, 8 + alive.length * 5 + Math.floor(minutes * 3));
+    const cap = Math.min(room.cfg.maxZombies, Math.round((8 + alive.length * 5 + Math.floor(minutes * 3)) * H.count));
     if ((room.teamCount.get('*') ?? 0) >= cap) return;
     const pool = ['walker', 'walker', 'runner', 'crawler'];
     if (minutes > 1.5) pool.push('runner', 'spitter', 'leaper');
@@ -137,7 +137,7 @@ export class BrawlRules extends GameRules {
         if (x < 60 || y < 60 || x > WORLD_SIZE - 60 || y > WORLD_SIZE - 60 || room.move.circleBlocked(x, y, 18)) continue;
         if (alive.some((q) => Math.hypot(q.x - x, q.y - y) < 420)) continue;
         const type = pool[Math.floor(room.rng() * pool.length)];
-        const z = room.zsys.spawn(type, '*', x, y, { hpMult: 1 + minutes * 0.18, dmgMult: 1 + minutes * 0.08 });
+        const z = room.zsys.spawn(type, '*', x, y, { hpMult: (1 + minutes * 0.18) * H.hp, dmgMult: (1 + minutes * 0.08) * H.dmg });
         z.hunt = true;
         break;
       }

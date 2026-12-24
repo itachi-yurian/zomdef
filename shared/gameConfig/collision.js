@@ -13,6 +13,7 @@ export class CollisionWorld {
     this.cells = new Map();
     this.colliders = new Map();
     this._stamp = 0;
+    this.wade = null; // (x, y) -> how fast you are there (see wadeOf)
   }
 
   static fromMap(map) {

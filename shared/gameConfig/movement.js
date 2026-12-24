@@ -54,7 +54,7 @@ export function stepPlayer(world, p, cmd, dt) {
   mx *= scale;
   my *= scale;
   // `speedMult` is set while riding a vehicle (the client mirrors it from its private state).
-  const dist = PLAYER.speed * (p.speedMult ?? 1) * dt;
+  const dist = PLAYER.speed * (p.speedMult ?? 1) * (world.wade ? world.wade(p.x, p.y) : 1) * dt;
   world.resolveCircle(p.x + mx * dist, p.y + my * dist, PLAYER.radius, scratch);
   p.x = scratch.x;
   p.y = scratch.y;

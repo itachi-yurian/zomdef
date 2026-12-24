@@ -22,7 +22,8 @@ export const handshakeAuthSchema = z.object({
   accessToken: z.string().max(4096).optional(), // Supabase JWT (phase 7)
   progress: z.string().max(8000).optional(), // server-signed guest progress token (opaque to the client)
   challenges: z.string().max(400).optional(), // server-signed challenge progress (opaque to the client)
-  maps: z.literal(1).optional(), // this client can draw the other worlds; without it a match stays in the forest
+  maps: z.literal(1).optional(), // this client can draw the first four worlds; without it a match stays in the forest
+  worlds: z.number().int().min(0).max(99).optional(), // ...and up to this version of them all (see WORLDS_VERSION)
 });
 
 const stageSchema = z.number().int().min(1).max(200);

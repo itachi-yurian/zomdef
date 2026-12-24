@@ -1,4 +1,4 @@
-import { WEAPONS, ZOMBIES, PLAYER, BOT_SKILLS, BOSS_ABILITY, TICK_DT, emoteInfo, freePoints, gestureTime, isDance } from '@zd/shared';
+import { WEAPONS, ZOMBIES, PLAYER, BOT_SKILLS, BOSS_ABILITY, TICK_DT, emoteInfo, freePoints, gestureTime, isDance, pondAt } from '@zd/shared';
 import { PSTATE } from '../Player.js';
 import { growTree } from './roster.js';
 
@@ -133,6 +133,8 @@ export class Brain {
     this.crowd = { n, near, x: cx, y: cy };
     for (const b of room.zsys.blasts) this._danger(`b${b.x}:${b.y}`, b.x, b.y, b.r, now);
     for (const c of room.zsys.clouds) this._danger(`c${c.x}:${c.y}`, c.x, c.y, c.r, now);
+    const lava = room.lava && !p.riding && pondAt(room.map, p.x, p.y, 1.1);
+    if (lava) this.hazard = { x: lava.x, y: lava.y, r: lava.r * 1.1, d: dist(lava, p), inner: 0 }; // out, whatever else there is
     for (const q of room.players.values()) {
       if (q === p || !q.alive || q.invuln > 0 || !room.hostile(p, q)) continue;
       const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy);
@@ -286,7 +288,8 @@ export class Brain {
 
   /** Turns a wanted direction a little when something is in the way right in front. */
   _steer(v) {
-    const p = this.p, blocked = (a) => this.room.move.circleBlocked(p.x + Math.cos(a) * 20, p.y + Math.sin(a) * 20, 11);
+    const p = this.p, hot = !this.hazard && !this.nav.burns(p.x, p.y);
+    const blocked = (a) => this.room.move.circleBlocked(p.x + Math.cos(a) * 20, p.y + Math.sin(a) * 20, 11) || (hot && this.nav.burns(p.x + Math.cos(a) * 24, p.y + Math.sin(a) * 24));
     const a0 = Math.atan2(v.y, v.x);
     if (!blocked(a0)) return v;
     for (const off of [0.6, 1.15, 1.7, 2.3]) for (const s of [this.side, -this.side]) {
@@ -353,6 +356,7 @@ export class Brain {
     } else if (this.nudge && now < this.nudge.until) v = this.nudge;
     else v = this.mode === 'fight' ? this._fightMove(now) : this._travel(now);
     if (v) { v = this._steer(v); cmd.mx = v.x; cmd.my = v.y; }
+    if (v && p.burn > 0.4 && p.dashCd === 0 && this.rng() < k.dodge * 0.09 && ![40, 100].some((s) => this.nav.burns(p.x + v.x * s, p.y + v.y * s))) cmd.dash = true; // on fire: roll
     this._unstick(now, !!v && this.mode === 'job' && !hz);
 
     // 2. eyes and trigger

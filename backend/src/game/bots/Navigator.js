@@ -1,4 +1,4 @@
-import { MAP_TILES, TILE_SIZE, BUILDINGS } from '@zd/shared';
+import { MAP_TILES, TILE_SIZE, BUILDINGS, pondTiles } from '@zd/shared';
 
 const N = MAP_TILES, T = TILE_SIZE;
 const DIRS = [[1, 0, 10], [-1, 0, 10], [0, 1, 10], [0, -1, 10], [1, 1, 14], [1, -1, 14], [-1, 1, 14], [-1, -1, 14]];
@@ -22,7 +22,11 @@ export class Navigator {
     this.hn = 0;
     this.grids = new Map(); // team -> {v, g}
     this.searches = 0;
+    this.hot = room.lava ? pondTiles(room.map, 8) : null; // the tiles with lava, and right beside it
   }
+
+  /** Is there lava? */
+  burns(x, y) { return !!this.hot && this.hot[clampT(y) * N + clampT(x)] === 1; }
 
   _push(k, v) {
     let i = this.hn++;
@@ -45,13 +49,14 @@ export class Navigator {
     return top;
   }
 
-  /** What stands in the way of `team`: 0 free, 1 the map, 2 a building of their own, 3 somebody else's building. */
+  /** What stands in the way of `team`: 0 free, 1 the map, 2 a building of their own, 3 somebody else's building, 4 lava. */
   grid(team) {
     const B = this.room.buildings;
     let e = this.grids.get(team);
     if (e && e.v === B.version) return e.g;
     if (!e) this.grids.set(team, (e = { v: -1, g: new Uint8Array(N * N) }));
     e.g.set(this.room.zsys.blocked);
+    if (this.hot) for (let i = 0; i < this.hot.length; i++) if (this.hot[i] && !e.g[i]) e.g[i] = 4;
     for (const b of B.list.values()) {
       const def = BUILDINGS[b.type];
       if (!def.blocks || (def.gate && b.team === team)) continue; // your own doors open for you
@@ -110,9 +115,9 @@ export class Navigator {
         if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
         const ni = ny * N + nx, k = grid[ni];
         if (done[ni] === s) continue;
-        if (k && !(breach && k === 3)) continue;
+        if (k && k !== 4 && !(breach && k === 3)) continue;
         if (dx && dy && (grid[cy * N + nx] || grid[ny * N + cx])) continue; // no corner cutting
-        const c = g[cur] + DIRS[d][2] + (k ? 90 : 0);
+        const c = g[cur] + DIRS[d][2] + (k === 4 ? 160 : k ? 90 : 0); // (through lava only if there is no other way, or to get out of it)
         if (seen[ni] === s && c >= g[ni]) continue;
         g[ni] = c; from[ni] = cur; seen[ni] = s;
         this._push(c + h(nx, ny), ni);
@@ -126,10 +131,10 @@ export class Navigator {
     return out;
   }
 
-  /** Can a player walk straight from one point to the other? */
+  /** Can a player walk straight from one point to the other (and without burning their feet)? */
   walkable(x0, y0, x1, y1) {
     const d = Math.hypot(x1 - x0, y1 - y0), n = Math.ceil(d / 14);
-    for (let i = 1; i <= n; i++) { const t = i / n; if (this.room.move.circleBlocked(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, 11.5)) return false; }
+    for (let i = 1; i <= n; i++) { const t = i / n, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t; if (this.room.move.circleBlocked(x, y, 11.5) || this.burns(x, y)) return false; }
     return true;
   }
 }

@@ -30,6 +30,10 @@ export const ZOMBIES = {
   digger:   { id: 13, name: 'Burrower', hp: 130, speed: 66,  radius: 13, kbRes: 0.8, reach: 17, dmg: 13, bDmg: 20,  interval: 1.0, aggro: 340, gold: 0.25, xp: 12, cost: 3.4, color: '#c08a4a', dig: { cooldown: 7, dig: 0.8, under: 1.3, range: 250, radius: 42, dmg: 12, bDmg: 0 } },
   // Hazmat: its suit bursts when it dies and leaves a cloud of poison gas for a while.
   toxic:    { id: 14, name: 'Hazmat',   hp: 115, speed: 60,  radius: 13, kbRes: 0.8, reach: 17, dmg: 9,  bDmg: 10,  interval: 1.0, aggro: 340, gold: 0.2,  xp: 11, cost: 3.2, color: '#c3d633', gas: { radius: 84, seconds: 6, every: 0.5, dmg: 3.2 } },
+  // Drowned: struck down it falls into the mud and gets up again, once, with a part (`hp`) of its health. Hit it while it lies there.
+  drowned:  { id: 15, name: 'Drowned',  hp: 120, speed: 60, radius: 13, kbRes: 0.75, reach: 17, dmg: 11, bDmg: 16, interval: 1.05, aggro: 340, gold: 0.25, xp: 13, cost: 3.6, color: '#6fa38a', rise: { wait: 2.6, hp: 0.5 } },
+  // Cinder: its hits set you on fire (BURN), and when it falls apart it does that to everybody around it.
+  cinder:   { id: 16, name: 'Cinder',   hp: 125, speed: 72, radius: 13, kbRes: 0.8, reach: 17, dmg: 8,  bDmg: 16, interval: 1.0, aggro: 380, gold: 0.25, xp: 14, cost: 3.6, color: '#ff7a2a', fire: { radius: 84 } },
 };
 /** Chilled by a Frostbiter: this much slower on foot for this long. */
 export const CHILL = Object.freeze({ mult: 0.72, seconds: 2 });
