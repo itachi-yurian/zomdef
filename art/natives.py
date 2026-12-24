@@ -1,4 +1,4 @@
-"""The special zombies of the other maps: Frostbiter (snow), Burrower (desert) and Hazmat (city). See zombies.py."""
+"""The special zombies of the other maps: Frostbiter (snow), Burrower (desert), Hazmat (city), Drowned (swamp) and Cinder (Burning Lands). See zombies.py."""
 from bodies import *
 
 
@@ -267,4 +267,188 @@ def toxic(look, anim, t):
     return m
 
 
-TYPES = {'freezer': (freezer, 2), 'digger': (digger, 2), 'toxic': (toxic, 2)}
+# ---- swamp: Drowned --------------------------------------------------------------------------------
+WEED = ('#4f7d3a', '#6b9a45', '#3c6a44')
+
+
+def weed(m, p, L, k=0, w=1.0, line='wd', out=(0, 0, 0)):
+    """A wet string of waterweed hanging down from `p`."""
+    p, o = Vector(p), Vector(out)
+    s = 1 if k % 2 else -1
+    m.tube([p, p + o * 0.7 + Vector((0.7 * s, 0, -0.3 * L)), p + o + Vector((-0.5 * s, 0, -0.7 * L)), p + o + Vector((0.4 * s, 0, -L))], [1.0 * w, 1.25 * w, 1.0 * w, 0.15], mat(WEED[k % 3], rough=0.3, spec=0.6, ao=0.35), '%s%d' % (line, k), 8)
+
+
+def barnacles(m, p, n, k=1.0, line='~bn'):
+    c = mat('#e6dcc4', rough=0.7, ao=0.35)
+    for i, (dx, dz) in enumerate(((0, 0), (2.2, 0.7), (-1.9, 1.3), (0.6, 2.4), (-0.8, -2.0))[:n]):
+        q = Vector(p) + Vector((dx * k, 0, dz * k))
+        m.add(lathe_mesh([(0, 0), (1.25, 0), (0.75, 1.3), (0.45, 1.3), (0, 0.7)], 10), c, aim_matrix(q, q + V(dx * 0.12, 1, 0.25)) @ S(k * (1.1 - 0.12 * i)), line)
+
+
+def drowned(look, anim, t):
+    m = Model()
+    sk = skin_mat('#7fb8a4' if look == 0 else '#8fae9a')
+    co = mat('#d8b53c', rough=0.38, spec=0.5, ao=0.5, ao_dist=5, wear=0.2, mottle=0.7, mottle_scale=0.22) if look == 0 else cloth('#a9764a', mottle=0.6)
+    pa = cloth('#3f5a66' if look == 0 else '#8a5f3d')
+    cu = mat('#c9793f', metal=0.45, rough=0.3, spec=0.7, ao=0.45, wear=0.45, mottle=0.6, mottle_scale=0.3)
+    vd = mat('#5fae92', rough=0.6, ao=0.3)  # verdigris
+    r = Rig(m, anim, t, hip=10.0, hipw=3.8, footw=4.8, stride=4.4, lift=2.2, bob=1.3, sway=2.4, twist=8, lean=14, roll=3, atk_lean=-13)
+    r.legs(pa, mat('#4a6a52', rough=0.4, spec=0.5, ao=0.45) if look == 0 else mat('#6a5a4e', rough=0.5, metal=0.2, ao=0.45), r=(3.6, 3.2), l=(5.1, 5.1), shoe_size=(3.4, 5.0, 2.7))
+    r.torso()
+    m.soft((0, 0, 16.8), (9.8, 8.0, 8.4), co, 0.78, 0.84, taper=-0.03, line='body')  # swollen with water
+    if look == 0:
+        m.add(skirt_mesh(9.3, 11.0, 6.4, 9, 2.4, 71, 90, 0.9), co, T(0, 0, 13.6) @ S(1, 0.84, 1), 'body')
+        m.soft(V(0.6, 7.2, 14.4), (4.2, 1.8, 4.8), sk, 0.9, 0.9, line='bel')  # the belly shows
+        for u in (19.6, 22.2):
+            m.ball(V(0.2, 8.0, u), 0.9, mat('#3b4a52', ao=0.2), '~bt', n=2)
+        m.box(V(-3.6, 7.5, 20.6), (4.6, 1.0, 4.0), co, 0.5, R('Y', -24), 'lap')
+        m.push(T(V(6.4, 5.6, 12.6)) @ R('Y', 24))  # a fish hangs out of the pocket
+        fi = mat('#9fc4d8', rough=0.25, spec=0.7, ao=0.3)
+        m.soft((0, 0, -2.0), (1.7, 1.2, 3.6), fi, 0.9, 0.9, line='fsh')
+        m.prism([(-2.2, -7.2), (2.2, -7.2), (0, -4.6)], 0.8, fi, R('X', 90), 0.1, 'fsh')
+        m.pop()
+    else:
+        m.add(torus_mesh(8.6, 1.3, 44, 8), leather('#5a4032'), T(0, 0, 11.4) @ S(1, 0.86, 1), 'belt')
+        for sx in (-1, 1):  # weights of lead
+            m.box(V(sx * 4.6, 7.4, 11.4), (4.0, 2.0, 4.0), mat('#7d8794', rough=0.5, metal=0.3, ao=0.4), 0.7, R('Z', -sx * 22), 'pb%d' % sx)
+        m.add(lathe_mesh([(0, 0), (9.6, 0), (9.0, 2.0), (6.6, 4.2), (0, 4.4)], 40, 3), cu, T(0, 0, 20.6) @ S(1, 0.86, 1), 'col')
+        for i in range(8):
+            a = TAU * i / 8 + 0.2
+            m.ball((8.0 * math.cos(a), 6.9 * math.sin(a), 22.9), 0.8, vd if i % 3 == 0 else cu, '~nt', n=2)
+        m.tube([V(-3, -6.6, 22), V(-7, -9.4, 18), V(-6.4, -10, 12), V(-9, -9, 7)], [1.3, 1.3, 1.3, 1.3], mat('#4a3f3a', rough=0.7, ao=0.4), 'hose')  # the air pipe is cut
+    barnacles(m, V(-5.4, 6.6 if look == 0 else 7.0, 16.6), 4, 0.95)
+    for i, (x, f, u, L) in enumerate(((-7.6, 3.6, 23.4, 11), (6.6, 4.6, 23.0, 8), (-2.6, -7.4, 23, 13), (4.4, -6.8, 23, 10))):
+        weed(m, V(x, f, u), L, i, 1.15, 'wb', V(0.25 * x, 0.35 * f, 0))
+    for side in (-1, 1):
+        ph = r.s * side
+        tgt = V(side * 9.4, 11.0 + 2.6 * ph, 20.4 + 2.2 * r.c * side)
+        if anim == 'attack':
+            tgt = V(side * (7.4 + 3.4 * r.atk), 11.2 - 6.4 * r.atk, 18.6 + 9.0 * r.atk)
+        if r.dead:
+            tgt = dead_reach(side, 12)
+        el, wr = arm(m, V(side * 9.0, 0.3, 21.8), tgt, V(side * 0.9, -0.4, -0.6), co, sk, r=(2.8, 2.4), l1=6.5, l2=6.6, cuff=1.35 if look == 0 else 1.6, side=side, hsize=1.2, spread=0.46, torn=True,
+                     claws=mat('#d9e6c8', rough=0.4, ao=0.2), claw_len=1.9)
+        for i, q in enumerate((0.2, 0.75)):
+            weed(m, el + (wr - el) * q, 6.4 - 2 * i if not r.dead else 2.5, i + (side > 0), 0.85, 'wa%d' % side)
+        if look == 1:
+            m.add(torus_mesh(2.7, 0.9, 26, 8), cu, aim_matrix(el + (wr - el) * 0.62, wr), 'cf%d' % side)
+    r.head(V(0, 2.9, 25.4), up=22, tilt=-7 if look == 0 else 4, turn=6, nod=5, atk=14)
+    if look == 0:
+        zombie_head(m, sk, 'drw', 9.0, 8.4, 8.4, jaw=1.08, brow=0.8, jaw_drop=0.12)
+        for sx in (-1, 1):
+            eye(m, V(sx * 3.7, 7.4, 1.0), 2.7, white='#eaffd8', pupil='#2f7f6a', socket='#2f5a55', look=(-0.1 * sx, -0.05), pr=0.34)
+        maw(m, 7.6, -5.0, 4.4, 2.6, 1.8, (3, 2), 'dmaw', col='#24403f', tongue=WEED[1])
+        weed(m, V(-1.6, 9.2, -6.0), 7.4, 1, 0.9, 'wm')  # it still spits weed
+        weed(m, V(1.2, 9.3, -6.2), 5.0, 2, 0.8, 'wm')
+        m.push(R('X', -17))  # a rain hat, its brim long at the back
+        m.soft(V(0, -1.6, 5.8), (9.0, 8.4, 6.0), co, 0.86, 0.95, flat=0.75, line='hat')
+        m.add(lathe_mesh([(8.0, 0), (11.4, -1.9), (11.9, -1.2), (8.4, 1.4)], 44, 2), co, T(V(0, -2.3, 5.0)) @ S(1, 1.1, 1), 'hat')
+        m.pop()
+        weed(m, V(-7.6, 5.4, 4.6), 9.4, 0, 1.0, 'wh')
+        weed(m, V(8.2, 2.4, 4.4), 8.0, 1, 1.0, 'wh')
+        m.push(T(V(4.4, 1.6, 11.8)) @ R('X', 40) @ R('Y', 26))  # a starfish
+        st = mat('#ff7f5a', rough=0.6, ao=0.3, mottle=0.4)
+        for i in range(5):
+            a = TAU * i / 5
+            m.limb((0, 0, 0.4), (3.5 * math.cos(a), 3.5 * math.sin(a), 0), 1.3, 0.7, st, 'star')
+        m.pop()
+    else:
+        m.ball(V(0, 0, 1.6), (10.0, 9.6, 9.8), cu, 'helm', n=5)
+        m.add(torus_mesh(7.4, 1.3, 44, 10), cu, T(0, 0, -6.4), 'helm')
+        gl = mat('#2f6a62', rough=0.06, spec=0.95, coat=0.5, ao=0.2, emit=0.12, emit_color='#5fe0b8')
+        m.push(T(V(0, 7.2, 1.8)) @ R('X', 90))
+        m.cyl((0, 0, 0), (0, 0, 2.4), 6.4, 6.2, cu, 0.7, 'port', 40)
+        m.cyl((0, 0, 2.2), (0, 0, 2.7), 5.2, 5.2, gl, 0.3, 'pgl', 40)
+        m.pop()
+        for sx in (-1, 1):
+            eye(m, V(sx * 2.3, 9.3, 2.0), 1.75, white='#eaffd8', pupil='#2f7f6a', socket=None, look=(-0.1 * sx, 0.0), pr=0.38)
+            m.push(T(V(sx * 8.6, 2.4, 2.4)) @ R('Y', sx * 90))
+            m.cyl((0, 0, 0), (0, 0, 1.8), 3.6, 3.4, cu, 0.5, 'sp%d' % sx)
+            m.cyl((0, 0, 1.6), (0, 0, 2.0), 2.6, 2.6, gl, 0.2, '~sg%d' % sx)
+            m.pop()
+        for i, (x, u) in enumerate(((-3.4, 5.4), (0.4, 3.0), (2.8, -1.8))):  # cracks in the window
+            m.limb(V(x, 10.1, u), V(x + 2.2, 10.1, u - 2.6), 0.25, 0.2, mat('#eafff6', ao=0, emit=0.4), '~crk')
+        m.box(V(0, 10.4, -1.9), (0.9, 0.7, 1.8), mat('#fff6d8', ao=0, emit=0.2), 0.15, None, '~tth')
+        m.box(V(-1.6, 10.4, -1.7), (0.9, 0.7, 1.4), mat('#fff6d8', ao=0, emit=0.2), 0.15, None, '~tth')
+        for i, (x, f, u, rr) in enumerate(((-6.0, 4.0, 7.2, 2.0), (4.4, -4.6, 8.4, 2.6), (7.6, -2.6, 5.4, 1.8))):
+            m.ball(V(x, f, u), (rr, rr, rr * 0.7), vd, '~vd%d' % i, n=3)
+        for i, (x, f, u, L) in enumerate(((-7.6, 5.0, 6.4, 11), (-4.4, 7.4, 8.0, 5), (7.0, 4.4, 7.4, 8), (1, -8.8, 6, 11))):
+            weed(m, V(x, f, u), L, i, 1.05, 'wh', V(0.12 * x, 0.15 * f, 0))
+        m.soft(V(-2.6, 1.0, 10.6), (5.4, 4.4, 1.6), mat(WEED[0], rough=0.3, spec=0.6, ao=0.35), 0.9, 0.9, line='wt')
+        barnacles(m, V(5.0, 8.0, 6.2), 3, 0.8, '~bh')
+    r.done()
+    return m
+
+
+# ---- Burning Lands: Cinder ---------------------------------------------------------------------------
+def fire(m, p, s, t, k=0, cols=('#d8372a', '#ff7f2a', '#ffd257')):
+    """A tongue of fire, about 9 s high; it dances with `t`."""
+    a = TAU * (t + k * 0.37)
+    for i, (c, q) in enumerate(zip(cols, (1.0, 0.68, 0.38))):
+        for z, (dx, w, h) in enumerate(((0.1, 1.0, 1.0), (-1.9, 0.68, 0.64), (2.0, 0.62, 0.74))[:3 if i < 2 else 1]):
+            for f in (-1, 1)[:1 + (i > 0)]:  # the hot middle shows from the front and from behind
+                b = Vector(p) + Vector((dx * s * (1 - 0.12 * i), f * 1.5 * i * s, 0.25 * i * s))
+                H = 9.4 * s * h * q * (1 + 0.16 * math.sin(a + z * 2.1))
+                sw = s * math.sin(a + z * 1.7 + i * 0.4)
+                m.tube([b, b + Vector((sw * 0.3, 0, H * 0.26)), b + Vector((-sw * 0.5, 0.12 * H, H * 0.62)), b + Vector((sw * 0.9, 0.34 * H, H))], [1.9 * s * w * q, 2.6 * s * w * q, 1.3 * s * w * q, 0.08], glow(c, (0.8, 1.0, 1.3)[i]), '~fr%d%d' % (k, i) if i else 'fr%d' % k, 10)
+
+
+def cinder(look, anim, t):
+    m = Model()
+    char = lambda scale: crack_mat('#33272e', '#ff5a1c', scale, 0.07, 1.9, seed=1.0 + look)
+    sk = char(0.25)
+    r = Rig(m, anim, t, hip=10.2, hipw=3.6, footw=4.4, stride=5.0, lift=2.9, bob=1.2, sway=1.6, twist=8, lean=13, atk_lean=-14)
+    pa = cloth('#5a3a34' if look == 0 else '#4a3f4f', mottle=0.6)
+    lies = 0.35 if r.dead else 1.0
+    r.legs(pa, sk if look == 0 else mat('#2f2a33', rough=0.45, spec=0.5, ao=0.45), r=(3.2, 2.8), l=(5.2, 5.2), shoe_size=(3.0, 4.6, 2.2))
+    r.torso()
+    if look == 0:  # a smith: bare chest, a scorched apron
+        m.soft((0, 0, 17.2), (8.8, 6.8, 8.2), char(1.9), 0.76, 0.8, taper=0.1, line='body')
+        ap = leather('#8a4f32')
+        m.soft(V(0, 5.6, 14.6), (6.6, 2.4, 7.6), ap, 0.6, 0.7, line='apr')
+        m.add(skirt_mesh(6.6, 7.6, 5.6, 7, 2.4, 81, 90, 0.9), ap, T(V(0, 2.2, 9.6)) @ S(1, 0.72, 1), 'apr')
+        for sx in (-1, 1):
+            m.tube([V(sx * 5.0, 6.6, 20.0), V(sx * 5.4, 3.4, 24.4), V(sx * 4.4, -2.4, 24.8)], [0.9] * 3, ap, 'stp%d' % sx)
+        m.box(V(-2.6, 8.0, 12.4), (4.6, 1.0, 4.2), leather('#6d3c26'), 0.5, None, 'pck')
+        m.limb(V(-3.4, 8.4, 13.6), V(-3.6, 8.8, 17.6), 0.7, 0.7, wood_('#c98a4a'), '~pen')
+    else:  # a firefighter, of all people
+        co = cloth('#8a3b34', mottle=0.6)
+        m.soft((0, 0, 17.2), (9.0, 7.0, 8.2), co, 0.76, 0.8, taper=0.06, line='body')
+        m.add(skirt_mesh(8.4, 9.8, 5.4, 9, 2.2, 83, 90, 0.9), co, T(0, 0, 13.6) @ S(1, 0.82, 1), 'body')
+        for u, q in ((13.0, 1.02), (18.6, 1.0)):
+            m.add(torus_mesh(9.0 * q, 1.1, 44, 8), mat('#f2e36a', rough=0.4, emit=0.3, ao=0.25), T(0, 0, u) @ S(1, 0.8, 1), 'rf%d' % u)
+        m.soft(V(3.4, 6.6, 21.0), (3.0, 1.6, 2.6), char(0.8), 0.85, 0.85, line='hol')  # a hole: the glow shows through
+    for i, (x, f, u, s) in enumerate(((-6.8, -2.4, 23.4, 0.95), (6.6, -3.0, 23.2, 0.85), (0.4, -6.4, 21.0, 1.1))):  # its back burns
+        fire(m, V(x, f, u), s * lies, t, i)
+    for side in (-1, 1):
+        ph = r.s * side
+        tgt = V(side * 8.8, 10.8 + 2.4 * ph, 20.4 + 1.6 * r.c * side)
+        if anim == 'attack':
+            tgt = V(side * (7.0 + 3.6 * r.atk), 11.4 - 6.6 * r.atk, 18.8 + 9.6 * r.atk)
+        if r.dead:
+            tgt = dead_reach(side, 12)
+        el, wr = arm(m, V(side * 8.4, 0.2, 22.0), tgt, V(side * 0.9, -0.5, -0.5), sk if look == 0 else cloth('#8a3b34', mottle=0.6), sk, r=(2.7, 2.3), l1=6.6, l2=6.7, cuff=0 if look == 0 else 1.2, side=side, hsize=1.16, spread=0.44, torn=look == 1,
+                     claws=glow('#ff9a3a', 1.2), claw_len=2.6)
+        if not r.dead:
+            fire(m, wr + Vector((0, 0, 1.4)), 0.62, t, 3 + side)
+    r.head(V(0, 3.0, 25.4), up=22, tilt=5, turn=6, nod=4, atk=14)
+    zombie_head(m, sk, 'cnd', 8.4, 8.0, 8.0, ears=False, brow=1.3)
+    for sx in (-1, 1):
+        eye(m, V(sx * 3.4, 7.1, 1.3), 2.5, white='#fff0a0', pupil='#e8421a', socket='#2a1a20', look=(-0.12 * sx, 0.1), glow_k=1.3)
+    maw(m, 7.2, -3.9, 4.0, 2.3, 1.6, (4, 3), 'cmaw', col='#ff8a2a', tooth='#fff3d0')
+    if look == 0:
+        for i, (x, f, u, s) in enumerate(((0, 0.6, 7.4, 1.5), (-4.6, -1.4, 6.0, 1.05), (4.8, -1.2, 6.0, 1.1), (0, -5.2, 4.6, 1.1))):
+            fire(m, V(x, f, u), s * lies, t, 6 + i)
+    else:
+        he = mat('#6a2f2c', rough=0.4, spec=0.5, ao=0.45, wear=0.2, mottle=0.5)
+        m.soft(V(0, -0.8, 5.0), (9.4, 9.0, 6.2), he, 0.86, 0.95, flat=0.75, line='hel')
+        m.add(lathe_mesh([(8.0, 0), (12.6, -2.0), (13.0, -1.2), (8.6, 1.6)], 44, 2), he, T(V(0, -1.8, 4.4)) @ S(1, 1.14, 1), 'hel')
+        m.box(V(0, -0.8, 11.2), (2.0, 13.6, 1.8), he, 0.7, None, 'crt')
+        m.prism([(-3.2, 0), (3.2, 0), (2.8, 5.0), (0, 6.6), (-2.8, 5.0)], 1.0, mat('#f2c23a', rough=0.35, metal=0.2, ao=0.25), T(V(0, 8.2, 5.4)) @ R('X', 72), 0.3, 'bdg')
+        for i, (x, f, u, s) in enumerate(((5.6, -3.8, 8.6, 1.15), (-5.4, -4.6, 8.0, 0.95), (0.4, -7.4, 6.4, 1.1))):
+            fire(m, V(x, f, u), s * lies, t, 6 + i)
+    r.done()
+    return m
+
+
+TYPES = {'freezer': (freezer, 2), 'digger': (digger, 2), 'toxic': (toxic, 2), 'drowned': (drowned, 2), 'cinder': (cinder, 2)}

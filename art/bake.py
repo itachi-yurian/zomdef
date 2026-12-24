@@ -136,7 +136,7 @@ def shadows(sheet, out):
 
 
 # ---- creatures -------------------------------------------------------------------------------------
-SIZE = {'walker': 56, 'runner': 56, 'brute': 80, 'exploder': 64, 'crawler': 80, 'shielder': 64, 'splitter': 72, 'spitter': 60, 'screamer': 60, 'leaper': 94, 'raider': 64, 'boss': 152, 'freezer': 76, 'digger': 76, 'toxic': 68}
+SIZE = {'walker': 56, 'runner': 56, 'brute': 80, 'exploder': 64, 'crawler': 80, 'shielder': 64, 'splitter': 72, 'spitter': 60, 'screamer': 60, 'leaper': 94, 'raider': 64, 'boss': 152, 'freezer': 76, 'digger': 76, 'toxic': 68, 'drowned': 76, 'cinder': 80}
 LOW = {'crawler': 0.38, 'leaper': 0.38, 'boss': 0.38}  # share of the cell below the ground point: long and lying bodies need more
 ROOM = float(os.environ.get('ART_ROOM', '1'))  # more space around each body (cells are trimmed when packed, so it only costs time)
 ATK_T = (0.18, 0.4, 0.56, 0.8)
@@ -192,7 +192,7 @@ def creature(name, look):
     return s
 
 
-LOOKS = {'walker': 4, 'runner': 3, 'brute': 2, 'exploder': 2, 'crawler': 2, 'shielder': 2, 'splitter': 2, 'spitter': 2, 'screamer': 2, 'leaper': 2, 'raider': 3, 'boss': 7, 'freezer': 2, 'digger': 2, 'toxic': 2}
+LOOKS = {'walker': 4, 'runner': 3, 'brute': 2, 'exploder': 2, 'crawler': 2, 'shielder': 2, 'splitter': 2, 'spitter': 2, 'screamer': 2, 'leaper': 2, 'raider': 3, 'boss': 7, 'freezer': 2, 'digger': 2, 'toxic': 2, 'drowned': 2, 'cinder': 2}
 
 
 def sheets():

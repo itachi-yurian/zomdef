@@ -4,13 +4,16 @@ import contextlib
 import bpy
 import numpy as np
 
+import bodies
 import hats
+import natives
 import people
 import pets
 import raiders
 import themes
 import vehicles
 import weapons
+import wilds
 import world as W
 import zombies
 import bosses
@@ -989,7 +992,8 @@ def creature(fn, *a):
 
 
 CHARS = {'zombie': ('walker', 0), 'runner': ('runner', 0), 'brute': ('brute', 0), 'exploder': ('exploder', 0), 'crawler': ('crawler', 0), 'shielder': ('shielder', 0),
-         'splitter': ('splitter', 0), 'spitter': ('spitter', 0), 'screamer': ('screamer', 0), 'leaper': ('leaper', 0), 'freezer': ('freezer', 0), 'digger': ('digger', 0), 'toxic': ('toxic', 0)}
+         'splitter': ('splitter', 0), 'spitter': ('spitter', 0), 'screamer': ('screamer', 0), 'leaper': ('leaper', 0), 'freezer': ('freezer', 0), 'digger': ('digger', 0), 'toxic': ('toxic', 0),
+         'drowned': ('drowned', 0), 'cinder': ('cinder', 0)}
 
 
 WARDS = [
@@ -1064,6 +1068,38 @@ def tower_icon():
     return m
 
 
+def volcano_icon():
+    """The Burning Lands: a mountain that is not asleep."""
+    m = Model()
+    rk, lv = mat('#5a4c58', rough=0.8, ao=0.6, mottle=0.5, mottle_scale=0.12, wear=0.3, bump=0.5, bump_scale=0.25), glow('#f0541c', 1.05)
+
+    def build():
+        p = [(lathe_mesh([(0, 0), (22, 0), (18.4, 5), (13.4, 13), (9.4, 22), (7.6, 27), (6.0, 27.6), (4.8, 25), (0, 24)], 40, 2), Matrix.Identity(4))]
+        for i in range(7):
+            a = TAU * i / 7 + 0.2
+            d = Vector((math.cos(a), math.sin(a), 0))
+            p.append((tube_mesh([d * 8 + Vector((0, 0, 20)), d * 13.6 + Vector((0, 0, 11)), d * 21 + Vector((0, 0, 1.6))], [1.6, 3.0, 3.6], 10), Matrix.Identity(4)))
+        return p
+    m.add(bodies.fused('volcano', build, 0.7, 4), rk, None, 'mount')
+    m.cyl((0, 0, 23), (0, 0, 26.2), 5.8, 5.8, lv, 0.3, 'pool')
+    for i, (a, L) in enumerate(((-1.9, 1.0), (-1.05, 0.72), (-2.75, 0.56))):  # streams of lava
+        d = Vector((math.cos(a), math.sin(a), 0))
+        path = [d * 5.6 + Vector((0, 0, 27.4)), d * 8.8 + Vector((0, 0, 24.4)), d * (8.8 + 5.4 * L) + Vector((d.y * 1.4, 0, 24.4 - 11.4 * L)), d * (8.8 + 12.6 * L) + Vector((-d.y * 0.6, 0, 24.4 - 21 * L))]
+        m.tube(path, [1.9, 2.1, 2.0, 2.7], lv, 'ls%d' % i)
+        m.tube([q + d * 1.3 + Vector((0, 0, 0.9)) for q in path], [0.8, 0.9, 0.8, 1.2], glow('#ffb43a', 1.0), '~lh%d' % i)
+    for i, (x, z, r) in enumerate(((-2.4, 31, 4.4), (3.0, 34.4, 5.0), (-1.8, 38.6, 4.2))):  # smoke
+        m.ball((x, 0.6, z), (r, r * 0.9, r * 0.86), mat(['#8b7f8a', '#a3979f', '#b9adb3'][i], rough=1, ao=0.35), 'sm%d' % (i // 2), n=4)
+    for i, (x, z) in enumerate(((-9.6, 32), (10.4, 30.4), (7.6, 38.8))):
+        m.ball((x, -2, z), 1.35, glow('#ffb02e', 1.6), '~sp%d' % i, n=2)
+    return m
+
+
+def fire_icon():
+    m = Model()
+    natives.fire(m, (0, 0, 0), 3.4, 0.1)
+    return m
+
+
 def landmark(name, *parts):
     """Something typical of a map, in its own colours."""
     m = Model()
@@ -1123,6 +1159,8 @@ def icons():
         'snow': lambda: (landmark('snow', (themes.snow_trunk, ('pine',), None), (themes.snow_canopy, ('pine0',), None)), pose(22, 0, 0)),
         'desert': lambda: (landmark('desert', (themes.desert_trunk, ('cactus',), None), (themes.desert_canopy, ('cactus0',), None)), pose(22, 0, 0)),
         'city': lambda: (tower_icon(), pose(20, 0, 24)),
+        'swamp': lambda: (landmark('swamp', (wilds.swamp_trunk, ('shroom',), None), (wilds.swamp_canopy, ('shroom0',), None)), pose(16, 0, 0)),
+        'volcano': lambda: (volcano_icon(), pose(16, 0, 0)), 'fire': lambda: (fire_icon(), pose(4, 0, 0)),
         'dog': lambda: (pet_icon(pets.dog, dict(shirt='#e5404b', skin='#fff1dc', hair='#d08a45'), 'sit', 0.2), pose(22, 0, 24)),
         'drone': lambda: (pet_icon(pets.drone, dict(shirt='#ffb52e', skin='#8fa3bd', hair='#e9f0f8'), 1), pose(34, 0, 20)),
     })
