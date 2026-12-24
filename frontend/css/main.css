@@ -879,7 +879,7 @@ table.lb th.sorted, table.lb td.sorted { color: var(--accent); }
 .lv-step { --tint: #ffd34d; justify-content: flex-start; min-height: 126px; padding: 24px 5px 9px; }
 .lv-step .lv-no { position: absolute; top: 6px; left: 10px; font: 400 17px/1 var(--font-display); color: var(--text-2); } .lv-step:is(.got, .next) .lv-no { color: #ffe07a; }
 .lv-pics { display: flex; align-items: center; justify-content: center; gap: 3px; min-height: 42px; } .lv-pics .look-pic { width: 58px; height: 42px; } .lv-pics.two .look-pic { width: 48px; height: 35px; } .lv-pics.two .look-pic.emote-pic { width: 46px; height: 46px; } .lv-pics .swatch-dot { width: 30px; height: 30px; margin: 0; } .lv-pics .i { width: 32px; height: 32px; }
-.lv-map { width: 62px; height: 36px; object-fit: cover; border: 2px solid var(--ink); border-radius: 8px; } .lv-pics.two .lv-map { width: 50px; height: 30px; }
+.lv-map { width: 62px; height: 36px; object-fit: cover; border: 2px solid var(--ink); border-radius: 8px; } .lv-pics.two .lv-map { width: 50px; height: 30px; } .lv-pics.under { flex-wrap: wrap; } .lv-pics.under .lv-map { width: 62px; height: 34px; margin-inline: calc(50% - 31px); } /* (the map above, the two others below it) */
 .lv-step b { font-size: 14px; } .lv-step .lv-coins { display: inline-flex; align-items: center; gap: 3px; margin-top: auto; padding-top: 3px; font: 900 12px/1 var(--font); color: #ffe07a; } .lv-coins .i { width: 17px; height: 17px; }
 .lv-shop { display: flex; align-items: center; justify-content: center; gap: 3px; padding-top: 2px; } .lv-shop .i { width: 18px; height: 18px; flex: none; } .season-step .lv-shop small { font-size: 10.5px; text-align: left; }
 .lv-track .season-step:not(.got, .next) :is(.look-pic, .swatch-dot, .lv-pics > .i) { opacity: 0.8; }

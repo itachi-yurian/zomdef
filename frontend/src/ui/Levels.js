@@ -44,7 +44,7 @@ function step(r, { level, look }) {
   const got = r.level <= level, names = [...(r.map ? [`Map: ${r.map.name}`] : []), ...r.looks.map((it) => it.name), ...(r.classes ? ['Classes'] : [])];
   return el('li', { class: `season-step lv-step${got ? ' got' : r.level === level + 1 ? ' next' : ''}${r.looks.length > 2 ? ' grand' : ''}`, 'data-level': r.level },
     el('span', { class: 'lv-no', text: String(r.level) }),
-    el('span', { class: `lv-pics${r.looks.length + !!r.map > 1 ? ' two' : ''}` }, r.map ? el('img', { class: 'lv-map', src: mapPicture(r.map.id), alt: '', width: 480, height: 270, loading: 'lazy', draggable: 'false' }) : null, r.looks.map((it) => picture(it, look)), r.classes ? icon('star') : null),
+    el('span', { class: `lv-pics${r.looks.length + !!r.map > 1 ? ' two' : ''}${r.map && r.looks.length === 2 ? ' under' : ''}` }, r.map ? el('img', { class: 'lv-map', src: mapPicture(r.map.id), alt: '', width: 480, height: 270, loading: 'lazy', draggable: 'false' }) : null, r.looks.map((it) => picture(it, look)), r.classes ? icon('star') : null),
     el('b', { text: names.join(', ') }),
     r.looks.length === 1 && !r.classes && !r.map ? el('small', { text: kindWord(r.looks[0].kind, r.looks[0].id) }) : null,
     el('span', { class: 'lv-coins' }, icon('coin'), `+${r.coins}`),

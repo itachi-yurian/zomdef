@@ -65,6 +65,9 @@ export function note(msg, { kind = 'info', ms = 3200, action = null, no = null, 
 /** The messages of a match make room for the scoreboard (the ones with a button stay). `sign`: only those that start with this one go. */
 export function clearNotes(sign = null) { for (const t of toastHost?.children ?? []) if (sign ? t.said.startsWith(sign) : !t.querySelector('button')) drop(t); }
 
+/** Messages with a button are offers of the menu ("Open", "Look"): they go when the menu does. */
+export function clearOffers() { for (const t of toastHost?.children ?? []) if (t.querySelector('button')) drop(t); }
+
 /** A short message with a sound. `snd`: which one (null: none; left out: one that fits its kind). */
 export function toast(msg, kind = 'info', ms = 3200, action = null, snd = undefined) {
   if (note(msg, { kind, ms, action }) && snd !== null) sound.play(snd ?? TOAST_SOUND[kind] ?? 'info', { vol: snd ? 1 : inMatch() ? 0.55 : 0.8 });

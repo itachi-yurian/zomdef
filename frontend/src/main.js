@@ -16,7 +16,7 @@ import { Lobby } from './ui/Lobby.js';
 import { graphicsLevel, loadSettings, openSettings, setSettingsContext } from './ui/Settings.js';
 import { initInstall } from './pwa/install.js';
 import { registerServiceWorker } from './pwa/sw-register.js';
-import { toast, modal, el, errorText, closeModals, clearNotes } from './ui/dom.js';
+import { clearOffers, toast, modal, el, errorText, closeModals, clearNotes } from './ui/dom.js';
 import { AccountClient, SOCIAL } from './auth/AccountClient.js';
 import { ConnectScreen } from './ui/ConnectScreen.js';
 import { LoginScreen } from './ui/LoginScreen.js';
@@ -224,6 +224,7 @@ class App {
   toLogin({ back = false, ...more } = {}) {
     this._run = null;
     const from = this.at;
+    clearOffers();
     this.show('login');
     this.login.open({ room: this.invite, ...more, onBack: back ? () => this.show(from === 'lobby' && !this.room ? 'menu' : from) : null });
   }
