@@ -684,8 +684,8 @@ def house_roof(v, tw, th):
     with cover(None):
         und = mat('#3b2a26', rough=0.9, ao=0.3)
     tile_w, row_h = (10.4, 9.4) if v != 1 else (12.6, 8.4)
-    cols = [mat(c, rough=0.72, spec=0.25, mottle=0.4, mottle_scale=0.15, ao=0.5, ao_dist=4, wear=0.35, grain=(dark(c, 0.3), 0.4, 'y', 0.35) if v == 2 else None) for c in st['roof']]
-    moss = mat('#7fae4e', rough=0.95, ao=0.3, mottle=0.4)
+    cols = [mat(c, rough=0.72, spec=0.25, mottle=0.4, mottle_scale=0.15, ao=0.5, ao_dist=4, wear=st.get('wear', 0.35), grain=(dark(c, 0.3), 0.4, 'y', 0.35) if v == 2 else None) for c in st['roof']]
+    moss = mat(st.get('odd', '#7fae4e'), rough=0.95, ao=0.3, mottle=0.4)  # the odd tile out
     eave = WH - 3.0
     for s in (-1, 1):  # 1 = the slope facing us
         F = T(0, -s * half, eave) @ (Matrix.Identity(4) if s > 0 else R('Z', 180)) @ R('X', ang)  # local +y runs up the slope

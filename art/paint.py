@@ -58,7 +58,7 @@ def decal(where, key, cell, R0):
             else:
                 layer(lambda d: (ell(d, x, y + 0.7, 3.2, 1.9, rgba('#ffffff', 0.9)), ell(d, x - 0.4, y, 2.9, 1.6, rgba('#9dbbdf', 0.95)), ell(d, x - 3.4, y, 1.3, 1.3, rgba('#9dbbdf', 0.95))), 0.18)
     elif k == 'crack':
-        dk, hi = {'desert': ('#8a5a34', '#ffe3b0'), 'city': ('#3a3f4a', '#d2d6dc')}[where]
+        dk, hi = {'desert': ('#8a5a34', '#ffe3b0'), 'city': ('#3a3f4a', '#d2d6dc'), 'volcano': ('#b8482e', '#3b3038')}[where]
 
         def walk(x, y, a, n, wd, out):
             pts = [(x, y)]
@@ -73,7 +73,7 @@ def decal(where, key, cell, R0):
         lines = []
         for z in range(2 + i % 2):
             walk(rng.uniform(-3, 3), rng.uniform(-2, 2), z * 2.6 + rng.uniform(0, 0.8) + i, 4, 1.15, lines)
-        for off, c, a, k_ in ((0.55, hi, 0.75, 1.0), (0, dk, 0.95, 1.0)):
+        for off, c, a, k_ in ((0.55, hi, 0.75, 1.0), (0, dk, 0.95, 1.0)) if where != 'volcano' else ((0.1, hi, 0.85, 2.5), (0, dk, 0.9, 0.8)):  # (there: a dull glow in a dark gap)
             layer(lambda d: [d.line([(cx + p * R0, cy + (q + off) * R0) for p, q in pts], fill=rgba(c, a), width=max(1, round(wd * k_ * R0)), joint='curve') for pts, wd in lines], 0.12)
     elif k == 'puddle':  # still water with the sky in it
         rx, ry = 9 + i * 2.6, 4.2 + i * 1.1
