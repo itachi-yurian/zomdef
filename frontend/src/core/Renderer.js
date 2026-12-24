@@ -632,7 +632,7 @@ export class Renderer {
   _water(ctx, cam, time) {
     this.pen.world(ctx);
     ctx.lineCap = 'round';
-    for (const p of this.map.ponds) {
+    for (const p of this.map.ponds ?? []) { // (the Bomb arena has none)
       if (!cam.sees(p.x, p.y, p.r * 1.2)) continue;
       for (let i = 0; i < 9; i++) {
         const k = (time * 0.22 + i * 0.37 + p.x) % 1, n = Math.floor(time * 0.22 + i * 0.37 + p.x), a = ((n * 2.4 + i * 1.7) % TAU), d = p.r * (0.2 + (((n * 7 + i * 3) % 10) / 10) * 0.62);
