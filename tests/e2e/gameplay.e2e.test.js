@@ -126,6 +126,18 @@ describe('gameplay in the browser', () => {
     await page.click('#btn-bag');
     await page.waitForSelector('#inventory:not([hidden]) .card');
     await page.screenshot({ path: `${SHOTS}/g6-inventory.png` });
+    // gold lies beside the slots of the bag, and the shop says when a bag is too small for a price
+    const pool = room.poolOf(sp);
+    Object.assign(pool.res, { wood: 50, stone: 40, iron: 0, gold: 37 });
+    sp.bagLv = 1; room.recomputeCaps(); pool.slots = 6; pool.dirty = true; sp.dirty = true;
+    await page.waitForFunction(() => window.__zd.game.you.res.gold === 37 && window.__zd.game.you.bag.slots === 6);
+    await page.click('#inventory [data-tab="bag"]');
+    await page.waitForFunction(() => document.querySelector('#bag-gold b')?.textContent === '37');
+    expect(await page.locator('#inventory .bag-slot:not(.empty)').count()).toBe(2);
+    expect(await page.locator('#inventory .bag-slot').count()).toBe(6);
+    await page.click('#inventory [data-tab="shop"]');
+    expect(await page.textContent('#inventory [data-buy="car"] .no-room')).toBe('Needs 14 bag slots, you have 6');
+    expect(await page.locator('#inventory .no-room').count()).toBe(2); // the Car and the Motorcycle
     await ctx.close();
   });
 
