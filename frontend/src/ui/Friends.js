@@ -41,8 +41,8 @@ export function openFriends(app) {
   if (!app.account.signedIn) {
     body.append(
       el('p', { text: here ? 'With an account you can also call your friends in with one tap.' : 'Add players by name, see who is online and invite them into your lobby.' }),
-      el('p', { class: 'muted', text: 'Friends are saved on your account. Sign in to use this.' }),
-      el('button', { class: 'btn primary block', id: 'friends-signin', onClick: () => { m.close(); openAccount(app); } }, icon('user'), 'Sign in'));
+      el('p', { class: 'muted', text: 'Friends are saved on your account. Log in to use this.' }),
+      el('button', { class: 'btn primary block', id: 'friends-signin', onClick: () => { m.close(); openAccount(app); } }, icon('user'), 'Log in'));
     return m;
   }
 
@@ -98,24 +98,6 @@ export function openFriends(app) {
   if (app.friends.length) draw();
   refresh();
   timer = setInterval(() => { if (!document.hidden && app.socket.online) refresh(); }, 5000); // who comes and goes
-  return m;
-}
-
-/** Somebody opened an invite link and has no name yet: ask for one, then straight into the lobby. */
-export function askName(app, code) {
-  const name = el('input', { class: 'field', id: 'invited-name', placeholder: 'Your name', maxlength: 16, autocomplete: 'nickname', spellcheck: 'false', enterkeyhint: 'go', 'aria-label': 'Your name' });
-  const form = el('form', { class: 'stack' }, el('p', { text: `A friend is waiting for you in room ${code}. What should we call you?` }), name,
-    el('button', { class: 'btn primary big block', id: 'invited-go', type: 'submit' }, icon('play'), 'Join'));
-  const m = modal('You are invited!', form);
-  form.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const n = name.value.trim();
-    if (!app.validName(n)) { toast(errorText('invalid_auth'), 'bad'); name.focus(); return; }
-    m.close();
-    app.menu.nameInput.value = n;
-    app.menu._join();
-  });
-  name.focus({ preventScroll: true });
   return m;
 }
 

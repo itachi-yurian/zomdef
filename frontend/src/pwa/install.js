@@ -37,6 +37,9 @@ export function isStandalone() {
   return mm('(display-mode: standalone)') || mm('(display-mode: fullscreen)') || mm('(display-mode: minimal-ui)') || window.navigator.standalone === true;
 }
 
+/** Apps that open links in a small browser of their own. */
+const EMBEDDED = /FBAN|FBAV|FB_IAB|Instagram|Line\/|Snapchat|TikTok|musical_ly|Bytedance|Twitter for|LinkedInApp|Pinterest\//;
+
 /** Best-effort platform + browser sniffing, used ONLY to choose which instructions to show. */
 export function detectPlatform(ua = navigator.userAgent, nav = navigator) {
   const iPadOS = nav.platform === 'MacIntel' && (nav.maxTouchPoints ?? 0) > 1; // iPadOS 13+ reports as a Mac
@@ -44,7 +47,7 @@ export function detectPlatform(ua = navigator.userAgent, nav = navigator) {
   const android = /Android/i.test(ua);
   let browser = 'other';
   if (ios) {
-    if (/FBAN|FBAV|Instagram|Line\/|Snapchat|TikTok|GSA\//.test(ua)) browser = 'inapp';
+    if (/GSA\//.test(ua) || EMBEDDED.test(ua)) browser = 'inapp';
     else if (/CriOS/.test(ua)) browser = 'chrome';
     else if (/FxiOS/.test(ua)) browser = 'firefox';
     else if (/EdgiOS/.test(ua)) browser = 'edge';
@@ -56,7 +59,7 @@ export function detectPlatform(ua = navigator.userAgent, nav = navigator) {
     else if (/Firefox\//.test(ua)) browser = 'firefox';
     else if (/Chrome\//.test(ua)) browser = 'chrome';
     else if (/Safari\//.test(ua)) browser = 'safari';
-    if (/FBAN|FBAV|Instagram|; wv\)/.test(ua)) browser = 'inapp';
+    if (/; wv\)/.test(ua) || EMBEDDED.test(ua)) browser = 'inapp';
   }
   const iosVersion = ios ? Number((ua.match(/OS (\d+)_/) || [])[1] || (iPadOS ? 17 : 0)) : 0;
   return { os: ios ? 'ios' : android ? 'android' : 'desktop', browser, iosVersion };

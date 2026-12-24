@@ -2,6 +2,7 @@ import { createRequire } from 'node:module';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createServer } from 'vite';
 import { createGameServer } from '../../backend/src/server.js';
+import { comeBack, played } from './helpers.js';
 import { ProgressTokens } from '../../backend/src/auth/ProgressTokens.js';
 import { LEVELS_WITH_LOOKS, levelCoinsBetween, levelForXp, xpForLevel } from '../../shared/index.js';
 
@@ -12,7 +13,7 @@ const SHOTS = process.env.E2E_SHOTS || '/tmp/claude-0/s/155799717771/scratchpad/
 let backend, vite, browser, url;
 const problems = [];
 function watch(page, label) {
-  page.addInitScript(() => localStorage.setItem('zd.tut', '1')); // (no offer to start the training)
+  played(page); // (straight to the menu)
   page.on('console', (m) => m.type() === 'error' && problems.push(`[${label}] console: ${m.text()}`));
   page.on('pageerror', (e) => problems.push(`[${label}] pageerror: ${e.message}`));
 }
@@ -52,7 +53,9 @@ describe('new features in the browser', () => {
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.stack.split('\n').slice(0, 5).join(' | ')));
     await page.goto(url);
-    await page.fill('#player-name', 'Newbie');
+    await page.click('#login-guest');
+    await page.fill('#login-name', 'Newbie');
+    await page.click('#login-go');
     await page.click('#btn-play');
     await page.click('#btn-offer-training');
     await page.waitForSelector('#coach');
@@ -80,7 +83,7 @@ describe('new features in the browser', () => {
   });
 
   it('rude names are refused before connecting', async () => {
-    const page = await browser.newPage();
+    const page = await played(await browser.newPage());
     await page.goto(url);
     await page.fill('#player-name', 'Sh1t Lord');
     await page.click('#btn-play');
@@ -94,8 +97,7 @@ describe('new features in the browser', () => {
     const page = await ctx.newPage();
     watch(page, 'desk');
     // a player who has earned level 21 picks some looks first
-    await page.goto(url);
-    await page.evaluate((t) => { localStorage.setItem('zd.progress', t); localStorage.setItem('zd.xp', '250000'); localStorage.setItem('zd.look', JSON.stringify({ hat: 'viking', color: 'navy', skin: 'gold', gender: 'woman', tone: 'cocoa', hair: 'long', dye: 'ginger' })); }, new ProgressTokens('e2e-secret').sign(250000));
+    await played(page, { 'zd.progress': new ProgressTokens('e2e-secret').sign(250000), 'zd.xp': '250000', 'zd.look': JSON.stringify({ hat: 'viking', color: 'navy', skin: 'gold', gender: 'woman', tone: 'cocoa', hair: 'long', dye: 'ginger' }) });
     const room = await soloCoop(page, 'Looker');
     const me = [...room.players.values()][0];
     expect(me).toMatchObject({ hat: 'viking', skin: 'gold', color: '#3d5afe' });
@@ -158,9 +160,8 @@ describe('new features in the browser', () => {
     const ctx = await browser.newContext({ ...devices['iPhone 13'] });
     const page = await ctx.newPage();
     watch(page, 'phone');
+    await played(page, { 'zd.progress': new ProgressTokens('e2e-secret').sign(3200), 'zd.xp': '3200' });
     await page.goto(url);
-    await page.evaluate((t) => { localStorage.setItem('zd.progress', t); localStorage.setItem('zd.xp', '3200'); }, new ProgressTokens('e2e-secret').sign(3200));
-    await page.reload();
     expect(await page.textContent('#btn-customize .lvl-pip')).toBe('Lv 4');
     await page.click('#btn-customize');
     await page.waitForSelector('.customize');
@@ -200,8 +201,7 @@ describe('new features in the browser', () => {
     watch(page, 'shop');
     await page.goto(url);
     const be = async (xp, coins) => {
-      await page.evaluate(([t, x, c]) => { sessionStorage.clear(); localStorage.setItem('zd.progress', t); localStorage.setItem('zd.xp', String(x)); localStorage.setItem('zd.coins', String(c)); }, [new ProgressTokens('e2e-secret').sign(xp, 0, coins, [], null, levelForXp(xp)), xp, coins]); // (paid for their levels)
-      await page.reload();
+      await comeBack(page, { 'zd.progress': new ProgressTokens('e2e-secret').sign(xp, 0, coins, [], null, levelForXp(xp)), 'zd.xp': xp, 'zd.coins': coins }); // (paid for their levels)
       await page.fill('#player-name', 'Pia');
     };
     const chosen = () => page.getAttribute('.look-tiles .on', 'data-look');
@@ -257,10 +257,9 @@ describe('new features in the browser', () => {
     const ctx = await browser.newContext({ ...devices['iPhone 13'] });
     const page = await ctx.newPage();
     watch(page, 'levels');
-    await page.goto(url);
     const xp = xpForLevel(9) + 100;
-    await page.evaluate(([t, x]) => { localStorage.setItem('zd.progress', t); localStorage.setItem('zd.xp', String(x)); localStorage.setItem('zd.coins', '10'); }, [new ProgressTokens('e2e-secret').sign(xp, 0, 10), xp]);
-    await page.reload();
+    await played(page, { 'zd.progress': new ProgressTokens('e2e-secret').sign(xp, 0, 10), 'zd.xp': String(xp), 'zd.coins': '10' });
+    await page.goto(url);
     await page.fill('#player-name', 'Lena');
     await page.tap('#btn-levels-mini');
     await page.waitForSelector('.lv-track');
@@ -307,8 +306,7 @@ describe('new features in the browser', () => {
     await page.goto(url);
     const be = async (level, coins) => {
       const xp = xpForLevel(level) + 50;
-      await page.evaluate(([t, x, c]) => { localStorage.setItem('zd.progress', t); localStorage.setItem('zd.xp', String(x)); localStorage.setItem('zd.coins', String(c)); }, [new ProgressTokens('e2e-secret').sign(xp, 0, coins, [], null, level), xp, coins]);
-      await page.reload();
+      await comeBack(page, { 'zd.progress': new ProgressTokens('e2e-secret').sign(xp, 0, coins, [], null, level), 'zd.xp': xp, 'zd.coins': coins });
       await page.fill('#player-name', 'Tess');
     };
     const free = (n) => page.waitForFunction((k) => document.querySelector('#sk-free')?.textContent === k, String(n)), info = () => page.textContent('.sk-info');
@@ -372,8 +370,7 @@ describe('new features in the browser', () => {
     const ctx = await browser.newContext({ ...devices['iPhone 13 landscape'] });
     const page = await ctx.newPage();
     watch(page, 'land');
-    await page.goto(url);
-    await page.evaluate((t) => { localStorage.setItem('zd.progress', t); localStorage.setItem('zd.tree', '1'); }, new ProgressTokens('e2e-secret').sign(xpForLevel(6) + 50, 0, 0, [], null, 6));
+    await played(page, { 'zd.progress': new ProgressTokens('e2e-secret').sign(xpForLevel(6) + 50, 0, 0, [], null, 6), 'zd.tree': '1' });
     await soloCoop(page, 'Thumbs');
     await page.waitForFunction(() => !document.querySelector('.curtain'));
     await page.tap('#btn-skills');
@@ -412,8 +409,6 @@ describe('new features in the browser', () => {
   it('somebody who leaves in the middle of a match is told what it gave', async () => {
     const page = await browser.newPage();
     watch(page, 'leaving');
-    await page.goto(url);
-    await page.evaluate(() => localStorage.clear());
     const room = await soloCoop(page, 'Quitter');
     room.addXp([...room.players.values()][0], 360);
     await page.waitForSelector('.toast:has-text("Level 2!")'); // (the one in the match)
@@ -428,8 +423,6 @@ describe('new features in the browser', () => {
   it('guest earns XP at match end and the token is stored', async () => {
     const page = await browser.newPage();
     watch(page, 'xp');
-    await page.goto(url);
-    await page.evaluate(() => localStorage.clear());
     const room = await soloCoop(page, 'Grinder');
     [...room.players.values()][0].xpEarned = 500;
     room.buildings.damage(room.buildings.coreOf('coop'), 1e6, null);

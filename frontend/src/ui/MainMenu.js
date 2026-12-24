@@ -11,6 +11,7 @@ import { icon } from './icons.js';
 import { MenuScene } from './MenuScene.js';
 import { Portrait } from './portrait.js';
 import { rankBadge } from './AccountUI.js';
+import { accountsConfigured } from '../auth/AccountClient.js';
 import logoUrl from '../assets/art/logo.webp';
 
 const MODE_IDS = { coop: 'btn-coop', competitive: 'btn-versus', homes: 'btn-homes', brawl: 'btn-brawl', bomb: 'btn-bomb' };
@@ -76,7 +77,7 @@ export class MainMenu {
     this.createSub = el('small');
 
     const nav = (id, ic, label, fn) => el('button', { class: 'navbtn', id, onClick: () => fn?.() }, icon(ic), el('span', { text: label }));
-    this.accountBtn = nav('btn-account', 'user', 'Account', () => this.api.onAccount?.());
+    this.accountBtn = nav('btn-account', 'user', accountsConfigured ? 'Log in' : 'Account', () => this.api.onAccount?.());
     this.status = el('div', { class: 'conn', id: 'menu-status', role: 'status' });
 
     this.face = new Portrait();
@@ -132,7 +133,7 @@ export class MainMenu {
     this.scene = null;
     try { this.scene = new MenuScene(this.bg, settings); } catch (e) { console.warn('[menu] backdrop unavailable', e); }
     const aim = () => this._aim();
-    window.addEventListener('resize', aim);
+    window.addEventListener('resize', () => { aim(); this.focus?.(); });
     logo.addEventListener('load', aim);
     requestAnimationFrame(aim);
   }
@@ -255,12 +256,16 @@ export class MainMenu {
     this.rankEl.replaceChildren(...(this.rankEl.hidden ? [] : [rankBadge(rp)]));
   }
 
-  /** The battle behind the menu only runs while it can be seen. The lobby shows it too (`host`). */
-  setVisible(v, host = this.bg) {
+  /**
+   * The battle behind the menu only runs while it can be seen. The lobby and the screens before the menu show it too
+   * (`host`); `spot()` says where on the screen it should take place.
+   */
+  setVisible(v, host = this.bg, spot = () => [window.innerWidth >= 1000 ? 0.32 : 0.5, 0.5]) {
     if (!this.scene) return;
+    this.focus = null;
     if (!v) { this.scene.stop(); return; }
     this.scene.attach(host);
-    if (host === this.bg) this._aim(); else this.scene.setFocus(window.innerWidth >= 1000 ? 0.32 : 0.5, 0.5, 1.3);
+    if (host === this.bg) this._aim(); else (this.focus = () => this.scene.setFocus(...spot(), 1.3))();
     this.scene.start();
   }
 
@@ -283,7 +288,7 @@ export class MainMenu {
   setAccount(acc) {
     const label = this.accountBtn.querySelector('span');
     if (acc?.signedIn && acc.username) { this.nameInput.value = acc.username; this.nameInput.disabled = true; label.textContent = acc.username; }
-    else { this.nameInput.disabled = false; label.textContent = 'Account'; }
+    else { this.nameInput.value = localStorage.getItem('zd.name') || ''; this.nameInput.disabled = false; label.textContent = accountsConfigured ? 'Log in' : 'Account'; }
   }
   _join() { this.api.onJoin(this.codeInput.value.trim(), this._name()); }
   setStatus(text, kind = '') {

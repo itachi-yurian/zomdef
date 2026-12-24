@@ -19,7 +19,22 @@
   </head>
   <body>
     <noscript>Zombie Defense needs JavaScript to run.</noscript>
-    <main id="screen-menu" class="screen"></main>
+    <!-- there before the scripts are: see ui/ConnectScreen.js -->
+    <main id="screen-connect" class="screen link-screen">
+      <div class="menu-bg"></div>
+      <div class="link-box">
+        <img class="link-logo" src="/src/assets/art/logo.webp" alt="Zombie Defense" width="1116" height="653" draggable="false" fetchpriority="high" />
+        <div class="link-foot">
+          <p class="link-tip"></p>
+          <b class="link-text" role="status">Loading…</b>
+          <div class="bar"><i></i></div>
+          <p class="link-sub"></p>
+          <div class="link-acts" hidden></div>
+        </div>
+      </div>
+    </main>
+    <main id="screen-login" class="screen login-screen" hidden></main>
+    <main id="screen-menu" class="screen" hidden></main>
     <main id="screen-lobby" class="screen" hidden></main>
     <main id="screen-game" class="screen" hidden>
       <canvas id="game-canvas" aria-label="Game view"></canvas>

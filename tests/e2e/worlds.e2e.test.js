@@ -3,16 +3,19 @@ import { createRequire } from 'node:module';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createServer } from 'vite';
 import { createGameServer } from '../../backend/src/server.js';
+import { ProgressTokens } from '../../backend/src/auth/ProgressTokens.js';
 import { TestClient } from '../../backend/tests/helpers.js';
-import { MODE_RULES, THEMES } from '../../shared/index.js';
+import { MODE_RULES, THEMES, WORLDS_VERSION, xpForLevel } from '../../shared/index.js';
+import { played } from './helpers.js';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
+const SECRET = 'e2e-secret', XP = xpForLevel(Math.max(...Object.values(THEMES).map((t) => t.level))); // (a level that opens every map)
 const SHOTS = process.env.E2E_SHOTS || '/tmp/claude-0/s/155799717771/scratchpad/shots';
 
 let backend, server, vite, browser, url;
 
 beforeAll(async () => {
-  backend = createGameServer({ port: 0, host: '127.0.0.1', corsOrigins: ['*'] });
+  backend = createGameServer({ port: 0, host: '127.0.0.1', corsOrigins: ['*'], progressSecret: SECRET });
   server = `http://127.0.0.1:${await backend.listen(0, '127.0.0.1')}`;
   process.env.VITE_BACKEND_URL = server;
   vite = await createServer({ root: 'frontend', server: { port: 0, host: '127.0.0.1' }, logLevel: 'error', configFile: 'frontend/vite.config.js' });
@@ -27,11 +30,11 @@ describe.each(Object.keys(THEMES))('the world "%s"', (theme) => {
     const problems = [], ctx = await browser.newContext({ viewport: { width: 640, height: 400 } }), page = await ctx.newPage();
     page.on('console', (m) => m.type() === 'error' && problems.push(m.text()));
     page.on('pageerror', (e) => problems.push(e.message));
-    await page.addInitScript(() => { localStorage.setItem('zd.tut', '1'); localStorage.setItem('zd.settings', JSON.stringify({ quality: 'high', sound: false, music: false })); }); // (every detail, no offer to start the training)
-    const other = await TestClient.connect(server, 'Second', { maps: 1 });
+    await played(page, { 'zd.name': 'First', 'zd.progress': new ProgressTokens(SECRET).sign(XP), 'zd.xp': String(XP), 'zd.settings': JSON.stringify({ quality: 'high', sound: false, music: false }) }); // (every detail)
+    const other = await TestClient.connect(server, 'Second', { maps: 1, worlds: WORLDS_VERSION });
     try {
       await page.goto(url);
-      await page.fill('#player-name', 'First');
+      await page.waitForSelector('#btn-create');
       await page.evaluate((m) => window.__zd.menu.setMode(m), mode);
       await page.click('#btn-create');
       const code = (await page.textContent('#room-code')).trim();

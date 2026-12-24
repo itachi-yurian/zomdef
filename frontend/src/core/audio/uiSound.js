@@ -2,7 +2,7 @@ import { sound } from './bus.js';
 
 /** These have a sound of their own: what they do in the world, what they buy, or the dialog they close. */
 const SILENT = '.abtn, .hotbar *, #btn-place, .joystick, #btn-learn, #inventory .card, [aria-label="Close"], [data-quiet]';
-const PRESS = '.btn.primary, .btn.accent, .btn.big, .mode-card, .menu-card, #btn-play';
+const PRESS = '.btn.primary, .btn.accent, .btn.big, .brand, .mode-card, .menu-card, #btn-play';
 const BACK = '#btn-leave, #btn-cancel-build, .btn.danger';
 
 /**

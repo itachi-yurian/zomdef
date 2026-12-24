@@ -2,6 +2,7 @@ import { createRequire } from 'node:module';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createServer } from 'vite';
 import { createGameServer } from '../../backend/src/server.js';
+import { played } from './helpers.js';
 
 const require = createRequire(import.meta.url);
 const { chromium, devices } = require('playwright'); // pre-installed Chromium + Playwright
@@ -11,7 +12,7 @@ let backend, vite, browser, url;
 const problems = []; // console errors / failed requests / page errors from any page
 
 function watch(page, label) {
-  page.addInitScript(() => localStorage.setItem('zd.tut', '1')); // (no offer to start the training)
+  played(page); // (straight to the menu)
   page.on('console', (m) => m.type() === 'error' && problems.push(`[${label}] console: ${m.text()}`));
   page.on('pageerror', (e) => problems.push(`[${label}] pageerror: ${e.message}`));
   page.on('requestfailed', (r) => problems.push(`[${label}] requestfailed: ${r.url()}`));

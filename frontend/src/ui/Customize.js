@@ -35,6 +35,8 @@ export const progress = {
     return true;
   },
   setAccountXp(xp) { this.accountXp = xp; },
+  /** What this device earned as a guest is on an account now. */
+  forget() { localStorage.removeItem(PROGRESS_KEY); localStorage.removeItem(XP_KEY); },
   get shownXp() { return this.accountXp ?? this.xp; },
   shownLevel() { return levelForXp(this.shownXp); },
   /** Coins and bought shop looks, as the server last said (accounts: from the database; guests: their signed token). */

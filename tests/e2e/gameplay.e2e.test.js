@@ -2,6 +2,7 @@ import { createRequire } from 'node:module';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createServer } from 'vite';
 import { createGameServer } from '../../backend/src/server.js';
+import { played } from './helpers.js';
 import { RULES, BUILDINGS } from '@zd/shared';
 
 const require = createRequire(import.meta.url);
@@ -12,7 +13,7 @@ let backend, vite, browser, url;
 const problems = [];
 
 function watch(page, label) {
-  page.addInitScript(() => localStorage.setItem('zd.tut', '1')); // (no offer to start the training)
+  played(page); // (straight to the menu)
   page.on('console', (m) => m.type() === 'error' && problems.push(`[${label}] console: ${m.text()}`));
   page.on('pageerror', (e) => problems.push(`[${label}] pageerror: ${e.message}`));
   page.on('requestfailed', (r) => problems.push(`[${label}] requestfailed: ${r.url()}`));
@@ -264,8 +265,8 @@ describe('gameplay in the browser', () => {
     await page.waitForSelector('.dialog');
     expect(await page.textContent('.dialog')).toMatch(/not enabled on this deployment/i);
     await page.click('.dialog-head button');
-    await page.click('#btn-friends'); // guests: asks to sign in, no fake data
-    await page.waitForFunction(() => /Sign in to use this/i.test(document.querySelector('.dialog')?.textContent ?? ''));
+    await page.click('#btn-friends'); // guests: asks to log in, no fake data
+    await page.waitForFunction(() => /Log in to use this/i.test(document.querySelector('.dialog')?.textContent ?? ''));
     await page.click('.dialog-head button');
     await page.click('#btn-leaderboard'); // reaches the server, which has no accounts repository
     await page.waitForSelector('.dialog');

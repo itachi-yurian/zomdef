@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { build, preview } from 'vite';
 import { createGameServer } from '../../backend/src/server.js';
+import { played } from './helpers.js';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -18,6 +19,9 @@ function watch(page, label) {
   page.on('console', (m) => m.type() === 'error' && problems.push(`[${label}] console: ${m.text()}`));
   page.on('pageerror', (e) => problems.push(`[${label}] pageerror: ${e.message}`));
 }
+
+/** A browser of somebody who played here before: straight to the menu. */
+const context = async (opts) => played(await browser.newContext(opts));
 
 beforeAll(async () => {
   backend = createGameServer({ port: 0, host: '127.0.0.1', corsOrigins: ['*'], gameRules: { firstPrepSeconds: 12, prepSeconds: 12 } });
@@ -43,7 +47,7 @@ afterAll(async () => {
 
 describe('PWA (production build)', () => {
   it('serves a valid manifest with real 192/512 icons, including maskable ones', async () => {
-    const ctx = await browser.newContext();
+    const ctx = await context();
     const page = await ctx.newPage();
     await page.goto(url);
     const href = await page.getAttribute('link[rel="manifest"]', 'href');
@@ -70,7 +74,7 @@ describe('PWA (production build)', () => {
   });
 
   it('registers a service worker that keeps the app shell available offline', async () => {
-    const ctx = await browser.newContext();
+    const ctx = await context();
     const page = await ctx.newPage();
     watch(page, 'sw');
     await page.goto(url);
@@ -90,8 +94,8 @@ describe('PWA (production build)', () => {
     const seen = problems.length;
     await ctx.setOffline(true);
     await page.reload();
-    await page.waitForSelector('#btn-play');
-    expect(await page.textContent('#menu-status')).toMatch(/offline/i);
+    await page.waitForSelector('#link-again'); // the connect screen, which waits for the network
+    expect(await page.textContent('.link-text')).toMatch(/offline/i);
     // an unknown page while offline shows the offline fallback, not the browser's error page
     await page.goto(url + 'some/missing/page');
     expect(await page.textContent('body')).toMatch(/offline|Zombie Defense/i);
@@ -101,7 +105,7 @@ describe('PWA (production build)', () => {
   });
 
   it('Settings > Application explains install honestly (no fake install button)', async () => {
-    const ctx = await browser.newContext();
+    const ctx = await context();
     const page = await ctx.newPage();
     await page.goto(url);
     await page.click('#btn-settings');
@@ -114,7 +118,7 @@ describe('PWA (production build)', () => {
     expect(text.length).toBeGreaterThan(20);
 
     // iPhone Safari: Share -> Add to Home Screen steps, still no install button.
-    const ios = await browser.newContext({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1', viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const ios = await context({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1', viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
     const ip = await ios.newPage();
     await ip.goto(url);
     await ip.click('#btn-settings');
@@ -143,7 +147,7 @@ describe('mobile sizes', () => {
   const sizes = [[320, 568], [360, 640], [375, 667], [390, 844], [414, 896], [430, 932], [844, 390], [667, 375]];
   for (const [w, h] of sizes) {
     it(`${w}x${h}: menu, lobby and game fit with no horizontal scroll`, async () => {
-      const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 });
+      const ctx = await context({ viewport: { width: w, height: h }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 });
       const page = await ctx.newPage();
       watch(page, `${w}x${h}`);
       await page.goto(url);
@@ -168,7 +172,7 @@ describe('mobile sizes', () => {
 
 describe('pre-wave countdown', () => {
   it('counts down the last seconds before a wave, then hides when the wave starts', async () => {
-    const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+    const ctx = await context({ viewport: { width: 1280, height: 720 } });
     const page = await ctx.newPage();
     await page.goto(url);
     await page.fill('#player-name', 'Clock');
@@ -198,7 +202,7 @@ const SHOTS = process.env.E2E_SHOTS || '/tmp/claude-0/s/155799717771/scratchpad/
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 };
 
 async function soloMatch(name, opts = PHONE) {
-  const ctx = await browser.newContext(opts);
+  const ctx = await context(opts);
   const page = await ctx.newPage();
   watch(page, name);
   await page.goto(url);
@@ -267,7 +271,7 @@ describe('phone: rotation, settings, invites, reconnecting', () => {
   });
 
   it('an invite link opened in the installed (home-screen) app joins the right room', async () => {
-    const host = await browser.newContext();
+    const host = await context();
     const H = await host.newPage();
     await H.goto(url);
     await H.fill('#player-name', 'Hosty');
@@ -275,7 +279,7 @@ describe('phone: rotation, settings, invites, reconnecting', () => {
     await H.waitForSelector('#room-code');
     const code = (await H.textContent('#room-code')).trim();
 
-    const ctx = await browser.newContext({ ...PHONE, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1' });
+    const ctx = await context({ ...PHONE, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1' });
     const page = await ctx.newPage();
     watch(page, 'standalone');
     // Chromium can't emulate display-mode: standalone, so use the iOS home-screen signal instead

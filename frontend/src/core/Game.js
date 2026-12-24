@@ -582,7 +582,7 @@ export class Game {
         this.hud.flash(v?.big ? `⚠ ${v.name}: ${v.attack.toLowerCase()}` : `⚠ ${v?.name ?? 'A boss'} approaches!`, 'bad', v?.big ? 5500 : 4000);
         break;
       }
-      case 'ignited': if (e.p === this.me) this._hint('fire', '🔥 On fire! Roll to put it out', 'bad'); break;
+      case 'ignited': if (e.p === this.me) this._hint('fire', '🔥 On fire! Dash to put it out', 'bad'); break;
       case 'fall': if (this.fx.near(e.x, e.y, 420)) this._hint('drowned', '🍄 Not dead yet! Shoot it in the mud', 'warn'); break;
       case 'novawarn': if (this.fx.near(e.x, e.y)) this.hud.flash('⚡ Shock nova: get close or far away!', 'warn', 2200); break;
       case 'scream': // several screamers: say it once

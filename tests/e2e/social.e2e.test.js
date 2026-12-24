@@ -2,6 +2,7 @@ import { createRequire } from 'node:module';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createServer } from 'vite';
 import { createGameServer } from '../../backend/src/server.js';
+import { played } from './helpers.js';
 import { ProgressTokens } from '../../backend/src/auth/ProgressTokens.js';
 import { EMOTES, LEVELS_WITH_LOOKS, SEASON_TIERS, canEmote, levelForXp, seasonAt, xpForLevel } from '../../shared/index.js';
 
@@ -27,8 +28,8 @@ afterAll(async () => { await browser?.close(); await vite?.close(); await backen
 /** Somebody who has already played for this much xp. `season`: how far they are in it. */
 async function open(name, opts, xp = 0, { look = null, coins = 0, season = null } = {}) {
   const ctx = await browser.newContext(opts), page = await ctx.newPage();
-  const had = { 'zd.tut': '1', 'zd.tree': '1', ...(xp && { 'zd.progress': tokens.sign(xp, 0, coins, [], season, levelForXp(xp)), 'zd.xp': String(xp), 'zd.coins': String(coins) }), ...(look && { 'zd.look': JSON.stringify(look) }) };
-  await page.addInitScript((l) => { for (const [k, v] of Object.entries(l)) if (!localStorage.getItem(k)) localStorage.setItem(k, v); }, had);
+  const had = { 'zd.tree': '1', 'zd.name': name, ...(xp && { 'zd.progress': tokens.sign(xp, 0, coins, [], season, levelForXp(xp)), 'zd.xp': String(xp), 'zd.coins': String(coins) }), ...(look && { 'zd.look': JSON.stringify(look) }) };
+  await played(page, had);
   page.on('console', (m) => m.type() === 'error' && problems.push(`[${name}] console: ${m.text()}`));
   page.on('pageerror', (e) => problems.push(`[${name}] pageerror: ${e.message}`));
   await page.goto(url);

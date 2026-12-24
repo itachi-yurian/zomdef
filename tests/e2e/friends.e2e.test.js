@@ -2,6 +2,7 @@ import { createRequire } from 'node:module';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createServer } from 'vite';
 import { createGameServer } from '../../backend/src/server.js';
+import { played } from './helpers.js';
 import { MemoryRepo } from '../../backend/src/services/MemoryRepo.js';
 
 const require = createRequire(import.meta.url);
@@ -27,12 +28,13 @@ afterAll(async () => {
   delete process.env.VITE_SUPABASE_URL; delete process.env.VITE_SUPABASE_ANON_KEY;
 });
 
-async function open(name, { signedIn = true, path = '', ...opts } = {}) {
+/** `fresh`: somebody who has never been here. */
+async function open(name, { signedIn = true, fresh = false, path = '', ...opts } = {}) {
   const user = signedIn ? repo._byName(name) ?? { ...repo.register(name), username: name } : null;
   const token = user && [...repo.tokens].find(([, id]) => id === user.id)[0];
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, ...opts });
+  if (!fresh) await played(ctx, { 'zd.name': name });
   await ctx.addInitScript(([t, id, username]) => {
-    localStorage.setItem('zd.tut', '1'); // (no offer to start the training)
     if (t) localStorage.setItem('sb-e2e-auth-token', JSON.stringify({ access_token: t, refresh_token: 'r', token_type: 'bearer', expires_in: 9e5, expires_at: Math.floor(Date.now() / 1000) + 9e5, user: { id, email: 'player@example.com', user_metadata: { username } } }));
   }, [token, user?.id, name]);
   const page = await ctx.newPage();
@@ -94,14 +96,14 @@ describe('friends', () => {
     const h = await open('Host', { signedIn: false });
     await h.fill('#player-name', 'Host'); await h.click('#btn-create'); await h.waitForSelector('#room-code');
     const c = await code(h);
-    const g = await open('New', { signedIn: false, path: `?join=${c}`, ...PHONE });
-    await g.fill('#invited-name', 'Newbie');
-    await g.click('#invited-go');
+    const g = await open('New', { signedIn: false, fresh: true, path: `?join=${c}`, ...PHONE });
+    await g.fill('#login-name', 'Newbie');
+    await g.click('#login-go');
     await inLobby(g, c);
     expect(await members(g)).toEqual(['Host', 'Newbie']);
     await g.click('#btn-invite'); await g.waitForSelector('#friends-signin'); await g.click('.dialog-head .btn');
     const cat = repo.register('Cat');
-    await g.evaluate((t) => { const z = window.__zd; z.account.session = { access_token: t, user: { user_metadata: { username: 'Cat' } } }; z.onAccountChange(); }, cat.token);
+    await g.evaluate(([t, id]) => { const z = window.__zd; z.account.session = { access_token: t, user: { id, user_metadata: { username: 'Cat' } } }; z.onAccountChange(); }, [cat.token, cat.id]);
     await h.waitForFunction(() => window.__zd.room.members.some((m) => m.name === 'Cat'));
     expect(await members(h)).toEqual(['Host', 'Cat']);
     await bye(g, h);

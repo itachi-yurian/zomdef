@@ -63,7 +63,10 @@ export class SocketClient {
     this._emit('status', s);
   }
 
-  /** Connect (or reuse the live connection, or the attempt that is under way). Resolves with the session. */
+  /**
+   * Connect (or reuse the live connection, or the attempt that is under way). Resolves with the session. `username`: the
+   * name of a guest; for an account (`accessToken`) its id, as its name may change.
+   */
   connect(username, accessToken = null) {
     if (this.online && this.username === username && !!this.accessToken === !!accessToken) {
       this.accessToken = accessToken; // (they are renewed every hour: the newest one is for the next reconnect)
@@ -91,7 +94,7 @@ export class SocketClient {
       this._setStatus('connecting');
       const socket = io(backendUrl(), {
         // Evaluated again on every reconnect attempt, so the latest token is always used.
-        auth: (cb) => cb({ ...(this.accessToken ? { accessToken: this.accessToken, reconnectToken: this._token } : { username: this.username, reconnectToken: this._token, progress: this.progressToken?.() }), challenges: this.challengeToken?.(), maps: 1, worlds: WORLDS_VERSION }), // (maps: for a server from before `worlds`) which worlds this version can draw
+        auth: (cb) => cb({ ...(this.accessToken ? { accessToken: this.accessToken } : { username: this.username }), reconnectToken: this._token, progress: this.progressToken?.(), challenges: this.challengeToken?.(), maps: 1, worlds: WORLDS_VERSION }), // (maps: for a server from before `worlds`) which worlds this version can draw
         transports: ['websocket', 'polling'],
         reconnectionDelay: 500,
         reconnectionDelayMax: 3000,

@@ -17,9 +17,11 @@ import { graphicsLevel, loadSettings, openSettings, setSettingsContext } from '.
 import { initInstall } from './pwa/install.js';
 import { registerServiceWorker } from './pwa/sw-register.js';
 import { toast, modal, el, errorText, closeModals, clearNotes } from './ui/dom.js';
-import { AccountClient } from './auth/AccountClient.js';
+import { AccountClient, SOCIAL } from './auth/AccountClient.js';
+import { ConnectScreen } from './ui/ConnectScreen.js';
+import { LoginScreen } from './ui/LoginScreen.js';
 import { openAccount, openProfile, openLeaderboard } from './ui/AccountUI.js';
-import { openFriends, askName, copyText, FriendCards } from './ui/Friends.js';
+import { openFriends, copyText, FriendCards } from './ui/Friends.js';
 import { openCustomize, loadLook, progress } from './ui/Customize.js';
 import { openClasses, classStore } from './ui/ClassPicker.js';
 import { faceOf } from './ui/portrait.js';
@@ -29,10 +31,17 @@ import { openLevels, levelGives } from './ui/Levels.js';
 import { openSkills, pointsText } from './ui/Skills.js';
 import { openClan, clanMessage } from './ui/Clan.js';
 import { trainingSeen, markTrainingSeen, offerTraining } from './ui/Tutorial.js';
-import { bodyOf, CLASS_LEVEL, freePoints, isNameAllowed, lookItem, rankFor, sanitizeLook, shopAt, SKILLS, spentPoints, WAVE_REWARDS } from '@zd/shared';
+import { bodyOf, CLASS_LEVEL, freePoints, isAutoName, isNameAllowed, lookItem, rankFor, sanitizeLook, shopAt, SKILLS, spentPoints, WAVE_REWARDS } from '@zd/shared';
+
+const HOW = 'zd.login'; // how this device came in the last time: 'guest' or 'account'
+const FAILS = { // the way to the server: what went wrong, and what about it
+  offline: ['You are offline', 'The game needs the internet. It goes on by itself as soon as you are back online.'],
+  server_unreachable: ['Cannot reach the server', 'It may be starting again. Try once more in a moment.'],
+  invalid_token: ['Signing in did not work', 'The server could not check your account. Try once more in a moment.'],
+};
 
 /**
- * App controller: owns the socket, switches between menu / lobby / game screens and
+ * App controller: owns the socket, switches between the screens (login, connecting, menu, lobby, game) and
  * reacts to authoritative room state from the server.
  */
 class App {
@@ -40,11 +49,13 @@ class App {
     this.socket = new SocketClient();
     this.settings = loadSettings();
     this._sound();
-    this.screens = { menu: q('#screen-menu'), lobby: q('#screen-lobby'), game: q('#screen-game') };
+    this.screens = { connect: q('#screen-connect'), login: q('#screen-login'), menu: q('#screen-menu'), lobby: q('#screen-lobby'), game: q('#screen-game') };
+    this.link = new ConnectScreen(this.screens.connect);
     this.game = null;
     this.room = null;
     this.myId = null;
     this.account = new AccountClient();
+    this.login = new LoginScreen(this.screens.login, this);
     this.friends = []; // the last list from the server
     this.invited = new Set(); // 'CODE|name': called a moment ago
     this.cards = new FriendCards();
@@ -56,10 +67,10 @@ class App {
       settings: this.settings,
       name: localStorage.getItem('zd.name') || '',
       onQuick: (mode, name, ranked, stage = 1, bots = false, map = 'random') => {
-        if (ranked && !this.account.signedIn) { toast('Sign in to play Ranked — your rank is saved on your account.', 'info', 3500); openAccount(this); return; }
+        if (ranked && !this.account.signedIn) { this.toLogin({ note: '🏆 Log in to play Ranked. Your rank is saved on your account.', back: true }); return; }
         const play = () => this.act(name, () => this.socket.request('lobby:quick', { mode, ranked: !!ranked, stage, ...(bots && !ranked ? { bots: true } : {}), ...(map !== 'random' ? { theme: map } : {}) }));
         // somebody new? offer the training first, once
-        if (!trainingSeen() && !progress.xp && !this.account.signedIn && this.validName(name)) offerTraining({ onStart: () => this.startTraining(name), onPlay: play }); else play();
+        if (!trainingSeen() && !progress.shownXp && this.validName(name)) offerTraining({ onStart: () => this.startTraining(name), onPlay: play }); else play();
       },
       onTraining: (name) => this.startTraining(name),
       onCreate: (mode, isPrivate, name, stage = 1, bots = false, map = 'random') => this.act(name, () => this.socket.request('lobby:create', { mode, isPrivate, stage, ...(bots ? { bots: true } : {}), ...(map !== 'random' ? { theme: map } : {}) })),
@@ -114,7 +125,7 @@ class App {
     if (navigator.onLine) this.waker.wake();
     const net = () => { if (!navigator.onLine) this.menu.setStatus('You are offline — online multiplayer needs an internet connection', 'offline'); else if (!this.socket.online) this.menu.setStatus(''); };
     window.addEventListener('offline', net);
-    window.addEventListener('online', () => { net(); toast('Back online', 'good'); this.goOnline(); });
+    window.addEventListener('online', () => { net(); if (this.entered) toast('Back online', 'good'); this.goOnline(); });
     net();
     s.on('session', (sess) => {
       // A different id after a reconnect means the server dropped us (grace period expired); no room, that it went on without us.
@@ -123,13 +134,17 @@ class App {
         this.toMenu();
       }
       this.myId = sess.id;
-      if (sess.signedIn) { progress.setAccountXp(sess.xp ?? 0); this.menu.setRank(sess.rp ?? 0); this.rp = sess.rp ?? 0; this.loadFriends(); }
+      if (sess.signedIn) { this.account.named(sess.username); this.menu.setAccount(this.account); progress.setAccountXp(sess.xp ?? 0); this.menu.setRank(sess.rp ?? 0); this.rp = sess.rp ?? 0; this.loadFriends(); }
       else { progress.setAccountXp(undefined); progress.save(sess.progress, sess.xp ?? 0); this.menu.setRank(null); this.rp = null; }
       progress.setSkills(sess.skills);
       this.hasSkills = !!sess.skills; // (null: the database did not answer)
       this.showLevel();
       this.menu.setBestStage(sess.stage ?? 0);
       progress.setShop(sess.coins, sess.owned);
+      if (sess.moved) { // a new account: it goes on where we were as a guest
+        progress.forget();
+        toast(`🎒 Your progress is on your account now: level ${sess.moved.level} and ${sess.moved.coins.toLocaleString()} coins`, 'good', 8000, null, 'reward');
+      }
       if (sess.levelCoins > 0) toast(`🪙 Levels give coins now: +${sess.levelCoins.toLocaleString()} for the ones you have`, 'good', 9000, { label: 'See', onClick: () => this.openLevels() }, 'reward');
       this.setSeason(sess.season);
       this.sendLook(loadLook());
@@ -167,7 +182,6 @@ class App {
     s.on('room:left', () => this.toMenu());
     s.on('match:init', (init) => this.onMatchInit(init));
     s.on('session:replaced', () => {
-      this.stopGame();
       this.toMenu();
       modal('Session moved', el('p', { text: 'This game was opened in another tab or window, so this one was disconnected.' }));
     });
@@ -177,24 +191,158 @@ class App {
   }
 
   /**
-   * The page has just opened: back to the lobby or match we were in (a refresh, or a phone that closed the app),
-   * and into the lobby of an invite link. Whoever is signed in comes back as that, never as a guest.
+   * The page has just opened. Whoever was here before goes straight on to the server: to the menu, or back to the
+   * lobby or match they were in (a refresh, or a phone that closed the app). Everybody else logs in first. `invite`
+   * is the lobby of the link they opened; it waits until they are in.
    */
   async _arrive() {
-    const invite = new URLSearchParams(location.search).get('join')?.toUpperCase().slice(0, 6);
-    if (invite) { this.menu.prefillCode(invite); history.replaceState(null, '', location.pathname); }
-    const resume = () => {
-      const last = SocketClient.stored();
-      return this.account.signedIn ? this.goOnline() : last && this.socket.connect(last.username, null).catch(() => this.socket.disconnect(true));
-    };
-    const signed = this.account.remembered;
-    const account = this.account.init().catch((e) => console.warn('[account] init failed', e.message)).then(() => { this.account.onChange(() => this.onAccountChange()); this.onAccountChange(); });
-    if (signed) await account;
-    const back = resume();
-    if (!invite) return;
-    await back;
-    if (this.menu._name()) this.menu._join(); else askName(this, invite);
+    const acc = this.account, back = acc.arrival(), asked = new URLSearchParams(location.search).get('join'), how = localStorage.getItem(HOW);
+    this.invite = (asked ?? back?.join ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || null;
+    if (asked) history.replaceState(null, '', location.pathname);
+    acc.onChange(() => this.onAccountChange());
+    this.show('connect');
+    const way = SOCIAL[back?.way] ?? 'your account', oops = { bad: `Signing in with ${way} did not work. Please try again.` };
+    if (back?.code || acc.remembered) {
+      if (back?.code) this.link.say(`Signing in with ${way}…`, { to: 0.3, sec: 1.5 });
+      await acc.init().catch((e) => console.warn('[account] could not load', e.message));
+      if (acc.signedIn || (!back?.code && acc.remembered)) return this.enter(); // (remembered, but no answer: that is the network, see _dial)
+      return this.toLogin(back?.code ? oops : { note: 'Please log in again.' });
+    }
+    if (back?.error) return this.toLogin(/access_denied|cancel/i.test(back.error) ? { bad: 'You did not finish signing in. Try again, or pick another way.' } : oops);
+    const last = SocketClient.stored();
+    if (this.guestName && (how === 'guest' || (last && !last.acc))) return this.enter();
+    await Promise.race([acc.loadWays(), new Promise((r) => { setTimeout(r, acc.ways.length ? 0 : 1200); })]); // which buttons there are
+    return this.toLogin({ page: this.invite && !this.guestName ? 'guest' : 'start', note: how === 'account' ? 'Please log in again.' : '' });
   }
+
+  /** The name this device plays under as a guest, and what it has earned with it. */
+  get guestName() { const n = localStorage.getItem('zd.name') || ''; return this.validName(n) ? n : ''; }
+  get guestXp() { return progress.xp; }
+  get hadAccount() { return localStorage.getItem('zd.acc') === '1'; }
+
+  /** The login screen (see LoginScreen.open). `back`: with an arrow that leads back to where we are now. */
+  toLogin({ back = false, ...more } = {}) {
+    this._run = null;
+    const from = this.at;
+    this.show('login');
+    this.login.open({ room: this.invite, ...more, onBack: back ? () => this.show(from === 'lobby' && !this.room ? 'menu' : from) : null });
+  }
+
+  /** From the login screen: play with just a name. Answers with what is wrong with it, or nothing. */
+  async enterAsGuest(name) {
+    if (!this.validName(name)) return 'name_not_allowed';
+    if (this.account.signedIn) await this.account.signOut();
+    if (this.room && name !== this.socket.username) { await this.socket.request('lobby:leave'); this.room = null; } // (somebody else now)
+    localStorage.setItem('zd.name', name);
+    this.enter();
+    return null;
+  }
+
+  /**
+   * To the server, with every step on the screen ("Connecting to server…"), and only then into the game: the menu, the
+   * lobby or match we were in, or the lobby of an invite. In a lobby already (somebody logs in there), it keeps its place.
+   */
+  async enter() {
+    const run = this._run = {}, acc = this.account, again = !!localStorage.getItem(HOW);
+    this._who = acc.id ?? '';
+    this.friends = [];
+    this.cards.clear();
+    this.menu.setFriendAsks(0);
+    this.menu.setAccount(acc);
+    const name = acc.remembered ? acc.username : this.guestName, err = await this._reach(again && !isAutoName(name) ? name : '', { other: 'Other ways to log in' });
+    if (this._run !== run) return;
+    if (err) { // (or they would rather come in another way)
+      const asGuest = /^(name_not_allowed|invalid_auth|username_required)$/.test(err);
+      this.toLogin({ page: asGuest ? 'guest' : 'start', note: err === 'signed_out' ? 'Please log in again.' : '', bad: /^(signed_out|other)$/.test(err) ? '' : errorText(err) });
+      return;
+    }
+    this.entered = true;
+    localStorage.setItem(HOW, acc.signedIn ? 'account' : 'guest');
+    if (acc.signedIn) localStorage.setItem('zd.acc', '1');
+    if (this.at === 'connect') await this.link.done();
+    if (this._run !== run) return;
+    if (this.socket.session?.newName) this._askName(); else this._in();
+  }
+
+  /** From the login or connect screen into the game: the menu, unless a lobby or a match came back, and the friend's lobby they came for. */
+  _in() {
+    if (this.at === 'connect' || this.at === 'login') this._home();
+    const code = this.invite;
+    this.invite = null;
+    if (!code || this.room?.code === code) return;
+    this.menu.prefillCode(code);
+    if (!this.game) this.joinRoom(code);
+  }
+
+  /** The lobby we are in, or the menu. */
+  _home() {
+    this.show(this.room ? 'lobby' : 'menu');
+    if (this.room) this.lobby.render(this.room, this.myId ?? this.socket.session?.id);
+  }
+
+  /** An account that came from Google, Apple or Facebook has no name yet. */
+  _askName() {
+    const done = async (name) => {
+      const r = await this.socket.request('account:name', { username: name });
+      if (!r.ok && r.error !== 'has_a_name') return r.error;
+      if (r.ok) this.account.named(r.username);
+      this.menu.setAccount(this.account);
+      this._in();
+      return null;
+    };
+    this.show('login');
+    this.login.open({ page: 'name', room: this.invite, note: '⭐ Welcome! What should other players call you?', onName: done });
+  }
+
+  /**
+   * On the way to the server until it works (null), or until the player wants to do something else ('other', or what the
+   * server says about their name or account). `other`: what the second button says if it fails. `wait`: the screen comes
+   * only if it takes longer than that.
+   */
+  async _reach(hello, { other, name, wait = 0 } = {}) {
+    if (this.socket.online && this.socket.username === (this.account.id ?? name ?? this.guestName)) return null;
+    const run = this._run, from = this.at;
+    const show = () => { this.show('connect'); this.link.start(hello); if (this.waker.state === 'waking') this.link.server('waking'); };
+    const off = this.waker.on((st) => this.link.server(st)), t = wait && setTimeout(show, wait);
+    if (!wait) show();
+    try {
+      for (;;) {
+        const err = await this._dial(name);
+        clearTimeout(t);
+        if (!err || !(err in FAILS || /^server_/.test(err))) return err;
+        if (this._run !== run || (this.at !== 'connect' && this.at !== from)) return 'other'; // (something else has begun)
+        if (this.at !== 'connect') show();
+        const [text, sub] = FAILS[err] ?? [errorText(err)];
+        if (!(await this.link.failed(text, { sub, other })) || this._run !== run) return 'other';
+        this.link.start(hello);
+      }
+    } finally { off(); clearTimeout(t); }
+  }
+
+  /** One try: wakes the server if it sleeps, then connects. Null, or what went wrong. */
+  async _dial(name = this.guestName) {
+    const acc = this.account;
+    if (!navigator.onLine) return 'offline';
+    if (acc.remembered && !acc.signedIn) { // no answer from the account service so far
+      await acc.again();
+      if (!acc.signedIn) return acc.remembered ? 'server_unreachable' : 'signed_out';
+      this._who = acc.id;
+    }
+    for (let slept = false, renewed = false, signed = acc.signedIn; ;) {
+      if (!(await this.waker.wake())) return navigator.onLine ? 'server_unreachable' : 'offline';
+      try {
+        await this._connect(name);
+        return null;
+      } catch (e) {
+        if (e.message === 'server_unreachable' && !slept) { slept = true; this.waker.reset(); continue; } // it went to sleep in the meantime
+        if (e.message === 'invalid_token' && !renewed && await acc.renew()) { renewed = true; continue; }
+        return signed && !acc.signedIn ? 'signed_out' : e.message;
+      }
+    }
+  }
+
+  /** As the account, or as a guest with this name. */
+  _connect(name) { const acc = this.account; return acc.signedIn ? this.socket.connect(acc.id, acc.token) : this.socket.connect(name, null); }
 
   /**
    * Friends see you online, and can call you into their lobby, while the app is in front of you. In the menu, put
@@ -214,12 +362,13 @@ class App {
     }, 10e3);
   }
 
-  /** Signed in and here: connect without a word (if it doesn't work, the next tap on Play says why). */
+  /** In the menu again after a while: connect without a word (if it doesn't work, the next tap on Play says why). */
   async goOnline() {
-    if (!this.account.signedIn || !this.account.token || this.socket.socket || document.hidden || !navigator.onLine || Date.now() - (this._tried ?? 0) < 5000) return;
+    const free = () => this.entered && this.at === 'menu' && !this.socket.socket && !this._busy;
+    if (!free() || document.hidden || !navigator.onLine || Date.now() - (this._tried ?? 0) < 5000) return;
     this._tried = Date.now();
-    if (!(await this.waker.wake()) || this.socket.socket || !this.account.signedIn) return;
-    try { await this.socket.connect(this.account.username || this.menu._name(), this.account.token); } catch { this.socket.disconnect(false); this.waker.reset(); }
+    if (!(await this.waker.wake()) || !free()) return;
+    try { await this._connect(this.guestName); } catch { this.socket.disconnect(false); this.waker.reset(); }
   }
 
   /** One sound engine for the menu, the lobby and the matches. Files are fetched in the order they are needed. */
@@ -376,13 +525,15 @@ class App {
   }
 
   show(name) {
+    this.at = name;
     for (const [k, node] of Object.entries(this.screens)) node.hidden = k !== name;
-    this.menu.setVisible(name !== 'game', name === 'lobby' ? this.lobby.bg : undefined);
+    const { lobby, login, link } = this;
+    this.menu.setVisible(name !== 'game', { lobby: lobby.bg, login: login.bg, connect: link.bg }[name], { login: () => login.focus(), connect: () => link.focus() }[name]);
     document.body.classList.toggle('in-game', name === 'game');
     this.cards.place();
     if (name === 'game') return;
     this.audio.music('menu', { fade: 1.6 });
-    if (this._ident !== undefined && (name === 'menu' || this.room?.status === 'lobby')) this.onAccountChange(); // (signed in or out during the match)
+    if (this.entered && (name === 'menu' || this.room?.status === 'lobby')) this.onAccountChange(); // (signed out during the match)
   }
 
   // used by Settings → Account
@@ -417,6 +568,7 @@ class App {
     let r = await this.socket.request('lobby:join', { code });
     if (r.error === 'already_in_room') r = await this.socket.request('lobby:join', { code, move: true });
     if (this.check(r) && r.room) this.onRoomState(r.room);
+    if (this.at === 'connect') this._home(); // (the room is gone, or full)
   }
 
   /** Call a friend into your lobby. From the menu, a private one opens first. True if the invite is on its way. */
@@ -458,59 +610,55 @@ class App {
     if (!(await this.connectAs(name))) return;
     const res = await fn();
     if (this.check(res) && res.room) this.onRoomState(res.room);
+    if (this.at === 'connect') this._home(); // (it led nowhere)
   }
 
-  /** Connects as the signed-in account, or as a guest with the typed name. Returns false (after a toast) on failure. */
-  async connectAs(name) {
-    const signed = this.account.signedIn && this.account.token;
+  /**
+   * Connects as the signed-in account, or as a guest with the typed name. If the server takes a moment, "Connecting to
+   * server…" comes back (`quiet`: only a message, for the windows of the menu). False if it doesn't work.
+   */
+  async connectAs(name, { quiet = false } = {}) {
+    const signed = this.account.signedIn;
     if (!signed && !/^[A-Za-z0-9 _-]{2,16}$/.test(name)) { toast(errorText('invalid_auth'), 'bad'); return false; }
     if (!signed && !isNameAllowed(name)) { toast(errorText('name_not_allowed'), 'bad'); return false; }
     if (!signed) localStorage.setItem('zd.name', name);
-    if (this._waking) return false; // already waiting for the server: ignore repeated taps
-    const connect = () => this.socket.connect(signed ? this.account.username || name : name, signed ? this.account.token : null);
-    for (let attempt = 0; attempt < 2; attempt++) {
-      if (!(await this.serverAwake())) return false;
-      try {
-        await connect();
-        return true;
-      } catch (e) {
-        if (e.message === 'server_unreachable' && attempt === 0) { this.waker.reset(); continue; } // it went back to sleep: wake it again
-        toast(errorText(e.message), 'bad');
-        return false;
-      }
-    }
+    if (this.socket.online && this.socket.username === (signed ? this.account.id : name)) return true;
+    if (this._busy) return false; // already on the way: ignore repeated taps
+    this._busy = true;
+    const t = quiet && setTimeout(() => toast('Waking up the server. This can take up to a minute.', 'info', 8000), 1800);
+    const err = await (quiet ? this._dial(name) : this._reach('', { other: 'Back', name, wait: 700 }));
+    clearTimeout(t);
+    this._busy = false;
+    if (!err) return true;
+    if (this.at === 'connect') this._home();
+    if (!/^(other|signed_out)$/.test(err)) toast(errorText(err), 'bad');
     return false;
   }
 
-  /** Waits (with a visible message) until the game server answers. False, after a toast, if it never does. */
-  async serverAwake() {
-    if (this.socket.socket?.connected || this.waker.state === 'ready') return true;
-    this._waking = true;
-    const t = setTimeout(() => toast('Waking up the server — you will join automatically in a moment (up to a minute).', 'info', 8000), 1500);
-    const ok = await this.waker.wake();
-    clearTimeout(t);
-    this._waking = false;
-    if (!ok) toast(errorText('server_unreachable'), 'bad');
-    return ok;
+  /** Signed out here, in another tab or because the account is gone (or in, in another tab). A match is played to its end first (see show). */
+  onAccountChange() {
+    const acc = this.account, who = acc.id ?? '';
+    if (who === this._who) { if (who && this.socket.accessToken) this.socket.accessToken = acc.token; return; } // (renewed every hour: the next reconnect uses it)
+    if (this.game || !this.entered || this.at === 'login' || this.at === 'connect') return; // (the login screen goes on by itself)
+    if (who) this.enter(); else this.leaveAccount();
   }
 
-  /** Signed in or out: the connection follows. Signing in keeps your place in a lobby; a running match is played to its end first. */
-  onAccountChange() {
-    this.menu.setAccount(this.account);
-    const ident = this.account.signedIn ? this.account.username || '?' : '', was = this._ident;
-    if (was === ident) { if (ident && this.socket.accessToken) this.socket.accessToken = this.account.token; return; } // (renewed every hour: the next reconnect uses it)
-    if (this.game) { if (was !== undefined && ident) toast('Signed in: it counts from the next match on', 'info', 4500); return; } // (see show)
-    this._ident = ident;
+  /** Nothing of the account stays: back to the login screen. */
+  leaveAccount(note = '') {
+    this.entered = false;
+    this._who = undefined;
+    localStorage.removeItem(HOW);
+    closeModals();
+    this.stopGame();
+    if (this.room) this.socket.request('lobby:leave');
+    this.room = null;
     this.friends = [];
     this.cards.clear();
     this.menu.setFriendAsks(0);
-    if (was !== undefined) {
-      const enters = !was && ident;
-      this.socket.disconnect(!enters);
-      if (this.room && !enters) this.toMenu();
-    }
-    this._tried = 0;
-    this.goOnline();
+    this.socket.disconnect(true);
+    progress.setAccountXp(undefined);
+    this.menu.setAccount(this.account);
+    this.toLogin({ note });
   }
 
   async openChallenges() {
@@ -528,16 +676,14 @@ class App {
     if (needSignIn && !this.account.signedIn) return { ok: false, error: 'not_signed_in' };
     if (!this.socket.online) {
       const name = this.menu._name();
-      if (!needSignIn && !this.account.signedIn && !/^[A-Za-z0-9 _-]{2,16}$/.test(name)) { // viewing the leaderboard needs no name
-        if (!(await this.serverAwake())) return { ok: false, error: 'offline' };
-        try { await this.socket.connect(`Guest${1000 + Math.floor(Math.random() * 9000)}`, null); } catch { return { ok: false, error: 'offline' }; }
-      } else if (!(await this.connectAs(name))) return { ok: false, error: 'offline' };
+      const guest = this.validName(name) ? name : this.guestName; // (viewing the leaderboard needs no name)
+      if (!(await this.connectAs(guest, { quiet: true }))) return { ok: false, error: 'offline' };
     }
     return this.socket.request(event, payload);
   }
 
   async browse(name) {
-    if (!(await this.connectAs(name))) return;
+    if (!(await this.connectAs(name, { quiet: true }))) return;
     openBrowser({
       fetchRooms: (mode) => this.socket.request('lobby:list', mode ? { mode } : undefined),
       join: (code) => this.joinRoom(code, name),
@@ -546,12 +692,13 @@ class App {
   }
 
   onRoomState(st) {
+    const was = this.room;
     this.room = st;
     if (st.status === 'lobby') {
       if (st.tutorial) return; // the training starts by itself and has no lobby
       if (this.game?.resultsOpen) return; // the scoreboard stays up until the player continues
       this.stopGame();
-      this.show('lobby');
+      if (this.at !== 'login' || was?.code !== st.code) this.show('lobby'); // (somebody logs in without leaving the lobby)
       this.lobby.render(st, this.myId ?? this.socket.session?.id);
     }
   }
@@ -593,5 +740,4 @@ class App {
 
 const q = (s) => document.querySelector(s);
 window.__zd = new App(); // handy for debugging & e2e tests
-window.__zd.show('menu');
 registerServiceWorker();

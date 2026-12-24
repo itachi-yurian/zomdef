@@ -48,7 +48,7 @@ self.addEventListener('fetch', (event) => {
     event.respondWith((async () => {
       try {
         const res = await fetch(req);
-        if (res.ok) { const c = await caches.open(CACHE); c.put(SHELL, res.clone()); }
+        if (res.ok && (url.pathname === '/' || url.pathname === SHELL)) { const c = await caches.open(CACHE); c.put(SHELL, res.clone()); } // (not the privacy page)
         return res;
       } catch {
         return (await caches.match(SHELL)) || (await caches.match('/offline.html')) || Response.error();

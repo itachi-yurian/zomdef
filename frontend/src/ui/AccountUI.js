@@ -1,53 +1,53 @@
 import { el, modal, toast, errorText } from './dom.js';
 import { accountsConfigured } from '../auth/AccountClient.js';
 import { icon } from './icons.js';
-import { isNameAllowed, xpForLevel, levelForXp, rankFor } from '@zd/shared';
+import { xpForLevel, levelForXp, rankFor } from '@zd/shared';
 import { progress } from './Customize.js';
 
 const pct = (a, b) => `${Math.max(0, Math.min(100, Math.round((a / b) * 100)))}%`;
 const err = errorText;
 
-/** Sign in / register dialog. Honest when Supabase isn't configured for this deployment. */
+/** Your account: stats, signing out, deleting it. Guests get the login screen instead (with a way back). */
 export function openAccount(app) {
   const acc = app.account;
   if (!accountsConfigured) {
     return modal('Account', el('div', { class: 'stack' },
       el('p', { text: 'Accounts are not enabled on this deployment (no Supabase project configured), so you are playing as a guest.' }),
-      el('p', { class: 'muted', text: 'Guests can play every mode; progression, friends and the leaderboard need an account.' })));
+      el('p', { class: 'muted', text: 'Guests can play every mode; friends, clans and Ranked need an account.' })));
   }
-  if (acc.signedIn) {
-    const m = modal('Account', el('div', { class: 'stack' },
-      el('p', {}, 'Signed in as ', el('b', { text: acc.username || acc.email })),
-      el('button', { class: 'btn', onClick: () => { m.close(); openProfile(app); }, }, icon('chart'), 'View stats & cosmetics'),
-      el('button', { class: 'btn danger', id: 'btn-signout', onClick: async () => { await acc.signOut(); app.onAccountChange(); m.close(); toast('Signed out'); }, text: 'Sign out' })));
-    return m;
+  if (!acc.signedIn) {
+    if (app.game) toast('You can log in after the match', 'info', 4000); else app.toLogin({ back: true });
+    return null;
   }
-  let mode = 'in';
-  const email = el('input', { class: 'field', id: 'acc-email', type: 'email', placeholder: 'Email', autocomplete: 'email' });
-  const pass = el('input', { class: 'field', id: 'acc-pass', type: 'password', placeholder: 'Password (8+ characters)', autocomplete: 'current-password', minlength: 8 });
-  const uname = el('input', { class: 'field', id: 'acc-name', placeholder: 'Username (2-16 letters/numbers)', maxlength: 16, hidden: true });
-  const submit = el('button', { class: 'btn primary', id: 'acc-submit', text: 'Sign in' });
-  const seg = el('div', { class: 'segmented' }, ...[['in', 'Sign in'], ['up', 'Register']].map(([k, t]) => el('button', {
-    class: `seg ${k === mode ? 'on' : ''}`, text: t,
-    onClick: (e) => { mode = k; uname.hidden = k === 'in'; submit.textContent = t; seg.querySelectorAll('.seg').forEach((b) => b.classList.toggle('on', b === e.currentTarget)); },
-  })));
-  const m = modal('Account', el('div', { class: 'stack' }, seg, uname, email, pass, submit));
-  submit.addEventListener('click', async () => {
-    submit.disabled = true;
-    try {
-      if (mode === 'in') await acc.signIn(email.value.trim(), pass.value);
-      else {
-        if (!/^[A-Za-z0-9 _-]{2,16}$/.test(uname.value.trim())) throw new Error('Username must be 2-16 letters, numbers, spaces, _ or -');
-        if (!isNameAllowed(uname.value.trim())) throw new Error('Please pick a different username.');
-        if (pass.value.length < 8) throw new Error('Password must be at least 8 characters.');
-        const r = await acc.signUp(email.value.trim(), pass.value, uname.value.trim());
-        if (r.needsConfirmation) { toast('Check your email to confirm your account, then sign in.', 'info', 6000); m.close(); return; }
-      }
-      app.onAccountChange();
-      toast('Signed in', 'good');
-      m.close();
-    } catch (e) { toast(e.message, 'bad', 4500); } finally { submit.disabled = false; }
-  });
+  const m = modal('Account', el('div', { class: 'stack' },
+    el('p', { class: 'acc-who' }, 'Signed in as ', el('b', { text: acc.username || acc.email }), acc.username && acc.email ? el('small', { class: 'muted', text: acc.email }) : null),
+    el('button', { class: 'btn', onClick: () => { m.close(); openProfile(app); } }, icon('chart'), 'View stats & cosmetics'),
+    el('button', { class: 'btn danger', id: 'btn-signout', onClick: () => { m.close(); signOut(app); } }, icon('logout'), 'Sign out'),
+    el('button', { class: 'link-btn', id: 'btn-delete', onClick: () => { m.close(); deleteAccount(app); }, text: 'Delete my account' })));
+  return m;
+}
+
+/** Back to the login screen (after the match, if one is running). */
+export async function signOut(app) {
+  await app.account.signOut();
+  toast(app.game ? 'Signed out: it counts after this match' : 'Signed out');
+}
+
+/** The account and everything in it, for good. Asks once more, and says what goes. */
+function deleteAccount(app) {
+  const yes = el('button', { class: 'btn danger', id: 'btn-delete-sure', onClick: async () => {
+    yes.disabled = true;
+    const r = await app.accountRequest('account:delete', { sure: true });
+    yes.disabled = false;
+    if (!r.ok) { toast(err(r.error), 'bad', 5000); return; }
+    m.close();
+    await app.account.signOut();
+    toast('Your account is deleted', 'info', 5000);
+  } }, icon('trash'), 'Delete for good');
+  const m = modal('Delete your account?', el('div', { class: 'stack' },
+    el('p', {}, 'This deletes ', el('b', { text: app.account.username || 'your account' }), ' and everything in it: level, coins, looks, skills, rank, stats, friends and your place in a clan.'),
+    el('p', { class: 'muted', text: 'Nobody can bring it back, not even we.' }),
+    yes, el('button', { class: 'btn', id: 'btn-delete-no', onClick: () => m.close(), text: 'Keep my account' })));
   return m;
 }
 
@@ -59,8 +59,8 @@ function guestProfile(app) {
     el('div', { class: 'bar xp big' }, el('i', { style: `width:${pct(xp - cur, next - cur)}` })),
     el('p', { class: 'muted', text: `${xp} XP · ${next - xp} XP to level ${level + 1}` }), allLevels(() => m, app),
     el('div', { class: 'stats-grid' }, stat('Level', level), stat('XP', xp), stat('Coins', progress.coins), stat('Best wave', progress.best)),
-    el('p', { class: 'muted', text: 'Guest progress is saved on this device only. Sign in to keep it on an account, get full stats, ranked play, friends and clans.' }),
-    accountsConfigured ? el('button', { class: 'btn primary block', id: 'profile-signin', onClick: () => { m.close(); openAccount(app); } }, icon('user'), 'Sign in') : null));
+    el('p', { class: 'muted', text: 'Guest progress is saved on this device only. Log in and it comes with you to your account, where Ranked, friends and clans are waiting, too.' }),
+    accountsConfigured ? el('button', { class: 'btn primary block', id: 'profile-signin', onClick: () => { m.close(); openAccount(app); } }, icon('user'), 'Log in') : null));
   return m;
 }
 

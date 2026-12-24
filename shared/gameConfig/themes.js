@@ -19,7 +19,7 @@ export const THEMES = {
   desert: { id: 'desert', level: 6, grade: 'Hard', name: 'Dead Desert', short: 'Desert', icon: 'desert', text: 'Dunes, old temples and oases. Burrowers dig under your walls.', zombie: 'digger', hard: { count: 1.05, hp: 1.25, dmg: 1.2 }, xp: 0.2, rank: 1.12, since: 1 },
   city: { id: 'city', level: 10, grade: 'Very hard', name: 'Ruined City', short: 'City', icon: 'city', text: 'Streets full of wrecks. Hazmats leave poison gas where they die.', zombie: 'toxic', hard: { count: 1.1, hp: 1.4, dmg: 1.3 }, xp: 0.35, rank: 1.2, since: 1 },
   swamp: { id: 'swamp', level: 15, grade: 'Extreme', name: 'Rotten Swamp', short: 'Swamp', icon: 'swamp', text: 'Black water that slows you down. The Drowned get up again.', zombie: 'drowned', pond: 'bog', hard: { count: 1.15, hp: 1.7, dmg: 1.5 }, xp: 0.5, rank: 1.3, since: 2 },
-  volcano: { id: 'volcano', level: 20, grade: 'Nightmare', name: 'Burning Lands', short: 'Volcano', icon: 'volcano', text: 'Ash and lakes of lava. Cinders set you on fire: roll to put it out.', zombie: 'cinder', pond: 'lava', hard: { count: 1.2, hp: 1.8, dmg: 1.55 }, xp: 1, rank: 1.4, since: 2 },
+  volcano: { id: 'volcano', level: 20, grade: 'Nightmare', name: 'Burning Lands', short: 'Volcano', icon: 'volcano', text: 'Ash and lakes of lava. Cinders set you on fire: dash to put it out.', zombie: 'cinder', pond: 'lava', hard: { count: 1.2, hp: 1.8, dmg: 1.55 }, xp: 1, rank: 1.4, since: 2 },
 };
 export const THEME_IDS = Object.keys(THEMES);
 /** What a room can ask for: one of the worlds, or a surprise. */

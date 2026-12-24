@@ -93,7 +93,7 @@ export function openSeason({ view, rp = null, signedIn = false, name = '', onCus
         el('div', { class: 'grow' }, el('b', { text: 'Ranked' }),
           el('small', { class: 'muted', text: rank
             ? `Ranks start over on ${MONTHS[next.month]} 1. Finish the month in ${rank.name}: ${SEASON_RANK_COINS[rank.tier]} coins, and you start again at ${rankFor(seasonRankStart(rp)).name}.`
-            : `Ranks start over every month, with up to ${SEASON_RANK_COINS.master} coins for the rank you reach. ${signedIn ? '' : 'Sign in to play Ranked.'}`.trim() })),
+            : `Ranks start over every month, with up to ${SEASON_RANK_COINS.master} coins for the rank you reach. ${signedIn ? '' : 'Log in to play Ranked.'}`.trim() })),
         rank ? rankBadge(rp) : null),
       el('div', { class: 'row season-end' },
         el('span', { class: 'muted', text: `Next: ${next.name}, from ${MONTHS[next.month]} 1` }),

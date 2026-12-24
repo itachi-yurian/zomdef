@@ -3,6 +3,7 @@ import { icon } from './icons.js';
 import { mapPicture } from './MapPicker.js';
 import { detectPlatform, getInstallState, onInstallChange, promptInstall, iosSteps, manualSteps } from '../pwa/install.js';
 import { accountsConfigured } from '../auth/AccountClient.js';
+import { signOut } from './AccountUI.js';
 
 const KEY = 'zd.settings';
 export const DEFAULTS = {
@@ -171,12 +172,14 @@ export function openSettings(settings, { tab = 'audio' } = {}) {
     account() {
       const acc = appCtx?.account;
       if (!accountsConfigured) return [group('Account', 'user', el('p', { class: 'muted', text: 'Accounts are not enabled on this server, so everyone plays as a guest. Guests can play every mode.' }))];
-      if (!acc?.signedIn) return [group('Account', 'user', el('p', { class: 'muted', text: 'You are playing as a guest. Sign in to save levels, stats and friends.' }),
-        el('button', { class: 'btn primary block', onClick: () => { m.close(); appCtx?.openAccount?.(); }, text: 'Sign in or register' }))];
+      const match = !!appCtx?.game;
+      if (!acc?.signedIn) return [group('Account', 'user', el('p', { class: 'muted', text: `You are playing as a guest: level, coins and looks are saved on this device. Log in and they come with you.${match ? ' You can do that after the match.' : ''}` }),
+        match ? null : el('button', { class: 'btn primary block', id: 'set-login', onClick: () => { m.close(); appCtx?.openAccount?.(); } }, icon('user'), 'Log in'))];
       return [group('Account', 'user', el('p', {}, 'Signed in as ', el('b', { text: acc.username || acc.email })),
         el('div', { class: 'stack' },
           el('button', { class: 'btn block', onClick: () => { m.close(); appCtx?.openProfile?.(); } }, icon('chart'), 'Profile & stats'),
-          el('button', { class: 'btn danger block', onClick: async () => { await acc.signOut(); appCtx?.onAccountChange?.(); m.close(); toast('Signed out'); } }, icon('logout'), 'Sign out')))];
+          match ? null : el('button', { class: 'btn block', id: 'set-account', onClick: () => { m.close(); appCtx?.openAccount?.(); } }, icon('user'), 'Manage account'),
+          el('button', { class: 'btn danger block', onClick: () => { m.close(); signOut(appCtx); } }, icon('logout'), 'Sign out')))];
     },
   };
 

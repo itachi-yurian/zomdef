@@ -15,8 +15,8 @@ npm install
 npm run dev:backend      # game server on :3001
 npm run dev:frontend     # Vite on :5173  (open it in two tabs to see multiplayer)
 ```
-Open <http://localhost:5173>, type a name, pick a mode and press **PLAY** (quick match), or create a
-private room and share the code / invite link (the client talks to `<current host>:3001`
+Open <http://localhost:5173>, log in (or play as a guest with just a name), pick a mode and press **PLAY** (quick match), or
+create a private room and share the code / invite link (the client talks to `<current host>:3001`
 unless `VITE_BACKEND_URL` is set, so LAN / phone testing works with `--host`).
 
 ## How to play
@@ -30,9 +30,18 @@ build a turret, survive a small wave); it can be skipped, and the button next to
   **Bomb** (2–10, no zombies, attackers against defenders).
 * **Bots** are optional: *With bots* in the menu, or the bots row in the lobby, fills empty places in every mode. The leader picks
   how many and how good they are. They play by the players' rules, give less XP and never join **Ranked**.
-* **Maps** (the room's leader chooses, or it is a surprise). Each has its own layout, art, weather, music and special zombie:
-  *Green Forest*; *Frozen North*, where Frostbiters chill you; *Dead Desert*, where Burrowers dig under your walls; *Ruined City*,
-  where Hazmats leave poison gas.
+* **Six maps, from easy to nightmare.** Your level opens them, and every one is harder than the one before (more and tougher
+  zombies) and gives more XP. Each has its own layout, art, weather, music and special zombie. The room's leader chooses, or it is a
+  surprise; friends of the leader may come along whatever their level is.
+
+  | Map | Opens at | How hard | XP | What waits there |
+  |---|---|---|---|---|
+  | *Green Forest* | level 1 | Easy | | woods and small towns |
+  | *Frozen North* | level 3 | Normal | +10% | Frostbiters chill you |
+  | *Dead Desert* | level 6 | Hard | +20% | Burrowers dig under your walls |
+  | *Ruined City* | level 10 | Very hard | +35% | Hazmats leave poison gas |
+  | *Rotten Swamp* | level 15 | Extreme | +50% | black water slows you down, and the Drowned get up again |
+  | *Burning Lands* | level 20 | Nightmare | double, and double coins | lakes of lava, and Cinders that set you on fire (dash to put it out) |
 * **Waves** are endless and grow: new kinds of zombies join until wave 15, hordes come from one side from wave 7, a boss
   every 5th wave and a big one with its own attack every 10th. Before every wave there is a free minute to loot, farm and
   build (it is over as soon as everybody has tapped **Start now**); the HUD, the minimap and arrows show where the next wave
@@ -122,8 +131,8 @@ npm run build       # production frontend build
   **competitive** with two browsers (separate bases, core falls → results on both → back to lobby), and
   honest "accounts not configured" behaviour. No console errors / failed requests across all runs.
 * e2e (PWA + mobile, on a real production build): manifest fields and every icon's real pixel size, service
-  worker registration, the cache holds only same-origin app files (never Socket.IO/auth), the menu still loads
-  offline, Settings → Application on desktop Chromium / iPhone Safari UA / a simulated `beforeinstallprompt`;
+  worker registration, the cache holds only same-origin app files (never Socket.IO/auth), the game still opens
+  offline and says so, Settings → Application on desktop Chromium / iPhone Safari UA / a simulated `beforeinstallprompt`;
   menu → lobby → match at 320×568, 360×640, 375×667, 390×844, 414×896, 430×932, 844×390 and 667×375 with no
   horizontal scroll and every HUD button on screen and ≥ 40 px; the pre-wave countdown ticks down in the wave panel.
 * e2e (phone): rotating mid-match (portrait → landscape → portrait) re-lays out the HUD and canvas; the Effects,
@@ -132,6 +141,9 @@ npm run build       # production frontend build
   account, friends and leaderboard fit a 360×640 screen.
 * e2e (match screen): with everything on it at once nothing lies over anything else, on phones both ways, a tablet and a PC; the
   transparency slider works in a match and is remembered; the chat closes again on a phone; in Ranked the menu says what leaving costs.
+* e2e (the way in): a new player logs in before anything else, "Connecting to server…" and only then the menu; a server that sleeps,
+  no internet, a wrong password, Google/Apple/Facebook there and back (with a stand-in for Supabase Auth, `tests/e2e/auth.helpers.js`),
+  choosing a name, a guest whose level and coins move to the new account, signing out, deleting the account.
 * e2e (friends): asking and accepting, an invitation that reaches a friend in the menu, one that waits until they open the game,
   the link without an account, and a leader who leaves the app for a while to send it.
 
@@ -202,7 +214,7 @@ interest-managed per player, and one-shot state (buildings, nodes, waves, effect
 | 6 | Competitive: separate bases, raiding, elimination | ✅ |
 | 7 | Supabase auth, progression, friends, leaderboard, cosmetics | ✅ |
 | 8 | Audio, mobile controls, performance/load tests, deployment config | ✅ · ⚠ Docker image not built here (no daemon) |
-| later | Homes, Brawl and Bomb, vehicles, infection, ranked, clans, challenges, events, coin shop, new art, effects, sound and music, bots, training, four maps, seasons, pets, classes, levels that give something | ✅ |
+| later | Homes, Brawl and Bomb, vehicles, infection, ranked, clans, challenges, events, coin shop, new art, effects, sound and music, bots, training, six maps that open level by level, a login screen, seasons, pets, classes, levels that give something | ✅ |
 
 ## What is verified — and what is NOT
 
@@ -210,6 +222,7 @@ Verified by automated tests in this repo: everything listed under **Tests**.
 
 **Not verified (be aware before relying on it):**
 * **Docker image** was not built here; the live server runs `node backend/src/server.js`.
+* **Signing in with Google, Apple and Facebook** was tested with a stand-in for their pages, not with the real ones.
 * Only **Chromium** (desktop + phone emulation) was tested — not real Safari/iOS or Android devices, and
   not real mobile networks. Touch controls are verified with emulated touch events. **Installing the app on a
   real Android phone or iPhone has not been tried**; the install button and iOS steps are tested with simulated
@@ -230,13 +243,27 @@ The game is an installable Progressive Web App (`frontend/public/manifest.webman
 * **Service worker:** caches the app shell (HTML, JS, CSS, fonts, icons) from the same origin; spritesheets, sounds and
   music are kept once they have been used.
   Pages are network-first (so deploys show up), hashed assets cache-first. The game server, Socket.IO and
-  Supabase are never cached. Without a connection the menu still opens and says that multiplayer needs internet.
+  Supabase are never cached. Without a connection the game still opens, says that it needs the internet, and goes on by itself
+  as soon as it is back.
   A new version shows a "Reload" toast instead of swapping code during a match. It only registers on HTTPS
   production builds, never in `npm run dev`.
 
 ## Accounts, progression and cosmetics (phase 7)
 
-* Guests can always play every mode. Signed-in players (Supabase Auth) additionally get: level/XP/coins, lifetime
+* **The way in:** login screen → "Connecting to server…" → menu. Whoever was here before goes straight to the second step
+  (`_arrive` and `enter` in `frontend/src/main.js`). A sleeping server, no internet or a server that doesn't answer are said there,
+  with a button to try again. An invite link leads through the same steps into the friend's lobby.
+* **Ways to log in:** Google, Apple, Facebook, e-mail and password, or as a guest with just a name. The game asks Supabase which
+  ways are switched on and shows only those buttons, so switching one on needs no new version of the game: create the keys at the
+  provider, enter them in the Supabase dashboard (Authentication → Sign In / Providers), with
+  `https://<project>.supabase.co/auth/v1/callback` as the address to come back to, and put the address of the website into
+  Authentication → URL Configuration.
+* **From guest to account:** what a guest has earned (level, coins, looks, skills, season) moves to a new account once, on the
+  server, from the signed progress token. An account that already has progress keeps its own.
+* An account that comes from Google, Apple or Facebook chooses its player name on the first visit; the real name is never shown.
+* **Delete my account** (in the account window) removes the account and everything that belongs to it. `frontend/public/privacy.html`
+  says in plain words what is stored where.
+* Guests can always play every mode but Ranked. Signed-in players (Supabase Auth) additionally get: level/XP/coins, lifetime
   stats, match history, friends (request/accept/online presence), a leaderboard and **cosmetics unlocked by level**
   (purely visual; the equipped colour is used for your character). Nothing is pay-to-win.
 * **Rewards are server-trusted:** the game server computes results from its own simulation and calls the
@@ -268,7 +295,7 @@ python pack.py /tmp/art ../frontend/src/assets/art z_walker_0 b_struct
 The names of the sheets are the file names in `frontend/src/assets/art/h`. Explosions, smoke, fire, ice and the other
 effects are painted without Blender: `python fx.py /tmp/art fx_boom fx_smoke`, then pack them the same way.
 
-The other maps reuse the forest's recipes in other colours and add their own models: `themes.py` (how a map is dressed and what is
+The other maps reuse the forest's recipes in other colours and add their own models: `themes.py` and `wilds.py` (how a map is dressed and what is
 new in it) and `sheets_themes.py` (its sheets: `w_nature_snow`, `w_house0_city`, …). Ground textures are painted by `terrain_art.py`, small marks on the
 ground by `paint.py`. A new map needs an entry in `shared/gameConfig/themes.js`, a layout in `mapGenerator.js` and a style in
 `frontend/src/core/art/worlds.js`.
@@ -295,11 +322,10 @@ SND_LIB=~/snd-lib python bake.py ../frontend/src/assets/snd sfx     # seconds; `
 
 ## Known limitations
 * The art is modelled in Blender's Python module and baked into spritesheets, and the sound is written in Python and baked into MP3s (see *Art* and *Sound and music* above); there are no hand-painted or hand-recorded sources.
-* The free Render server sleeps when idle; the menu wakes it on page load and waits for it.
+* The free Render server sleeps when idle; the connect screen wakes it and waits for it.
 * Rooms and sessions live in server memory (single instance); a restart drops all matches.
 * The word filter for names and chat is a simple list; there is no reporting or moderation. No shop for real money (by design).
 * Anti-cheat is the server-authoritative model plus rate limiting/validation; there is no client integrity check.
-* Hosted reconnection resumes an active match, but account sign-in tokens are not refreshed mid-session.
 
 ## Deployment
 

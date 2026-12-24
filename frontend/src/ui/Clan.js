@@ -18,8 +18,8 @@ export function openClan(app) {
   if (!app.account?.signedIn) {
     body.append(
       el('p', { text: 'Team up under a clan tag: it shows next to your name in every match, and clans get their own leaderboard.' }),
-      el('p', { class: 'muted', text: 'Clans are saved on your account, so sign in first.' }),
-      el('button', { class: 'btn primary block', id: 'clan-signin', onClick: () => { m.close(); openAccount(app); } }, icon('user'), 'Sign in'));
+      el('p', { class: 'muted', text: 'Clans are saved on your account, so log in first.' }),
+      el('button', { class: 'btn primary block', id: 'clan-signin', onClick: () => { m.close(); openAccount(app); } }, icon('user'), 'Log in'));
     return m;
   }
   const act = async (ev, payload, ok) => {
