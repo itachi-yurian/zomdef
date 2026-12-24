@@ -480,6 +480,29 @@ describe('accounts', () => {
     await page.context().close();
   });
 
+  it('signed out on another device: the account window notices, and says that they have to log in again', async () => {
+    const page = await open(PHONE);
+    await at(page, 'login');
+    await makeAccount(page, 'Sina');
+    await inMenu(page, 'Sina');
+    page.auth.ended = true;
+    await page.click('#btn-account');
+    await at(page, 'login');
+    await says(page, 'Please log in again.');
+    expect(await page.locator('.overlay').count()).toBe(0);
+    page.auth.ended = false;
+    await page.click('#login-email');
+    await page.click('[data-mode="in"]');
+    await fill(page, { 'acc-email': 'sina@example.com', 'acc-pass': 'long-enough' });
+    await page.click('#acc-submit');
+    await inMenu(page, 'Sina');
+    await page.click('#btn-account');
+    await page.click('#btn-signout'); // themselves: nobody has to tell them
+    await at(page, 'login');
+    expect(await page.textContent('#screen-login')).not.toContain('Please log in again.');
+    await page.context().close();
+  });
+
   it('the login screen fits every phone, and the privacy page opens', async () => {
     for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 664 }, { width: 844, height: 390 }, { width: 820, height: 1180 }]) {
       const page = await open({ ...PHONE, viewport });

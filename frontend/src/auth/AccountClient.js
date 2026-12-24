@@ -25,6 +25,7 @@ export class AccountClient {
   constructor() {
     this.client = null;
     this.session = null;
+    this.left = false; // they signed out themselves (and not: from another device)
     this.listeners = new Set();
   }
 
@@ -165,7 +166,7 @@ export class AccountClient {
     try {
       const { data, error } = await this.client.auth.refreshSession();
       if (data?.session) { this.session = data.session; return true; }
-      if (error?.status >= 400 && error.status < 500 && error.status !== 429) await this.signOut();
+      if (error?.status >= 400 && error.status < 500 && error.status !== 429) await this._forget();
     } catch { /* no network */ }
     return false;
   }
@@ -175,7 +176,7 @@ export class AccountClient {
     const { data, error } = await this.client.auth.signUp({ email, password, options: { data: { username } } });
     if (error) throw new Error(error.message);
     if (!data.session) return { needsConfirmation: true };
-    this.session = data.session; this._emit();
+    this.session = data.session; this.left = false; this._emit();
     return { needsConfirmation: false };
   }
 
@@ -183,11 +184,16 @@ export class AccountClient {
     await this.init();
     const { data, error } = await this.client.auth.signInWithPassword({ email, password });
     if (error) throw new Error(error.message);
-    this.session = data.session; this._emit();
+    this.session = data.session; this.left = false; this._emit();
   }
 
-  /** On this device only. */
+  /** They want to go. On this device only. */
   async signOut() {
+    this.left = true;
+    await this._forget();
+  }
+
+  async _forget() {
     try { await this.client?.auth.signOut({ scope: 'local' }); } catch { /* no network: forgotten here all the same */ }
     for (const k of tokens()) localStorage.removeItem(k);
     localStorage.removeItem(ME);

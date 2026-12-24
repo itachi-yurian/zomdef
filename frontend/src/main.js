@@ -658,7 +658,7 @@ class App {
     const acc = this.account, who = acc.id ?? '';
     if (who === this._who) { if (who && this.socket.accessToken) this.socket.accessToken = acc.token; return; } // (renewed every hour: the next reconnect uses it)
     if (this.game || !this.entered || this.at === 'login' || this.at === 'connect') return; // (the login screen goes on by itself)
-    if (who) this.enter(); else this.leaveAccount();
+    if (who) this.enter(); else this.leaveAccount(acc.left ? '' : 'Please log in again.'); // (signed out by themselves, or on another device)
   }
 
   /** Nothing of the account stays: back to the login screen. */

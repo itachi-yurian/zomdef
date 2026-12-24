@@ -78,6 +78,7 @@ export class FakeAuth {
     if (path.startsWith('user')) { // whoever is signed in, about themselves
       const token = (req.headers().authorization ?? '').replace('Bearer ', ''), u = [...this.mails.values()].find((x) => x.token === token && this.repo.users.has(x.id)), d = data();
       if (!u) return no(403, 'user_not_found', 'User from sub claim in JWT does not exist');
+      if (this.ended) return no(403, 'session_not_found', 'Session from session_id claim in JWT does not exist'); // (signed out on another device)
       if (path === 'user' && req.method() === 'GET') return send(200, this.user(u));
       if (path === 'user' && req.method() === 'PUT') {
         if (d.password && d.password === u.password) return no(422, 'same_password', 'New password should be different from the old password.');
