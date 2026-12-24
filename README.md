@@ -143,7 +143,8 @@ npm run build       # production frontend build
   transparency slider works in a match and is remembered; the chat closes again on a phone; in Ranked the menu says what leaving costs.
 * e2e (the way in): a new player logs in before anything else, "Connecting to server…" and only then the menu; a server that sleeps,
   no internet, a wrong password, Google/Apple/Facebook there and back (with a stand-in for Supabase Auth, `tests/e2e/auth.helpers.js`),
-  choosing a name, a guest whose level and coins move to the new account, signing out, deleting the account.
+  choosing a name, a guest whose level and coins move to the new account, signing out, deleting the account. Account binding: Google
+  and the others added to an account and taken off again, a password for one that came from Google, and everything that can go wrong.
 * e2e (friends): asking and accepting, an invitation that reaches a friend in the menu, one that waits until they open the game,
   the link without an account, and a leader who leaves the app for a while to send it.
 
@@ -222,7 +223,8 @@ Verified by automated tests in this repo: everything listed under **Tests**.
 
 **Not verified (be aware before relying on it):**
 * **Docker image** was not built here; the live server runs `node backend/src/server.js`.
-* **Signing in with Google, Apple and Facebook** was tested with a stand-in for their pages, not with the real ones.
+* **Signing in with Google, Apple and Facebook, and binding them to an account** was tested with a stand-in for their pages, not
+  with the real ones. (Binding was also tried once against the real Supabase Auth, v2.200.0, with a stand-in for Facebook behind it.)
 * Only **Chromium** (desktop + phone emulation) was tested — not real Safari/iOS or Android devices, and
   not real mobile networks. Touch controls are verified with emulated touch events. **Installing the app on a
   real Android phone or iPhone has not been tried**; the install button and iOS steps are tested with simulated
@@ -261,6 +263,11 @@ The game is an installable Progressive Web App (`frontend/public/manifest.webman
 * **From guest to account:** what a guest has earned (level, coins, looks, skills, season) moves to a new account once, on the
   server, from the signed progress token. An account that already has progress keeps its own.
 * An account that comes from Google, Apple or Facebook chooses its player name on the first visit; the real name is never shown.
+* **Account binding** (a button in the account window, `frontend/src/ui/Binding.js`) shows what the account is bound with and adds
+  more: Google, Apple and Facebook (those that are switched on), and a password for an account that came from one of them. All of
+  them lead to the same account. One of them can be taken off again as long as another one is left. For this **Allow manual
+  linking** has to be on in Supabase (Authentication → Sign In / Providers); while it is off, the window says that it does not
+  work right now. If the e-mail address is the same, Supabase joins the two by itself.
 * **Delete my account** (in the account window) removes the account and everything that belongs to it. `frontend/public/privacy.html`
   says in plain words what is stored where.
 * Guests can always play every mode but Ranked. Signed-in players (Supabase Auth) additionally get: level/XP/coins, lifetime

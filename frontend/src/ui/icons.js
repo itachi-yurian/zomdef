@@ -54,7 +54,7 @@ export function icon(name, cls = '') {
 const EMOJI = {
   '🐾': 'dog', '🧟': 'zombie', '🦠': 'zombie', '😱': 'screamer', '⚠': 'boss', '⚡': 'boss2', '🔫': 'raider', '🆘': 'survivor', '🤝': 'survivor', '🧍': 'survivor', '🎯': 'crosshair', '💣': 'bomb', '💔': 'home', '💥': 'car',
   '🎒': 'bag', '🛡': 'shield', '💉': 'antidote', '🩹': 'medkit', '🎁': 'gift', '⭐': 'star', '✅': 'star', '🪙': 'coin', '🏁': 'crown', '👑': 'crown', '🏆': 'trophy',
-  '🔄': 'trade', '🌳': 'tree', '🌲': 'forest', '❄': 'snow', '🌵': 'desert', '🏙': 'city', '🍄': 'swamp', '🌋': 'volcano', '🔥': 'fire', '📧': 'mail',
+  '🔄': 'trade', '🌳': 'tree', '🌲': 'forest', '❄': 'snow', '🌵': 'desert', '🏙': 'city', '🍄': 'swamp', '🌋': 'volcano', '🔥': 'fire', '📧': 'mail', '🔗': 'link',
 };
 /** The sign of each map, for a message that starts with it. */
 export const MAP_SIGNS = { forest: '🌲', snow: '❄', desert: '🌵', city: '🏙', swamp: '🍄', volcano: '🌋' };

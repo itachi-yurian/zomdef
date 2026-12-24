@@ -12,8 +12,10 @@ export const accountsConfigured = !!(BASE && KEY);
 export const SOCIAL = { google: 'Google', apple: 'Apple', facebook: 'Facebook' };
 
 const WAYS = 'zd.ways'; // the ones that were switched on when we last asked
-const AWAY = 'zd.away'; // {way, join, at}: off to one of them, back in a moment
+const AWAY = 'zd.away'; // {way, join, bind, at}: off to one of them, back in a moment (`bind`: to add it to the account that is signed in)
 const ME = 'zd.me'; // {id, name}: the name of the account, as the game server says it
+const PASSWORD = 'password_set'; // in the user data of an account from Google, Apple or Facebook that has a password, too
+const RELAY = /@privaterelay\.appleid\.com$/i; // "Hide My Email" of Apple: an address nobody can remember
 const BACK_IN = 30 * 60e3;
 
 const read = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
@@ -58,19 +60,78 @@ export class AccountClient {
   /** Off to Google, Apple or Facebook. The page comes back with an answer, see `arrival`. `join`: the lobby they were on their way to. */
   async social(way, join = null) {
     if (!this.client) await this.init();
-    localStorage.setItem(AWAY, JSON.stringify({ way, join, at: Date.now() }));
-    const { error } = await this.client.auth.signInWithOAuth({ provider: way, options: { redirectTo: `${location.origin}/`, ...(way === 'google' ? { queryParams: { prompt: 'select_account' } } : null) } });
-    if (error) throw new Error(error.message);
+    await this._off(way, { join }, (to) => this.client.auth.signInWithOAuth(to));
   }
 
-  /** Have we just come back from there? {way, join, code (it worked: `init` signs in with it), error (what they say)}, or null. Call it before `init`. */
+  /** The same way, but to bind it to the account that is signed in. (In the Supabase project "Allow manual linking" has to be on.) */
+  async bind(way) {
+    await this.init();
+    await this._off(way, { bind: true }, (to) => this.client.auth.linkIdentity(to));
+  }
+
+  async _off(way, more, go) {
+    localStorage.setItem(AWAY, JSON.stringify({ way, ...more, at: Date.now() }));
+    const { error } = await go({ provider: way, options: { redirectTo: `${location.origin}/`, ...(way === 'google' ? { queryParams: { prompt: 'select_account' } } : null) } });
+    if (error) { localStorage.removeItem(AWAY); throw error; }
+  }
+
+  /** Have we just come back from there? {way, join, bind, code (it worked: `init` signs in with it), error (what they say)}, or null. Call it before `init`. */
   arrival() {
     const away = read(AWAY), url = new URL(location.href), hash = new URLSearchParams(url.hash.slice(1)), get = (k) => url.searchParams.get(k) ?? hash.get(k);
     localStorage.removeItem(AWAY);
     const code = url.searchParams.get('code'), error = get('error') ?? get('error_code');
     if (error) history.replaceState(null, '', location.pathname);
     if (!away || Date.now() - away.at > BACK_IN) return code || error ? { way: null, join: null, code, error } : null;
-    return { ...away, code, error: error && `${error} ${get('error_description') ?? ''}` };
+    return { ...away, code, error: error && [error, get('error_code'), get('error_description')].filter(Boolean).join(' ') };
+  }
+
+  /** What the account is bound with: 'email' (with a password), 'google', … -> the address (or the name) there. All of them lead to it. */
+  get bound() {
+    const u = this.session?.user, ids = u?.identities ?? [], out = new Map();
+    if (u?.email && (u.user_metadata?.[PASSWORD] || ids.some((i) => i.provider === 'email'))) out.set('email', u.email);
+    for (const way of Object.keys(SOCIAL)) {
+      const about = ids.find((i) => i.provider === way)?.identity_data;
+      if (about) out.set(way, about.email || about.full_name || about.name || '');
+    }
+    return out;
+  }
+
+  /** What else can be bound to it right now: those of SOCIAL that are switched on, and the e-mail address if there is no password yet. */
+  get bindable() {
+    const { bound } = this;
+    return ['email', ...this.ways].filter((w) => !bound.has(w) && (w !== 'email' || (this.email && !RELAY.test(this.email))));
+  }
+
+  /** Google, Apple or Facebook can go again as long as another way in is left (Supabase counts only what it lists, not a password alone). */
+  canUnbind(way) {
+    const rest = (this.session?.user?.identities ?? []).filter((i) => i.provider !== way);
+    return way in SOCIAL && this.bound.has(way) && rest.some((i) => i.provider === 'email' || this.ways.includes(i.provider));
+  }
+
+  /** Asks Supabase what the account is bound with by now (it may have happened on another device). */
+  async look() {
+    await this.init();
+    const { data } = await this.client.auth.getUser();
+    if (data?.user && data.user.id === this.id) this.session = { ...this.session, user: data.user };
+    return this.bound;
+  }
+
+  async unbind(way) {
+    await this.look();
+    const it = this.session?.user?.identities?.find((i) => i.provider === way);
+    if (!it) return; // (gone already)
+    const { error } = await this.client.auth.unlinkIdentity(it);
+    if (error) throw error;
+    await this.look();
+  }
+
+  /** An account that came from Google, Apple or Facebook: from now on its e-mail address and this password open it, too. */
+  async bindEmail(password) {
+    await this.init();
+    let { error } = await this.client.auth.updateUser({ password, data: { [PASSWORD]: true } });
+    if (error?.code === 'same_password') ({ error } = await this.client.auth.updateUser({ data: { [PASSWORD]: true } })); // (it has this very password: only the word about it was missing)
+    if (error) throw error;
+    await this.look();
   }
 
   init() { return (this._init ??= this._start().catch((e) => { this._init = null; throw e; })); } // (try again the next time)

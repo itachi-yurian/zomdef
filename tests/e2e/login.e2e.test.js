@@ -31,8 +31,8 @@ afterAll(async () => {
 });
 
 /** Somebody opens the game. `has`: what is on their device from the last time. */
-async function open({ has = {}, path = '', ways = ALL, before = null, ...opts } = {}) {
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, ...opts }), auth = new FakeAuth(repo, { ways });
+async function open({ has = {}, path = '', ways = ALL, linking = true, before = null, ...opts } = {}) {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, ...opts }), auth = new FakeAuth(repo, { ways, linking });
   await auth.on(ctx);
   await ctx.addInitScript((h) => { if (!localStorage.getItem('zd.tut')) for (const [k, v] of Object.entries({ 'zd.tut': '1', ...h })) localStorage.setItem(k, v); }, has);
   const page = Object.assign(await ctx.newPage(), { auth });
@@ -135,6 +135,186 @@ describe('the way into the game', () => {
     await at(page, 'lobby');
     await host.waitForFunction(() => window.__zd.room.members.length === 2);
     await page.context().close(); await host.context().close();
+  });
+});
+
+describe('account binding', () => {
+  /** What the window says: 'email: a@b.c, bound', 'google: Not bound yet, bind'. */
+  const rows = (page) => page.$$eval('.way', (l) => l.map((w) => `${w.dataset.way}: ${[w.querySelector('small').textContent, w.classList.contains('on') && 'bound', w.querySelector('.way-undo') && 'unbind', w.querySelector('.btn') && 'bind'].filter(Boolean).join(', ')}`));
+  const openBinding = async (page) => { await page.click('#btn-account'); await page.click('#btn-binding'); await page.waitForSelector('.way'); };
+  const isBound = (page, way) => page.waitForSelector(`.way.on[data-way="${way}"]`, { timeout: 20000 });
+  const wrong = async (page, text) => { await page.waitForFunction((t) => document.querySelector('.bind .login-bad:not([hidden])')?.textContent.includes(t), text, { timeout: 20000 }); };
+  const signUp = async (page, name) => { await at(page, 'login'); await makeAccount(page, name); await inMenu(page, name); };
+  const signOut = async (page) => { await page.click('#btn-account'); await page.click('#btn-signout'); await at(page, 'login'); };
+  const fromGoogle = async (page, name) => { await page.click('#login-google'); await page.waitForSelector('#login-newname', { timeout: 20000 }); await page.fill('#login-newname', name); await page.click('#login-go'); await inMenu(page, name); };
+
+  it('the account window says what it is bound with; Google is added there and leads to the same account from then on', async () => {
+    const page = await open(PHONE);
+    page.auth.people.google = { email: 'bea.g@example.com', name: 'Bea Real Name' };
+    await signUp(page, 'Bea');
+    const id = await page.evaluate(() => window.__zd.account.id);
+    await page.click('#btn-account');
+    expect(await page.textContent('#btn-binding')).toBe('Account bindingBound with e-mail');
+    await page.click('#btn-binding');
+    await page.waitForSelector('.way');
+    expect(await rows(page)).toEqual(['email: bea@example.com, bound', 'google: Not bound yet, bind', 'apple: Not bound yet, bind', 'facebook: Not bound yet, bind']);
+    await page.click('#bind-google');
+    await isBound(page, 'google');
+    await inMenu(page, 'Bea'); // (nobody asked them to log in, and the address is clean)
+    expect(page.url()).toBe(url);
+    expect(await rows(page)).toEqual(['email: bea@example.com, bound', 'google: bea.g@example.com, bound, unbind', 'apple: Not bound yet, bind', 'facebook: Not bound yet, bind']);
+    expect(await page.textContent('#toasts')).toContain('Google is bound to your account now');
+    await page.reload();
+    await inMenu(page, 'Bea');
+    expect(await page.locator('.overlay').count()).toBe(0); // (told once)
+    await page.click('#btn-account');
+    expect(await page.textContent('.acc-ways small')).toBe('Bound with e-mail and Google');
+    await page.click('#btn-signout');
+    await at(page, 'login');
+    await page.click('#login-google');
+    await inMenu(page, 'Bea');
+    expect(await page.evaluate(() => window.__zd.account.id)).toBe(id);
+    await page.context().close();
+  });
+
+  it('it can go again, after a question, as long as another way in is left', async () => {
+    const page = await open(PHONE);
+    page.auth.people.facebook = { email: 'cleo.f@example.com', name: 'Cleo' };
+    await signUp(page, 'Cleo');
+    await openBinding(page);
+    await page.click('#bind-facebook');
+    await page.waitForSelector('#unbind-facebook', { timeout: 20000 });
+    await page.click('#unbind-facebook');
+    await page.click('#btn-unbind-no');
+    expect((await rows(page))[3]).toBe('facebook: cleo.f@example.com, bound, unbind');
+    await page.click('#unbind-facebook');
+    expect(await page.textContent('.dialog[aria-label="Unbind Facebook?"] .dialog-body')).toContain('(cleo.f@example.com)');
+    page.auth.linking = false;
+    await page.click('#btn-unbind-sure');
+    await wrong(page, 'Facebook cannot be unbound right now.');
+    page.auth.linking = true;
+    await page.click('#unbind-facebook');
+    await page.click('#btn-unbind-sure');
+    await page.waitForSelector('#bind-facebook');
+    expect(await rows(page)).toEqual(['email: cleo@example.com, bound', 'google: Not bound yet, bind', 'apple: Not bound yet, bind', 'facebook: Not bound yet, bind']);
+    await page.context().close();
+  });
+
+  it('an account from Google gets a password, and its e-mail opens it, too', async () => {
+    const page = await open(PHONE);
+    page.auth.people.google = { email: 'dora@example.com', name: 'D' };
+    await at(page, 'login');
+    await fromGoogle(page, 'Dora');
+    await openBinding(page);
+    expect(await rows(page)).toEqual(['email: Not bound yet, bind', 'google: dora@example.com, bound', 'apple: Not bound yet, bind', 'facebook: Not bound yet, bind']); // (the only one cannot go)
+    await page.click('#bind-email');
+    await page.fill('#bind-pass', 'short');
+    await page.click('#bind-email-go');
+    await wrong(page, 'at least 8 characters');
+    await page.fill('#bind-pass', 'dora-dora');
+    page.auth.stale = true; // logged in long ago
+    await page.click('#bind-email-go');
+    await wrong(page, 'sign out and log in again');
+    page.auth.stale = false;
+    await page.click('#bind-email-go');
+    await isBound(page, 'email');
+    expect((await rows(page))[0]).toBe('email: dora@example.com, bound');
+    await page.keyboard.press('Escape');
+    await signOut(page);
+    await page.click('#login-email');
+    await page.click('[data-mode="in"]');
+    await fill(page, { 'acc-email': 'dora@example.com', 'acc-pass': 'dora-dora' });
+    await page.click('#acc-submit');
+    await inMenu(page, 'Dora');
+    await page.context().close();
+  });
+
+  it('what can go wrong is said in the window: somebody else has it, turned back, no e-mail there, switched off', async () => {
+    const page = await open(PHONE);
+    page.auth.people.google = { email: 'emil.g@example.com', name: 'E' };
+    await at(page, 'login');
+    await fromGoogle(page, 'Emil');
+    await signOut(page);
+    await signUp(page, 'Enya');
+    await openBinding(page);
+    await page.click('#bind-google');
+    await wrong(page, 'This Google account belongs to another game account.');
+    await inMenu(page, 'Enya'); // (still)
+    for (const [answer, text] of [['error=access_denied&error_description=The+user+denied+your+request', 'You did not finish, so Apple is not bound.'], ['error=server_error&error_code=unexpected_failure&error_description=Error+getting+user+email+from+external+provider', 'Apple did not tell us an e-mail address'], ['code=made-up', 'That did not work.']]) {
+      page.auth.answer = answer;
+      await page.click('#bind-apple');
+      await wrong(page, text);
+      expect(page.url()).toBe(url);
+    }
+    page.auth.linking = false;
+    await page.click('#bind-apple');
+    await wrong(page, 'Apple cannot be bound right now.');
+    expect(await page.locator('#bind-apple').isEnabled()).toBe(true);
+    page.auth.down = true;
+    await page.click('#bind-apple');
+    await wrong(page, 'No connection.');
+    problems.splice(0, problems.length, ...problems.filter((x) => !/ERR_INTERNET_DISCONNECTED/.test(x))); // (that was us)
+    await page.context().close();
+  });
+
+  it('only what is switched on is offered; the window notices when more is; in the lobby and from the settings it works, too', async () => {
+    const page = await open({ ways: [], ...PHONE });
+    await signUp(page, 'Finn');
+    await openBinding(page);
+    expect(await rows(page)).toEqual(['email: finn@example.com, bound']);
+    expect(await page.textContent('.bind-intro')).toContain('When there are more ways to log in, you can bind them here.');
+    await page.keyboard.press('Escape');
+    page.auth.ways = ['facebook'];
+    page.auth.people.facebook = { email: 'finn.f@example.com', name: 'F' };
+    await page.click('#btn-create');
+    await at(page, 'lobby');
+    const code = (await page.textContent('#room-code')).trim();
+    await page.evaluate(() => window.__zd.openAccount());
+    await page.click('#btn-binding');
+    await page.click('#bind-facebook'); // (it was not there a moment ago)
+    await isBound(page, 'facebook');
+    await at(page, 'lobby'); // back in the same place
+    expect((await page.textContent('#room-code')).trim()).toBe(code);
+    await page.context().close();
+  });
+
+  it('inside another app Google lets nobody in: it says where to go instead', async () => {
+    const page = await open({ ...PHONE, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/22B83 Instagram 350.0.0.0' });
+    await signUp(page, 'Greta');
+    await openBinding(page);
+    await page.click('#bind-google');
+    await wrong(page, 'Open the game in Safari and bind it there.');
+    expect(page.auth.asked.some((a) => a.includes('authorize'))).toBe(false);
+    await page.context().close();
+  });
+
+  it('the window fits every phone', async () => {
+    const page = await open(PHONE);
+    for (const way of ALL) page.auth.people[way] = { email: `a.really.long.address.${way}@somewhere-far-away.example.com`, name: way };
+    await signUp(page, 'Hanna');
+    await openBinding(page);
+    for (const bound of [0, 1, 2, 3]) {
+      if (bound) { await page.click(`#bind-${ALL[bound - 1]}`); await isBound(page, ALL[bound - 1]); await inMenu(page, 'Hanna'); }
+      if (bound === 2) continue;
+      for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 664 }, { width: 844, height: 390 }, { width: 820, height: 1180 }]) {
+        await page.setViewportSize(viewport);
+        await page.waitForTimeout(350);
+        const bad = await page.evaluate(() => {
+          const out = [], box = (n) => n.getBoundingClientRect(), body = document.querySelector('.bind').closest('.dialog-body');
+          if (body.scrollWidth > body.clientWidth + 1) out.push('wider than the window');
+          for (const w of document.querySelectorAll('.way')) {
+            const r = box(w), who = box(w.querySelector('.way-who')), end = box(w.querySelector('.way-on, .btn')), sign = box(w.querySelector('.way-sign'));
+            if (r.left < 0 || r.right > window.innerWidth + 0.5) out.push(`${w.dataset.way} sticks out`);
+            if (who.left < sign.right || who.right > end.left + 0.5 || end.right > r.right) out.push(`${w.dataset.way} overlaps`);
+            for (const part of [who, end, sign]) if (part.top < r.top || part.bottom > r.bottom) out.push(`${w.dataset.way} is too tall for its row`);
+          }
+          return out;
+        });
+        expect(bad, `${bound} ${JSON.stringify(viewport)}`).toEqual([]);
+      }
+      await page.setViewportSize(PHONE.viewport);
+    }
+    await page.context().close();
   });
 });
 

@@ -21,6 +21,7 @@ import { AccountClient, SOCIAL } from './auth/AccountClient.js';
 import { ConnectScreen } from './ui/ConnectScreen.js';
 import { LoginScreen } from './ui/LoginScreen.js';
 import { openAccount, openProfile, openLeaderboard } from './ui/AccountUI.js';
+import { openBinding } from './ui/Binding.js';
 import { openFriends, copyText, FriendCards } from './ui/Friends.js';
 import { openCustomize, loadLook, progress } from './ui/Customize.js';
 import { openClasses, classStore } from './ui/ClassPicker.js';
@@ -194,7 +195,8 @@ class App {
   /**
    * The page has just opened. Whoever was here before goes straight on to the server: to the menu, or back to the
    * lobby or match they were in (a refresh, or a phone that closed the app). Everybody else logs in first. `invite`
-   * is the lobby of the link they opened; it waits until they are in.
+   * is the lobby of the link they opened, `tried` what they have just tried to bind to their account ({way, error}); both
+   * wait until they are in.
    */
   async _arrive() {
     const acc = this.account, back = acc.arrival(), asked = new URLSearchParams(location.search).get('join'), how = localStorage.getItem(HOW);
@@ -202,10 +204,11 @@ class App {
     if (asked) history.replaceState(null, '', location.pathname);
     acc.onChange(() => this.onAccountChange());
     this.show('connect');
-    const way = SOCIAL[back?.way] ?? 'your account', oops = { bad: `Signing in with ${way} did not work. Please try again.` };
+    const way = SOCIAL[back?.way] ?? 'your account', oops = { bad: /user email/i.test(back?.error) ? `${way} did not tell us an e-mail address. Please pick another way to log in.` : `Signing in with ${way} did not work. Please try again.` };
     if (back?.code || acc.remembered) {
-      if (back?.code) this.link.say(`Signing in with ${way}…`, { to: 0.3, sec: 1.5 });
+      if (back?.code) this.link.say(`${back.bind ? 'Binding' : 'Signing in with'} ${way}…`, { to: 0.3, sec: 1.5 });
       await acc.init().catch((e) => console.warn('[account] could not load', e.message));
+      this.tried = back?.bind && (back.code || back.error) ? back : null;
       if (acc.signedIn || (!back?.code && acc.remembered)) return this.enter(); // (remembered, but no answer: that is the network, see _dial)
       return this.toLogin(back?.code ? oops : { note: 'Please log in again.' });
     }
@@ -223,7 +226,7 @@ class App {
 
   /** The login screen (see LoginScreen.open). `back`: with an arrow that leads back to where we are now. */
   toLogin({ back = false, ...more } = {}) {
-    this._run = null;
+    this._run = this.tried = null;
     const from = this.at;
     clearOffers();
     this.show('login');
@@ -269,11 +272,23 @@ class App {
   /** From the login or connect screen into the game: the menu, unless a lobby or a match came back, and the friend's lobby they came for. */
   _in() {
     if (this.at === 'connect' || this.at === 'login') this._home();
-    const code = this.invite;
-    this.invite = null;
+    const code = this.invite, { tried } = this;
+    this.invite = this.tried = null;
+    if (tried) this._bound(tried);
     if (!code || this.room?.code === code) return;
     this.menu.prefillCode(code);
     if (!this.game) this.joinRoom(code);
+  }
+
+  /** Back from Google, Apple or Facebook, which was to be bound to the account: how it went, and the window it began in (not over a match). */
+  async _bound({ way, error }) {
+    const acc = this.account;
+    if (!acc.bound.has(way)) await acc.look().catch(() => {}); // (it may have worked although the way back did not)
+    const ok = acc.bound.has(way);
+    if (ok) toast(`🔗 ${SOCIAL[way]} is bound to your account now`, 'good', 5000);
+    if (this.game) return;
+    const { overlay } = openBinding(this, ok ? {} : { failed: { way, error } });
+    if (window.matchMedia?.('(pointer: coarse)').matches) overlay.querySelector(':focus')?.blur(); // (nobody has touched this page yet: the cross would wear a frame)
   }
 
   /** The lobby we are in, or the menu. */

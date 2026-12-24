@@ -1,13 +1,14 @@
 import { el, modal, toast, errorText } from './dom.js';
 import { accountsConfigured } from '../auth/AccountClient.js';
 import { icon } from './icons.js';
+import { boundWith, openBinding } from './Binding.js';
 import { xpForLevel, levelForXp, rankFor } from '@zd/shared';
 import { progress } from './Customize.js';
 
 const pct = (a, b) => `${Math.max(0, Math.min(100, Math.round((a / b) * 100)))}%`;
 const err = errorText;
 
-/** Your account: stats, signing out, deleting it. Guests get the login screen instead (with a way back). */
+/** Your account: what it is bound with, stats, signing out, deleting it. Guests get the login screen instead (with a way back). */
 export function openAccount(app) {
   const acc = app.account;
   if (!accountsConfigured) {
@@ -19,11 +20,14 @@ export function openAccount(app) {
     if (app.game) toast('You can log in after the match', 'info', 4000); else app.toLogin({ back: true });
     return null;
   }
+  const ways = el('small', { text: boundWith(acc) });
   const m = modal('Account', el('div', { class: 'stack' },
     el('p', { class: 'acc-who' }, 'Signed in as ', el('b', { text: acc.username || acc.email }), acc.username && acc.email ? el('small', { class: 'muted', text: acc.email }) : null),
+    el('button', { class: 'btn info', id: 'btn-binding', onClick: () => { m.close(); openBinding(app); } }, icon('link'), el('span', { class: 'acc-ways' }, 'Account binding', ways)),
     el('button', { class: 'btn', onClick: () => { m.close(); openProfile(app); } }, icon('chart'), 'View stats & cosmetics'),
     el('button', { class: 'btn danger', id: 'btn-signout', onClick: () => { m.close(); signOut(app); } }, icon('logout'), 'Sign out'),
     el('button', { class: 'link-btn', id: 'btn-delete', onClick: () => { m.close(); deleteAccount(app); }, text: 'Delete my account' })));
+  acc.look().then(() => { ways.textContent = boundWith(acc); }).catch(() => {}); // (something may have been bound on another device)
   return m;
 }
 
