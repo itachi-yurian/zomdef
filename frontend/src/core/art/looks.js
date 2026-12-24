@@ -16,10 +16,11 @@ export const LOOKS = {
   boss: { looks: 7, step: 58 }, crawler: { looks: 2, step: 38 }, shielder: { looks: 2, step: 26 }, splitter: { looks: 2, step: 29 },
   spitter: { looks: 2, step: 28 }, screamer: { looks: 2, step: 27 }, leaper: { looks: 2, step: 40 }, raider: { looks: 3, step: 33 },
   freezer: { looks: 2, step: 27 }, digger: { looks: 2, step: 28 }, toxic: { looks: 2, step: 27 },
+  drowned: { looks: 2, step: 27 }, cinder: { looks: 2, step: 27 },
 };
 /** Height of a creature's head above its feet on screen (health bars go above it). */
 export const TALL = {
-  walker: 36, runner: 34, brute: 50, exploder: 38, boss: 84, crawler: 20, shielder: 38, splitter: 42, spitter: 36, screamer: 40, leaper: 28, raider: 38, freezer: 40, digger: 38, toxic: 38,
+  walker: 36, runner: 34, brute: 50, exploder: 38, boss: 84, crawler: 20, shielder: 38, splitter: 42, spitter: 36, screamer: 40, leaper: 28, raider: 38, freezer: 40, digger: 38, toxic: 38, drowned: 38, cinder: 38,
 };
 const BOSS_TALL = [88, 84, 78, 88, 90, 88, 84];
 export const tallness = (type, look) => (type === 'boss' ? BOSS_TALL[look] ?? 84 : TALL[type] ?? 36);
@@ -28,6 +29,7 @@ export const tallness = (type, look) => (type === 'boss' ? BOSS_TALL[look] ?? 84
 const GOO = {
   walker: '#7cc04a', runner: '#a3b83a', brute: '#8f55c4', exploder: '#ff8a2e', crawler: '#93b548', shielder: '#74ad5a',
   splitter: '#c765cf', spitter: '#9be04a', screamer: '#a9bd84', leaper: '#4fb8a4', raider: '#d8323c', freezer: '#7fc8ee', digger: '#c98f52', toxic: '#b9e03a',
+  drowned: '#7fa06a', cinder: '#ff8a2e',
 };
 const BOSS_GOO = ['#9a4fd0', '#d8432e', '#58c04a', '#a88455', '#ff8a2a', '#d8cfb4', '#5a8cf0'];
 export function gooColor(type, look = 0) {

@@ -58,7 +58,7 @@ describe('what the levels page and the messages say', () => {
     expect(levelGives(5)).toMatch(/50 coins.* · classes$/);
     expect(levelGives(9)).toContain('Navy colour');
     expect(levelGives(13)).toContain('Slime weapon skin');
-    expect(levelGives(4, { from: 1 })).toBe('+12 health · +4.5% damage · 3 skill points · 90 coins · Cap · Laugh emote · Teal colour · Bandana · Clap emote');
+    expect(levelGives(4, { from: 1 })).toBe('new map: Frozen North · +12 health · +4.5% damage · 3 skill points · 90 coins · Cap · Laugh emote · Teal colour · Bandana · Clap emote');
     expect(levelGives(18)).toContain('Twist dance');
     expect(levelGives(LEVELS_WITH_LOOKS + 1)).toBe('300 coins'); // (the tree is full by then)
   });
@@ -75,7 +75,7 @@ describe('what the levels page and the messages say', () => {
 
   it('in a match where a level alone makes nobody stronger it promises no strength', () => {
     expect(levelGives(8, { even: true })).toBe('1 skill point · 80 coins · Army Helmet · Shrug emote');
-    expect(levelGives(20, { from: 1, even: true })).toMatch(new RegExp(`^19 skill points · ${levelCoinsBetween(1, 20)} coins · `));
+    expect(levelGives(20, { from: 1, even: true })).toMatch(new RegExp(`^new maps: Burning Lands, Rotten Swamp, Ruined City, Dead Desert, Frozen North · 19 skill points · ${levelCoinsBetween(1, 20)} coins · `));
   });
 
   it('every look you can get has a picture or a pattern', () => {

@@ -62,12 +62,14 @@ function shorePath(g, p, grow = 1) {
   g.closePath();
 }
 
+/** `n` thin layers from the outside in: together a bank without a visible edge. */
+const soft = (from, to, n, rgb, a) => Array.from({ length: n }, (_, i) => [from + ((to - from) * i) / (n - 1), `rgba(${rgb},${a})`]);
 /** The bank of a pond by what is in it, from the outside in: [how many times its size, colour]. */
 const BANKS = {
   ice: [[1.13, 'rgba(255,255,255,0.35)'], [1.07, 'rgba(255,255,255,0.55)'], [1.025, 'rgba(116,146,196,0.55)']], // snow banked up around it, and its shade on the ice
   water: [[1.34, 'rgba(150,96,44,0.16)'], [1.22, 'rgba(136,84,38,0.24)'], [1.11, 'rgba(112,66,30,0.4)'], [1.035, 'rgba(70,52,34,0.55)']],
-  bog: [[1.36, 'rgba(52,42,26,0.2)'], [1.22, 'rgba(48,38,24,0.32)'], [1.11, 'rgba(42,34,22,0.5)'], [1.04, 'rgba(26,24,16,0.62)']],
-  lava: [[1.5, 'rgba(26,14,16,0.2)'], [1.32, 'rgba(26,12,14,0.32)'], [1.18, 'rgba(34,14,14,0.5)'], [1.085, 'rgba(96,26,14,0.75)'], [1.035, 'rgba(226,88,24,0.8)']],
+  bog: [...soft(1.38, 1.1, 8, '48,38,24', 0.105), [1.04, 'rgba(26,24,16,0.62)']],
+  lava: [...soft(1.54, 1.12, 12, '28,13,15', 0.095), [1.085, 'rgba(96,26,14,0.75)'], [1.035, 'rgba(226,88,24,0.8)']],
 };
 /** The shade the far bank throws on it, and the light on the near edge. */
 const EDGES = { ice: ['rgba(86,120,180,0.5)', 'rgba(255,255,255,0.75)'], water: ['rgba(8,60,72,0.42)', 'rgba(224,255,240,0.6)'], bog: ['rgba(8,14,8,0.5)', 'rgba(150,170,104,0.4)'], lava: ['rgba(70,14,8,0.5)', 'rgba(255,232,140,0.7)'] };

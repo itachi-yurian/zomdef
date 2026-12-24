@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
-import { CHILL, BURN, PONDS, ZOMBIES, THEMES, TILE_SIZE, WORLDS_VERSION, generateMap, mapChecksum, xpForLevel, pondAt, mapHardness, zombieXp, waveSpec } from '@zd/shared';
+import { CHILL, BURN, PONDS, ZOMBIES, THEMES, TILE_SIZE, WORLDS_VERSION, generateMap, mapChecksum, xpForLevel, mapHardness, zombieXp, waveSpec } from '@zd/shared';
 import { makeRoom, P, idle, place, give, act, zombieOf, core, step } from './gameplay.helpers.js';
 import { startServer, TestClient } from './helpers.js';
 

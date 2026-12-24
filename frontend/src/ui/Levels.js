@@ -22,7 +22,7 @@ const called = (it) => (it.kind === 'hat' ? it.name : `${it.name} ${kindWord(it.
 
 /** What the levels above `from`, up to `level`, give: in a few words. `even`: in this match they make nobody stronger. */
 export function levelGives(level, { from = level - 1, even = false } = {}) {
-  const a = levelBonuses(from, even), b = levelBonuses(level, even), got = [];
+  const a = levelBonuses(from, even), b = levelBonuses(level, even), got = [], maps = [];
   if (b.maxHp > a.maxHp) got.push(`+${Math.round(b.maxHp - a.maxHp)} health`, `+${percent(b.damageMult - a.damageMult)} damage`);
   const points = skillPoints(level) - skillPoints(from);
   if (points) got.push(pointsText(points));
@@ -30,8 +30,9 @@ export function levelGives(level, { from = level - 1, even = false } = {}) {
   for (let l = from + 1; l <= Math.min(level, LEVELS_WITH_LOOKS); l++) {
     const r = levelReward(l);
     got.push(...r.looks.map(called), ...(r.classes ? ['classes'] : []));
-    if (r.map) got.unshift(`new map: ${r.map.name}`);
+    if (r.map) maps.unshift(r.map.name);
   }
+  if (maps.length) got.unshift(`new map${maps.length > 1 ? 's' : ''}: ${maps.join(', ')}`); // the best of it first
   return got.join(' · ');
 }
 

@@ -447,6 +447,85 @@ def city():
     return s
 
 
+# ---- swamp: "Lanterns on the Water" (something with a bassoon is looking for its boat) ---------------------------------------------
+@track('swamp', lufs=-18, bright=3)
+def swamp():
+    s = Song(96, 32, swing=0.62, seed=37)
+    A = 'Dm7 Dm7 G7 G7 Dm7 Bb7 A7 Dm7 '
+    B = 'Gm7 C7 F6 Bb6 Em7b5 A7 Dm7 A7 '
+    tune = '''D4! . F4 D4 . C4 A3 - | . . C4 D4 - . . . | B3! . D4 B3 . A3 G3 - | . . A3 B3 - - D4 - | F4! - - D4 . A3 C4 - | D4 - Bb3 - Ab3 - F3 - | G3 - A3 C#4 E4 - C#4 - | D4 - - - . . . . |'''
+    song = '''D5 - - Bb4 - - G4 - | E4 - G4 - Bb4 - C5 - | A4 - - - C5 - D5 - | F5 - - D5 - - G4 - | G4 - - Bb4 - - D5 - | C#5 - - - E5 - G4 - | F4 - A4 - C5 - A4 - | E4 - - - C#4 - E4 - |'''
+    s.part('bsn', -19.5, -0.1, 0.26, [('hp', 90, 0.7), ('peak', 900, 0.8, 2.5)])
+    s.part('wind', -20.5, 0.14, 0.34, [('hp', 220, 0.7)])
+    s.part('banjo', -23, 0.3, 0.2, [('hp', 170, 0.7), ('peak', 1500, 0.9, 2)])
+    s.part('mar', -23.5, -0.3, 0.22, [('hp', 80, 0.7)])
+    s.part('mist', -27.5, 0, 0.5, [('hp', 280, 0.7), ('lp', 5200, 0.7)], 1.3, rm='big')
+    s.part('choir', -27, 0, 0.45, [('hp', 200, 0.7), ('lp', 4200, 0.7)], 1.2, rm='big')
+    s.part('bass', -19.5, 0, 0.07, [('low', 90, 0.7, 2)])
+    s.part('kick', -25, 0, 0.1, [('lp', 2600, 0.7)], rm='small')
+    s.part('frogs', -27, 0.22, 0.24, [('hp', 180, 0.7)], rm='small')
+    s.part('perc', -28, -0.15, 0.2, rm='small')
+    s.part('shake', -33, 0.1, 0.14, [('hp', 1500, 0.7)], rm='small')
+    s.part('fx', -31, 0, 0.45)
+    s.play('bsn', 'bsn_sus', seq(tune, vel=0.68), 0.9, rel=0.1)
+    s.play('bsn', 'bsn_sus', seq(tune, at=64, vel=0.72), 0.9, rel=0.1)
+    s.play('wind', 'cl_sus', seq(song, at=32, vel=0.62), 0.96, rel=0.14)
+    s.play('wind', 'ocarina_sus', seq('''. . . . . . A5 G5 | F5 - - - . . . . | . . . . . . D5 F5 | G5 - - - . . . . | . . . . . . C6 A5 | F5 - - D5 - - . . | . . . . . . . . | . . A5 F5 D5 - - - |''', at=64, vel=0.42), 0.9, rel=0.1)
+    s.play('wind', 'fl_sus', seq(song, at=96, vel=0.68), 0.96, rel=0.14, up=12)
+    s.play('bsn', 'bsn_sus', seq('''Bb3 - - - G3 - - - | G3 - - - E3 - - - | F3 - - - A3 - - - | G3 - - - F3 - - - | E3 - - - G3 - - - | E3 - - - A3 - - - | D3 - - - F3 - - - | C#3 - - - E3 - A3 - |''', at=96, vel=0.42), 0.96, rel=0.14)
+    s.play('banjo', Pluck(0.75, 0.72, 0.14), arp(A + B + A + B, [0, 2, 3, 2, 4, 2, 3, 1], 'D3', 'A4', vel=0.55, accents=[1.25, .75, 1, .8]), 0.95, maxlen=0.7)
+    s.play('mar', 'marimba', comping(A + B + A + B, '. . x . . o . .', 'D3', 'A3', 2, vel=0.5), 0.9, maxlen=0.5)
+    s.play('mist', 'vibes_bow', comping(A, 'x - - - - - - -', 'D4', 'C5', 2, vel=0.4) + comping(A, 'x - - - - - - -', 'D4', 'C5', 2, vel=0.42, at=16), 1.0)
+    s.play('mist', ['vla_trem', 'vc_trem'], comping(B, 'x - - - - - - -', 'D3', 'D4', 3, vel=0.3, at=8) + comping(B, 'x - - - - - - -', 'D3', 'D4', 3, vel=0.34, at=24), 1.0, rel=0.4)
+    s.play('choir', Choir('u', 5, 0.95, 0.5), comping(A + B, 'x - - - - - - -', 'A3', 'A4', 3, vel=0.36, at=16), 1.0)
+    s.play('bass', 'cb_pizz', bassline(A + B, 'R! . . 5 . R? 8 .', 'A1', vel=0.74) + bassline(A + B, 'R! . . 5 . 5? L .', 'A1', vel=0.78, at=16), 1.35)
+    al = range(32)
+    s.drum('kick', 'frame', 'x . . . x . . o', 0.5, bars=al, vel=0.62)
+    s.drum('frogs', 'guiro', '. . x . . . x .', 0.5, bars=range(4, 32), vel=0.5).drum('frogs', 'wood', '. . . . . . . . . . . x . x x .', 0.5, bars=range(0, 32, 2), vel=0.55)
+    s.drum('perc', 'bongo_l', '. . . x . . x .', 0.5, bars=range(8, 32), vel=0.5).drum('perc', 'rim', '. . x . . . x .', 0.5, bars=[*range(8, 16), *range(24, 32)], vel=0.4)
+    s.drum('shake', 'shaker', 'x o x o x o x o', 0.5, bars=range(4, 32), vel=0.55)
+    s.fx('fx', KIT['marks'](0.5, 0), 30, 0.4, -0.3).fx('fx', KIT['vibraslap'](0.6, 0), 63, 0.45, 0.3).fx('fx', KIT['swell4'](0.5, 0), 90.6, 0.5).fx('fx', KIT['flexatone'](0.45, 0), 28.5, 0.22, 0.35)
+    return s
+
+
+# ---- volcano: "The Mountain's Forge" -------------------------------------------------------------------------------------------------
+@track('volcano', lufs=-17.5, bright=4)
+def volcano():
+    s = Song(84, 24, seed=41)
+    A = 'Dm Eb Dm Cm Dm Bb A7 Dm '
+    B = 'Gm Dm/F Eb Bb/D Cm Gm/Bb A7 A7 '
+    tune = '''D4! - - - A3 - - - | Bb3 - - - G3 - Eb3 - | F3 - - A3 - - D4 - | C4 - - - Eb4 - - - | D4! - - - F4 - - - | D4 - - Bb3 - - F3 - | G3 - E3 - A3 - C#4 - | D4 - - - - - . . |'''
+    song = '''D4 - - - Bb3 - G3 - | A3 - - - D4 - F4 - | G4 - - Bb4 - - G4 - | F4 - - - D4 - - - | Eb4 - - G4 - - C4 - | D4 - - - Bb3 - - - | C#4 - E4 - G4 - E4 - | A4 - - - G4 - E4 - |'''
+    s.part('horn', -19, 0.12, 0.36, [('hp', 110, 0.7)])
+    s.part('low', -21, -0.12, 0.26, [('hp', 60, 0.7)])
+    s.part('song', -20.5, -0.1, 0.34, [('hp', 140, 0.7)])
+    s.part('ost', -21.5, 0, 0.14, [('hp', 70, 0.7)])
+    s.part('choir', -23.5, 0, 0.45, [('hp', 110, 0.7), ('lp', 4200, 0.7)], 1.2, rm='big')
+    s.part('glow', -24.5, 0.28, 0.38, [('hp', 250, 0.7)], 1.2)
+    s.part('strings', -25.5, 0, 0.42, [('hp', 200, 0.7), ('lp', 6500, 0.7)], 1.3, rm='big')
+    s.part('drum', -20, 0, 0.22, [('lp', 4200, 0.7)])
+    s.part('forge', -26.5, 0.2, 0.34, [('hp', 500, 0.7)])
+    s.part('tick', -31, -0.2, 0.2, [('hp', 900, 0.7)], rm='small')
+    s.part('bell', -28, -0.1, 0.5, rm='big')
+    s.part('fx', -30, 0, 0.45, rm='big')
+    s.play('horn', 'horn_sus', seq(tune, vel=0.62), 0.97, rel=0.2)
+    s.play('horn', ['horn_sus', 'tbn_sus'], seq(tune, at=64, vel=0.72), 0.97, rel=0.2)
+    s.play('song', ['vc_sus', 'vla_sus'], seq(song, at=32, vel=0.66), 0.98, rel=0.25)
+    s.play('low', ['tuba_sus', 'bsn_sus'], bassline(A, 'R - - - - - - -', 'A1', vel=0.5) + bassline(B, 'R - - - - - - -', 'A1', vel=0.42, at=8) + bassline(A, 'R - - - - - - -', 'A1', vel=0.6, at=16), 0.98, rel=0.3)
+    s.play('ost', ['vc_spic', 'cb_spic'], bassline(A, 'R! . R? R . R? 5 .', 'A1', vel=0.6) + bassline(B, 'R! . R? . R . R? .', 'A1', vel=0.5, at=8) + bassline(A, 'R! . R? R . R? 5 .', 'A1', vel=0.7, at=16), 0.6)
+    s.play('choir', Choir('o', 6, 1.05, 0.35), comping(A, 'x - - - - - - -', 'D3', 'D4', 3, vel=0.4) + comping(A, 'x - - - - - - -', 'D3', 'F4', 3, vel=0.55, at=16), 1.0)
+    s.play('choir', Choir('u', 5, 0.95, 0.5), comping(B, 'x - - - - - - -', 'D3', 'D4', 3, vel=0.34, at=8), 1.0)
+    s.play('glow', 'vibes_soft', arp(B, [0, 2, 3, 4, 3, 4, 2, 3], 'D4', 'D6', vel=0.42, at=8) + arp(A, [0, None, 3, None, 4, None, 2, None], 'D4', 'D6', vel=0.36, at=16), 1.0, maxlen=1.8)
+    s.play('strings', ['vln_sus', 'vla_sus'], comping(B, 'x - - - - - - -', 'D4', 'D5', 3, vel=0.34, at=8) + comping(A, 'x - - - - - - -', 'D4', 'F5', 3, vel=0.44, at=16), 1.0, rel=0.5)
+    al = range(24)
+    s.drum('drum', 'taiko', 'X...|..o.|x...|....', bars=range(0, 8), vel=0.6).drum('drum', 'taiko', 'X...|....|..x.|....', bars=range(8, 16), vel=0.5).drum('drum', 'taiko', 'X...|..o.|x...|..oo', bars=range(16, 24), vel=0.72)
+    s.drum('forge', 'anvil', '....|x...|....|x...', bars=range(0, 8), vel=0.42).drum('forge', 'anvil', '....|x...|....|x.o.', bars=range(16, 24), vel=0.55).drum('forge', 'brake', '....|....|....|x...', bars=range(8, 16), vel=0.3)
+    s.drum('tick', 'cabasa', 'x.o.|x.o.|x.o.|x.o.', bars=al, vel=0.5)
+    s.play('bell', 'tubular', seq('D4 - - - - - - -', vel=0.5) + seq('G4 - - - - - - -', at=32, vel=0.45) + seq('D4 - - - - - - -', at=64, vel=0.55), 1.0, maxlen=5.0)
+    s.fx('fx', KIT['swell4'](0.5, 0), 26.2, 0.5).fx('fx', KIT['swell4'](0.6, 0), 58.2, 0.6).fx('fx', KIT['gong'](0.35, 0), 64, 0.4)
+    return s
+
+
 # ---- jingles: short stings between the tracks. cue = when the next track comes in ----------------------------------------------
 JINGLES = {}
 

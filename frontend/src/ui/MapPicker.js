@@ -14,7 +14,7 @@ const picture = (id, cls) => el('img', { class: cls, src: mapPicture(id), alt: '
 const tint = (id) => `--tint:${TINTS[mapSkulls(id) - 1] ?? TINTS[0]}`;
 
 /** How hard a map is: skulls, and a word for it. */
-export const mapGrade = (id) => el('span', { class: 'map-grade', style: tint(id) }, Array.from({ length: mapSkulls(id) }, () => icon('skull')), el('b', { text: THEMES[id].grade }));
+export const mapGrade = (id) => el('span', { class: 'map-grade', style: tint(id) }, el('span', { class: 'map-skulls' }, Array.from({ length: mapSkulls(id) }, () => icon('skull'))), el('b', { text: THEMES[id].grade }));
 
 /** What a match there brings on top ('' if nothing). */
 export function mapExtra(id, mode = null) {

@@ -557,6 +557,16 @@ export class Game {
     setTimeout(() => this.running && toast(`🛡 Next wave: ${parts.join(', ')}`, 'info', 5000), 3800);
   }
 
+  /** How something works, the first few times it happens to somebody (counted on this device), and at most once in a while. */
+  _hint(id, text, kind, times = 3) {
+    if (this.time < (this._hintAt?.[id] ?? 0)) return;
+    (this._hintAt ??= {})[id] = this.time + 20;
+    const key = `zd.hint.${id}`, n = Number(localStorage.getItem(key)) || 0;
+    if (n >= times) return;
+    localStorage.setItem(key, String(n + 1));
+    this.hud.flash(text, kind, 3600);
+  }
+
   /** Something happened in the world. MatchFx makes it seen and heard; what has to be put in words is said here. */
   onFx(e) {
     this.fx.on(e);
@@ -572,6 +582,8 @@ export class Game {
         this.hud.flash(v?.big ? `⚠ ${v.name}: ${v.attack.toLowerCase()}` : `⚠ ${v?.name ?? 'A boss'} approaches!`, 'bad', v?.big ? 5500 : 4000);
         break;
       }
+      case 'ignited': if (e.p === this.me) this._hint('fire', '🔥 On fire! Roll to put it out', 'bad'); break;
+      case 'fall': if (this.fx.near(e.x, e.y, 420)) this._hint('drowned', '🍄 Not dead yet! Shoot it in the mud', 'warn'); break;
       case 'novawarn': if (this.fx.near(e.x, e.y)) this.hud.flash('⚡ Shock nova: get close or far away!', 'warn', 2200); break;
       case 'scream': // several screamers: say it once
         if (!this.fx.near(e.x, e.y) || this.time < this._screamT) break;

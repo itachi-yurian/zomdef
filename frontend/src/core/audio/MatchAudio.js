@@ -16,6 +16,7 @@ const HIT = { wood: 'hit_wood', stone: 'hit_stone', metal: 'hit_metalwall' };
 const FALL = { wood: 'fall_wood', stone: 'fall_stone', metal: 'fall_metal' };
 const IMPACT = { flesh: 'imp_flesh', wood: 'imp_wood', stone: 'imp_stone', metal: 'imp_metal', dirt: 'imp_dirt' };
 const PACKS = ['game', 'ui', 'world', 'jingles', 'pets', 'moves', 'emotes'];
+const WADE = { water: 'step_water', bog: 'step_wade' }; // by what is in the pond
 const EARSHOT = 460; // how far the music of a dance carries
 
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -268,7 +269,7 @@ export class MatchAudio {
   ground(x, y) {
     const map = this.g.map, st = this.style, soil = this.g.renderer.ground;
     for (const h of map.houses ?? []) if (insideHouse(h, x, y)) return 'step_wood';
-    if (st.pond === 'water' && soil.pondAt(x, y)) return 'step_water';
+    if (WADE[st.pond] && soil.pondAt(x, y)) return WADE[st.pond];
     if (st.stepRoad && soil.paved(x, y)) return st.stepRoad;
     return map.tiles[Math.floor(y / TILE_SIZE) * MAP_TILES + Math.floor(x / TILE_SIZE)] === TERRAIN.DIRT ? st.stepRoad ?? 'step_dirt' : st.step;
   }

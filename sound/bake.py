@@ -1,7 +1,7 @@
 """
 Bakes the sounds and the music into MP3 files plus snd.json.   python bake.py <out dir> [sfx] [music] [dance]
 Only some of them (the rest stays as it is):   bake.py <out dir> sfx:snow,amb_snow music:snow dance:funk   (packs and loops, tracks, dances)
-  packs (ui, game, world, pets, moves, emotes, jingles, and one per map: snow, desert, city): sounds one after another; a click at 50 ms shows how far a decoder shifts them
+  packs (ui, game, world, pets, moves, emotes, jingles, and one per map: snow, desert, city, swamp, volcano): sounds one after another; a click at 50 ms shows how far a decoder shifts them
   loops and music: one file each with extra lead-in and lead-out of the same loop, so the seam is never near the file's ends
 Needs ffmpeg (FFMPEG=path) and the instruments (SND_LIB, see sampler.py).
 """
@@ -24,6 +24,7 @@ import sfx_emotes  # noqa: F401
 import sfx_maps  # noqa: F401
 import sfx_moves  # noqa: F401
 import sfx_pets  # noqa: F401
+import sfx_wilds  # noqa: F401
 import sfx_world  # noqa: F401
 from dsp import SR, db, limit, loud, secs
 from sampler import Instrument
@@ -32,7 +33,7 @@ FF = os.environ.get('FFMPEG', 'ffmpeg')
 MARK = 0.05  # where the click sits
 GAP = 0.06  # silence between sounds
 LEAD = 0.15  # lead-in and lead-out of a loop
-PACKS = ('ui', 'game', 'world', 'pets', 'moves', 'emotes', 'snow', 'desert', 'city')
+PACKS = ('ui', 'game', 'world', 'pets', 'moves', 'emotes', 'snow', 'desert', 'city', 'swamp', 'volcano')
 QUALITY = {'ui': 4}  # the others: 5
 
 

@@ -1,7 +1,7 @@
 const wrap = (v, m) => ((v % m) + m) % m;
 const TAU = Math.PI * 2;
 /** How fast the air drifts (to the right, down) and how much faster it does in a storm. */
-const DRIFT = { snow: [34, 66, 330, 130], dust: [150, 16, 520, 30], ash: [14, 30, 0, 0], embers: [18, 26, 360, 40], mist: [11, 3, 0, 0] };
+const DRIFT = { snow: [34, 66, 330, 130], dust: [150, 16, 520, 30], ash: [14, 30, 0, 0], embers: [18, 26, 360, 40], mist: [11, 3, 0, 0] }, CALM = [0, 0, 0, 0];
 
 /**
  * The weather of a world (`{ air, storm }`, see art/worlds.js). Only for looks.
@@ -33,8 +33,8 @@ export class Weather {
   update(dt, strikes, onStrike) {
     this.t += dt;
     this.force += Math.sign(this.want - this.force) * Math.min(Math.abs(this.want - this.force), dt * (this.want > this.force ? 0.35 : 0.22));
-    const g = this.gale;
-    if (this.air) { const [x, y, gx, gy] = DRIFT[this.air]; this._x += dt * (x + gx * g); this._y += dt * (y + gy * g); }
+    const g = this.gale, [x, y, gx, gy] = DRIFT[this.air] ?? CALM;
+    this._x += dt * (x + gx * g); this._y += dt * (y + gy * g);
     if (this.rain > 0.45 && (this._next -= dt) <= 0) {
       this._next = 7 + Math.random() * 12;
       if (strikes) this._bolt = this.t;
