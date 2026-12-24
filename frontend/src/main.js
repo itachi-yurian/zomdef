@@ -541,6 +541,7 @@ class App {
     openBrowser({
       fetchRooms: (mode) => this.socket.request('lobby:list', mode ? { mode } : undefined),
       join: (code) => this.joinRoom(code, name),
+      level: this.menu.level,
     });
   }
 

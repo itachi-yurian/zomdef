@@ -1,10 +1,14 @@
 const wrap = (v, m) => ((v % m) + m) % m;
 const TAU = Math.PI * 2;
+/** How fast the air drifts (to the right, down) and how much faster it does in a storm. */
+const DRIFT = { snow: [34, 66, 330, 130], dust: [150, 16, 520, 30], ash: [14, 30, 0, 0], embers: [18, 26, 360, 40], mist: [11, 3, 0, 0] };
 
 /**
  * The weather of a world (`{ air, storm }`, see art/worlds.js). Only for looks.
- *   air    what is always about: snow (falling snow), dust (sand blown along the ground), ash; or nothing
- *   storm  what comes with a boss and in some waves in between: rain with lightning, a blizzard (snow) or a sandstorm (dust)
+ *   air    what is always about: snow (falling snow), dust (sand blown along the ground), ash, embers (ash, and sparks
+ *          that rise), mist; or nothing
+ *   storm  what comes with a boss and in some waves in between: rain with lightning, a blizzard (snow), a sandstorm
+ *          (dust) or a storm of ash and sparks
  * Drops and flakes belong to the world, not to the screen, so they stream past when you run.
  */
 export class Weather {
@@ -30,7 +34,7 @@ export class Weather {
     this.t += dt;
     this.force += Math.sign(this.want - this.force) * Math.min(Math.abs(this.want - this.force), dt * (this.want > this.force ? 0.35 : 0.22));
     const g = this.gale;
-    if (this.air) { this._x += dt * (this.air === 'dust' ? 150 + 520 * g : this.air === 'ash' ? 14 : 34 + 330 * g); this._y += dt * (this.air === 'dust' ? 16 + 30 * g : this.air === 'ash' ? 30 : 66 + 130 * g); }
+    if (this.air) { const [x, y, gx, gy] = DRIFT[this.air]; this._x += dt * (x + gx * g); this._y += dt * (y + gy * g); }
     if (this.rain > 0.45 && (this._next -= dt) <= 0) {
       this._next = 7 + Math.random() * 12;
       if (strikes) this._bolt = this.t;
@@ -40,12 +44,14 @@ export class Weather {
     this.glow = u < 1.2 ? Math.min(1, Math.exp(-u * 11) + (u > 0.16 ? 0.75 * Math.exp((0.16 - u) * 6) : 0)) : 0;
   }
 
-  /** In world coordinates, over everything that stands there. `q`: how much decoration (0..1). */
-  draw(ctx, cam, q, art) {
+  /** In world coordinates, over everything that stands there. `q`: how much decoration (0..1). `night`: how dark it is. */
+  draw(ctx, cam, q, art, night = 0) {
     if (!q) return;
     const vw = cam.worldViewW + 160, vh = cam.worldViewH + 160, x0 = cam.x - vw / 2, y0 = cam.y - vh / 2, much = q * Math.min(1.4, (vw * vh) / 1.1e6);
     if (this.air === 'dust') this._dust(ctx, x0, y0, vw, vh, much, art);
+    else if (this.air === 'mist') this._gusts(ctx, x0, y0, vw, vh, art, '#d2e6c6', 0.34 * (1 - night * 0.8), 0.07 * (1 - night), '#bcd6b0'); // (by night it is part of the light: see Renderer)
     else if (this.air) this._flakes(ctx, x0, y0, vw, vh, much, art);
+    if (this.air === 'embers') this._embers(ctx, x0, y0, vw, vh, much, art);
     if (this.rain > 0.02) this._rain(ctx, x0, y0, vw, vh, much);
     ctx.globalAlpha = 1;
   }
@@ -70,7 +76,7 @@ export class Weather {
 
   /** Snow (or ash) in three sizes, the big ones nearer and faster; a blizzard drives it sideways in white gusts. */
   _flakes(ctx, x0, y0, vw, vh, much, art) {
-    const ash = this.air === 'ash', g = this.gale, t = this.t, n = Math.round((ash ? 46 : 105 + 190 * g) * much);
+    const ash = this.air !== 'snow', g = this.gale, t = this.t, n = Math.round((ash ? 46 + 90 * g : 105 + 190 * g) * much);
     ctx.fillStyle = ash ? '#3c3a3a' : '#ffffff';
     for (let k = 0; k < 3; k++) {
       const near = 0.72 + k * 0.38, r = (ash ? 0.9 : 1.15) + k * (ash ? 0.45 : 0.85), long = g > 0.25 && !ash;
@@ -83,7 +89,21 @@ export class Weather {
       ctx.globalAlpha = (ash ? 0.5 : 0.82) - k * 0.07;
       if (long) { ctx.strokeStyle = '#ffffff'; ctx.lineCap = 'round'; ctx.lineWidth = r * 1.7; ctx.stroke(); } else ctx.fill();
     }
-    if (g > 0.05) this._gusts(ctx, x0, y0, vw, vh, art, '#f2f8ff', g * 0.62, g * 0.17, '#e6f0ff');
+    if (g > 0.05 && ash) this._gusts(ctx, x0, y0, vw, vh, art, '#6a5a60', g * 0.66, g * 0.2, '#4a3034');
+    else if (g > 0.05) this._gusts(ctx, x0, y0, vw, vh, art, '#f2f8ff', g * 0.62, g * 0.17, '#e6f0ff');
+  }
+
+  /** Sparks that rise from the lava, sway and go out; a storm blows them along. */
+  _embers(ctx, x0, y0, vw, vh, much, art) {
+    const g = this.gale, t = this.t, n = Math.round((20 + 60 * g) * much), im = art.ember('#ff7a1a');
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < n; i++) {
+      const near = 0.7 + (i % 5) * 0.16, sway = Math.sin(t * (0.9 + (i % 7) * 0.17) + i * 2.1) * (12 + (i % 4) * 6) * (1 - g * 0.6);
+      const x = x0 + wrap(i * 271.7 + this._x * near + sway - x0, vw), y = y0 + wrap(i * 193.1 - t * (26 + (i % 6) * 7) * near - y0, vh), s = 5 + (i % 4) * 2.2;
+      ctx.globalAlpha = 0.35 + 0.6 * Math.max(0, Math.sin(t * (2 + (i % 5) * 0.4) + i * 1.3));
+      ctx.drawImage(im, x - s, y - s, s * 2, s * 2);
+    }
+    ctx.globalCompositeOperation = 'source-over';
   }
 
   /** Sand blown along: thin streaks, and in a storm rolling clouds that tint everything. */

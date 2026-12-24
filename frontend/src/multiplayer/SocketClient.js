@@ -1,4 +1,5 @@
 import { io } from 'socket.io-client';
+import { WORLDS_VERSION } from '@zd/shared';
 import { isStandalone } from '../pwa/install.js';
 
 const STORE_KEY = 'zd.session';
@@ -90,7 +91,7 @@ export class SocketClient {
       this._setStatus('connecting');
       const socket = io(backendUrl(), {
         // Evaluated again on every reconnect attempt, so the latest token is always used.
-        auth: (cb) => cb({ ...(this.accessToken ? { accessToken: this.accessToken, reconnectToken: this._token } : { username: this.username, reconnectToken: this._token, progress: this.progressToken?.() }), challenges: this.challengeToken?.(), maps: 1 }), // maps: this version can draw all the worlds
+        auth: (cb) => cb({ ...(this.accessToken ? { accessToken: this.accessToken, reconnectToken: this._token } : { username: this.username, reconnectToken: this._token, progress: this.progressToken?.() }), challenges: this.challengeToken?.(), maps: 1, worlds: WORLDS_VERSION }), // (maps: for a server from before `worlds`) which worlds this version can draw
         transports: ['websocket', 'polling'],
         reconnectionDelay: 500,
         reconnectionDelayMax: 3000,

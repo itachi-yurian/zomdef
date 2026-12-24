@@ -1099,7 +1099,7 @@ export class Game {
         if (row) this._flags(ent, row[5]);
         if (this.you) {
           ent.state = this.you.st; ent.hp = this.you.hp; ent.maxHp = this.you.maxHp; ent.wi = WEAPON_ORDER.indexOf(this.you.cur); ent.vehicle = this.you.veh?.ride ? VEHICLE_ORDER.indexOf(this.you.veh.ride) + 1 : 0;
-          ent.zombie = !!this.you.zombie; ent.infected = this.you.inf > 0; ent.cold = !!this.you.cold; ent.seated = !!this.you.veh?.seat; ent.bomb = !!this.you.bomb; ent.armor = !!this.you.armor;
+          ent.zombie = !!this.you.zombie; ent.infected = this.you.inf > 0; ent.cold = !!this.you.cold; ent.hot = !!this.you.hot; ent.seated = !!this.you.veh?.seat; ent.bomb = !!this.you.bomb; ent.armor = !!this.you.armor;
         }
         if (ent.seated) { const s = this.sampled.get(id); if (s) { ent.x = s.x; ent.y = s.y; } } // a passenger goes where the driver goes
         ent.dashing = pr.pos.dashT > 0;
@@ -1129,7 +1129,7 @@ export class Game {
   }
 
   _flags(ent, f) {
-    ent.zombie = (f & 64) !== 0; ent.infected = (f & 128) !== 0; ent.cold = (f & 4096) !== 0; ent.seated = (f & 256) !== 0; ent.bomb = (f & 512) !== 0; ent.armor = (f & 1024) !== 0;
+    ent.zombie = (f & 64) !== 0; ent.infected = (f & 128) !== 0; ent.cold = (f & 4096) !== 0; ent.hot = (f & 65536) !== 0; ent.seated = (f & 256) !== 0; ent.bomb = (f & 512) !== 0; ent.armor = (f & 1024) !== 0;
     ent.shield = (f & 8192) !== 0; ent.covers = (f & 32768) !== 0; ent.rage = (f & 16384) !== 0; // a special move is on
   }
 }

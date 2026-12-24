@@ -1,6 +1,6 @@
 """
 Seamless ground textures (grass, dirt ...), painted with wrap-around strokes, and the stone plaza around the core.
-terrain_art.py <out dir> grass dirt snow ice sand clay slabs asphalt moss mud ash basalt    ->  grass.png ...  (512 units at 2 px per unit)
+terrain_art.py <out dir> grass dirt snow ice sand clay slabs asphalt moss mud bog ash basalt lava  ->  grass.png ...  (512 units at 2 px per unit)
 terrain_art.py <raw dir> plaza plaza_snow plaza_desert plaza_city plaza_swamp plaza_volcano  ->  w_plaza.npz ..., sheets with one frame (see pack.py)
 """
 import math
@@ -490,6 +490,73 @@ def basalt():
         x, y, r = rng.uniform(0, N), rng.uniform(0, N), rng.uniform(0.35, 0.95)
         c = (40, 33, 42, 130) if rng.random() < 0.5 else (170, 156, 158, 110)
         wrap(lambda X, Y: d.ellipse([X - r * SS, Y - r * 0.7 * SS, X + r * SS, Y + r * 0.7 * SS], fill=c), x, y, 3)
+    return shrunk(img)
+
+
+def bog():
+    """The ponds of the swamp: thick black water with a skin of duckweed."""
+    f = 0.5 * noise(140, 151) + 0.35 * noise(44, 152) + 0.15 * noise(15, 153)
+    f = (f - f.min()) / (f.max() - f.min())
+    h = waves(26, 154, 34) * 1.1 + noise(30, 155) * 3
+    base = ramp(f, ['#26331f', '#2f3d25', '#3a492b', '#475632']) * lit(h, 0.8, 0.16, -0.16)
+    q = 0.62 * noise(84, 156) + 0.26 * noise(22, 157) + 0.12 * noise(6, 158)
+    q = (q - q.min()) / (q.max() - q.min())
+    skin = np.clip((q - 0.6) / 0.025, 0, 1)[..., None]
+    rim = np.clip(1 - np.abs(q - 0.595) / 0.02, 0, 1)[..., None]
+    base = base * (1 - rim * 0.45) + np.array([20, 28, 16]) * rim * 0.45
+    base = base * (1 - skin * 0.93) + ramp(noise(26, 159), ['#5d7a2e', '#6d8b34', '#7f9d3d', '#93ae49']) * lit(noise(9, 160) * 2.4, 0.9, 0.16, -0.18) * skin * 0.93
+    img = grown(picture(base))
+    d = ImageDraw.Draw(img, 'RGBA')
+    rng = random.Random(31)
+    for _ in range(5200):  # duckweed: thousands of tiny leaves, thick where the skin is and loose around it
+        x, y, r = rng.uniform(0, N), rng.uniform(0, N), rng.uniform(0.6, 1.35)
+        v = q[int(y * 2) % (N * 2), int(x * 2) % (N * 2)]
+        if v < 0.6 and rng.random() > max(0, (v - 0.44) / 0.16) ** 2 * 0.6:
+            continue
+        g = rng.choice([(158, 186, 78), (132, 164, 62), (108, 140, 50), (178, 200, 96)])
+        wrap(lambda X, Y: (d.ellipse([X - (r + 0.3) * SS, Y - r * 0.6 * SS, X + (r + 0.3) * SS, Y + (r * 0.8 + 0.4) * SS], fill=(30, 40, 20, 120)), d.ellipse([X - r * SS, Y - r * 0.72 * SS, X + r * SS, Y + r * 0.72 * SS], fill=g + (235,))), x, y, 3)
+    for _ in range(70):  # light on the water
+        x, y, w = rng.uniform(0, N), rng.uniform(0, N), rng.uniform(5, 15)
+        if q[int(y * 2) % (N * 2), int(x * 2) % (N * 2)] > 0.55:
+            continue
+        wrap(lambda X, Y: d.arc([X - w * SS, Y - w * 0.32 * SS, X + w * SS, Y + w * 0.32 * SS], 200, 340, fill=(150, 176, 120, 90), width=int(1.1 * SS)), x, y, 18)
+    return shrunk(img)
+
+
+def lava():
+    """The lakes of the Burning Lands: molten rock between plates of black crust."""
+    e, i = cells(58, 161, 0.47)
+    e2, i2 = cells(21, 162, 0.46)
+    rng = np.random.default_rng(33)
+    m, m2 = i.max() + 1, i2.max() + 1
+    big, small = np.where(rng.random(m) < 0.62, rng.uniform(3, 15, m), 99)[i], np.where(rng.random(m2) < 0.2, rng.uniform(2, 5.5, m2), 99)[i2]
+    rough = (noise(13, 163) - 0.5) * 5 + (noise(4.4, 164) - 0.5) * 2.4
+    a, b = e + rough - big, e2 + rough * 0.7 - small  # how far inside a plate, in units
+    b = np.where(a > -5, -9, b)  # no crumbs right at the big ones
+    crust = np.maximum(a, b)
+    flow = waves(30, 167, 62)
+    heat = 0.56 * noise(80, 165) + 0.28 * noise(27, 166) + 0.16 * flow
+    heat = (heat - heat.min()) / (heat.max() - heat.min())
+    base = ramp(heat, ['#cf360e', '#e85012', '#f87318', '#ff9826', '#ffc046']) * lit(flow * 2 + noise(16, 171) * 1.4, 0.6, 0.12, -0.14)
+    near = np.clip(1 + crust / 4.2, 0, 1)[..., None] ** 2  # hottest where a plate has just broken
+    base = base * (1 - near * 0.6) + np.array([255, 214, 104]) * near * 0.6
+    on = np.clip(crust / 0.8, 0, 1)[..., None]
+    tone = rng.random(m)[i] * 0.4 + noise(24, 168) * 0.6
+    plate = ramp(tone, ['#2a1c22', '#38262a', '#473031', '#573a38']) * lit(np.clip(crust / 3.4, 0, 1) ** 0.6 * 3.4 + noise(8, 169) * 2.2, 0.85, 0.34, -0.36)
+    edge = np.clip(1 - crust / 2.6, 0, 1)[..., None]  # its rim still glows
+    plate = plate * (1 - edge * 0.62) + np.array([206, 62, 22]) * edge * 0.62
+    veins = np.clip((0.045 - np.abs(noise(21, 170) - 0.5)) / 0.03, 0, 1)[..., None] * np.clip((crust - 2) / 3, 0, 1)[..., None]
+    plate = plate * (1 - veins * 0.72) + np.array([226, 84, 26]) * veins * 0.72
+    base = base * (1 - on) + plate * on
+    img = grown(picture(base))
+    d = ImageDraw.Draw(img, 'RGBA')
+    r2 = random.Random(37)
+    for _ in range(520):  # crumbs of crust drifting in it, and sparks on it
+        x, y, r = r2.uniform(0, N), r2.uniform(0, N), r2.uniform(0.5, 1.7)
+        if crust[int(y * 2) % (N * 2), int(x * 2) % (N * 2)] > -1.5:
+            continue
+        c = (74, 32, 28, 200) if r2.random() < 0.5 else (255, 240, 170, 170)
+        wrap(lambda X, Y: d.ellipse([X - r * SS, Y - r * 0.66 * SS, X + r * SS, Y + r * 0.66 * SS], fill=c), x, y, 4)
     return shrunk(img)
 
 

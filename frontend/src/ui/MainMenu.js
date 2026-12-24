@@ -1,5 +1,5 @@
 import { el, modal, errorText } from './dom.js';
-import { MODE_RULES, STAGE_MODES, SEASON_TIERS, eventAt, hasClasses, nextEvent, seasonOf, xpForLevel } from '@zd/shared';
+import { MODE_RULES, STAGE_MODES, SEASON_TIERS, eventAt, hasClasses, mapLevel, mapOpen, nextEvent, seasonOf, xpForLevel } from '@zd/shared';
 import { lateStart, stagePicker } from './StagePicker.js';
 import { mapButton, mapInfo } from './MapPicker.js';
 import { classButton, classStore } from './ClassPicker.js';
@@ -209,17 +209,20 @@ export class MainMenu {
       ...(max > 1 ? [stagePicker({ stage, max, onPick: (n) => { this.stage = n; localStorage.setItem('zd.stage', String(n)); this._renderStage(); } })] : []));
   }
 
-  /** The map to play on ('random': a surprise every match). */
+  /** The map to play on ('random': a surprise every match). What is picked is remembered even while your level is too low for it. */
   setMap(id) {
     this.map = mapInfo(id).id;
     localStorage.setItem('zd.map', this.map);
     this._renderPicks();
   }
 
+  /** The map a new game is played on: the picked one, if your level has opened it. */
+  playMap() { return mapOpen(this.map, this.level) ? this.map : 'random'; }
+
   /** What you play on and as what, side by side. */
   _renderPicks() {
     this.mapBox.classList.toggle('two', this.classes);
-    this.mapBox.replaceChildren(mapButton({ id: 'btn-map', theme: this.map, onPick: (m) => this.setMap(m) }),
+    this.mapBox.replaceChildren(mapButton({ id: 'btn-map', theme: this.playMap(), level: this.level, mode: this.mode, onPick: (m) => this.setMap(m) }),
       ...(this.classes ? [classButton({ id: 'btn-class', cls: classStore.id, level: this.level, off: !hasClasses(this.mode), onClick: () => this.api.onClass?.() })] : []));
   }
 
@@ -271,10 +274,10 @@ export class MainMenu {
   }
 
   /** A private room, with what is picked in the menu. */
-  create() { return this.api.onCreate(this.mode, true, this._name(), this.startStage(), this.queue === 'bots', this.map); }
+  create() { return this.api.onCreate(this.mode, true, this._name(), this.startStage(), this.queue === 'bots', this.playMap()); }
 
   _name() { return this.nameInput.value.trim(); }
-  _play() { this.api.onQuick(this.mode, this._name(), this.queue === 'ranked', this.startStage(), this.queue === 'bots', this.map); }
+  _play() { this.api.onQuick(this.mode, this._name(), this.queue === 'ranked', this.startStage(), this.queue === 'bots', this.playMap()); }
 
   /** Reflect the signed-in account: the name comes from the account and can't be edited. */
   setAccount(acc) {
@@ -312,8 +315,8 @@ export class MainMenu {
   }
 }
 
-/** Public-room browser dialog. `fetchRooms()` -> Promise<rooms[]>, `join(code)`. */
-export function openBrowser({ fetchRooms, join }) {
+/** Public-room browser dialog. `fetchRooms()` -> Promise<rooms[]>, `join(code)`. In Ranked you need the level of the map (`level`: yours). */
+export function openBrowser({ fetchRooms, join, level = Infinity }) {
   const list = el('div', { class: 'room-list' });
   let filter = '';
   const body = el('div', {},
@@ -333,7 +336,8 @@ export function openBrowser({ fetchRooms, join }) {
       icon(MODE_RULES[r.mode]?.icon ?? 'swords', 'lg'),
       el('div', {}, el('b', { text: `${r.ranked ? 'Ranked · ' : ''}${MODE_RULES[r.mode].label}` }), el('small', { text: `Host: ${r.leader}${r.theme && r.theme !== 'random' ? ` · ${mapInfo(r.theme).name}` : ''}${r.stage > 1 ? ` · starts at wave ${r.stage}` : ''}` })),
       el('span', { class: 'pill', title: r.bots ? `${r.players} players, ${r.bots} bots` : '' }, `${r.players}/${r.capacity}`, r.bots ? icon('bot') : null, r.bots ? `+${r.bots}` : null),
-      el('button', { class: 'btn small primary', disabled: r.players >= r.capacity, onClick: () => { m.close(); join(r.code); }, text: 'Join' }))));
+      r.ranked && !mapOpen(r.theme, level) ? el('span', { class: 'pill', title: 'You need this level for the map' }, icon('lock'), `Level ${mapLevel(r.theme)}`)
+        : el('button', { class: 'btn small primary', disabled: r.players >= r.capacity, onClick: () => { m.close(); join(r.code); }, text: 'Join' }))));
   }
   refresh();
   return m;

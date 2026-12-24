@@ -1,4 +1,4 @@
-import { TILE_SIZE, MAP_TILES, WORLD_SIZE, ZOMBIES, ZOMBIE_BY_ID, BUILDINGS, DROPS, CLASSES, moveOf, turretStats } from '@zd/shared';
+import { TILE_SIZE, MAP_TILES, WORLD_SIZE, ZOMBIES, ZOMBIE_BY_ID, BUILDINGS, DROPS, CLASSES, moveOf, pondAt, pondDepth, turretStats } from '@zd/shared';
 import { Pen, dir8, row8, flip8, dir16, row16, flip16, dir32, row32, flip32, angle32 } from './art/sheets.js';
 import { flatInk } from './art/dye.js';
 import { Ghosts } from './art/ghosts.js';
@@ -6,7 +6,7 @@ import { LOOKS, LIFT, INK, SEEN_DEPTH, TURRET_PIVOT, tallness, gooColor, bodyPoi
 import { drawPerson, drawVehicle, seatOf } from './art/people.js';
 import { HOVER, drawPet } from './art/pets.js';
 import { writeName } from './art/names.js';
-import { Ground, pondDepth } from './art/terrain.js';
+import { Ground } from './art/terrain.js';
 import { worldOf, treeLook } from './art/worlds.js';
 import { BOSS } from './fx/bosses.js';
 
@@ -27,7 +27,8 @@ const BULLET = { // tracer look per gun: streak length, thickness and glow colou
   shotgun: { len: 16, w: 6, glow: '#ff7f32' },
   sniper_rifle: { len: 120, w: 7, glow: '#ffe9ae' },
 };
-const SWAY = { cactus: 0.2, pole: 0, dead: 0.5, bare: 0.5, palm: 1.5 }; // how much a tree moves in the wind (1: like any other)
+const SWAY = { cactus: 0.2, pole: 0, dead: 0.5, bare: 0.5, palm: 1.5, willow: 1.5, gnarl: 0.4, shroom: 0.6, char: 0.3, thorn: 0.2 }; // how much a tree moves in the wind (1: like any other)
+const RISE = ZOMBIES.drowned.rise.wait; // so long a Drowned lies in the mud
 const NAME_FONT = '"Lilita One", "Trebuchet MS", system-ui, sans-serif';
 
 /** Which sprite resolution suits `px` device pixels per world unit. Sticks to `now`, the one in use, for a bit. */
@@ -203,7 +204,7 @@ export class Renderer {
 
     const low = this.quality === 'low';
     this.ground.draw(ctx, pen, camera, art.bank.tier === 'l' ? 1.25 : 2, !low, low ? 3 : 5);
-    if (!low && this.style.pond === 'water') this._water(ctx, camera, time);
+    if (this.map.ponds?.length) this._ponds(ctx, camera, time, low); // (the Bomb arena has none)
     for (const h of this.houses) if (camera.sees(h.x, h.y, h.ext)) { const sh = h.art(art); if (sh) pen.put(ctx, sh, h.i, h.x, h.y); }
     if (this.decals.length) this._decals(ctx, camera);
     if (this.splats.length) this._splats(ctx, camera);
@@ -420,7 +421,7 @@ export class Renderer {
         ctx.globalCompositeOperation = 'source-over';
       }
     } else if (this.flashes.length) this.flashes.length = 0;
-    weather?.draw(ctx, cam, this.quality === 'high' ? 1 : this.quality === 'medium' ? 0.6 : 0, this.assets);
+    weather?.draw(ctx, cam, this.quality === 'high' ? 1 : this.quality === 'medium' ? 0.6 : 0, this.assets, night);
   }
 
   /** Banks of mist drifting by, pale in the moonlight. They are part of the tiny light map `g`, so they cost next to nothing. */
@@ -482,6 +483,7 @@ export class Renderer {
       else ctx.drawImage(im, W * (-0.2 - 0.2 * Math.cos(L.hurtA)), H * (-0.2 - 0.2 * Math.sin(L.hurtA)), W * 1.4, H * 1.4);
     }
     if (L?.cold > 0.03) { ctx.globalAlpha = L.cold * 0.75; ctx.drawImage(this.assets.tint('vignette', '#bfe9ff'), 0, 0, W, H); } // cold legs: ice at the edges
+    if (L?.heat > 0.03) { ctx.globalAlpha = L.heat * (0.62 + 0.14 * Math.sin(time * 9)); ctx.drawImage(this.assets.tint('vignette', '#ff6a1a'), 0, 0, W, H); } // you are on fire
     if (L?.rim > 0.03) { ctx.globalAlpha = L.rim; ctx.drawImage(this.assets.tint('vignette', L.rimColor), 0, 0, W, H); }
     if (L?.flash > 0.02) { ctx.globalAlpha = L.flash; ctx.fillStyle = L.flashColor; ctx.fillRect(0, 0, W, H); }
     ctx.globalAlpha = 1;
@@ -628,21 +630,61 @@ export class Renderer {
     if (night > 0.01) { this._light(x, y, L.glow * 1.6, L.color, a); this._light(o.x + L.x, o.y + 4, L.r, L.color, 0.9 * a); }
   }
 
-  /** Light playing on the water of an oasis. */
-  _water(ctx, cam, time) {
+  /** What moves in the ponds: light on the water of an oasis, bubbles in the swamp, and lava that glows and boils. */
+  _ponds(ctx, cam, time, low) {
+    const kind = this.style.pond;
+    if (kind === 'ice') return;
     this.pen.world(ctx);
     ctx.lineCap = 'round';
-    for (const p of this.map.ponds ?? []) { // (the Bomb arena has none)
-      if (!cam.sees(p.x, p.y, p.r * 1.2)) continue;
-      for (let i = 0; i < 9; i++) {
-        const k = (time * 0.22 + i * 0.37 + p.x) % 1, n = Math.floor(time * 0.22 + i * 0.37 + p.x), a = ((n * 2.4 + i * 1.7) % TAU), d = p.r * (0.2 + (((n * 7 + i * 3) % 10) / 10) * 0.62);
-        const x = p.x + Math.cos(a) * d, y = p.y + (Math.sin(a) * d) / 1.3, w = 5 + (i % 3) * 4;
+    for (const p of this.map.ponds) {
+      if (!cam.sees(p.x, p.y, p.r * 2)) continue;
+      if (kind === 'lava') { // (you must see it at night, too)
+        this._light(p.x, p.y, p.r * 2.1, '#ff7a2a', 0.95);
+        if (!low) this._glow(ctx, p.x, p.y, p.r * 1.7, '#ff4a10', 0.2 + 0.06 * Math.sin(time * 0.9 + p.x));
+      }
+      if (low) continue;
+      const slow = kind === 'water' ? 0.22 : kind === 'bog' ? 0.3 : 0.42;
+      for (let i = 0; i < 9; i++) { // always the same few places, and new ones each time round
+        const u = time * slow + i * 0.37 + p.x, k = u % 1, n = Math.floor(u), a = (n * 2.4 + i * 1.7) % TAU, d = p.r * (0.2 + (((n * 7 + i * 3) % 10) / 10) * 0.62);
+        const x = p.x + Math.cos(a) * d, y = p.y + (Math.sin(a) * d) / 1.3;
         if (pondDepth(p, x, y) > 0.86) continue;
-        ctx.globalAlpha = 0.5 * Math.sin(k * Math.PI);
-        ctx.strokeStyle = '#e6fff6'; ctx.lineWidth = 1.7;
-        ctx.beginPath(); ctx.moveTo(x - w + k * 6, y); ctx.quadraticCurveTo(x + k * 6, y - 2.6, x + w + k * 6, y); ctx.stroke();
+        if (kind === 'water') {
+          const w = 5 + (i % 3) * 4;
+          ctx.globalAlpha = 0.5 * Math.sin(k * Math.PI);
+          ctx.strokeStyle = '#e6fff6'; ctx.lineWidth = 1.7;
+          ctx.beginPath(); ctx.moveTo(x - w + k * 6, y); ctx.quadraticCurveTo(x + k * 6, y - 2.6, x + w + k * 6, y); ctx.stroke();
+        } else this._boil(ctx, x, y, k, 2.6 + (i % 3) * (kind === 'lava' ? 2 : 1.1), kind === 'lava');
       }
     }
+    ctx.globalAlpha = 1;
+  }
+
+  /** A bubble comes up, swells and bursts (`k`: 0..1), of swamp gas or in lava. */
+  _boil(ctx, x, y, k, r, hot) {
+    if (k < 0.62) {
+      const q = r * Math.sin((k / 0.62) * 1.5);
+      ctx.globalAlpha = Math.min(1, k * 6);
+      ctx.fillStyle = hot ? '#7a1c0c' : '#1c2716'; ctx.beginPath(); ctx.ellipse(x, y + 0.6, q + 1.3, q * 0.8 + 1.1, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = hot ? '#ffb02e' : '#5f7a38'; ctx.beginPath(); ctx.ellipse(x, y, q, q * 0.8, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = hot ? '#fff0a0' : '#c4dc8a'; ctx.beginPath(); ctx.ellipse(x - q * 0.3, y - q * 0.32, q * 0.34, q * 0.24, 0, 0, TAU); ctx.fill();
+      return;
+    }
+    const u = (k - 0.62) / 0.38;
+    ctx.globalAlpha = 0.85 * (1 - u);
+    ctx.strokeStyle = hot ? '#ffd65a' : '#a8c070'; ctx.lineWidth = 1.7 * (1 - u) + 0.4;
+    ctx.beginPath(); ctx.ellipse(x, y, r * (1 + u * 1.7), r * (0.7 + u * 1.1), 0, 0, TAU); ctx.stroke();
+    ctx.fillStyle = hot ? '#ffcf4a' : '#8fae56';
+    for (let i = 0; i < 3; i++) { const h = Math.sin(Math.min(1, u * 1.25) * Math.PI) * r * (hot ? 3.2 : 1.7), q = (hot ? 1.5 : 1) * (1 - u * 0.6); ctx.beginPath(); ctx.arc(x + (i - 1) * r * (0.4 + u * 1.5), y - h * (1 - Math.abs(i - 1) * 0.3), q, 0, TAU); ctx.fill(); }
+  }
+
+  /** In the black water of the swamp: it closes over the feet, and rings run from whoever wades. */
+  _wading(ctx, x, y, r, time) {
+    if (this.style.pond !== 'bog' || !pondAt(this.map, x, y)) return;
+    this.pen.world(ctx);
+    const k = (time * 1.1 + x * 0.013) % 1;
+    ctx.fillStyle = 'rgba(36,46,28,0.94)'; ctx.beginPath(); ctx.ellipse(x, y + 2, r * 1.02, r * 0.46, 0, 0, TAU); ctx.fill();
+    ctx.strokeStyle = 'rgba(150,172,100,0.75)'; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.ellipse(x, y + 1.6, r * 1.02, r * 0.46, 0, Math.PI, TAU); ctx.stroke();
+    ctx.globalAlpha = 0.55 * (1 - k); ctx.beginPath(); ctx.ellipse(x, y + 2, r * (1.05 + k * 0.75), r * (0.48 + k * 0.4), 0, 0, TAU); ctx.stroke();
     ctx.globalAlpha = 1;
   }
 
@@ -859,7 +901,9 @@ export class Renderer {
     e._flip = flip16(e._d);
     const sh = (e._sh = this.assets.creature(type, look)), dir = row16(e._d), since = time - e._stT;
     let i;
-    if (st === 8 && sh.has('cast')) i = sh.at('cast', dir, Math.floor(since * 9) & 1); // a boss in agony
+    if (st === 9) i = sh.at('dead', dir, since < 0.14 ? 0 : 1); // down in the mud...
+    else if (e._was === 9 && since < 0.3) i = sh.at('dead', dir, 0); // ...and up again
+    else if (st === 8 && sh.has('cast')) i = sh.at('cast', dir, Math.floor(since * 9) & 1); // a boss in agony
     else if ((st === 3 || st === 7 || st === 5) && sh.has('cast')) i = sh.at('cast', dir, since < 0.28 ? 0 : 1); // winding up
     else if (e._boss && (e._was === 3 || e._was === 7) && st !== 4 && since < 0.32 && sh.has('cast')) i = sh.at('cast', dir, 2); // and letting go
     else if (st === 5 && !e._boss) i = sh.at('attack', dir, Math.floor(since * 11) & 3); // digging in
@@ -887,6 +931,7 @@ export class Renderer {
     const hitT = time - (e._blink ?? -9);
     let x = e.x, y = e.y, tilt = 0;
     if (st === 4 || st === 5 || st === 8) x += Math.sin(time * 50) * (st === 8 ? 1 + 3 * (time - e._stT) : st === 5 ? 2.4 : 1); // rumble
+    if (st === 9) { this._mud(ctx, e, time, r); x += Math.sin(time * 46) * Math.max(0, (time - e._stT) / RISE - 0.55) * 4; } // it stirs before it gets up
     if (e._ka !== undefined && hitT < 0.16) { // flinch: jolted the way the hit pushed, with a little twist
       const k = (1 - hitT / 0.16) ** 2 * (e._kick ?? 4);
       x += Math.cos(e._ka) * k; y += Math.sin(e._ka) * k;
@@ -900,7 +945,7 @@ export class Renderer {
       const sc = st === 8 ? 1 + 0.1 * (time - e._stT) : hitT < 0.12 ? 1.08 - hitT * 0.66 : 1; // jolt
       pen.spin(ctx, sh, e._i, x, y, e._flip, tilt, 0, 0, sc);
       if (e._fl) { ctx.globalAlpha = e._ta; pen.cell(ctx, e._fl, x, y, e._flip, tilt, 0, 0, sc); ctx.globalAlpha = 1; }
-      if (this.quality !== 'low') this._afflicted(ctx, e, x, y, time);
+      if (this.quality !== 'low') { if (st !== 9) this._wading(ctx, x, y, r, time); this._afflicted(ctx, e, x, y, time); }
     }
     pen.world(ctx);
     if (st === 3 && !(e._marked > time)) { // slam wind-up: a ring closing in on the area it hits
@@ -911,7 +956,7 @@ export class Renderer {
     if (e._boss) this._light(e.x, e.y - 20, 150, BOSS[(e.row[7] ?? 0) % BOSS.length].light, 0.45);
     if (st === 8) return;
     const hp = e.row[4];
-    if (hp < 100 || e._boss) this._bar(ctx, e.x, e.y - e._tall - 9, e._boss ? 64 : 24, hp / 100, e._boss ? '#ff5a5f' : '#7bd957');
+    if (hp < 100 || e._boss) this._bar(ctx, e.x, e.y - (st === 9 ? 24 : e._tall + 9), e._boss ? 64 : 24, hp / 100, e._boss ? '#ff5a5f' : '#7bd957');
   }
 
   /** Flames on whoever burns, ice around the feet of whoever is freezing. */
@@ -928,6 +973,18 @@ export class Renderer {
       pen.put(ctx, sh, sh.at('crystal', id & 3, 0), x - r * 0.62, y + 3, false, k);
       pen.put(ctx, sh, sh.at('crystal', (id + 1) & 3, 0), x + r * 0.66, y + 4, true, k * 0.86);
     }
+  }
+
+  /** The puddle a Drowned lies in until it gets up: it bubbles more and more. */
+  _mud(ctx, e, time, r) {
+    const t = time - e._stT, k = Math.min(1, t * 4), pen = this.pen;
+    pen.world(ctx);
+    ctx.fillStyle = 'rgba(28,30,18,0.5)'; ctx.beginPath(); ctx.ellipse(e.x, e.y + 1, r * 1.9 * k, r * 1.2 * k, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = 'rgba(52,56,32,0.92)'; ctx.beginPath(); ctx.ellipse(e.x, e.y + 1, r * 1.65 * k, r * k, 0, 0, TAU); ctx.fill();
+    ctx.strokeStyle = 'rgba(140,156,92,0.6)'; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.ellipse(e.x, e.y + 1, r * 1.5 * k, r * 0.88 * k, 0, Math.PI * 1.1, TAU * 0.95); ctx.stroke();
+    if (this.quality === 'low') return;
+    for (let i = 0; i < 6; i++) { const u = (t * (0.7 + t * 0.35) + i / 6) % 1, a = i * 2.4 + Math.floor(t + i / 6) * 1.7; this._boil(ctx, e.x + Math.cos(a) * r * 1.2, e.y + 1 + Math.sin(a) * r * 0.7, u, 2.2 + (i % 3) * 0.6, false); }
+    ctx.globalAlpha = 1;
   }
 
   /** Loose soil around something digging in or coming out. */
@@ -1191,6 +1248,8 @@ export class Renderer {
       if (p.bomb && back) this._pack(ctx, p, d, time);
     }
     if (!p.dashing && p._gh) { ctx.globalAlpha = 0.75; pen.cell(ctx, p._gh, p.x, p.y); ctx.globalAlpha = 1; }
+    if (!p.vehicle && !downed && this.quality !== 'low') this._wading(ctx, p.x, p.y, 13, time);
+    if (p.hot) this._aflame(ctx, p, time);
     if (p.cold) { // chilled: frost glitters around the legs
       pen.world(ctx);
       this._glow(ctx, p.x, p.y - 8, 19, '#7fd6ff', 0.6);
@@ -1202,6 +1261,15 @@ export class Renderer {
       const sh = art.sheet('fx_small');
       for (let i = 0; i < 3; i++) { const k = (time * 0.8 + i / 3) % 1; pen.put(ctx, sh, sh.at('acid', 0, Math.floor(time * 10) + i), p.x - 9 + i * 9, p.y - 26 - k * 20, false, 0.5 * (1 - k) + 0.12); }
     }
+  }
+
+  /** Somebody is on fire: flames at the feet, on the back and over a shoulder. */
+  _aflame(ctx, p, time) {
+    const sh = this.assets.sheet('fx_small'), pen = this.pen, f = Math.floor(time * 13);
+    for (const [x, y, s, flip, n] of [[-7, 2, 0.4, false, 0], [8, 3, 0.36, true, 3], [1, -15, 0.44, false, 5]]) pen.put(ctx, sh, sh.at('fire', 0, (f + n) & 7), p.x + x, p.y + y, flip, s);
+    pen.world(ctx);
+    if (this.quality !== 'low') this._glow(ctx, p.x, p.y - 12, 30 + Math.sin(time * 17) * 3, '#ff7a1a', 0.32);
+    this._light(p.x, p.y - 10, 130, '#ff9a3a', 0.85);
   }
 
   /** A pet, with whatever it is bringing back: in the dog's mouth, or hanging under the drone. */

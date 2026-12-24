@@ -4,6 +4,7 @@ import {
 import { el, modal } from './dom.js';
 import { icon } from './icons.js';
 import { loadLook } from './Customize.js';
+import { mapPicture } from './MapPicker.js';
 import { kindWord, lookPicture } from './pictures.js';
 import { pointsText } from './Skills.js';
 
@@ -26,7 +27,11 @@ export function levelGives(level, { from = level - 1, even = false } = {}) {
   const points = skillPoints(level) - skillPoints(from);
   if (points) got.push(pointsText(points));
   got.push(`${levelCoinsBetween(from, level)} coins`);
-  for (let l = from + 1; l <= Math.min(level, LEVELS_WITH_LOOKS); l++) { const r = levelReward(l); got.push(...r.looks.map(called), ...(r.classes ? ['classes'] : [])); }
+  for (let l = from + 1; l <= Math.min(level, LEVELS_WITH_LOOKS); l++) {
+    const r = levelReward(l);
+    got.push(...r.looks.map(called), ...(r.classes ? ['classes'] : []));
+    if (r.map) got.unshift(`new map: ${r.map.name}`);
+  }
   return got.join(' · ');
 }
 
@@ -35,12 +40,12 @@ const picture = (it, look) => lookPicture(it.kind, it.id, look);
 
 /** One level: what you get, and which pets you can buy from then on. */
 function step(r, { level, look }) {
-  const got = r.level <= level, names = [...r.looks.map((it) => it.name), ...(r.classes ? ['Classes'] : [])];
+  const got = r.level <= level, names = [...(r.map ? [`Map: ${r.map.name}`] : []), ...r.looks.map((it) => it.name), ...(r.classes ? ['Classes'] : [])];
   return el('li', { class: `season-step lv-step${got ? ' got' : r.level === level + 1 ? ' next' : ''}${r.looks.length > 2 ? ' grand' : ''}`, 'data-level': r.level },
     el('span', { class: 'lv-no', text: String(r.level) }),
-    el('span', { class: `lv-pics${r.looks.length > 1 ? ' two' : ''}` }, r.looks.map((it) => picture(it, look)), r.classes ? icon('star') : null),
+    el('span', { class: `lv-pics${r.looks.length + !!r.map > 1 ? ' two' : ''}` }, r.map ? el('img', { class: 'lv-map', src: mapPicture(r.map.id), alt: '', width: 480, height: 270, loading: 'lazy', draggable: 'false' }) : null, r.looks.map((it) => picture(it, look)), r.classes ? icon('star') : null),
     el('b', { text: names.join(', ') }),
-    r.looks.length === 1 && !r.classes ? el('small', { text: kindWord(r.looks[0].kind, r.looks[0].id) }) : null,
+    r.looks.length === 1 && !r.classes && !r.map ? el('small', { text: kindWord(r.looks[0].kind, r.looks[0].id) }) : null,
     el('span', { class: 'lv-coins' }, icon('coin'), `+${r.coins}`),
     r.shop.length ? el('span', { class: 'lv-shop', title: `From this level on you can buy ${r.shop.map((it) => `${it.name} for ${it.price} coins`).join(', ')}` },
       icon(petInfo(r.shop[0].id)?.body ?? 'dog'), el('small', { text: `To buy: ${r.shop.map((it) => it.name).join(', ')}` })) : null,
@@ -50,7 +55,7 @@ function step(r, { level, look }) {
 /** Ten levels under a heading, folded away unless your next one is among them (at the end: the last ten). The way to level 100 is long. */
 function ten(from, { level, look }) {
   const to = from + 9, first = Math.max(2, from), next = Math.min(level + 1, LEVELS_WITH_LOOKS), has = Math.min(level, to) - from + 1, rows = [], best = [];
-  for (let l = first; l <= to; l++) { const r = levelReward(l); rows.push(step(r, { level, look })); best.push(...r.looks.map((it) => it.name)); }
+  for (let l = first; l <= to; l++) { const r = levelReward(l); rows.push(step(r, { level, look })); best.push(...(r.map ? [r.map.name] : []), ...r.looks.map((it) => it.name)); }
   return el('details', { class: 'lv-ten', open: next >= from && next <= to },
     el('summary', {}, el('b', { text: `${from}–${to}` }), el('small', { text: best.slice(-4).reverse().join(', ') }),
       has >= 10 ? el('span', { class: 'season-tick' }, icon('check')) : has > 0 ? el('span', { class: 'lv-part', text: `${has}/10` }) : null),
@@ -85,8 +90,8 @@ export function openLevels({ xp, coins = 0, onCustomize, onSkills = null }) {
  * you reached have given. `gain`: {from (your level before), xp, gained, coins, levelCoins, bonus (what made it more)}.
  */
 export function levelGain({ from, xp, gained, coins, levelCoins, bonus = '' }) {
-  const at = levelAt(xp), look = loadLook(), got = [];
-  for (let l = from + 1; l <= Math.min(at.level, LEVELS_WITH_LOOKS); l++) got.push(...levelReward(l).looks);
+  const at = levelAt(xp), look = loadLook(), got = [], maps = [];
+  for (let l = from + 1; l <= Math.min(at.level, LEVELS_WITH_LOOKS); l++) { const r = levelReward(l); got.push(...r.looks); if (r.map) maps.push(r.map); }
   const up = at.level > from, extra = levelCoins ?? levelCoinsBetween(from, at.level), points = skillPoints(at.level) - skillPoints(from);
   return el('div', { class: `season-gain level-gain${up ? ' up' : ''}` },
     el('div', { class: 'season-bar' }, badge(at.level),
@@ -95,6 +100,7 @@ export function levelGain({ from, xp, gained, coins, levelCoins, bonus = '' }) {
         el('div', { class: 'bar xp' }, el('i', { style: `width:${at.pct}%` })),
         el('small', { class: 'muted', text: `${num(at.left)} XP to level ${at.level + 1}${bonus ? ` · ${bonus}` : ''}` }))),
     up ? el('div', { class: 'season-got' },
+      maps.map((m) => el('span', { class: 'season-step got map', title: `New map: ${m.name}` }, icon(m.icon), el('b', { text: `${m.short} map` }))),
       extra ? el('span', { class: 'season-step got' }, icon('coin'), el('b', { text: `+${num(extra)}` })) : null,
       points ? el('span', { class: 'season-step got', title: pointsText(points) }, icon('tree'), el('b', { text: `+${pointsText(points, 'point')}` })) : null,
       from < CLASS_LEVEL && at.level >= CLASS_LEVEL ? el('span', { class: 'season-step got' }, icon('star'), el('b', { text: 'Classes' })) : null,

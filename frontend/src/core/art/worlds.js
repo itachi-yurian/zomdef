@@ -7,6 +7,7 @@
  *  trees    the frames of the three kinds of tree (`k` on the map object) and how many looks each has
  *  leaves   what flies when you chop a tree, brush through a bush, or walk by
  *  sky      cloud shadows, mist and glow bugs by day and night; weather while waves run and between them
+ *  pond     what is in the ponds: ice, water, bog (black water you get stuck in) or lava (see PONDS in shared)
  */
 
 const pick = (list, r) => list[Math.min(list.length - 1, (r * list.length) | 0)];
@@ -139,7 +140,80 @@ const CITY = {
   map: { ground: '#8b8a68', ink: '#26261f', rim: '#b4ae9c', road: '#4a4b54', tree: '#5a7238', top: '#94a64c', roofs: ['#8a8e98', '#a5785f', '#74808c'] },
 };
 
-export const WORLDS = { forest: FOREST, snow: SNOW, desert: DESERT, city: CITY };
+const SWAMP = {
+  id: 'swamp', suffix: '_swamp',
+  ground: { tex: 't_moss', base: '#4c6246', wash: null, tints: [['132,150,70', 0.2], ['30,52,44', 0.26], ['150,132,74', 0.15], ['26,60,56', 0.2], ['112,146,72', 0.2], ['58,46,34', 0.2]] },
+  road: { tex: 't_mud', rag: 0.3, dark: [34, 25, 16], light: [206, 190, 138], hug: [26, 38, 24] },
+  stains: { tree: ['26,34,20', 0.42], rock: ['36,38,26', 0.42], wreck: ['38,30,20', 0.5], house: ['50,40,26', 0.42] },
+  pond: 'bog',
+  decals: {
+    plaza: (h, h2) => (h2 < 0.35 ? `mound${(h2 * 8) | 0}` : `tuft${(h2 * 4) | 0}`),
+    road: (h, h2) => (h < 0.018 ? `pebble${(h2 * 2) | 0}` : h < 0.025 ? `stone${(h2 * 3) | 0}` : h < 0.029 ? (h2 < 0.5 ? 'bone0' : 'stick0') : h > 0.9935 ? `puddle${(h2 * 2) | 0}` : null),
+    edge: (h, h2) => (h < 0.42 ? `tuft${(h2 * 4) | 0}` : h < 0.47 ? `fern${(h2 * 2) | 0}` : h < 0.49 ? `mound${(h2 * 3) | 0}` : null),
+    open: (h, h2, tall, bloom, patch) => {
+      if (h < 0.008 + tall * 0.11) return `tuft${(h2 * 4) | 0}`;
+      if (h > 0.9975 - bloom * 0.05) return patch < 0.5 ? `fern${(h2 * 2) | 0}` : `shroom${(h2 * 3) | 0}`;
+      if (h > 0.972 && h < 0.9742) return `stone${(h2 * 3) | 0}`;
+      if (h > 0.968 && h < 0.9702) return `puddle${(h2 * 2) | 0}`;
+      if (h > 0.9655 && h < 0.9668) return `fern${(h2 * 2) | 0}`;
+      if (h > 0.9648 && h < 0.9654) return 'stick0';
+      if (h > 0.9641 && h < 0.9645) return 'log0';
+      if (h > 0.9634 && h < 0.9638) return h2 < 0.5 ? 'skull0' : 'bone0';
+      if (h > 0.9626 && h < 0.9631) return `grave${(h2 * 2) | 0}`;
+      if (h > 0.9618 && h < 0.9621) return 'frog0';
+      return null;
+    },
+    shore: (h, h2) => (h < 0.3 ? `reeds${(h2 * 2) | 0}` : h < 0.62 ? `tuft${(h2 * 4) | 0}` : h < 0.65 ? `fern${(h2 * 2) | 0}` : h < 0.664 ? 'frog0' : h < 0.68 ? 'log0' : null),
+  },
+  trees: [['willow', 2], ['gnarl', 2], ['shroom', 2]],
+  leaves: { willow: ['#8bb35c', '#5c8a4e', '#a3b84e'], gnarl: ['#6f8a4a', '#54703c'], shroom: ['#2fa79a', '#9a55c4', '#e8dcc0'] },
+  falls: { willow: 1 }, bush: ['#7f9a4a', '#5a7a3e'],
+  curtain: ['#5f7a4e', '#14201c'], weather: { air: 'mist', storm: 'rain' }, amb: 'amb_swamp', ambNight: 'amb_swamp', music: 'swamp', pack: 'swamp', prints: 'rgba(30,24,14,0.4)',
+  step: 'step_mud', dust: '#8b8560',
+  beyond: '#141d18', moon: [62, 92, 104], mist: '#a8d8b8', fireflies: true,
+  lamps: [{ x: 12.6, h: 35, r: 165, glow: 24, color: '#c8f56a', day: 0.4 }, null],
+  map: { ground: '#5d7848', ink: '#17231c', rim: '#3d5236', road: '#8b7452', tree: '#35603c', top: '#86ad58', pond: '#26392c', shore: '#7f9d3d', roofs: ['#6f7a5e', '#8a7a5c', '#5f7268'] },
+};
+
+const VOLCANO = {
+  id: 'volcano', suffix: '_volcano',
+  ground: { tex: 't_ash', base: '#796d74', wash: null, tints: [['150,132,132', 0.2], ['52,38,48', 0.28], ['170,110,84', 0.13], ['60,46,56', 0.24], ['142,126,130', 0.2], ['96,52,46', 0.16]] },
+  road: { tex: 't_basalt', rag: 0.2, dark: [24, 16, 22], light: [188, 172, 172], hug: [40, 28, 34] },
+  stains: { tree: ['34,24,28', 0.44], rock: ['34,26,32', 0.44], wreck: ['26,18,22', 0.52], house: ['40,30,36', 0.42] },
+  pond: 'lava',
+  decals: {
+    plaza: (h, h2) => (h2 < 0.6 ? `mound${(h2 * 5) | 0}` : `tuft${(h2 * 4) | 0}`),
+    road: (h, h2) => (h < 0.02 ? `pebble${(h2 * 2) | 0}` : h < 0.028 ? `stone${(h2 * 3) | 0}` : h < 0.031 ? (h2 < 0.6 ? 'bone0' : 'stick0') : h > 0.993 ? `ember${(h2 * 2) | 0}` : null),
+    edge: (h, h2) => (h < 0.12 ? `tuft${(h2 * 4) | 0}` : h < 0.19 ? `mound${(h2 * 3) | 0}` : h < 0.25 ? `pebble${(h2 * 2) | 0}` : h < 0.27 ? `shard${(h2 * 2) | 0}` : null),
+    open: (h, h2, tall, bloom) => {
+      if (h < 0.003 + tall * 0.05) return `tuft${(h2 * 4) | 0}`;
+      if (h > 0.9965 - bloom * 0.018) return `mound${(h2 * 3) | 0}`;
+      if (h > 0.972 && h < 0.9748) return `stone${(h2 * 3) | 0}`;
+      if (h > 0.968 && h < 0.9702) return `crack${(h2 * 3) | 0}`;
+      if (h > 0.9655 && h < 0.9668) return `ember${(h2 * 2) | 0}`;
+      if (h > 0.9648 && h < 0.9654) return `shard${(h2 * 2) | 0}`;
+      if (h > 0.9641 && h < 0.9646) return `lily${(h2 * 2) | 0}`;
+      if (h > 0.9634 && h < 0.9638) return 'skull0';
+      if (h > 0.9626 && h < 0.963) return 'bone0';
+      if (h > 0.9618 && h < 0.9621) return 'vent0';
+      if (h > 0.961 && h < 0.9613) return 'horn0';
+      return null;
+    },
+    shore: (h, h2) => (h < 0.16 ? `stone${(h2 * 3) | 0}` : h < 0.24 ? `pebble${(h2 * 2) | 0}` : h < 0.32 ? `shard${(h2 * 2) | 0}` : h < 0.38 ? `ember${(h2 * 2) | 0}` : null),
+  },
+  trees: [['char', 2], ['ember', 2], ['thorn', 2]],
+  leaves: { char: ['#3a2c30', '#ff8a2a'], ember: ['#ec7a2e', '#c03a2c', '#e0563e'], thorn: ['#3f3440', '#5a4a58'] },
+  falls: { ember: 1 }, bush: ['#c0463a', '#6a3436'], soil: 'smoke',
+  curtain: ['#a8482c', '#1c1216'], weather: { air: 'embers', storm: 'ash' }, amb: 'amb_volcano', ambNight: 'amb_volcano', music: 'volcano', pack: 'volcano', prints: 'rgba(34,24,30,0.4)',
+  step: 'step_ash', dust: '#a0929a',
+  beyond: '#1a1216', moon: [112, 84, 116], mist: '#c08a7c',
+  lamps: [{ x: 0, h: 40, r: 185, glow: 30, color: '#ff8a3a', day: 0.35, fire: true }, null],
+  map: { ground: '#7c6d72', ink: '#1f1519', rim: '#4a3a42', road: '#4b4049', tree: '#54313a', top: '#e0663a', pond: '#ff7a1f', shore: '#3a1d1c', roofs: ['#5d525c', '#7a4a3e', '#6d6068'] },
+};
+
+export const WORLDS = { forest: FOREST, snow: SNOW, desert: DESERT, city: CITY, swamp: SWAMP, volcano: VOLCANO };
+/** The texture of a world's ponds. (The water of an oasis is painted without one.) */
+export const pondTex = (w) => ({ ice: 't_ice', bog: 't_bog', lava: 't_lava' })[w.pond] ?? null;
 export const worldOf = (theme) => WORLDS[theme] ?? FOREST;
 
 /** The frame of a tree and of its stump: { canopy, trunk, kind, stump }. */
@@ -155,6 +229,6 @@ export function treeLook(world, o) {
 /** The sheets a match in this world needs besides the ones every match has. */
 export function worldSheets(theme, { houses = true, arena = false } = {}) {
   const w = worldOf(theme), s = w.suffix;
-  const tex = [w.ground.tex, w.road.tex, w.pave?.tex, w.pond === 'ice' ? 't_ice' : null].filter(Boolean);
+  const tex = [w.ground.tex, w.road.tex, w.pave?.tex, pondTex(w)].filter(Boolean);
   return [...new Set([...tex, `w_nature${s}`, `w_left${s}`, `w_decal${s}`, `w_big${s}`, ...(arena ? [] : [`w_plaza${s}`]), ...(houses ? [0, 1, 2].map((i) => `w_house${i}${s}`) : [])])];
 }

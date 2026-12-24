@@ -53,10 +53,10 @@ export function icon(name, cls = '') {
 const EMOJI = {
   '🐾': 'dog', '🧟': 'zombie', '🦠': 'zombie', '😱': 'screamer', '⚠': 'boss', '⚡': 'boss2', '🔫': 'raider', '🆘': 'survivor', '🤝': 'survivor', '🧍': 'survivor', '🎯': 'crosshair', '💣': 'bomb', '💔': 'home', '💥': 'car',
   '🎒': 'bag', '🛡': 'shield', '💉': 'antidote', '🩹': 'medkit', '🎁': 'gift', '⭐': 'star', '✅': 'star', '🪙': 'coin', '🏁': 'crown', '👑': 'crown', '🏆': 'trophy',
-  '🔄': 'trade', '🌳': 'tree', '🌲': 'forest', '❄': 'snow', '🌵': 'desert', '🏙': 'city',
+  '🔄': 'trade', '🌳': 'tree', '🌲': 'forest', '❄': 'snow', '🌵': 'desert', '🏙': 'city', '🍄': 'swamp', '🌋': 'volcano', '🔥': 'fire',
 };
 /** The sign of each map, for a message that starts with it. */
-export const MAP_SIGNS = { forest: '🌲', snow: '❄', desert: '🌵', city: '🏙' };
+export const MAP_SIGNS = { forest: '🌲', snow: '❄', desert: '🌵', city: '🏙', swamp: '🍄', volcano: '🌋' };
 export function pictured(msg) {
   const m = /^(\p{Extended_Pictographic})\uFE0F?\s*(.*)$/su.exec(msg), name = m && EMOJI[m[1]], text = document.createElement('span');
   text.textContent = name ? m[2] : msg;
@@ -65,4 +65,4 @@ export function pictured(msg) {
 
 /** Resource → icon name (resources share names with icons). */
 export const RES_ICONS = { wood: 'wood', stone: 'stone', iron: 'iron', gold: 'gold' };
-export const ZOMBIE_ICONS = { walker: 'zombie', runner: 'runner', brute: 'brute', exploder: 'exploder', boss: 'boss', crawler: 'crawler', shielder: 'shielder', splitter: 'splitter', spitter: 'spitter', screamer: 'screamer', leaper: 'leaper', raider: 'raider', freezer: 'freezer', digger: 'digger', toxic: 'toxic' };
+export const ZOMBIE_ICONS = { walker: 'zombie', runner: 'runner', brute: 'brute', exploder: 'exploder', boss: 'boss', crawler: 'crawler', shielder: 'shielder', splitter: 'splitter', spitter: 'spitter', screamer: 'screamer', leaper: 'leaper', raider: 'raider', freezer: 'freezer', digger: 'digger', toxic: 'toxic', drowned: 'drowned', cinder: 'cinder' };

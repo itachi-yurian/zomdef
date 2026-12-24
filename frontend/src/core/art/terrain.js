@@ -1,5 +1,5 @@
-import { TILE_SIZE, MAP_TILES, WORLD_SIZE, TERRAIN } from '@zd/shared';
-import { worldOf } from './worlds.js';
+import { TILE_SIZE, MAP_TILES, WORLD_SIZE, TERRAIN, hash2, pondDepth, shoreAt } from '@zd/shared';
+import { pondTex, worldOf } from './worlds.js';
 
 /**
  * THE GROUND
@@ -13,8 +13,9 @@ import { worldOf } from './worlds.js';
  *  plaza   rings of old paving stones around the core
  *  details tufts along every edge, flowers, clover, stones, litter under trees, rot around zombie nests
  *
- * The other worlds (worlds.js) swap the textures, colours and details. Snow and desert have ponds: ice, or water with
- * a wet shore. The city has straight asphalt streets with kerbs and worn road markings, and paved ground along them.
+ * The other worlds (worlds.js) swap the textures, colours and details. All but forest and city have ponds: ice, water
+ * with a wet shore, black swamp water with lily pads, or lava in scorched ground. The city has straight asphalt streets
+ * with kerbs and worn road markings, and paved ground along them.
  */
 
 const T = TILE_SIZE;
@@ -24,14 +25,6 @@ const PAD = 28; // extra units computed around a chunk (blur reach + ragged edge
 const M = CW + PAD * 2;
 const TEX = 512; // world units one repeat of a ground texture covers
 const TAU = Math.PI * 2;
-
-/** Deterministic hash of integer coordinates -> [0, 1). */
-export function hash2(x, y, salt = 0) {
-  let h = Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(salt | 0, 1442695041);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  h ^= h >>> 16;
-  return (h >>> 0) / 4294967296;
-}
 
 /** Smooth noise that repeats every 256 units, -1..1, one value per unit. */
 const NOISE = 256;
@@ -56,15 +49,6 @@ function noise() {
 
 const make = (w, h, opts) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d', opts)]; };
 
-/** How far (x, y) is from the middle of a pond, as a share of the way to its shore there (below 1: in the pond). */
-export function pondDepth(p, x, y) {
-  const dx = x - p.x, dy = (y - p.y) * 1.3;
-  return Math.hypot(dx, dy) / shoreAt(p, Math.atan2(dy, dx));
-}
-const shoreAt = (p, t) => {
-  const a = hash2(p.x, p.y, 70) * TAU, b = hash2(p.x, p.y, 71) * TAU;
-  return p.r * (1 + 0.09 * Math.sin(2 * t + a) + 0.06 * Math.sin(3 * t + b) + 0.035 * Math.sin(5 * t + a * 2));
-};
 /** The outline of a pond, `grow` times its size. */
 function shorePath(g, p, grow = 1) {
   const n = 40, at = (i) => { const t = (i / n) * TAU, r = shoreAt(p, t) * grow; return [p.x + Math.cos(t) * r, p.y + (Math.sin(t) * r) / 1.3]; };
@@ -78,6 +62,16 @@ function shorePath(g, p, grow = 1) {
   g.closePath();
 }
 
+/** The bank of a pond by what is in it, from the outside in: [how many times its size, colour]. */
+const BANKS = {
+  ice: [[1.13, 'rgba(255,255,255,0.35)'], [1.07, 'rgba(255,255,255,0.55)'], [1.025, 'rgba(116,146,196,0.55)']], // snow banked up around it, and its shade on the ice
+  water: [[1.34, 'rgba(150,96,44,0.16)'], [1.22, 'rgba(136,84,38,0.24)'], [1.11, 'rgba(112,66,30,0.4)'], [1.035, 'rgba(70,52,34,0.55)']],
+  bog: [[1.36, 'rgba(52,42,26,0.2)'], [1.22, 'rgba(48,38,24,0.32)'], [1.11, 'rgba(42,34,22,0.5)'], [1.04, 'rgba(26,24,16,0.62)']],
+  lava: [[1.5, 'rgba(26,14,16,0.2)'], [1.32, 'rgba(26,12,14,0.32)'], [1.18, 'rgba(34,14,14,0.5)'], [1.085, 'rgba(96,26,14,0.75)'], [1.035, 'rgba(226,88,24,0.8)']],
+};
+/** The shade the far bank throws on it, and the light on the near edge. */
+const EDGES = { ice: ['rgba(86,120,180,0.5)', 'rgba(255,255,255,0.75)'], water: ['rgba(8,60,72,0.42)', 'rgba(224,255,240,0.6)'], bog: ['rgba(8,14,8,0.5)', 'rgba(150,170,104,0.4)'], lava: ['rgba(70,14,8,0.5)', 'rgba(255,232,140,0.7)'] };
+
 const STREET_R = 48; // half the width of a city street
 const PAVED = 46; // so far from the kerb the ground is paved
 
@@ -88,7 +82,7 @@ export class Ground {
     this.world = worldOf(map.theme);
     this.plazaSheet = `w_plaza${this.world.suffix}`;
     this.decalSheet = `w_decal${this.world.suffix}`;
-    this.sheets = [this.world.ground.tex, this.world.road.tex, this.world.pave?.tex, this.world.pond === 'ice' ? 't_ice' : null, this.decalSheet].filter(Boolean);
+    this.sheets = [this.world.ground.tex, this.world.road.tex, this.world.pave?.tex, pondTex(this.world), this.decalSheet].filter(Boolean);
     this.chunks = new Map(); // key -> {c, ready, ss, used, job}
     this.frame = 0;
     this.detail = true;
@@ -231,7 +225,7 @@ export class Ground {
       else if (o.kind === 'wreck' || o.kind === 'ruin') this._stain(g, o.x + 2, o.y + 4, o.w / 2 + 22, o.h / 2 + 20, ...L.stains.wreck);
       else if (o.kind === 'house') this._stain(g, o.x, o.y + 6, o.w / 2 + 46, o.h / 2 + 46, ...L.stains.house);
     }
-    for (const p of this.map.ponds ?? []) if (this._sees(p, p.r * 1.5, ox, oy)) { this._pond(g, p, cx, cy); world(); yield; }
+    for (const p of this.map.ponds ?? []) if (this._sees(p, p.r * 1.8, ox, oy)) { this._pond(g, p, cx, cy); world(); yield; }
 
     const city = this.map.streets, pl = this.plaza;
     const paved = L.pave ? yield* this._paved(cx, cy, near) : null;
@@ -258,20 +252,22 @@ export class Ground {
   /** Is something at o.x, o.y with this reach on the chunk at ox, oy? */
   _sees(o, r, ox, oy) { return o.x + r > ox && o.x - r < ox + CW && o.y + r > oy && o.y - r < oy + CW; }
 
-  /** A frozen pond (snow), or water with a wet shore (desert). */
+  /** A frozen pond (snow), water with a wet shore (desert), the black water of the swamp, or a lake of lava. */
   _pond(g, p, cx, cy) {
-    const ice = this.world.pond === 'ice', ss = this.ss, ox = cx * CW, oy = cy * CW;
-    if (ice) { // snow banked up around it, and its shade on the ice
-      for (const [k, col] of [[1.13, 'rgba(255,255,255,0.35)'], [1.07, 'rgba(255,255,255,0.55)'], [1.025, 'rgba(116,146,196,0.55)']]) { shorePath(g, p, k); g.fillStyle = col; g.fill(); }
-    } else for (const [k, col] of [[1.34, 'rgba(150,96,44,0.16)'], [1.22, 'rgba(136,84,38,0.24)'], [1.11, 'rgba(112,66,30,0.4)'], [1.035, 'rgba(70,52,34,0.55)']]) { shorePath(g, p, k); g.fillStyle = col; g.fill(); }
+    const kind = this.world.pond, tex = pondTex(this.world), ss = this.ss, ox = cx * CW, oy = cy * CW;
+    for (const [k, col] of BANKS[kind]) { shorePath(g, p, k); g.fillStyle = col; g.fill(); }
     g.save();
     shorePath(g, p, 1);
     g.clip();
-    if (ice) {
+    if (tex) {
       g.setTransform(1, 0, 0, 1, 0, 0);
-      this._quarter(g, 't_ice', cx, cy, 0, 0, CW * ss);
+      this._quarter(g, tex, cx, cy, 0, 0, CW * ss);
       g.setTransform(ss, 0, 0, ss, -ox * ss, -oy * ss);
-      for (let i = 0; i < 7; i++) { // snow blown over the ice
+      if (kind === 'bog') this._pads(g, p);
+      else if (kind === 'lava') { // white-hot in the middle, cooling towards its shore
+        this._stain(g, p.x, p.y, p.r * 0.8, p.r * 0.62, '255,226,120', 0.3);
+        for (const [w, col] of [[34, 'rgba(120,20,10,0.16)'], [18, 'rgba(110,18,10,0.22)']]) { shorePath(g, p, 1); g.strokeStyle = col; g.lineWidth = w; g.stroke(); }
+      } else for (let i = 0; i < 7; i++) { // snow blown over the ice
         const a = hash2(p.x, i, 72) * TAU, d = p.r * (0.35 + hash2(p.y, i, 73) * 0.6), r = p.r * (0.2 + hash2(i, p.x, 74) * 0.26);
         this._stain(g, p.x + Math.cos(a) * d, p.y + (Math.sin(a) * d) / 1.3, r, r * 0.5, '244,249,255', 0.75);
       }
@@ -287,11 +283,33 @@ export class Ground {
       }
     }
     // the far bank throws a shade on it, the near edge catches light
-    g.lineWidth = 11; g.strokeStyle = ice ? 'rgba(86,120,180,0.5)' : 'rgba(8,60,72,0.42)';
+    const [shade, light] = EDGES[kind];
+    g.lineWidth = 11; g.strokeStyle = shade;
     g.translate(0, 4); shorePath(g, p, 1.02); g.stroke();
-    g.translate(0, -7); g.lineWidth = 3.4; g.strokeStyle = ice ? 'rgba(255,255,255,0.75)' : 'rgba(224,255,240,0.6)';
+    g.translate(0, -7); g.lineWidth = 3.4; g.strokeStyle = light;
     shorePath(g, p, 1); g.stroke();
     g.restore();
+  }
+
+  /** Lily pads in small groups, one in four with a flower. */
+  _pads(g, p) {
+    for (let i = 0, n = Math.round(p.r / 9); i < n; i++) {
+      const a = hash2(p.x, i >> 1, 86) * TAU, d = Math.sqrt(hash2(p.y, i >> 1, 87)) * p.r * 0.84, r = 6.5 + hash2(i, p.x, 88) * 5.5, turn = hash2(i, p.y, 89) * TAU;
+      const x = p.x + Math.cos(a) * d + (i & 1 ? r * 1.7 : 0), y = p.y + (Math.sin(a) * d) / 1.3 + (i & 1 ? r * 0.7 : 0);
+      if (pondDepth(p, x, y) > 0.9) continue;
+      const leaf = (dx, dy, q, col) => { g.fillStyle = col; g.beginPath(); g.moveTo(x + dx + Math.cos(turn) * q * 0.2, y + dy + Math.sin(turn) * q * 0.14); g.ellipse(x + dx, y + dy, q, q * 0.72, 0, turn + 0.3, turn + TAU - 0.3); g.closePath(); g.fill(); };
+      leaf(1, 2.6, r + 0.8, 'rgba(8,16,8,0.5)');
+      leaf(0, 0, r + 1.1, '#1c3322');
+      leaf(0, 0, r, i % 3 ? '#4f8f4a' : '#5f9a3f');
+      leaf(-r * 0.1, -r * 0.1, r * 0.72, i % 3 ? '#63a656' : '#78b24c');
+      g.strokeStyle = 'rgba(28,64,32,0.55)'; g.lineWidth = 0.9;
+      g.beginPath();
+      for (let k = 1; k < 6; k++) { const t = turn + (k / 6) * TAU; g.moveTo(x, y); g.lineTo(x + Math.cos(t) * r * 0.8, y + Math.sin(t) * r * 0.58); }
+      g.stroke();
+      if (i % 4 !== 1) continue;
+      for (const [q, m, col] of [[4.6, 7, '#7a2f5c'], [3.9, 7, '#f29ac4'], [2.4, 5, '#ffd0e4']]) for (let k = 0; k < m; k++) { const t = (k / m) * TAU + q; g.fillStyle = col; g.beginPath(); g.ellipse(x + Math.cos(t) * q * 0.62, y - 1.5 + Math.sin(t) * q * 0.45, q * 0.6, q * 0.42, t, 0, TAU); g.fill(); }
+      g.fillStyle = '#ffd34d'; g.beginPath(); g.arc(x, y - 1.8, 1.4, 0, TAU); g.fill();
+    }
   }
 
   /** The city: is it street or pavement here? */

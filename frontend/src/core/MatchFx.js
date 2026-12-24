@@ -26,6 +26,7 @@ const BLADES = { axe: '#9fd8ff', machete: '#9fd8ff', pickaxe: '#cfe6ff', claws: 
 const COMBO_TIER = ['#ffffff', GOLD, '#ff9a3c', RED, '#c77dff'];
 const CALLOUT = { 5: 'RAMPAGE!', 10: 'UNSTOPPABLE!', 15: 'MASSACRE!', 20: 'GODLIKE!', 30: 'LEGENDARY!', 50: 'ZOMBIE BANE!' };
 const FIREWORKS = ['#ff5a5f', GOLD, GREEN, '#4fc3ff', '#c77dff', '#ff9a3c'];
+const MUD = '#6a6a3a';
 const TECH = new Set(['generator', 'repair_station', 'electric_trap', 'frost_tower', 'landmine']);
 
 /**
@@ -55,7 +56,7 @@ export class MatchFx {
     // how the view moves: shake 0..1, recoil, leaning in; and what lies over it: red edges, a flash, a coloured rim
     this.shake = 0; this.kx = 0; this.ky = 0; this.lean = 0;
     this.dx = 0; this.dy = 0; this.scale = 1;
-    this.look = { hurt: 0, hurtA: undefined, flash: 0, flashColor: '#ffffff', rim: 0, rimColor: RED, cold: 0, weather: this.weather };
+    this.look = { hurt: 0, hurtA: undefined, flash: 0, flashColor: '#ffffff', rim: 0, rimColor: RED, cold: 0, heat: 0, weather: this.weather };
     this.calm = !!game._calm; // the player prefers less motion
     this._seed = (game.init.seed ?? 0) % 7;
   }
@@ -505,6 +506,8 @@ export class MatchFx {
     this.weather.update(dt, !this.calm && g.settings.particles !== false, () => this.a.later(rnd(0.3, 1.4), 'thunder', { vol: rnd(0.5, 0.9), pan: rnd(-0.6, 0.6) }));
     const cold = g.you?.cold && !g.ended ? 1 : 0;
     this.look.cold += (cold - this.look.cold) * Math.min(1, dt * (cold ? 9 : 3));
+    const hot = g.you?.hot && !g.ended ? 1 : 0;
+    this.look.heat += (hot - this.look.heat) * Math.min(1, dt * (hot ? 9 : 5));
     this._feel(dt, t);
   }
 
@@ -890,6 +893,51 @@ const ON = {
     m.fx.add('ring', e.x, e.y, 0.5, { color: ICE, r: 26, ent: who ?? null });
     m.fx.stars(e.x, e.y, 5, '#dff7ff', { r: 14, up: 34, s: 6 });
     if (mine) m.fx.add('num', e.x, e.y - 24, 1, { text: 'COLD!', color: ICE, under: '#2f6f9a', size: 16, pop: 0.4 });
+  },
+  /** A Cinder bursts: a ring of fire. (The server sets whoever stands in it on fire.) */
+  fireburst(m, e, near) {
+    const { x, y, r } = e, fx = m.fx;
+    m.a.at('fireburst', x, y);
+    if (!near) return;
+    fx.add('wave', x, y, 0.4, { r: r * 1.15, color: '#ffd08a' });
+    fx.add('ring', x, y, 0.55, { color: '#ff8a2a', r, w: 11 });
+    fx.explosion(x, y, r * 0.6);
+    fx.embers(x, y, 14, r * 0.7, { up: 90 });
+    m.light(x, y, r * 2.4, '#ff8a2a', 0.7);
+    m.shakeAt(x, y, 0.3);
+  },
+  /** Somebody catches fire. A dash puts it out. */
+  ignited(m, e, near) {
+    const mine = e.p === m.g.me, who = m.g.entities.get(e.p);
+    if (mine) m.a.play('ignited'); else m.a.at('ignited', e.x, e.y, 0.6);
+    if (!near) return;
+    m.fx.add('ring', e.x, e.y, 0.45, { color: '#ff8a2a', r: 28, ent: who ?? null });
+    m.fx.embers(e.x, e.y, 9, 12, { up: 70, life: 0.8 });
+    m.light(e.x, e.y, 150, '#ff9a3a', 0.4);
+    if (mine) m.fx.add('num', e.x, e.y - 24, 1, { text: 'ON FIRE!', color: '#ffb02e', under: '#a8330f', size: 16, pop: 0.4 });
+  },
+  /** The fire is out: steam. */
+  doused(m, e, near) {
+    const mine = e.p === m.g.me;
+    if (mine) m.a.play('doused'); else m.a.at('doused', e.x, e.y, 0.5);
+    if (!near) return;
+    for (let i = m.fx._n(4); i > 0; i--) m.fx.puff(e.x + rnd(-12, 12), e.y + rnd(-6, 6), { kind: 'smoke', s: rnd(0.5, 0.8), z: rnd(6, 22), vz: 34, life: rnd(0.6, 0.9), a: 0.8 });
+    if (mine) m.fx.add('num', e.x, e.y - 24, 0.9, { text: 'PUT OUT', color: '#dff4ff', under: '#3f6f8a', size: 14 });
+  },
+  /** A Drowned goes down into the mud. It isn't over yet. */
+  fall(m, e, near) {
+    m.a.at('mud_fall', e.x, e.y);
+    if (!near) return;
+    m.fx.drops(e.x, e.y, 9, MUD, { z: 3, a: e.a, fan: 1.2, v: 90, up: 170, s: 2 });
+    m.fx.add('ring', e.x, e.y, 0.5, { color: '#a8b46a', r: 30 });
+  },
+  /** It gets up again. */
+  rise(m, e, near) {
+    m.a.at('mud_rise', e.x, e.y);
+    if (!near) return;
+    m.fx.drops(e.x, e.y, 16, MUD, { z: 4, v: 110, up: 260, s: 2.2 });
+    m.fx.add('ring', e.x, e.y, 0.5, { color: '#a8b46a', r: 40, w: 8 });
+    m.shakeAt(e.x, e.y, 0.14);
   },
   /** A Hazmat's suit gives way: a cloud that stays (the server hurts whoever stands in it). */
   gas(m, e, near) {
