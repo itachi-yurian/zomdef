@@ -13,7 +13,7 @@ export const DEFAULTS = {
   particles: true, shadows: true, shake: true, stickSens: 1,
   hudClear: 0.5, // how see-through the HUD is: 0 solid … 1 only its icons and texts
 };
-export const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'dev'; // eslint-disable-line no-undef
+export const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'dev';
 
 export function loadSettings() {
   let s;

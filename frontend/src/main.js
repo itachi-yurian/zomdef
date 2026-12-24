@@ -630,8 +630,9 @@ class App {
     clearTimeout(t);
     this._busy = false;
     if (!err) return true;
+    if (err === 'signed_out') { this.leaveAccount('Please log in again.'); return false; }
     if (this.at === 'connect') this._home();
-    if (!/^(other|signed_out)$/.test(err)) toast(errorText(err), 'bad');
+    if (err !== 'other') toast(errorText(err), 'bad');
     return false;
   }
 

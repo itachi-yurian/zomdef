@@ -58,7 +58,7 @@ const gameState = (page) => page.evaluate(() => {
 describe('browser e2e', () => {
   it('main menu renders with no console errors, broken assets or horizontal overflow', async () => {
     const { ctx, page } = await openPlayer('Solo');
-    await page.waitForSelector('.menu-card');
+    await page.waitForSelector('#screen-menu .menu-card');
     expect(await page.textContent('h1')).toContain('ZOMBIE');
     expect(await page.textContent('.slogan')).toBe('BUILD. SURVIVE. DEFEND. CONQUER.');
     const broken = await page.evaluate(() => [...document.images].filter((i) => !i.complete || !i.naturalWidth).length);
@@ -66,7 +66,7 @@ describe('browser e2e', () => {
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
     expect(overflow).toBe(false);
     // Every menu button is live: none are disabled placeholders any more.
-    expect(await page.locator('.menu-card .btn:disabled').count()).toBe(0);
+    expect(await page.locator('#screen-menu .menu-card .btn:disabled').count()).toBe(0);
     expect(await page.locator('.btn.soon').count()).toBe(0);
     await page.screenshot({ path: `${SHOTS}/menu.png` });
     await ctx.close();

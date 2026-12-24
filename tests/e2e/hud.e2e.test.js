@@ -2,6 +2,7 @@ import { createRequire } from 'node:module';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createServer } from 'vite';
 import { createGameServer } from '../../backend/src/server.js';
+import { AUTH_URL, FakeAuth } from './auth.helpers.js';
 import { played } from './helpers.js';
 import { MemoryRepo } from '../../backend/src/services/MemoryRepo.js';
 
@@ -17,7 +18,7 @@ const problems = [];
 beforeAll(async () => {
   backend = createGameServer({ port: 0, host: '127.0.0.1', corsOrigins: ['*'], accountRepo: repo, reconnectGraceMs: 5000 });
   const port = await backend.listen(0, '127.0.0.1');
-  Object.assign(process.env, { VITE_BACKEND_URL: `http://127.0.0.1:${port}`, VITE_SUPABASE_URL: 'https://e2e.supabase.co', VITE_SUPABASE_ANON_KEY: 'public' });
+  Object.assign(process.env, { VITE_BACKEND_URL: `http://127.0.0.1:${port}`, VITE_SUPABASE_URL: AUTH_URL, VITE_SUPABASE_ANON_KEY: 'public' });
   vite = await createServer({ root: 'frontend', server: { port: 0, host: '127.0.0.1' }, logLevel: 'error', configFile: 'frontend/vite.config.js' });
   await vite.listen();
   url = `http://127.0.0.1:${vite.httpServer.address().port}/`;
@@ -32,6 +33,7 @@ afterAll(async () => {
 async function open(name, { account = false, ...opts } = {}) {
   const user = account ? repo.register(name) : null, token = user && [...repo.tokens].find(([, id]) => id === user.id)[0];
   const ctx = await browser.newContext({ reducedMotion: 'reduce', ...opts }); // (nothing slides while we measure)
+  await new FakeAuth(repo).on(ctx);
   await played(ctx);
   await ctx.addInitScript(([t, id, username]) => {
     if (t) localStorage.setItem('sb-e2e-auth-token', JSON.stringify({ access_token: t, refresh_token: 'r', token_type: 'bearer', expires_in: 9e5, expires_at: Math.floor(Date.now() / 1000) + 9e5, user: { id, email: 'player@example.com', user_metadata: { username } } }));

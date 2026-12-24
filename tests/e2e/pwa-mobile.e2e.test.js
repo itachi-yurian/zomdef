@@ -339,7 +339,18 @@ describe('phone: rotation, settings, invites, reconnecting', () => {
     await page.click('#btn-results-lobby');
     await page.waitForSelector('#btn-leave');
     await page.click('#btn-leave');
-    for (const id of ['#btn-account', '#btn-friends', '#btn-leaderboard']) {
+    // A guest's account button leads to the login screen, and its arrow back to the menu
+    await page.click('#btn-account');
+    await page.waitForSelector('#screen-login .login-card');
+    await page.waitForTimeout(450);
+    const outside = await page.evaluate(() => {
+      const box = document.querySelector('#screen-login .login-card').getBoundingClientRect();
+      return { left: box.left < -1, right: box.right > innerWidth + 1, sideways: document.documentElement.scrollWidth > innerWidth };
+    });
+    expect(outside).toEqual({ left: false, right: false, sideways: false });
+    await page.screenshot({ path: `${SHOTS}/phone-account.png` });
+    await page.click('#login-back');
+    for (const id of ['#btn-friends', '#btn-leaderboard']) {
       await page.click(id);
       await page.waitForSelector('.dialog');
       await page.waitForTimeout(450); // let the sheet finish sliding in

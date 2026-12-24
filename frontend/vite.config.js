@@ -15,7 +15,7 @@ function serviceWorker() {
     apply: 'build',
     generateBundle(_opts, bundle) {
       // The spritesheets are many MB in two sizes: a player needs one size and rarely all of it, so they are cached as they are used. So is the sound.
-      const art = (f) => (f.endsWith('.webp') && !f.includes('icons-')) || f.endsWith('.mp3');
+      const art = (f) => (f.endsWith('.webp') && !/(icons|logo)-/.test(f)) || f.endsWith('.mp3'); // (the logo is on the first screen, also without a network)
       const files = Object.keys(bundle).filter((f) => !f.endsWith('.map') && !f.endsWith('.woff') && f !== 'sw.js' && !art(f)); // woff2 only: every PWA-capable browser supports it
       const sheets = Object.keys(bundle).filter(art).map((f) => `/${f}`);
       const statics = ['offline.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];

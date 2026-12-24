@@ -292,7 +292,8 @@ describe('accounts', () => {
     await at(page, 'login');
     await makeAccount(page, 'Rita');
     await inMenu(page, 'Rita');
-    await repo.erase(repo._byName('Rita').id);
+    await repo.erase(repo._byName('Rita').id); // (on another device)
+    await page.evaluate(() => sessionStorage.clear()); // the next day
     await page.reload();
     await says(page, 'Please log in again.');
     expect(await page.locator('#screen-login').isVisible()).toBe(true);

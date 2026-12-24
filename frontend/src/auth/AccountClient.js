@@ -96,14 +96,17 @@ export class AccountClient {
     } catch { /* still gone */ }
   }
 
-  /** The game server did not take our token: a fresh one. False if there is none to be had. */
+  /**
+   * The game server did not take our token: a fresh one. False if there is none to be had right now. If there never will
+   * be (the account is gone, or was signed out everywhere), nothing of it stays on this device.
+   */
   async renew() {
     try {
       const { data, error } = await this.client.auth.refreshSession();
-      if (error || !data.session) return false;
-      this.session = data.session;
-      return true;
-    } catch { return false; }
+      if (data?.session) { this.session = data.session; return true; }
+      if (error?.status >= 400 && error.status < 500 && error.status !== 429) await this.signOut();
+    } catch { /* no network */ }
+    return false;
   }
 
   async signUp(email, password, username) {
