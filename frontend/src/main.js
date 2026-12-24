@@ -143,7 +143,8 @@ class App {
       progress.setShop(sess.coins, sess.owned);
       if (sess.moved) { // a new account: it goes on where we were as a guest
         progress.forget();
-        toast(`🎒 Your progress is on your account now: level ${sess.moved.level} and ${sess.moved.coins.toLocaleString()} coins`, 'good', 8000, null, 'reward');
+        const { level, coins } = sess.moved;
+        toast(`🎒 Your progress is on your account now${level > 1 || coins ? `: level ${level} and ${coins.toLocaleString()} coins` : ''}`, 'good', 8000, null, 'reward');
       }
       if (sess.levelCoins > 0) toast(`🪙 Levels give coins now: +${sess.levelCoins.toLocaleString()} for the ones you have`, 'good', 9000, { label: 'See', onClick: () => this.openLevels() }, 'reward');
       this.setSeason(sess.season);
