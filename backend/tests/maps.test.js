@@ -208,7 +208,7 @@ describe('choosing a map', () => {
     expect((await a.call('lobby:start')).ok).toBe(true);
     const init = await b.waitFor('match:init');
     expect(init.theme).toBe('snow');
-    expect(mapChecksum(generateMap(init.seed, 'coop', 'snow'))).toBe(init.checksum);
+    expect(mapChecksum(generateMap(init.seed, 'coop', 'snow', init.big))).toBe(init.checksum);
     expect((await a.call('lobby:setTheme', { theme: 'city' })).ok).toBe(false); // not in the middle of a match
   });
 
@@ -219,7 +219,7 @@ describe('choosing a map', () => {
     await a.call('lobby:start');
     const init = await a.waitFor('match:init');
     expect(THEMES[init.theme].level).toBeLessThanOrEqual(6);
-    expect(mapChecksum(generateMap(init.seed, 'coop', init.theme))).toBe(init.checksum);
+    expect(mapChecksum(generateMap(init.seed, 'coop', init.theme, init.big))).toBe(init.checksum);
   });
 
   it('with somebody on an older version of the game everybody plays in the forest', async () => {
