@@ -19,7 +19,7 @@ export const BIG_MODES = new Set(['coop', 'homes', 'competitive']);
 /** ...and where the helicopter comes. (In Versus the last one standing wins.) */
 export const HELI_MODES = new Set(['coop', 'homes']);
 
-/** The landing place: the pad, free ground around it and, up to `gas`, the belt nobody gets through on foot (all from its middle). */
+/** The landing place: the pad, free ground around it and, up to `gas`, the belt nobody gets through on foot (all from its middle; see helicopter.js). */
 export const LANDING = Object.freeze({ pad: 112, clear: 340, gas: 1600 });
 
 /** How much more there is out there than on the small map (which has a tenth of the ground). */
@@ -43,7 +43,7 @@ export function bigMap(small, seed, L) {
   // ---- where the helicopter lands: far out in one of the four corners ------------------------------
   const sx = rng.chance(0.5) ? 1 : -1, sy = rng.chance(0.5) ? 1 : -1;
   const out = (s) => (L.streets ? C + T / 2 + s * 9 * BLOCK * T : Math.round(C + s * rng.range(5880, 6020))); // (in the city: the middle of a block)
-  const landing = { x: out(sx), y: out(sy), ...LANDING };
+  const landing = { x: out(sx), y: out(sy), a: Math.atan2(sy, sx), ...LANDING }; // (a: the way the helicopter faces, straight out)
 
   // ---- roads ----------------------------------------------------------------------------------------
   const dot = (cx, cy, r) => {

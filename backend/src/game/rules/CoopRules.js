@@ -5,7 +5,8 @@ import { WaveManager } from '../WaveManager.js';
 
 /**
  * Cooperative survival: one shared base and wave track; everyone keeps their own bag.
- * The team loses when the core falls, or when every player is dead at the same time.
+ * The team loses when the core falls, or when every player is dead at the same time. Whoever gets away with the
+ * helicopter wins, and is out of it (state ELIMINATED); the others play on.
  */
 export class CoopRules extends GameRules {
   setup() {
@@ -34,12 +35,15 @@ export class CoopRules extends GameRules {
     this.room.fx('down', p.x, p.y, { p: p.id });
   }
 
-  /** Everybody dead at once (nobody alive or waiting to be revived): the run is over. */
+  won(p, winnerId) { return p.rescued || p.id === winnerId; }
+
+  /** Everybody dead at once (nobody alive or waiting to be revived), or no person left as the helicopter has taken them: the run is over. */
   checkAllDown() {
     const room = this.room;
     if (room.over || room.players.size === 0) return;
-    for (const p of room.players.values()) if (p.state !== PSTATE.DEAD) return;
-    room.finish({ reason: 'all_dead', winnerId: null });
+    const on = [...room.players.values()].filter((p) => p.state !== PSTATE.ELIMINATED);
+    if (on.length < room.players.size && !on.some((p) => !p.bot)) room.finish({ reason: 'rescued', winnerId: null });
+    else if (on.every((p) => p.state === PSTATE.DEAD)) room.finish({ reason: 'all_dead', winnerId: null });
   }
 
   onCoreDestroyed() {

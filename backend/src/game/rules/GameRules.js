@@ -19,6 +19,8 @@ export class GameRules {
   onPlayerHealthZero() {}
   onCoreDestroyed() {}
   onPlayerRemoved() {}
+  /** Is there still anybody in it? (Where all of them can be out at the same time.) */
+  checkAllDown() {}
   update() {}
 
   /** Shared restrictions (nests) + whatever the mode adds. */
@@ -26,6 +28,8 @@ export class GameRules {
     const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
     for (const n of this.room.map.nests) if (Math.hypot(cx - n.x, cy - n.y) < RULES.nestNoBuildRadius) return 'near_zombie_nest';
     if (inLava(this.room.map, x0, y0, x1, y1)) return 'in_lava';
+    const heli = this.room.heli.place;
+    if (heli && this._rectNearCircle(x0, y0, x1, y1, heli, heli.clear)) return 'landing_place';
     return this.modeRestriction(player, x0, y0, x1, y1);
   }
   modeRestriction() { return null; }

@@ -11,8 +11,11 @@ export function rewardFor(d) {
 }
 /** Coins on top of that for a match on a harder map (THEMES: xp). They stand in no migration: the server adds them itself. */
 export const mapCoins = (coins, results) => Math.round(coins * mapBonus(results.theme, results.mode));
-/** A win for the records: beating only bots gets you the victory screen and xp, but not a win on your profile. */
-export const wonFairly = (results, p) => !!p.won && (results.people ?? 2) >= 2;
+/**
+ * A win for the records: beating only bots gets you the victory screen and xp, but not a win on your profile.
+ * Getting away from the zombies with the helicopter is one, alone or not.
+ */
+export const wonFairly = (results, p) => !!p.won && (!!p.rescued || (results.people ?? 2) >= 2);
 export const COSMETICS = [
   { id: 'color_sky', name: 'Sky Blue', kind: 'color', unlock_level: 1, value: '#3ea6ff' },
   { id: 'color_mint', name: 'Mint', kind: 'color', unlock_level: 3, value: '#5fd6a2' },

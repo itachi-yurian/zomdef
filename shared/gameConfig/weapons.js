@@ -58,7 +58,7 @@ export const STARTING_RESERVE = { pistol: 36, shell: 0, rifle: 0, sniper: 0, bol
  * (`seats` counts the driver) and shoot while you drive.
  */
 export const VEHICLES = {
-  motorcycle: { name: 'Motorcycle', seats: 2, speed: 1.8, hp: 260, ram: 30, cost: { wood: 120, stone: 90, iron: 110, gold: 25 }, icon: '🏍️' },
+  motorcycle: { name: 'Motorcycle', seats: 2, speed: 1.8, hp: 260, ram: 30, cost: { wood: 100, stone: 70, iron: 80, gold: 12 }, icon: '🏍️' },
   car: { name: 'Car', seats: 4, speed: 1.5, hp: 700, ram: 60, cost: { wood: 150, stone: 120, iron: 150, gold: 40 }, icon: '🚗' },
 };
 export const VEHICLE_ORDER = ['motorcycle', 'car'];

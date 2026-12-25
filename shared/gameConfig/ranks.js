@@ -1,4 +1,5 @@
 import { THEMES } from './themes.js';
+import { HELI } from './helicopter.js';
 
 /**
  * Ranked play: rank points (RP) move up and down with every ranked match; classic matches never
@@ -35,6 +36,7 @@ export function rankFor(rp) {
  *     Starting at a later stage counts: clear wave 12 and it scores as 12, however you got there.
  *     Clearing nothing scores as 2 waves below where you started, and never wins points.
  *     On a harder map a wave counts for more (THEMES: rank), as the same team doesn't get as far there.
+ *     Whoever gets away with the helicopter has won: HELI.rp on top, and always at least HELI.rpLeast.
  *   versus / brawl / bomb: finishing place among the players
  * Leaving early: the waves cleared until then count, and in versus your place, once you are knocked out.
  * Without either of them it costs RANK_LEAVE_PENALTY.
@@ -52,8 +54,8 @@ export function rankDelta({ mode, wave = 0, cleared, stage = 1, place = 0, playe
     const expected = 4 + rp / 220;
     const reached = (cleared === undefined ? wave : cleared > 0 ? cleared : Math.max(0, stage - 3)) * (THEMES[theme]?.rank ?? 1);
     d = Math.round((reached - expected) * 7);
-    if (won) d += 15;
     if (cleared === 0) d = Math.min(0, d); // (a late start alone is worth nothing)
+    if (won) return Math.max(HELI.rpLeast, Math.min(HELI.rpMost, d + HELI.rp));
   }
   return Math.max(-35, Math.min(50, d));
 }

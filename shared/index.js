@@ -5,6 +5,7 @@ export * from './gameConfig/ponds.js';
 export * from './gameConfig/mapGenerator.js';
 export * from './gameConfig/bigMap.js';
 export * from './gameConfig/byPlace.js';
+export * from './gameConfig/helicopter.js';
 export * from './gameConfig/collision.js';
 export * from './gameConfig/movement.js';
 export * from './gameConfig/rules.js';

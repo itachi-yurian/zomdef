@@ -1,4 +1,4 @@
-import { WEAPONS, AMMO, BAG, GEAR, RULES, VEHICLES, bagRoom, insideHouse } from '@zd/shared';
+import { WEAPONS, AMMO, BAG, GEAR, RULES, VEHICLES, bagRoom, inGas, insideHouse } from '@zd/shared';
 import { PSTATE } from '../Player.js';
 import { Brain, dist } from './Brain.js';
 import { GUNS } from './Architect.js';
@@ -7,6 +7,7 @@ const TOOL = { wood: 'axe', stone: 'pickaxe', iron: 'pickaxe', gold: 'pickaxe' }
 const NODE = { wood: 'tree', stone: 'rock', iron: 'iron', gold: 'gold' };
 /** What a bot saves up for, and from which wave on. */
 const GUN_PLAN = [['machete', 2], ['shotgun', 3], ['smg', 4], ['assault_rifle', 6], ['crossbow', 9]];
+const FAR = 2600; // from the base: nobody runs after a person who goes further away than this
 
 /** Bots in the wave modes: gather, build, repair, buy, hold the base, help people up. Co-op, Homes and Versus. */
 export class SurvivalBrain extends Brain {
@@ -37,11 +38,12 @@ export class SurvivalBrain extends Brain {
   _lead(now) {
     const o = this.order;
     if (o && o.until <= now) this.order = null;
-    if (this.order?.type === 'follow' && this.order.q.alive && !this.order.q.zombie) return this.order.q;
+    const home = this.home(), gone = (q) => home && dist(q, home) > FAR && dist(q, this.p) > 600;
+    if (this.order?.type === 'follow' && this.order.q.alive && !this.order.q.zombie && !gone(this.order.q)) return this.order.q;
     if (!this.buddy || this.order) return null;
     let best = null, bd = Infinity;
     for (const q of this.room.players.values()) {
-      if (q.bot || !q.alive || q.zombie || q.team !== this.p.team) continue;
+      if (q.bot || !q.alive || q.zombie || q.team !== this.p.team || gone(q)) continue;
       const d = dist(q, this.p);
       if (d < bd) { bd = d; best = q; }
     }
@@ -72,9 +74,12 @@ export class SurvivalBrain extends Brain {
     this.tether = anchor ? { x: anchor.x, y: anchor.y, r: lead ? 240 : 300 } : null;
 
     if (this._ride(lead, now)) return undefined;
+    const pad = this._pad(now);
+    if (pad) this.tether = { x: pad.x, y: pad.y, r: pad.clear - 120 };
     const down = this._fallen();
-    if (down && (this.crowd.near > 60 || this.crowd.n < 4)) return this._helpUp(down);
-    if (this.foe && this._engage(active, anchor)) { this.mode = 'fight'; this.job = null; return undefined; }
+    if (down && (this.crowd.near > 60 || this.crowd.n < 4) && !(pad && inGas(pad, down.x, down.y))) return this._helpUp(down);
+    if (this.foe && this._engage(active, pad ?? anchor)) { this.mode = 'fight'; this.job = null; return undefined; }
+    if (pad) { const a = this.i * 2.1 + 0.6; this.job = null; this.goTo(pad.x + Math.cos(a) * 150, pad.y + Math.sin(a) * 150, 34, 'pad'); return undefined; }
     if (this.raids && home && this._raid(now, home)) return undefined;
 
     const threat = active && home ? this._nearHome(home) : null;
@@ -128,6 +133,14 @@ export class SurvivalBrain extends Brain {
     if (dist(p, lead) > 55) this.goTo(lead.x, lead.y, 45, 'car');
     else { this.stay(); if (now > (this.useAt ?? 0)) { this.useFor = 0.1; this.useAt = now + 0.8; } }
     return true;
+  }
+
+  /** Somebody took us along to where the helicopter lands. There is gas all around it: wait there with them (after a while alone, try to get home). */
+  _pad(now) {
+    const l = this.room.heli.place;
+    if (!l || dist(this.p, l) > l.clear) { this.padAt = 0; return null; }
+    if (!this.padAt || [...this.room.players.values()].some((q) => !q.bot && q.state <= PSTATE.DOWNED && dist(q, l) < l.clear)) this.padAt = now;
+    return now - this.padAt < 20 ? l : null;
   }
 
   /** Versus: with a good gun and nothing to do at home, now and then visit somebody else's base. */
@@ -279,10 +292,10 @@ export class SurvivalBrain extends Brain {
   }
 
   _node(kind, center, range) {
-    const p = this.p, nests = this.room.map.nests;
+    const p = this.p, nests = this.room.map.nests, pad = this.room.heli.place;
     let best = null, bs = Infinity;
     for (const n of this.room.resources.nodesAt.near(center.x, center.y, range)) {
-      if (!n.alive || n.kind !== kind) continue;
+      if (!n.alive || n.kind !== kind || (pad && inGas(pad, n.o.x, n.o.y))) continue;
       const o = n.o, dc = Math.hypot(o.x - center.x, o.y - center.y);
       if (dc > range) continue;
       const s = Math.hypot(o.x - p.x, o.y - p.y) + dc * 0.5;
@@ -295,12 +308,12 @@ export class SurvivalBrain extends Brain {
 
   /** Search a house or a wreck nearby (supplies, sometimes a first-aid kit or a gun). */
   _loot(now, center, range, only = null) {
-    const p = this.p, R = this.room.resources;
+    const p = this.p, R = this.room.resources, pad = this.room.heli.place;
     let j = this.job;
     if (!(j?.type === 'loot' && now < j.until && !this.failed && (j.c.searched.get(p.id) ?? -1) < now)) {
       let best = null, bs = Infinity;
       for (const c of R.cratesAt.near(center.x, center.y, range)) {
-        if ((c.searched.get(p.id) ?? -1) > now || (only && c.o.kind !== only) || this.avoided(`c${c.o.id}`)) continue;
+        if ((c.searched.get(p.id) ?? -1) > now || (only && c.o.kind !== only) || this.avoided(`c${c.o.id}`) || (pad && inGas(pad, c.o.x, c.o.y))) continue;
         const dc = Math.hypot(c.o.x - center.x, c.o.y - center.y);
         if (dc > range) continue;
         const s = Math.hypot(c.o.x - p.x, c.o.y - p.y) + dc * 0.3;

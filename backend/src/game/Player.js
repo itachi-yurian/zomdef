@@ -71,6 +71,9 @@ export class GamePlayer {
     this.burn = 0; // seconds until the fire you are in goes out (Cinder, lava)
     this.burnDmg = 0; // what it does every BURN.every seconds
     this.burnNext = 0;
+    this.gas = 0; // seconds in the gas around the helicopter's landing place
+    this.getIn = 0; // seconds they have been getting into it
+    this.rescued = false; // got away with it
     this.gear = { antidote: 0 };
     this.money = 0; // Bomb Defusal
     this.armor = false;

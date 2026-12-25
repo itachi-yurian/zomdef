@@ -7,7 +7,8 @@ import { WaveManager } from '../WaveManager.js';
  * Home Defense (PvE): every player has their own little walled house with a crystal (core) and their
  * own waves, but nobody fights each other: you can run over and help a friend, revive them and shoot
  * their zombies. A crystal that falls is gone for good; that player keeps fighting from a friend's
- * house. The run ends when every crystal is gone or everybody is dead at the same time.
+ * house. The run ends when every crystal is gone or everybody is dead at the same time. The helicopter comes once one of
+ * them has cleared enough waves.
  */
 export class HomesRules extends CoopRules {
   teamFor(m) { return m.id; }
@@ -68,7 +69,7 @@ export class HomesRules extends CoopRules {
     room.waves.delete(core.team);
     room.zsys.dropTeamFields(core.team);
     room.buildings.removeTeam(core.team);
-    room.event({ k: 'home_lost', id: core.team });
+    if (!room.players.get(core.team)?.rescued) room.event({ k: 'home_lost', id: core.team });
     if (!room.buildings.core?.size) room.finish({ reason: 'core_destroyed', winnerId: null });
   }
 
@@ -80,6 +81,13 @@ export class HomesRules extends CoopRules {
     p.invuln = room.cfg.invulnAfterRespawnSeconds;
     room.poolOf(p)?.take('gold', room.cfg.respawnGoldPenalty);
     room.fx('respawn', p.x, p.y, { p: p.id });
+  }
+
+  /** Their house is given up, unless it has the last crystal and others need it to go on. */
+  onRescued(p) {
+    const { buildings, players } = this.room, core = buildings.coreOf(p.id);
+    if (!core || (buildings.core.size === 1 && [...players.values()].some((q) => q.state !== PSTATE.ELIMINATED))) return;
+    buildings.remove(core, 'collapse');
   }
 
   onPlayerRemoved(p) {

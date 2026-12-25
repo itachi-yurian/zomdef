@@ -24,6 +24,7 @@ export class WaveManager {
     this.room = room;
     this.team = team;
     this.wave = Math.max(0, (room.stage ?? 1) - 1); // last started wave (a later stage skips the ones before)
+    this.done = 0; // waves cleared in this match
     this.phase = 'prep';
     this.timer = this.wave ? room.cfg.latePrepSeconds : room.cfg.firstPrepSeconds;
     this.queue = []; // [{t: type, at: {x,y}|null}] — popped from the end
@@ -77,7 +78,7 @@ export class WaveManager {
 
   playerCount() {
     let n = 0;
-    for (const p of this.room.players.values()) if (p.team === this.team) n++;
+    for (const p of this.room.players.values()) if (p.team === this.team && p.state !== 3) n++;
     return Math.max(1, n);
   }
 
@@ -238,6 +239,7 @@ export class WaveManager {
     room.maxWave = Math.max(room.maxWave, this.wave);
     room.cleared = Math.max(room.cleared ?? 0, this.wave);
     room.event({ k: 'clear', team: this.team, n: this.wave });
+    room.heli.waveCleared(++this.done);
     room.bots?.cheer(this.team);
     room.rules.onWaveCleared?.(this.team, this.wave);
   }

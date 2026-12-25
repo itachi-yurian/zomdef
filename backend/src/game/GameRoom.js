@@ -2,7 +2,7 @@ import {
   generateMap, mapChecksum, CollisionWorld, stepPlayer, TICK_DT, PLAYER_COLORS, GAME_MODES, RULES,
   ZOMBIES, WEAPONS, AMMO, createRng, canAfford, MODE_RULES, PLAYER, QUICK_CHAT, QUICK_CHAT_COOLDOWN,
   sanitizeLook, DECOR_KINDS, BOT_SKILLS, DEFAULT_BOT_SKILL, XP, zombieXp, BAG, bagSlots, STAGE_MODES, stageKit, MAX_STAGE, VEHICLES, VEHICLE_ABSORB, VEHICLE_REGEN, filterChat, RES_NAMES, GEAR, BOMB, ZOMBIE_MODES,
-  tickDash, DASH, COMBO, comboXp, THEMES, mapHardness, CHILL, BURN, PONDS, pondAt, pondKind, wadeOf, NO_EASE, isEven, hasClasses, EMOTE_ENDS,
+  tickDash, DASH, COMBO, comboXp, THEMES, mapHardness, CHILL, BURN, PONDS, pondAt, pondKind, wadeOf, NO_EASE, isEven, hasClasses, EMOTE_ENDS, HELI,
 } from '@zd/shared';
 import { GamePlayer, PSTATE } from './Player.js';
 import { GameLoop } from './GameLoop.js';
@@ -16,6 +16,7 @@ import { Pets } from './Pets.js';
 import { ClassMoves } from './ClassMoves.js';
 import { Emotes } from './Emotes.js';
 import { Trades } from './Trades.js';
+import { Helicopter } from './Helicopter.js';
 import { BotSystem } from './bots/BotSystem.js';
 import { CoopRules } from './rules/CoopRules.js';
 import { CompetitiveRules } from './rules/CompetitiveRules.js';
@@ -114,6 +115,7 @@ export class GameRoom {
     this.classes = new ClassMoves(this);
     this.emotes = new Emotes(this);
     this.trades = new Trades(this);
+    this.heli = new Helicopter(this);
 
     members.forEach((m, i) => this._addPlayer(m, i));
     this.rules.setup();
@@ -810,6 +812,7 @@ export class GameRoom {
       buildings: this.buildings.netList(),
       ...this.resources.snapshotState(),
       searched: me ? this.resources.searchedBy(me) : [],
+      heli: this.heli.lands || undefined, // the tick it lands, or has landed
       drops: this.pets.netDrops(),
       stays: this.classes.netList(),
       emotes: this.emotes.netState(), // (that this is here at all tells the client that there are emotes...)
@@ -834,6 +837,7 @@ export class GameRoom {
     this._separatePlayers();
     for (const p of this.players.values()) if (p.riding && p.passengers.length) this._placeSeated(p);
     this.rules.update(TICK_DT);
+    if (!this.over) this.heli.update(TICK_DT);
     if (this.over) return;
     for (const w of this.waves.values()) w.update(TICK_DT);
     this.zsys.update(TICK_DT);
@@ -924,7 +928,7 @@ export class GameRoom {
   }
 
   _interact(p) {
-    if (p.zombie) return;
+    if (p.zombie || this.heli.atHand(p)) return; // (there, Use is for getting in)
     if (this.rules.interact?.(p)) return;
     for (const q of this.players.values()) {
       if (q.state === PSTATE.DOWNED && Math.hypot(q.x - p.x, q.y - p.y) <= this.cfg.reviveRange) return; // reviving takes priority
@@ -972,6 +976,7 @@ export class GameRoom {
       const m = this.rules.hud?.(p);
       if (m) snap.m = m;
       if (rv) snap.rv = rv;
+      if (p.getIn > 0) snap.gi = Math.min(100, Math.round((p.getIn / HELI.hold) * 100));
       this.emitTo(p.id, 'match:snapshot', snap);
     }
 
@@ -990,7 +995,7 @@ export class GameRoom {
     return list.map((p) => ({
       id: p.id, name: p.name, nm: p.nm === 'none' ? undefined : p.nm, accountId: p.accountId, kills: p.kills, deaths: p.deaths, gathered: p.gathered,
       built: p.built, revives: p.revives, damage: Math.round(p.damageDealt), level: p.level, xp: p.xpEarned, bossKills: p.bossKills, bossAssists: p.bossAssists, combo: p.bestCombo,
-      won: this.rules.won ? this.rules.won(p, winnerId) : p.id === winnerId, left: !!p.saved, score: p.score, team: p.team, bot: p.bot || undefined,
+      won: this.rules.won ? this.rules.won(p, winnerId) : p.id === winnerId, left: !!p.saved, rescued: p.rescued || undefined, score: p.score, team: p.team, bot: p.bot || undefined,
     }));
   }
 
@@ -999,7 +1004,7 @@ export class GameRoom {
 
   _waveReached() { return Math.max(this.maxWave, ...[...this.waves.values()].map((w) => w.wave), 0); }
 
-  /** Results for just these players (someone leaving mid-match). Whoever is knocked out already has a place, and keeps it. */
+  /** Results for just these players (someone leaving mid-match, or getting away with the helicopter). Whoever is knocked out already has a place, and keeps it. */
   _resultsFor(list, reason, winnerId) {
     const size = this.players.size + this.departed.length, out = this.rules.placement ?? [];
     const players = this._rows(list, winnerId).map((r) => ({ ...r, left: false, place: out.includes(r.id) ? size - out.indexOf(r.id) : 0 }));
@@ -1024,7 +1029,7 @@ export class GameRoom {
       mode: this.mode, ranked: this.ranked, size: all.length, people: this._people(), reason, winnerId, wave: this._waveReached(),
       durationSec: Math.round(this.time), players: order, stage: this.stage, cleared: this.cleared, theme: this.theme,
       special: this.special?.id ?? null, xpMult: this.special?.xp ?? 1,
-      outcome: this.rules.outcome ?? (this.mode === GAME_MODES.COMPETITIVE ? 'versus' : 'defeat'),
+      outcome: reason === 'rescued' ? reason : this.rules.outcome ?? (this.mode === GAME_MODES.COMPETITIVE ? 'versus' : 'defeat'),
       winnerTeam: this.rules.winnerTeam ?? null,
       tutorial: this.tutorial || undefined,
       teams: this.rules.teamNames?.() ?? null,
