@@ -1,7 +1,7 @@
 """
 Seamless ground textures (grass, dirt ...), painted with wrap-around strokes, and the stone plaza around the core.
 terrain_art.py <out dir> grass dirt snow ice sand clay slabs asphalt moss mud bog ash basalt lava  ->  grass.png ...  (512 units at 2 px per unit)
-terrain_art.py <raw dir> plaza plaza_snow plaza_desert plaza_city plaza_swamp plaza_volcano  ->  w_plaza.npz ..., sheets with one frame (see pack.py)
+terrain_art.py <raw dir> plaza plaza_snow plaza_desert plaza_city plaza_swamp plaza_volcano pad  ->  w_plaza.npz ..., sheets with one frame (see pack.py)
 """
 import math
 import os
@@ -666,6 +666,81 @@ def plaza(look='plaza'):
     return out
 
 
+def pad():
+    """The helicopter's landing pad: a round slab of concrete with a big H, a ring of worn paint and lamps set into its edge."""
+    P, SZ = 4, 240
+    S = SZ * P
+    yy, xx = (np.mgrid[0:S, 0:S].astype(np.float32) + 0.5) / P - SZ / 2
+    big = lambda wl, seed: ndi.zoom(noise(wl, seed), S / (N * 2), order=1)[:S, :S]
+    r, ang = np.hypot(xx, yy), np.arctan2(yy, xx)
+    edge = 110 + (big(34, 61) - 0.5) * 5 + (big(9, 62) - 0.5) * 4.4 - r  # a crumbling edge, positive inside
+    col = ramp(0.55 * big(60, 63) + 0.3 * big(17, 64) + 0.15 * big(5, 65), ['#7f8791', '#8f979f', '#9ea5ab', '#aeb3b6'])
+    # joints: a ring and twelve lines, each slab a little lighter or darker
+    k = np.floor((ang + math.pi) / (math.pi / 6)).astype(int) % 12
+    tone = np.random.default_rng(9).uniform(-1, 1, (2, 12))
+    col *= (1 + 0.045 * np.where(r > 60, tone[1][k], tone[0][k // 2]))[..., None]
+    off = np.abs((ang + math.pi) % (math.pi / 6) - math.pi / 12)
+    line = (math.pi / 12 - off) * r
+    line = np.where((r < 60) & (k % 2 == 0) & (((ang + math.pi) % (math.pi / 6)) > math.pi / 12), 99, line)
+    line = np.where((r < 60) & (k % 2 == 1) & (((ang + math.pi) % (math.pi / 6)) < math.pi / 12), 99, line)
+    joint = np.minimum(line, np.abs(r - 60))
+    # paint: yellow ring, white ring, the H. It has worn off in places
+    wear = 0.5 * big(11, 66) + 0.3 * big(3.4, 67) + 0.2 * big(40, 68)
+
+    def paint(sd, c, keep):
+        nonlocal col
+        a = np.clip(0.5 - sd / 0.5, 0, 1) * np.clip((keep - wear) / 0.05, 0, 1) * np.clip((joint - 0.35) / 0.5, 0.25, 1)
+        col = col * (1 - a[..., None] * 0.94) + hexc(c) * (0.93 + 0.12 * big(7, 69))[..., None] * a[..., None] * 0.94
+    paint(np.abs(r - 95) - 4.2, '#f5bd2e', 0.62)
+    paint(np.abs(r - 70) - 3.2, '#f4f1e6', 0.6)
+    box = lambda cx, cy, hw, hh: np.maximum(np.abs(xx - cx) - hw, np.abs(yy - cy) - hh)
+    paint(np.minimum(np.minimum(box(-21, 0, 6.6, 33), box(21, 0, 6.6, 33)), box(0, 0, 21, 6.4)), '#f8f5ec', 0.66)
+    # light from the upper left on the edge, the joints and the grain
+    h = np.clip(edge / 3.2, 0, 1) ** 0.6 * 3.0 + np.clip(joint / 1.1, 0, 1) * 1.3 + big(4, 70) * 0.5 + big(12, 71) * 0.6
+    gy, gx = np.gradient(ndi.gaussian_filter(h, 1.3))
+    col *= (1 + np.clip((-gx * 0.75 - gy) * 1.5, -0.36, 0.3))[..., None]
+    col *= (1 - 0.42 * np.clip(1 - joint / 0.75, 0, 1))[..., None]
+    img = Image.fromarray(np.clip(col, 0, 255).astype(np.uint8))
+    d = ImageDraw.Draw(img, 'RGBA')
+    at = lambda x, y: ((x + SZ / 2) * P, (y + SZ / 2) * P)
+    pr = random.Random(8)
+    for i in range(17):  # cracks
+        a, q, t = pr.uniform(0, 6.28), pr.uniform(18, 104), pr.uniform(0, 6.28)
+        pts = [(q * math.cos(a), q * math.sin(a))]
+        for j in range(pr.randint(4, 9)):
+            t += pr.uniform(-0.8, 0.8)
+            pts.append((pts[-1][0] + math.cos(t) * 3.6, pts[-1][1] + math.sin(t) * 3.6))
+        for o, c, w in ((0.5, (240, 240, 236, 100), 0.6), (0, (52, 54, 66, 190), 0.8)):
+            d.line([at(x + o * 0.5, y + o) for x, y in pts], fill=c, width=max(1, int(w * P)), joint='curve')
+    spots = Image.new('L', (S, S), 0)
+    e = ImageDraw.Draw(spots)
+    for i in range(15):  # oil, and the black of many landings
+        x, y, q = pr.uniform(-60, 60), pr.uniform(-60, 60), pr.uniform(4, 13)
+        e.ellipse([*at(x - q, y - q * 0.7), *at(x + q, y + q * 0.7)], fill=pr.randint(40, 92))
+    dirt = np.asarray(spots.resize((S // 8, S // 8)).resize((S, S), Image.BICUBIC), np.float32) / 255
+    col = np.asarray(img, np.float32) * (1 - 0.8 * ndi.gaussian_filter(dirt, 5) * (0.6 + 0.8 * big(8, 72)))[..., None]
+    img = Image.fromarray(np.clip(col, 0, 255).astype(np.uint8))
+    d = ImageDraw.Draw(img, 'RGBA')
+    for i in range(8):  # lamps, every other one still works (the game lights them)
+        x, y = 104 * math.cos(math.pi * (i / 4 + 0.125)), 104 * math.sin(math.pi * (i / 4 + 0.125))
+        for q, dy, c in ((4.3, 0.8, (30, 34, 48, 235)), (3.7, 0, (74, 82, 98, 255)), (2.7, -0.2, (255, 214, 92, 255) if i % 4 != 3 else (96, 100, 112, 255)), (1.2, -0.9, (255, 250, 220, 255) if i % 4 != 3 else (128, 132, 142, 255))):
+            d.ellipse([*at(x - q, y - q + dy), *at(x + q, y + q + dy)], fill=c)
+    col = np.asarray(img, np.float32)
+    alpha = np.clip(edge / 0.6 + 0.5, 0, 1)
+    rim = np.clip(1 - np.abs(edge) / 0.9, 0, 1) * 0.55
+    col = col * (1 - rim[..., None]) + np.array([46, 44, 50], np.float32) * rim[..., None]
+    soft = np.maximum(ndi.gaussian_filter(ndi.shift(alpha, (2.6 * P, 1.6 * P), order=1), 1.8 * P) * 0.5, 0) * (1 - alpha)
+    a = alpha + soft
+    rgb = np.where(a[..., None] > 0, (col * alpha[..., None] + np.array([36, 32, 30], np.float32) * soft[..., None]) / np.maximum(a[..., None], 1e-4), 0)
+    full = Image.fromarray(np.dstack([np.clip(rgb, 0, 255), np.clip(a, 0, 1) * 255]).astype(np.uint8), 'RGBA')
+    out = {}
+    for tag, ppu in (('h', 2.0), ('l', 1.25)):
+        w = round(SZ * ppu)
+        out[tag + '|pad'] = np.asarray(full.convert('RGBa').resize((w, w), Image.LANCZOS).convert('RGBA'))
+        out[tag + '|pad|a'] = np.array([w / 2, w / 2], np.float32)
+    return out
+
+
 if __name__ == '__main__':
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
@@ -673,6 +748,8 @@ if __name__ == '__main__':
     for w in which:
         if w in PAVED:
             np.savez_compressed(os.path.join(out, 'w_%s.npz' % w), index=np.array(['plaza']), hi=2.0, lo=1.25, **plaza(w))
+        elif w == 'pad':
+            np.savez_compressed(os.path.join(out, 'w_pad.npz'), index=np.array(['pad']), hi=2.0, lo=1.25, **pad())
         else:
             globals()[w]().save(os.path.join(out, w + '.png'))
         print(w)

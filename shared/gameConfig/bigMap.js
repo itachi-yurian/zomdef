@@ -29,8 +29,8 @@ const LANDS = [{ tree: 0.35, rock: 0.5 }, { tree: 1.5, rock: 0.5 }, { tree: 0.5,
 
 const ROAD = 1, HOUSE = 2, POND = 4, KEEP = 8, LOT = 16; // what a tile is taken by
 
-/** The big map around `small` (which becomes a part of it). `L`: what grows in this world (LAYOUTS). */
-export function bigMap(small, seed, L) {
+/** The big map around `small` (which becomes a part of it). `L`: what grows in this world (LAYOUTS). `heli`: does the helicopter come? (Then there is gas.) */
+export function bigMap(small, seed, L, heli = false) {
   const rng = createRng((seed ^ 0x1d872b41) >>> 0);
   const tiles = new Uint8Array(N * N), mask = new Uint8Array(N * N);
   for (let y = 0; y < MAP_TILES; y++) tiles.set(small.tiles.subarray(y * MAP_TILES, (y + 1) * MAP_TILES), (y + MOVE) * N + MOVE);
@@ -271,8 +271,19 @@ export function bigMap(small, seed, L) {
   for (let i = 0; i < L.singles[0] * MORE.singles; i++) put('tree', rng.range(0, SIZE), rng.range(0, SIZE), 24, { variant: look(), k: L.kinds ? treeKind() : undefined });
   for (let i = 0; i < L.singles[1] * MORE.singles; i++) put('rock', rng.range(0, SIZE), rng.range(0, SIZE), 24, { variant: look() });
   for (let i = 0; i < L.bushes * MORE.bushes; i++) put('bush', rng.range(0, SIZE), rng.range(0, SIZE), 6, { variant: look() });
+  if (heli) gasStuff(rng, landing, roads, put);
 
   return { ...small, n: N, size: SIZE, mid: { x0: D, y0: D, x1: SIZE - D, y1: SIZE - D }, tiles, objects, houses, towns, ponds, streets, blocks, places, landing };
+}
+
+/** The barrels the gas comes from, and signs all around it, two of them where the road goes in. */
+function gasStuff(rng, l, roads, put) {
+  const at = (a, r) => [l.x + Math.cos(a) * r, l.y + Math.sin(a) * r], look = () => ({ variant: rng.int(0, 1) });
+  const far = (r) => Math.abs(Math.sqrt((r.x - l.x) ** 2 + (r.y - l.y) ** 2) - l.gas - 40);
+  const gate = roads.reduce((best, r) => (far(r) < far(best) ? r : best), roads[0]);
+  for (const s of [-60, 60]) put('sign', gate.x - gate.dy * s, gate.y + gate.dx * s, 4, look());
+  for (let i = 0, n = 34; i < n; i++) for (const off of [0, 0.1, -0.1, 0.2, -0.2, 0.32, -0.32]) if (put('sign', ...at(((i + off) / n) * TAU, l.gas + 34), 22, look())) break;
+  for (let k = 0, tries = 0; k < 40 && tries < 300; tries++) if (put('drum', ...at(rng.next() * TAU, l.clear + 90 + Math.sqrt(rng.next()) * (l.gas - l.clear - 200)), 14, look())) k++;
 }
 
 const within = (a, b, r) => (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) < r * r;

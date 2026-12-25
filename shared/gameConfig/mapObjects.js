@@ -3,7 +3,7 @@ import { TILE_SIZE } from '../constants/index.js';
 /** What a map is made of. The small map (mapGenerator.js) and the land around it (bigMap.js) are both built from this. */
 export const TERRAIN = { GRASS: 0, DIRT: 1 };
 
-export const OBJECT_RADIUS = { tree: 14, rock: 16, iron: 16, gold: 16, nest: 30, bush: 14, crate: 12, lamp: 6 };
+export const OBJECT_RADIUS = { tree: 14, rock: 16, iron: 16, gold: 16, nest: 30, bush: 14, crate: 12, lamp: 6, drum: 14, sign: 6 };
 export const OBJECT_SIZE = { ruin: [128, 64], wreck: [76, 40] };
 /** Wreck looks: 0 car, 1 van, 2 pickup. */
 export const WRECK_LOOKS = ['Wrecked car', 'Wrecked van', 'Wrecked pickup'];
@@ -14,11 +14,11 @@ export function insideHouse(h, x, y) {
   return x > h.tx * T && x < (h.tx + h.tw) * T && y > h.ty * T && y < (h.ty + h.th) * T;
 }
 
-export const SOLID_KINDS = new Set(['tree', 'rock', 'iron', 'gold', 'nest', 'ruin', 'hwall', 'wreck', 'fence']);
+export const SOLID_KINDS = new Set(['tree', 'rock', 'iron', 'gold', 'nest', 'ruin', 'hwall', 'wreck', 'fence', 'drum']);
 /** Things you can search with `use` (personal loot that refills). */
 export const SEARCH_KINDS = new Set(['crate', 'wreck']);
 /** Objects you walk over (they never block movement); crates can still be searched. */
-export const DECOR_KINDS = new Set(['bush', 'crate', 'lamp']);
+export const DECOR_KINDS = new Set(['bush', 'crate', 'lamp', 'sign']);
 /** Crate looks: 0 wooden crate (outdoors), 1 cupboard, 2 fridge (indoors). */
 export const CRATE_LOOKS = ['Crate', 'Cupboard', 'Fridge'];
 

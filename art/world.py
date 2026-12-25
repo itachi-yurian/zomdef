@@ -534,6 +534,60 @@ STYLE = [
 CLAD = {}  # more ways to clad a wall: name -> fn(m, style, x, y of the outer face, width, line, rng); see themes.py
 
 
+# ---- the gas around the helicopter's landing place ------------------------------------------------------
+def gas_sign(v):
+    """Danger, gas: a yellow plate with a skull on a post, a little crooked."""
+    m = Model()
+    m.push(R('Y', (-5, 6)[v]) @ R('X', (-6, -10)[v]) @ S(1.4))
+    post = mat('#8d97a8', rough=0.5, spec=0.5, metal=0.3, wear=0.6, ao=0.5, bump=0.3)
+    m.cyl(P(0, 0, -1), P(0, 0, 32), 1.7, 1.7, post, 0.4, 'post')
+    G = T(P(0, 2.0, 33)) @ R('X', 90)
+    ring = [(math.cos(a) * r, math.sin(a) * r) for a, r in ((math.radians(d + o), 17.0) for d in (90, 210, 330) for o in (-9, 9))]
+    inner = [(x * 0.83, y * 0.83) for x, y in ring]
+    m.prism(ring, 2.2, ink_mat('#2a2634'), G, 0.6, 'plate')
+    m.prism(inner, 2.9, mat('#ffcf33', rough=0.4, spec=0.4, coat=0.3, wear=0.3, ao=0.2, mottle=0.2, emit=0.22), T(P(0, 0.2, 0)) @ G, 0.4, '~plate')
+    dk = ink_mat('#2a2634')
+    m.soft(P(0, 4.0, 34.6), (5.6, 0.9, 4.9), dk, 0.8, 0.85, line='~sk')
+    m.box(P(0, 4.0, 29.4), (6.0, 1.6, 4.2), dk, 0.7, None, '~sk')
+    for sx in (-1, 1):
+        m.ball(P(sx * 2.3, 4.9, 34.0), (1.55, 0.5, 1.7), mat('#ffcf33', ao=0, emit=0.22), '~se%d' % sx, n=2)
+        m.box(P(sx * 1.1, 4.9, 28.2), (0.6, 0.5, 2.2), mat('#ffcf33', ao=0, emit=0.22), 0.1, None, '~st%d' % sx)
+    m.pop()
+    m.soft(P(0, 1, 0.6), (5.4, 4.2, 1.8), mat('#8f7a5a', rough=0.9, ao=0.5, bump=0.4), 0.8, 0.9, line='soil')
+    for i, (x, y, s) in enumerate(((-6, 3, 5), (6, 2, 4.4))):
+        grass(m, x, y, s, i + v)
+    return m
+
+
+def gas_drum(v):
+    """An old barrel the gas comes from: standing, or on its side in what has run out of it."""
+    m = Model()
+    c = '#8fbf2e'
+    body = mat(c, rough=0.45, spec=0.4, wear=0.6, ao=0.55, mottle=0.4, bump=0.25)
+    band, dk = mat(dark(c, 0.35), rough=0.5, wear=0.6, ao=0.5), ink_mat('#2a2634')
+    goo = mat('#b8f03c', rough=0.12, spec=0.8, coat=0.6, ao=0.2, emit=0.35)
+    m.push(S(1.25))
+    pre = Matrix.Identity(4) if v == 0 else T(P(0, 0, 9.6)) @ R('Z', -24) @ R('Y', 90) @ T(V(0, 0, -13))
+    puddle = ((0, 4, 12, 6.4), (8, 8, 7, 4), (-8, 7, 6, 3.6)) if v == 0 else ((15, 5, 13, 7), (24, 9, 7, 4), (7, 9, 7, 4))
+    for i, (x, y, rx, ry) in enumerate(puddle):
+        m.soft(P(x, y, 0.2), (rx, ry, 1.1), goo, 0.7, 0.95, line='goo')
+    for x, y, r in ((puddle[1][0] + 3, puddle[1][1] - 1, 1.7), (puddle[0][0] - 3, puddle[0][1] + 4, 1.2)):
+        m.ball(P(x, y, 1.5), r, goo, '~bub', n=2)
+    m.push(pre)
+    m.cyl(V(0, 0, 0), V(0, 0, 26), 10, 10, body, 1.0, 'drum')
+    for u in (1.2, 9.2, 17.2, 25):
+        m.add(torus_mesh(10.0, 0.9, 40, 8), band, T(V(0, 0, u)), '~b%d' % u)
+    m.cyl(V(0, 0, 24.8), V(0, 0, 26.3), 8.7, 8.7, band if v == 0 else goo, 0.3, 'lid')
+    if v == 0:
+        m.cyl(V(4, 2, 26), V(4, 2, 28), 1.7, 1.5, dk, 0.3, 'cap')
+        m.box(V(0, 9.7, 13.2), (8.6, 1.6, 6.4), mat('#ffcf33', ao=0.2), 0.4, None, '~label')
+        m.soft(V(0, 10.6, 13.9), (1.9, 0.5, 1.7), dk, 0.8, 0.8, line='~ls')
+        m.box(V(0, 10.6, 11.9), (2.0, 0.9, 1.3), dk, 0.3, None, '~ls')
+    m.pop()
+    m.pop()
+    return m
+
+
 def wall_block(m, st, v, cx, cy, w, d, line, south=True):
     """One straight piece of house wall with a light cut-away top, cladding on the side facing us."""
     clad = st.get('clad') or ('timber', 'boards', 'brick')[v]

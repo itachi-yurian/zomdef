@@ -128,6 +128,15 @@ def big():
     return s
 
 
+def gas():
+    """What stands around the gas (see frontend: core/art/heli.js)."""
+    s = sheet('w_gas', (100, 104), 34, shadow=(150, 124, 44))
+    for v in (0, 1):
+        put(s, 'sign/%d' % v, lambda v=v: W.gas_sign(v))
+        put(s, 'drum/%d' % v, lambda v=v: W.gas_drum(v))
+    return s
+
+
 def fences():
     s = sheet('w_fence', (56, 80), 30, shadow=(110, 100, 40))
     for p in ('h', 'v', 'post'):
@@ -209,7 +218,7 @@ def icons():
 
 
 def sheets():
-    s = {'b_walls': walls, 'b_gates': gates, 'b_struct': structures, 'w_nature': nature, 'w_left': leftovers, 'w_big': big, 'w_fence': fences, 'w_decal': decals, 'fx_obj': objects, 'fx_rubble': rubble, 'ui_icons': icons}
+    s = {'b_walls': walls, 'b_gates': gates, 'b_struct': structures, 'w_nature': nature, 'w_left': leftovers, 'w_big': big, 'w_fence': fences, 'w_gas': gas, 'w_decal': decals, 'fx_obj': objects, 'fx_rubble': rubble, 'ui_icons': icons}
     for k in B.TURRETS:
         s['b_head_' + k] = lambda k=k: heads(k)
     for v in range(3):

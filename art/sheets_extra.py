@@ -150,8 +150,17 @@ def vehicle_sheet(kind):
     return s
 
 
+def heli_sheet(k):
+    """The helicopter flies towards one of the four corners of the map, and a match needs only that one: a sheet for each (0 right and down, 1 left and down, 2 left and up, 3 right and up)."""
+    deg = (45, 135, -135, -45)[k]
+    s = sheet('v_heli%d' % k, 0, 0, shadow=(300, 270, 110), post=dict(inner=0.95, outer=1.5, thin=0.5), light=world_object_light)
+    s.update(cw=240, ch=250, base=100)
+    s['cells'].append(('body', lambda col, row: vehicles.helicopter(-1 if k in (0, 3) else 1).place(col, row, 240, 250, yaw_for_screen_angle(math.radians(deg)), base=100)))
+    return s
+
+
 def sheets():
-    s = {'p_legs': legs_sheet, 'p_head': head_sheet, 'p_mood': mood_sheet, 'p_hats': hats_sheet, 'p_hero': hero_sheet, 'pet_dog': dog_sheet, 'pet_drone': drone_sheet, 'v_car': lambda: vehicle_sheet('car'), 'v_motorcycle': lambda: vehicle_sheet('motorcycle')}
+    s = {**{'v_heli%d' % k: (lambda k=k: heli_sheet(k)) for k in range(4)}, 'p_legs': legs_sheet, 'p_head': head_sheet, 'p_mood': mood_sheet, 'p_hats': hats_sheet, 'p_hero': hero_sheet, 'pet_dog': dog_sheet, 'pet_drone': drone_sheet, 'v_car': lambda: vehicle_sheet('car'), 'v_motorcycle': lambda: vehicle_sheet('motorcycle')}
     for a in (False, True):
         s['p_u_misc' + ('_a' if a else '')] = lambda a=a: misc_sheet(a)
         for w in GUNS + MELEE + ['grenade', 'claws']:

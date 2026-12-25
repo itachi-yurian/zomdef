@@ -1,7 +1,7 @@
 import { TILE_SIZE, MAP_TILES, WORLD_SIZE } from '../constants/index.js';
 import { createRng } from './rng.js';
 import { TERRAIN, OBJECT_RADIUS, OBJECT_SIZE, SOLID_KINDS, rectCircleOverlap, addHouse } from './mapObjects.js';
-import { bigMap } from './bigMap.js';
+import { HELI_MODES, bigMap } from './bigMap.js';
 
 /**
  * Deterministic world generator. Given a seed it always produces the same terrain and
@@ -56,7 +56,7 @@ const LAYOUTS = {
 export function generateMap(seed, mode = null, theme = 'forest', big = false) {
   const L = LAYOUTS[theme] ?? LAYOUTS.forest;
   let map = mode === 'bomb' ? generateArena(seed) : generateWorld(seed, L);
-  if (big && mode !== 'bomb') map = bigMap(map, seed, L);
+  if (big && mode !== 'bomb') map = bigMap(map, seed, L, HELI_MODES.has(mode));
   map.theme = LAYOUTS[theme] ? theme : 'forest';
   return map;
 }
