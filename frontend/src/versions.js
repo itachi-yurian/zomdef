@@ -1,7 +1,8 @@
 /**
  * Every version of the game, the newest first: what the versions log shows (ui/Versions.js).
  *
- * A new version number in package.json needs its entry here (a test makes sure). `date`: the day it went live (UTC).
+ * Every update that goes live gets a new number in package.json (here and in the root folder) and an entry here; a test
+ * makes sure that the number has one. `date`: the day it went live (UTC).
  * `news`: [kind, text] for the people who play, about what they see and feel. `maps`: the maps it brought, as pictures.
  * Before 0.5.0 many updates went live under one number; those have got a number of their own here, in their order.
  */
