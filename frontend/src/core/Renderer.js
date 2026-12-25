@@ -219,7 +219,7 @@ export class Renderer {
     const list = this.drawList;
     let me = null;
     for (const p of players) if (p.id === localId) me = p;
-    this._me = me;
+    this._me = me; this._nameHalf = 0;
     const land = scene.heli?.place, heli = this._heli = scene.heli?.seen(camera) ?? null;
     this._gather(list, camera, scene, dt);
     this._shadeAll(ctx, camera, list);
@@ -256,7 +256,7 @@ export class Renderer {
     if (land) drawGas(ctx, this, camera, land, time);
     for (let i = 0; i < list.length; i++) if (list[i]._k === 3) this._overhead(ctx, list[i], time, s); // names stay readable in a crowd
     if (heli && heli.h > 0) drawHeli(ctx, this, heli, time); // in the air: above everything
-    if (me && scene.heli?.way.k > 0) drawWay(ctx, this, scene.heli.way, me.x, me.y, s);
+    if (me && scene.heli?.way.k > 0) drawWay(ctx, this, scene.heli.way, me.x, me.y, s, this._nameHalf);
     pen.world(ctx);
     this._sky(ctx, camera, scene, me); // clouds, night and lights: under the numbers and the build preview
     if (scene.mark) drawMark(ctx, scene.mark.x, scene.mark.y, scene.mark.r, time);
@@ -1323,7 +1323,8 @@ export class Renderer {
       const who = p.tag ? `[${p.tag}] ${p.name}` : p.name;
       const base = p.human || p.bot ? p.name : p.lv ? `Lv ${p.lv} · ${who}` : who;
       const label = p.connected ? base : `${base} (offline)`, ny = head - (p.human && p.hpPct < 100 ? 9 : 2) / scale;
-      const cls = p.zombie ? null : CLASSES[p.cls], mark = p.bot ? 'bot' : p.champ ? 'crown' : null, color = p.connected && p.nm && p.nm !== 'none', w = cls || mark || color ? ctx.measureText(label).width : 0;
+      const cls = p.zombie ? null : CLASSES[p.cls], mark = p.bot ? 'bot' : p.champ ? 'crown' : null, color = p.connected && p.nm && p.nm !== 'none', w = cls || mark || color || p === this._me ? ctx.measureText(label).width : 0;
+      if (p === this._me) this._nameHalf = w / 2 + (!!cls + !!mark) * (18.4 / scale);
       ctx.strokeText(label, p.x, ny);
       ctx.fillStyle = p.human ? (p.state === 0 && p.stranded ? '#ffd34d' : '#9be8ff') : p.connected ? '#fff' : '#ff9a9a';
       if (color) { // the level in white, the name in the colours they chose

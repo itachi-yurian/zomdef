@@ -139,22 +139,28 @@ export function drawPad(ctx, R, l, time, coming) {
   }
 }
 
-/** The way to it: a small arrow beside you, with how far it still is. `w`: Heli.way, (x, y): where you are. */
-export function drawWay(ctx, R, w, x, y, scale) {
-  const c = Math.cos(w.a), s = Math.sin(w.a), px = 1 / scale, ix = x + c * w.r, iy = y - 12 + s * w.r, a = 0.92 * w.k;
+/**
+ * The way to it: an arrow that goes around you, and under you how far it still is. `w`: Heli.way, (x, y): where you are,
+ * `half`: half as wide as your name (world units). All of it stays outside of your name and your ride, and so close to you
+ * that it also has room between the panels of a small phone.
+ */
+export function drawWay(ctx, R, w, x, y, scale, half = 0) {
+  const c = Math.cos(w.a), s = Math.sin(w.a), px = 1 / scale, low = 28 * scale + 20;
+  const far = Math.min(Math.max(48 + 28 * scale, half * scale + 13) / Math.abs(c || 1e-6), (s < 0 ? 48 * scale + 16 : low + 8) / Math.abs(s || 1e-6)), ax = c * far;
   R.pen.world(ctx);
-  ctx.globalAlpha = a; ctx.lineJoin = 'round';
+  ctx.globalAlpha = 0.92 * w.k; ctx.lineJoin = 'round';
   ctx.save();
-  ctx.translate(ix + c * 21 * px, iy + s * 21 * px); ctx.rotate(w.a); ctx.scale(px, px);
-  ctx.beginPath(); ctx.moveTo(9, 0); ctx.lineTo(-4, -9); ctx.lineTo(-1, 0); ctx.lineTo(-4, 9); ctx.closePath();
+  ctx.translate(x + ax * px, y + (s * far - 8) * px); ctx.rotate(w.a); ctx.scale(px, px);
+  ctx.beginPath(); ctx.moveTo(10, 0); ctx.lineTo(-6, -10); ctx.lineTo(-2.5, 0); ctx.lineTo(-6, 10); ctx.closePath();
   ctx.lineWidth = 4.5; ctx.strokeStyle = INK; ctx.stroke(); ctx.fillStyle = '#ffd34d'; ctx.fill();
   ctx.restore();
-  R.assets.icon(ctx, 'heli', ix, iy, 27 * px);
-  ctx.font = `${12 * px}px ${NAME_FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+  ctx.font = `${12 * px}px ${NAME_FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
   ctx.lineWidth = 3.4 * px; ctx.strokeStyle = 'rgba(29,43,58,0.9)'; ctx.fillStyle = '#fff';
-  const text = `${Math.round(w.d / 32)}m`, ty = iy + (s > 0.3 ? -15 : 22) * px; // (on the side away from the arrow)
-  ctx.strokeText(text, ix, ty); ctx.fillText(text, ix, ty);
-  ctx.globalAlpha = 1;
+  const text = `${Math.round(w.d / 32)}m`, wide = ctx.measureText(text).width * scale + 26, aside = s > 0 ? Math.max(0, wide / 2 + 13 - Math.abs(ax)) * Math.min(1, s * 3) : 0; // (the arrow points down: they stand side by side)
+  const left = x + (w.side * aside - wide / 2) * px, ty = y + (low + 5) * px;
+  R.assets.icon(ctx, 'heli', left + 11 * px, y + low * px, 25 * px);
+  ctx.strokeText(text, left + 26 * px, ty); ctx.fillText(text, left + 26 * px, ty);
+  ctx.globalAlpha = 1; ctx.textAlign = 'center';
 }
 
 // ---- the gas -------------------------------------------------------------------------------------------------

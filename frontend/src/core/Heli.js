@@ -43,7 +43,7 @@ export class Heli {
     this.here = false; // it stands on its pad
     this.away = null; // it flies off with you: {t, done}
     this.getIn = 0; // how far you are with getting in, 0..1
-    this.way = { a: 0, d: 0, r: 90, k: 0 }; // the arrow beside you: direction, distance, how far from you, how visible
+    this.way = { a: 0, d: 0, k: 0, side: -1 }; // the arrow beside you: direction, distance, how visible, on which side of it the distance stands (-1..1)
     this.since = SHOWN; // seconds since it landed
     this._warned = -99; this._dustT = 0; this._fumeT = 0;
     if (l) this.view = { look: heliLook(l), sheet: heliSheet(l), a: l.a, sx: Math.sign(Math.cos(l.a)), sy: Math.sign(Math.sin(l.a)), x: l.x, y: l.y, h: 0, turn: 0.4, speed: IDLE, spin: 0, tilt: 0, _k: 10, sortY: l.y };
@@ -142,7 +142,7 @@ export class Heli {
     if (this.here) this.since += dt;
     const ride = !!me && (!!me.vehicle || !!me.seated), d = me ? this.far(me.x, me.y) : null;
     const on = d !== null && d > 300 && g.alive && !me.zombie && (ride || this.since < SHOWN);
-    if (d !== null) { w.d = d; w.a = Math.atan2(l.y - me.y, l.x - me.x); w.r += ((ride ? 104 : 78) - w.r) * Math.min(1, dt * 6); }
+    if (d !== null) { w.d = d; w.a = Math.atan2(l.y - me.y, l.x - me.x); if (Math.abs(l.x - me.x) > d * 0.12) this._side = l.x > me.x ? -1 : 1; w.side += ((this._side ?? -1) - w.side) * Math.min(1, dt * 9); }
     w.k = Math.max(0, Math.min(1, w.k + (on ? dt : -dt) * 4));
   }
 
