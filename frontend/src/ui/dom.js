@@ -21,12 +21,13 @@ const TOAST_SOUND = { good: 'good', bad: 'bad' };
 const inMatch = () => document.body.classList.contains('in-game');
 const drop = (t) => { clearTimeout(t.timer); t.classList.add('out'); setTimeout(() => t.remove(), 300); };
 
-/** In a match three messages at most, and only as many as fit there: the oldest make room (never one with a button on it). */
+/** In a match three messages at most, and only as many as fit there: the oldest make room (never one with a button on it), if there is a choice not one that stands out. */
 function makeRoom(older) {
   if (!toastHost) return;
   const room = parseFloat(document.body.style.getPropertyValue('--notes-room')) || Infinity, plain = older.filter((o) => !o.querySelector('button'));
   plain.slice(0, -2).forEach(drop);
-  for (const x of [...toastHost.querySelectorAll('.out'), ...plain.slice(-2)]) { // (what is fading out goes first)
+  const last = plain.slice(-2).sort((a, b) => a.classList.contains('strong') - b.classList.contains('strong'));
+  for (const x of [...toastHost.querySelectorAll('.out'), ...last]) { // (what is fading out goes first)
     if (toastHost.scrollHeight <= room) break;
     clearTimeout(x.timer);
     x.remove();

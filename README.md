@@ -22,8 +22,9 @@ unless `VITE_BACKEND_URL` is set, so LAN / phone testing works with `--host`).
 ## How to play
 
 Gather, build, survive: chop trees, mine rocks and ore, search houses, crates and car wrecks, wall up your base before the
-next wave and shoot whatever gets through. New players are offered a **training match** of about two minutes (walk, chop, mine,
-build a turret, survive a small wave); it can be skipped, and the button next to PLAY starts it again.
+next wave and shoot whatever gets through. After five waves a **helicopter** comes: get in and you have won. New players are
+offered a **training match** of about two minutes (walk, chop, mine, build a turret, survive a small wave); it can be skipped,
+and the button next to PLAY starts it again.
 
 * **Modes:** **Co-op** (1–6, one shared base; downed friends can be revived), **Homes** (1–6, everyone guards their own house
   and crystal), **Versus** (2–6, last base standing), **Brawl** (2–8, fight everyone and the zombies, most points wins) and
@@ -49,6 +50,15 @@ build a turret, survive a small wave); it can be skipped, and the button next to
   In Co-op and Homes the waves are a little easier than in Versus (`ease` in `shared/gameConfig/rules.js`), and during the
   break everybody's health and the crystal slowly recover.
   Waves you have cleared can be the start of the next match: with three minutes to build, and materials.
+* **The helicopter** (Co-op and Homes): once five waves have been cleared in a match it flies in, lands in a far corner of the
+  map and waits there until the end. Whoever gets in (hold **Use** beside it) is rescued and has won: a quarter more XP, 20
+  extra rank points in Ranked, more coins and a win on the profile. The others play on, or go too; it waits for them, and whoever is
+  out can watch. A wide belt of poison gas lies around the landing place, so nobody gets there on foot: it takes a motorcycle or a
+  car from the Crafting Station. The small map shows where it stands, and on a ride an arrow leads the way
+  (`shared/gameConfig/helicopter.js`, `backend/src/game/Helicopter.js`).
+* **Big maps:** Co-op, Homes and Versus are played on 480×480 tiles, ten times the land of Brawl, Bomb and the training match
+  (150×150). The middle is the same as on the small map, so the waves play the same; around it lie towns, mines, farms and
+  scrapyards (`shared/gameConfig/bigMap.js`).
 * **Infection:** a bite can turn you into a zombie; an antidote heals it in time.
 * **18 buildings:** walls, gates, traps, landmines, turrets, frost tower, generator, storage, crafting and repair stations.
   The **build assist** knows a good base (`shared/gameConfig/basePlan.js`, the computer players build the same one): it shows where
@@ -120,7 +130,7 @@ npm test            # unit + Socket.IO integration + SQL tests   (400+ tests)
 npm run test:e2e    # real Chromium (Playwright) against the real server
 npm run build       # production frontend build
 ```
-* `shared`: deterministic maps and seeds for every world, collisions, movement.
+* `shared`: deterministic maps and seeds for every world, small and big (with a way to every corner), collisions, movement.
 * `backend`: lobbies/matchmaking/reconnect, authoritative simulation (gathering, building rules, upgrades,
   weapons, turrets, traps, zombies + flow-field navigation, exploders, bosses, waves, downed/revive/respawn,
   competitive PvP/raids/elimination), over-the-wire gameplay with 2+ clients, hostile-input rejection, rate limits,
@@ -154,6 +164,8 @@ npm run build       # production frontend build
   no internet, a wrong password, Google/Apple/Facebook there and back (with a stand-in for Supabase Auth, `tests/e2e/auth.helpers.js`),
   choosing a name, a guest whose level and coins move to the new account, signing out, deleting the account. Account binding: Google
   and the others added to an account and taken off again, a password for one that came from Google, and everything that can go wrong.
+* e2e (helicopter): alone and with a friend, over the gas on a motorcycle, getting in, flying off, the scoreboard, watching the one
+  who stayed, and the match that ends when everybody is out.
 * e2e (friends): asking and accepting, an invitation that reaches a friend in the menu, one that waits until they open the game,
   the link without an account, and a leader who leaves the app for a while to send it.
 
@@ -169,12 +181,13 @@ backend/src/
   server.js           Express (+/health) and Socket.IO, graceful shutdown
   auth/               guest sessions + private reconnect tokens, Supabase sign-in
   networking/         RoomManager (lobbies/matchmaking/reconnect), socket handlers, rate limiter
-  game/               GameRoom (authoritative simulation), GameLoop (fixed 20 Hz), Player, zombies, buildings, special moves, pets, emotes, trades …
+  game/               GameRoom (authoritative simulation), GameLoop (fixed 20 Hz), Player, zombies, buildings, special moves, the helicopter, pets, emotes, trades …
   game/bots/          computer players; game/rules/ what is different in each mode
   services/           accounts, seasons, rewards, database access
 frontend/src/
   core/               Game (loop), Renderer, Camera, InputManager, AssetManager (spritesheets, recolouring), Effects
   core/art/           drawing with the sheets: atlas loader, people and vehicles, recolouring, ground
+  core/Heli.js        the helicopter: how it flies in, waits and takes you away, and the gas around it
   core/Companions.js  pets and the loot they fetch; core/Stays.js: healing circles and mini turrets; core/Emotes.js, core/Trading.js
   core/MatchFx.js     what every moment of a match looks, sounds and feels like; core/fx/ has bosses, weather, particles
   core/audio/         the sound engine: mixer, files, the sound of a match, clicks of the interface
@@ -216,7 +229,7 @@ interest-managed per player, and one-shot state (buildings, nodes, waves, effect
 
 | Phase | Scope | Status |
 |---|---|---|
-| 1 | Architecture, Vite, Express+Socket.IO, deterministic map (150×150 tiles today), movement, camera, collisions | ✅ |
+| 1 | Architecture, Vite, Express+Socket.IO, deterministic map, movement, camera, collisions | ✅ |
 | 2 | Rooms, private codes, public matchmaking, ready/start, multi-client sync, reconnect | ✅ |
 | 3 | Resources, building system, upgrades, shared pool | ✅ |
 | 4 | Zombies + AI, weapons, combat, waves, bosses | ✅ |
@@ -224,7 +237,7 @@ interest-managed per player, and one-shot state (buildings, nodes, waves, effect
 | 6 | Competitive: separate bases, raiding, elimination | ✅ |
 | 7 | Supabase auth, progression, friends, leaderboard, cosmetics | ✅ |
 | 8 | Audio, mobile controls, performance/load tests, deployment config | ✅ · ⚠ Docker image not built here (no daemon) |
-| later | Homes, Brawl and Bomb, vehicles, infection, ranked, clans, challenges, events, coin shop, new art, effects, sound and music, bots, training, six maps that open level by level, a login screen, seasons, pets, classes, levels that give something | ✅ |
+| later | Homes, Brawl and Bomb, vehicles, infection, ranked, clans, challenges, events, coin shop, new art, effects, sound and music, bots, training, six maps that open level by level, much bigger maps with a helicopter to get away in, a login screen, seasons, pets, classes, levels that give something | ✅ |
 
 ## What is verified — and what is NOT
 

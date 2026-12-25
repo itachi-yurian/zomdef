@@ -9,6 +9,14 @@
 export const KINDS = { new: 'good', better: 'info', fixed: 'warn' }; // and the colour of each (see .pill)
 
 export const VERSIONS = [
+  { v: '0.6.0', title: 'The helicopter', icon: 'heli', news: [
+    ['new', 'Now you can win in Co-op and Homes: after 5 waves a helicopter lands, very far away. Get in!'],
+    ['new', 'Whoever is rescued gets 25% more XP, more coins, and extra RP in Ranked'],
+    ['new', 'It waits for you. Leave when you want, or stay and fight more waves first'],
+    ['new', 'Poison gas lies around the landing place. Only a ride gets you through'],
+    ['better', 'The maps of Co-op, Homes and Versus are ten times as big'],
+    ['better', 'The Motorcycle costs less: 100 wood, 70 stone, 80 steel and 12 gold'],
+  ] },
   { v: '0.5.4', title: 'Easy building, and aimed bombs', icon: 'hammer', news: [
     ['new', 'Demolisher: pull the Bomb button to aim, and you see where the bomb lands'],
     ['new', 'Aim assist on or off, for the Attack button and for the bomb'],

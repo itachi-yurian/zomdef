@@ -28,8 +28,8 @@ export const GAME_MODES = Object.freeze({
 
 // Capacity / minimum players to start per mode. `short` is the name on buttons; `desc` the line under it.
 export const MODE_RULES = Object.freeze({
-  coop: { min: 1, max: 6, label: 'Cooperative Survival', short: 'Co-op', desc: '1–6 players · defend one shared base', icon: 'shield' },
-  homes: { min: 1, max: 6, label: 'Home Defense', short: 'Homes', desc: '1–6 players · everyone guards their own house and crystal', icon: 'home' },
+  coop: { min: 1, max: 6, label: 'Cooperative Survival', short: 'Co-op', desc: '1–6 players · hold your base, escape by helicopter', icon: 'shield' },
+  homes: { min: 1, max: 6, label: 'Home Defense', short: 'Homes', desc: '1–6 players · guard your own house, escape by helicopter', icon: 'home' },
   competitive: { min: 2, max: 6, label: 'Competitive Survival', short: 'Versus', desc: '2–6 players · last base standing', icon: 'swords' },
   brawl: { min: 2, max: 8, label: 'Zombie Brawl', short: 'Brawl', desc: '2–8 players · fight everyone and the zombies, most points wins', icon: 'skull' },
   bomb: { min: 2, max: 10, label: 'Bomb Defusal', short: 'Bomb', desc: '2–10 players · no zombies, attackers vs defenders', icon: 'bomb' },

@@ -1,7 +1,7 @@
 import { el } from './dom.js';
 import { sound } from '../core/audio/bus.js';
 import { rankBadge } from './AccountUI.js';
-import { MODE_RULES, STAGE_MODES, BOT_SKILLS, CLASS_LEVEL, hasClasses } from '@zd/shared';
+import { MODE_RULES, STAGE_MODES, BOT_SKILLS, CLASS_LEVEL, HELI_MODES, hasClasses } from '@zd/shared';
 import { lateStart, stagePicker } from './StagePicker.js';
 import { mapButton } from './MapPicker.js';
 import { classChip } from './ClassPicker.js';
@@ -115,7 +115,9 @@ export class Lobby {
             el('button', { class: 'btn small icon', 'aria-label': 'Copy room code', onClick: copy }, icon('copy')))),
         el('div', { class: 'stack mode-pick', style: 'gap:6px' }, el('span', { class: 'label', text: isLeader ? 'Mode (you lead)' : 'Mode (leader picks)' }), modeSel),
         st.theme ? mapButton({ id: 'lobby-map', theme: st.theme, level: st.mapLv, worlds: st.forestOnly ? 0 : st.worlds, mode: st.mode, onPick: isLeader ? (m) => this.api.onMap?.(m) : null,
-          hint: st.forestOnly && st.theme !== 'forest' ? 'Somebody has an old version: this match is in the Green Forest' : isLeader && st.ranked ? 'Ranked: maps everyone has opened' : '' }) : null,
+          hint: st.forestOnly && st.theme !== 'forest' ? 'Somebody has an old version: this match is in the Green Forest'
+            : st.small ? `Somebody has an old version: small map${HELI_MODES.has(st.mode) ? ', no helicopter' : ''}`
+            : isLeader && st.ranked ? 'Ranked: maps everyone has opened' : '' }) : null,
         STAGE_MODES.has(st.mode) ? el('div', { class: 'stage-box', id: 'lobby-stage' },
           el('div', { class: 'stage-head' }, el('span', { class: 'label', text: `Start at wave ${st.stage}` }),
             el('small', { class: 'muted', text: lateStart(st.stage) || (isLeader ? (st.stageMax > 1 ? (st.ranked ? 'Ranked: waves everyone has cleared' : 'Waves you have cleared') : 'Clear waves to unlock later starts') : 'The leader picks') })),

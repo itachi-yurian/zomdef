@@ -151,10 +151,11 @@ export function showTrained(root, { face, gift, onPlay, onMenu }) {
           el('h2', { class: 'win', text: 'Training complete!' }), el('p', { text: 'You know how to survive. Now for the real thing.' })),
         rewards,
         el('ul', { class: 'trained-tips' },
-          tip('clock', 'Between two waves you have time to gather and build.'),
+          tip('heli', 'After 5 waves a helicopter lands far away. Get there on a ride, and you win.'),
+          tip('wrench', 'A Crafting Station sells weapons, ammo and rides.'),
           tip('boss', 'Every 5th wave brings a boss that gives a lot of XP.'),
           tip('tree', 'Every new level gives a point for your skill tree.'),
-          tip('wrench', 'A Crafting Station sells better weapons and ammo.')),
+          tip('clock', 'Between two waves you have time to gather and build.')),
         el('div', { class: 'row' },
           el('button', { class: 'btn', id: 'btn-trained-menu', onClick: go(onMenu) }, icon('logout'), 'Main menu'),
           el('button', { class: 'btn primary', id: 'btn-trained-play', onClick: go(onPlay) }, icon('play'), 'Play with bots')))));
