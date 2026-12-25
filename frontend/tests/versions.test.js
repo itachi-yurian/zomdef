@@ -16,11 +16,8 @@ describe('the versions log', () => {
 
   it('goes from the newest to the oldest', () => {
     const num = (v) => { expect(v).toMatch(/^\d+\.\d+\.\d+$/); return v.split('.').reduce((n, x) => n * 1000 + Number(x), 0); };
-    VERSIONS.forEach(({ v, date }, i) => {
-      expect(new Date(date).toISOString().slice(0, 10), v).toBe(date); // a day that exists
-      const older = VERSIONS[i + 1];
-      if (older) expect([num(v) > num(older.v), date >= older.date], `${v} after ${older.v}`).toEqual([true, true]);
-    });
+    const all = VERSIONS.map((x) => num(x.v));
+    expect(all).toEqual([...new Set(all)].sort((a, b) => b - a));
   });
 
   it('says something about every version, short enough for a phone, with pictures that exist', () => {

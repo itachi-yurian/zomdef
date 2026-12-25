@@ -91,8 +91,8 @@ build a turret, survive a small wave); it can be skipped, and the button next to
   texts; in a match the windows step aside while the slider moves, so you see what it does.
 * **Versions log:** what every version of the game brought. The megaphone in the menu leads to it and says NEW after an update, until
   you have looked; it is also in *Settings → App* and behind the version number on the login screen. The list is
-  `frontend/src/versions.js`. Every update that goes live gets a new number in both `package.json` and `frontend/package.json`, and
-  an entry there (a test makes sure that the number has one).
+  `frontend/src/versions.js`. Every update gets a new number in both `package.json` and `frontend/package.json`, and an entry
+  there (a test makes sure that the number has one); a small correction right after an update stays under its number.
 
 | | PC | Mobile |
 |---|---|---|

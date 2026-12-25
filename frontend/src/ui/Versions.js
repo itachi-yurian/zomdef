@@ -14,12 +14,10 @@ export function newVersions() {
   return at < 0 ? 1 : at; // (they have never looked: the newest one is enough)
 }
 
-const day = (date) => new Date(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
-
 /** One version, folded away unless it is the newest. */
-function version({ v, date, title, icon: ic, news, maps = [] }, { open, isNew }) {
+function version({ v, title, icon: ic, news, maps = [] }, { open, isNew }) {
   return el('details', { class: 'fold ver', open, 'data-version': v },
-    el('summary', {}, icon(ic), el('span', { class: 'col' }, el('b', { text: title }), el('small', {}, el('em', { text: v }), ` · ${day(date)}`)), isNew ? el('span', { class: 'new-tag', text: 'NEW' }) : null),
+    el('summary', {}, icon(ic), el('span', { class: 'col' }, el('b', { text: title }), el('small', { text: v })), isNew ? el('span', { class: 'new-tag', text: 'NEW' }) : null),
     maps.length ? el('div', { class: 'ver-maps' }, maps.map((id) => el('figure', {}, el('img', { src: mapPicture(id), alt: '', width: 480, height: 270, loading: 'lazy', decoding: 'async', draggable: 'false' }), el('figcaption', { text: mapInfo(id).name })))) : null,
     el('ul', {}, news.map(([kind, text]) => el('li', {}, el('span', { class: `pill ${KINDS[kind]}`, text: kind }), el('span', { text })))));
 }

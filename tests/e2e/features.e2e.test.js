@@ -312,6 +312,7 @@ describe('new features in the browser', () => {
     await page.waitForSelector('.versions');
     expect(await page.$$eval('.ver', (all) => all.map((d) => d.dataset.version))).toEqual(VERSIONS.map((x) => x.v));
     expect([await page.$$eval('.ver[open]', (all) => all.map((d) => d.dataset.version)), await page.locator('.ver .new-tag').count()]).toEqual([[VERSIONS[0].v], 2]);
+    expect(await page.$$eval('.ver summary small', (all) => all.map((n) => n.textContent))).toEqual(VERSIONS.map((x) => x.v)); // just the versions, no dates
     const box = await dialogBox(page), vp = page.viewportSize();
     expect([box.x >= 0, box.x + box.width <= vp.width, box.y + box.height <= vp.height + 1]).toEqual([true, true, true]);
     // an older one folds out, with pictures of the maps it brought
