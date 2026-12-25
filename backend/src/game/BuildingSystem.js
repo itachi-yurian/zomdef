@@ -140,9 +140,12 @@ export class BuildingSystem {
     return ids.length ? { ok: true, ids } : fail(error);
   }
 
+  /** It has been of use to somebody (a turret has fired, a station has sold something …): no taking back any more. */
+  used(b) { if (b.fresh) b.fresh = null; }
+
   /**
    * Take back what you have just built: you get all of it back, and its XP is gone again. That works for a few seconds,
-   * and only while it is as new: a turret that has fired or a wall with a scratch stays (or is demolished).
+   * and only while it is as new: nobody has used it (see above), and it has no scratch. After that it can be demolished.
    */
   undo(p, ids) {
     const pool = this.room.poolOf(p);
@@ -372,6 +375,7 @@ export class BuildingSystem {
             if (Math.hypot(o.x - b.x, o.y - b.y) > def.repairer.radius) continue;
             o.hp = Math.min(o.maxHp, o.hp + heal * (o.type === 'core' ? 0.5 : 1));
             this._emitUpdate(o);
+            this.used(b);
           }
         }
       }
@@ -398,7 +402,7 @@ export class BuildingSystem {
     // lead the target a little for fast zombies
     const ang = Math.atan2(best.y - b.y, best.x - b.x) + (Math.random() - 0.5) * 2 * st.spread;
     b.cool += st.interval;
-    b.fresh = null; // (it has been of use: no taking back)
+    this.used(b);
     room.combat.spawn({
       kind: st.kind, x: b.x + Math.cos(ang) * 22, y: b.y + Math.sin(ang) * 22, angle: ang,
       speed: st.speed, range: st.range, damage: st.damage * this._power(b), ownerId: b.ownerId, team: b.team, pierce: st.kind === 'flame',
@@ -420,6 +424,7 @@ export class BuildingSystem {
     if (hitAny) {
       b.cool = t.interval;
       b.hp -= t.wear;
+      this.used(b);
       room.fx(def.needsPower ? 'zap' : 'spike', b.x, b.y, {});
       if (b.hp <= 0) this.remove(b, 'destroyed');
       else this._emitUpdate(b);
@@ -452,7 +457,7 @@ export class BuildingSystem {
       any = true;
     });
     b.acc = 0;
-    if (any) { b.fresh = null; room.fx('frost', b.x, b.y, { r: R }); }
+    if (any) { this.used(b); room.fx('frost', b.x, b.y, { r: R }); }
   }
 }
 export { MAX_BUILDING_LEVEL };

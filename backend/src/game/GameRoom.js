@@ -493,10 +493,11 @@ export class GameRoom {
       const v = VEHICLES[item];
       if (!v) return fail('not_for_sale');
       if (item in p.vehicles) return fail('already_owned');
-      if (!this.craftingNear(p)) return fail('need_crafting_station');
-      const pool = this.poolOf(p);
+      const shop = this.craftingNear(p), pool = this.poolOf(p);
+      if (!shop) return fail('need_crafting_station');
       if (!pool.can(v.cost)) return fail('cannot_afford');
       pool.spend(v.cost);
+      this.buildings.used(shop);
       p.vehicles[item] = v.hp;
       p.dirty = true;
       this.fx('build', p.x, p.y, {});
@@ -684,10 +685,11 @@ export class GameRoom {
     if (!this.over) this.rules.checkAllDown?.();
   }
 
+  /** The Crafting Station of theirs that is close enough to buy something, or false. (Where there is a shop: is it open?) */
   craftingNear(p) {
     if (this.rules.shopOpen) return this.rules.shopOpen(p);
     for (const b of this.buildings.list.values()) {
-      if (b.type === 'crafting_station' && b.team === p.team && Math.hypot(b.x - p.x, b.y - p.y) <= this.cfg.craftRange) return true;
+      if (b.type === 'crafting_station' && b.team === p.team && Math.hypot(b.x - p.x, b.y - p.y) <= this.cfg.craftRange) return b;
     }
     return false;
   }
@@ -744,40 +746,47 @@ export class GameRoom {
       case 'start': return this.waves.get(p.team)?.vote(p, a.on) ?? fail('no_waves');
       case 'buy': {
         if (!p.alive) return fail('not_alive');
-        if (!this.craftingNear(p)) return fail(this.rules.shopOpen ? 'shop_closed' : 'need_crafting_station');
-        if (this.rules.buy) return this.rules.buy(p, a);
-        const pool = this.poolOf(p);
-        if (a.what === 'gear') {
-          const g = GEAR[a.item];
-          if (!g) return fail('not_for_sale');
-          if (p.gear[a.item] >= g.max) return fail('gear_full');
-          if (!pool.can(g.cost)) return fail('cannot_afford');
-          pool.spend(g.cost);
-          p.gear[a.item]++;
-          p.dirty = true;
-          return { ok: true };
-        }
-        if (a.what === 'weapon') {
-          const w = WEAPONS[a.item];
-          if (!w || !w.cost) return fail('not_for_sale');
-          if (p.weapons.has(a.item)) return fail('already_owned');
-          if (!pool.can(w.cost)) return fail('cannot_afford');
-          pool.spend(w.cost);
-          p.giveWeapon(a.item);
-          if (w.ammo) p.addAmmo(w.ammo, AMMO[w.ammo].pack);
-          return { ok: true };
-        }
-        const am = AMMO[a.item];
-        if (!am) return fail('not_for_sale');
-        if (p.reserve[a.item] >= p.ammoMax(a.item)) return fail('ammo_full');
-        if (!pool.can(am.cost)) return fail('cannot_afford');
-        pool.spend(am.cost);
-        p.addAmmo(a.item, am.pack);
-        p.dirty = true;
-        return { ok: true };
+        const shop = this.craftingNear(p);
+        if (!shop) return fail(this.rules.shopOpen ? 'shop_closed' : 'need_crafting_station');
+        const r = this.rules.buy ? this.rules.buy(p, a) : this._buy(p, a);
+        if (r.ok) this.buildings.used(shop);
+        return r;
       }
       default: return fail('unknown_action');
     }
+  }
+
+  /** Weapons, ammo and gear at a Crafting Station. */
+  _buy(p, a) {
+    const pool = this.poolOf(p);
+    if (a.what === 'gear') {
+      const g = GEAR[a.item];
+      if (!g) return fail('not_for_sale');
+      if (p.gear[a.item] >= g.max) return fail('gear_full');
+      if (!pool.can(g.cost)) return fail('cannot_afford');
+      pool.spend(g.cost);
+      p.gear[a.item]++;
+      p.dirty = true;
+      return { ok: true };
+    }
+    if (a.what === 'weapon') {
+      const w = WEAPONS[a.item];
+      if (!w || !w.cost) return fail('not_for_sale');
+      if (p.weapons.has(a.item)) return fail('already_owned');
+      if (!pool.can(w.cost)) return fail('cannot_afford');
+      pool.spend(w.cost);
+      p.giveWeapon(a.item);
+      if (w.ammo) p.addAmmo(w.ammo, AMMO[w.ammo].pack);
+      return { ok: true };
+    }
+    const am = AMMO[a.item];
+    if (!am) return fail('not_for_sale');
+    if (p.reserve[a.item] >= p.ammoMax(a.item)) return fail('ammo_full');
+    if (!pool.can(am.cost)) return fail('cannot_afford');
+    pool.spend(am.cost);
+    p.addAmmo(a.item, am.pack);
+    p.dirty = true;
+    return { ok: true };
   }
 
   // ---- init / snapshots ----------------------------------------------------------------

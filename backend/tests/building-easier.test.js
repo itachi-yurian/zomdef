@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { BUILDINGS, RULES, TILE_SIZE, XP, buildXp, repairCost } from '@zd/shared';
+import { BUILDINGS, RULES, TILE_SIZE, WEAPONS, XP, buildXp, repairCost } from '@zd/shared';
 import { actionSchema } from '@zd/shared/schemas';
 import { makeRoom, P, idle, place, give, core, BASE_TILE, act, zombieOf } from './gameplay.helpers.js';
 
@@ -94,6 +94,31 @@ describe('taking back what you have just built', () => {
     const b = room.buildings.list.get(id), z = zombieOf(room, 'walker', b.x + 120, b.y);
     z.hp = z.maxHp = 1e5; z.speed = 0;
     idle(room, 30);
+    expect(act(room, 0, { t: 'undo', ids: [id] }).error).toBe('too_late');
+  });
+  it('so does a Crafting Station that has sold something', () => {
+    const room = setup();
+    room.cfg.craftRange = RULES.buildRange; // (near enough wherever it stands)
+    const put = () => { const [[tx, ty]] = line(room, 1, 0, 'crafting_station'); return act(room, 0, { t: 'build', type: 'crafting_station', tx, ty }).id; };
+    const id = put();
+    expect(act(room, 0, { t: 'buy', what: 'weapon', item: 'nothing' }).ok).toBe(false); // (no sale)
+    expect(act(room, 0, { t: 'undo', ids: [id] }).ok).toBe(true);
+    for (const sale of [{ t: 'buy', what: 'weapon', item: 'shotgun' }, { t: 'buy', what: 'ammo', item: WEAPONS.shotgun.ammo }, { t: 'vehicle', what: 'buy', item: 'motorcycle' }]) {
+      const shop = put();
+      expect(act(room, 0, sale)).toMatchObject({ ok: true });
+      expect(act(room, 0, { t: 'undo', ids: [shop] })).toEqual({ ok: false, error: 'too_late' });
+      room.buildings.remove(room.buildings.list.get(shop), 'test');
+      give(room, 0, MUCH);
+    }
+  });
+  it('and a Repair Station that has mended something', () => {
+    const room = setup(), put = () => { const [[tx, ty]] = line(room, 1, 0, 'repair_station'); return act(room, 0, { t: 'build', type: 'repair_station', tx, ty }).id; };
+    const first = put();
+    idle(room, 40); // nothing is broken
+    expect(act(room, 0, { t: 'undo', ids: [first] }).ok).toBe(true);
+    const id = put(), b = room.buildings.list.get(id), wall = act(room, 0, { t: 'build', type: 'stone_wall', tx: b.tx + 2, ty: b.ty }).id;
+    room.buildings.damage(room.buildings.list.get(wall), 30);
+    idle(room, 40);
     expect(act(room, 0, { t: 'undo', ids: [id] }).error).toBe('too_late');
   });
   it('building and taking back again and again brings no XP', () => {
