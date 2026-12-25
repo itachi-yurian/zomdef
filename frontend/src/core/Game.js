@@ -409,7 +409,7 @@ export class Game {
         case 'stay': this.stays.add(e.s); break;
         case 'stayx': this.stays.end(e.id); break;
         case 'emote': this.emotes.heard(e); break;
-        case 'tut': this.hud.coach?.cheer(e.s); break;
+        case 'tut': this.hud.coach?.cheer(e.s); this.cancelBuild(); break; // (it stands: back to your weapons)
         case 'turned': {
           const mine = e.id === this.me, name = this.entities.get(e.id)?.name ?? 'A player';
           if (mine) { this.hud.flash('🧟 You turned! Hunt the survivors', 'bad', 4000); this.cancelBuild(); this.buildMenu.hide(); }
@@ -592,7 +592,7 @@ export class Game {
   noAmmo() {
     this.audio.play('empty');
     if (this.init.mode === 'bomb' || this.you?.zombie) return;
-    this._hint('no_ammo', this.nearCrafting() ? '🎒 No ammo left! Buy more: Bag, then Shop' : '🎒 No ammo left! Search crates, or build a Crafting Station and buy some', 'warn', 5);
+    this._hint('no_ammo', this.nearCrafting() ? '🎒 No ammo left! Buy more: Bag, then Shop' : '🎒 No ammo left! Look in crates, or buy it at a Crafting Station', 'warn', 5);
   }
 
   /** The first matches: what to do with the time before the zombies come. */

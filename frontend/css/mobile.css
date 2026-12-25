@@ -57,7 +57,6 @@
 .touch #btn-bag { right: 146px; bottom: 132px; width: 52px; height: 52px; }
 .touch #btn-ride { right: 160px; bottom: 62px; width: 52px; height: 52px; }
 .touch .action-btns #btn-special { right: 157px; bottom: 60px; } .touch .has-move #btn-ride { right: 206px; bottom: 120px; } /* the move has the better place, right beside the thumb */
-.touch #hud.building #btn-special { visibility: hidden; }
 /* what people say: between the panels at the left and the hotbar (or the stick). When it gets too much, the oldest lines fade out at the top */
 .touch .chat-log { --low: var(--log-low, 260px); left: calc(8px + var(--safe-l)); top: var(--log-top, 160px); bottom: var(--low); width: min(230px, 60vw); flex-wrap: wrap; align-content: flex-start; column-gap: 100vw; overflow: hidden; } /* (whole messages only: one that does not fit wraps to a column out of sight) */
 

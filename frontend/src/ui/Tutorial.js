@@ -32,6 +32,7 @@ const STEPS = {
     ? { icon: 'zombie', title: 'Zombies are coming!', touch: 'They want your crystal. Tap the pistol.', mouse: 'They want your crystal. Take the pistol: press 1.', hi: g.ranged ? [] : ['[data-w="pistol"]'] }
     : { icon: 'crosshair', title: 'Protect the crystal', touch: 'Hold ATTACK, drag it to aim. DASH saves you.', mouse: 'Aim with the mouse, hold the button. Shift: dash.', hi: g.ranged ? ['#btn-attack'] : ['[data-w="pistol"]'], unit: 'zombies' }),
 };
+const STOP_BUILDING = { touch: 'Tap DONE to get your weapons back.', mouse: 'Press B to get your weapons back.', hi: ['#btn-build'] };
 const PRAISE = ['Nice!', 'Great!', 'Well done!', 'Perfect!', 'You did it!'];
 
 /**
@@ -72,7 +73,9 @@ export class Coach {
       cur: you?.cur, ranged: !!you && !['bat', 'axe', 'pickaxe'].includes(you.cur), placing: game.building.on, turret: game.building.type === 'basic_turret', menuOpen: game.buildMenu.open,
       prep: game.wave?.ph !== 1,
     };
-    const s = STEPS[step.id](state), text = m.ok ? '' : touch ? s.touch : s.mouse;
+    const s = STEPS[step.id](state);
+    if (state.placing && !m.ok && (step.id === 'chop' || step.id === 'mine' || step.id === 'fight')) Object.assign(s, STOP_BUILDING); // (what they need now is not on the screen while they build)
+    const text = m.ok ? '' : touch ? s.touch : s.mouse;
     const key = `${m.s}|${m.ok}|${m.v}|${text}|${touch}`;
     if (key !== this.key) {
       this.key = key;

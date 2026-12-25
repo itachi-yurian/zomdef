@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterAll } from 'vitest';
 import { CLASSES, ZOMBIE_BY_ID } from '@zd/shared';
-import { PULL, bestSpot, landing, pulledTo } from '../src/systems/BombAim.js';
+import { PULL, bestSpot, firstInLine, landing, pulledTo } from '../src/systems/BombAim.js';
 
 vi.stubGlobal('localStorage', { getItem: () => null, setItem() {} });
 const { Throwing } = await import('../src/core/Throwing.js');
@@ -22,6 +22,12 @@ describe('where the skill bomb lands', () => {
     expect(stopped.x).toBeGreaterThan(80);
     expect(landing(0, 0, 0, 90, wall(100, 130)).hit).toBe(false);
     expect(landing(0, 0, 0, 200, wall(10, 30)).d).toBeLessThanOrEqual(16); // right in front of your nose
+  });
+  it('thrown straight ahead: at the first one in its way', () => {
+    const line = [foe(210, 5), foe(120, -6), foe(60, 40), foe(-50, 0)];
+    expect(firstInLine(0, 0, 0, 300, line)).toBeCloseTo(120 - Math.sqrt(144 - 36));
+    expect(firstInLine(0, 0, 0, 300, [])).toBe(300);
+    expect(firstInLine(0, 0, 0, 300, [foe(10, 0)])).toBe(16);
   });
   it('the further you pull the button, the further it flies', () => {
     expect(pulledTo(PULL.from, move)).toBe(move.nearest);
@@ -113,6 +119,13 @@ describe('the button of the skill bomb', () => {
       t.begin('button'); t.release();
       expect(sent).toEqual([{ a: 1 }]);
     }
+  });
+  it('assist off: you see at whom it stops', () => {
+    const { t } = match({ assist: false, zombies: [[Math.cos(1) * 150, Math.sin(1) * 150], [0, 200]] });
+    t.begin('button');
+    expect(t.view).toMatchObject({ lob: false, hit: false });
+    expect(Math.hypot(t.view.tx, t.view.ty)).toBeGreaterThan(130);
+    expect(Math.hypot(t.view.tx, t.view.ty)).toBeLessThan(150);
   });
   it('F: it goes where the mouse is, and no further than it can', () => {
     const { g, t, sent } = match({ touch: false, zombies: [[0, 200]] });

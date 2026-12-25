@@ -22,6 +22,16 @@ export function landing(x, y, a, d, blocked) {
   return { x: x + c * d, y: y + s * d, d, hit: false };
 }
 
+/** Thrown straight ahead it sticks to the first one in its way: how far away they are, or `d` when there is nobody. */
+export function firstInLine(x, y, a, d, foes) {
+  const c = Math.cos(a), s = Math.sin(a);
+  for (const f of foes) {
+    const along = (f.x - x) * c + (f.y - y) * s, beside = Math.abs((f.y - y) * c - (f.x - x) * s), r = f.r ?? 12;
+    if (along > 0 && beside < r) d = Math.min(d, Math.max(HAND, along - Math.sqrt(r * r - beside * beside)));
+  }
+  return d;
+}
+
 /**
  * The aim assist: the spot where the bomb gets the most of them. It goes for one of them (it sticks to them) with as
  * many others around as possible, and thinks ahead: they walk on while it is in the air.

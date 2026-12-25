@@ -144,6 +144,7 @@
 #btn-build { --disc: var(--ui-round-green); }
 #hud.building #btn-build { --disc: var(--ui-round-red); }
 #hud.building #btn-attack, #hud.building #btn-use, #hud.building #btn-reload, #hud.building #btn-dash { visibility: hidden; }
+#hud.building :is(#btn-ride, #btn-special) { display: none; }
 #btn-dash { --disc: var(--ui-round-blue); }
 #btn-dash::after, #btn-special::after { /* recharge: a dark wedge that shrinks clockwise until the move is ready */
   content: ''; position: absolute; inset: 2px 2px 5px; border-radius: 50%; pointer-events: none; opacity: 0; transition: opacity 120ms;

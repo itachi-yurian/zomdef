@@ -1,5 +1,5 @@
 import { CLASSES, NET, PLAYER, ZOMBIES, ZOMBIE_BY_ID } from '@zd/shared';
-import { PULL, bestSpot, landing, pulledTo } from '../systems/BombAim.js';
+import { PULL, bestSpot, firstInLine, landing, pulledTo } from '../systems/BombAim.js';
 
 const TURN = 0.3; // seconds you look after what you have thrown
 const BOSS = 4.5; // (worth as much as this many ordinary zombies)
@@ -73,7 +73,7 @@ export class Throwing {
     if (!me || !g.alive || g.ended || !this.able || g.moveCd > 0) { this.cancel(); return; }
     const m = g.lc.own.move, at = (this.at = this._aimed(me, m));
     if (!at) { this.view = null; return; }
-    const spot = landing(me.x, me.y, at.a, at.d ?? m.range, this._blocked), v = (this.view ??= { born: g.time });
+    const spot = landing(me.x, me.y, at.a, at.d ?? firstInLine(me.x, me.y, at.a, m.range, this._foes(m)), this._blocked), v = (this.view ??= { born: g.time });
     v.x = me.x; v.y = me.y; v.a = at.a; v.tx = spot.x; v.ty = spot.y; v.hit = spot.hit; v.lob = at.d !== undefined; v.own = !!at.own;
     v.r = m.radius * g.lc.mods.blast; v.range = m.range; v.tint = CLASSES.demolisher.tint;
   }

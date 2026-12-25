@@ -9,6 +9,14 @@
 export const KINDS = { new: 'good', better: 'info', fixed: 'warn' }; // and the colour of each (see .pill)
 
 export const VERSIONS = [
+  { v: '0.5.4', title: 'Easy building, and aimed bombs', icon: 'hammer', news: [
+    ['new', 'Demolisher: pull the Bomb button to aim, and you see where the bomb lands'],
+    ['new', 'Aim assist on or off, for the Attack button and for the bomb'],
+    ['better', 'Hold BUILD and one wall after the other goes up. Or draw a whole row over the map'],
+    ['new', 'Build assist shows where walls, gates and turrets belong. You can turn it off'],
+    ['new', 'Undo what you have just built, and repair everything around you with one button'],
+    ['better', 'The game tells you where to get ammo when your gun is empty'],
+  ] },
   { v: '0.5.3', title: 'Versions log', icon: 'news', news: [
     ['new', 'Versions log: read what every version of the game brought'],
     ['new', 'The megaphone in the menu says NEW after every update'],

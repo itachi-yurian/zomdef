@@ -186,7 +186,7 @@ export class BuildMode {
     const x = W / 2 + ((tx + w / 2) * TILE_SIZE - me.x) * k, y = H / 2 + ((ty + h / 2) * TILE_SIZE - me.y) * k; // (with you in the middle)
     const most = (d, side) => Math.max(-side * 0.32, Math.min(side * 0.32, d)) / k; // (and you stay in sight, too)
     this.look.x = most(x - Math.max(rx, Math.min(W - rx, x)), W);
-    this.look.y = most(y - Math.max(H * 0.24, Math.min(floor - ry, y)), H);
+    this.look.y = Math.max(most(y - Math.max(H * 0.24, Math.min(floor - ry, y)), H), (H / 2 + 30 - floor) / k); // (nor below the sign)
   }
 
   /** What you are drawing on the map: [places, is it a row?]. */
