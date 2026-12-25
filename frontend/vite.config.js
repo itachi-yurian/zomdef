@@ -16,12 +16,13 @@ function serviceWorker() {
     generateBundle(_opts, bundle) {
       // The spritesheets are many MB in two sizes: a player needs one size and rarely all of it, so they are cached as they are used. So is the sound.
       const art = (f) => (f.endsWith('.webp') && !/(icons|logo)-/.test(f)) || f.endsWith('.mp3'); // (the logo is on the first screen, also without a network)
-      const files = Object.keys(bundle).filter((f) => !f.endsWith('.map') && !f.endsWith('.woff') && f !== 'sw.js' && !art(f)); // woff2 only: every PWA-capable browser supports it
-      const sheets = Object.keys(bundle).filter(art).map((f) => `/${f}`);
+      const all = Object.keys(bundle).sort(); // (they come in any order; the same files have to be the same version, or players are asked to reload for nothing)
+      const files = all.filter((f) => !f.endsWith('.map') && !f.endsWith('.woff') && f !== 'sw.js' && !art(f)); // woff2 only: every PWA-capable browser supports it
+      const sheets = all.filter(art).map((f) => `/${f}`);
       const statics = ['offline.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
       const list = ['/', '/index.html', ...[...new Set([...files, ...statics])].map((f) => `/${f}`)];
       const h = createHash('sha1').update(list.join('|'));
-      for (const c of Object.values(bundle)) h.update(c.type === 'chunk' ? c.code : c.source);
+      for (const f of all) h.update(bundle[f].type === 'chunk' ? bundle[f].code : bundle[f].source);
       const version = h.digest('hex').slice(0, 10);
       const tpl = readFileSync(fileURLToPath(new URL('./src/pwa/sw-template.js', import.meta.url)), 'utf8');
       this.emitFile({ type: 'asset', fileName: 'sw.js', source: tpl.replace('__VERSION__', version).replace('__PRECACHE__', JSON.stringify(list)).replace('__ART__', JSON.stringify(sheets)) });

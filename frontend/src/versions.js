@@ -12,6 +12,7 @@ export const VERSIONS = [
   { v: '0.5.3', date: '2026-12-25', title: 'Versions log', icon: 'news', news: [
     ['new', 'Versions log: read what every version of the game brought'],
     ['new', 'The megaphone in the menu says NEW after every update'],
+    ['fixed', 'The game could ask you to reload when there was nothing new'],
   ] },
   { v: '0.5.2', date: '2026-12-24', title: 'Gold pocket', icon: 'gold', news: [
     ['new', 'Gold has its own pocket in your bag. It takes no slots and is never full'],
