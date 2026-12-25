@@ -55,6 +55,7 @@ export class MiniGround {
     for (const o of this.things.within(x0 - REACH, y0 - REACH, x0 + SQUARE + REACH, y0 + SQUARE + REACH)) (by[o.kind] ??= []).push(o);
     if (map.streets) for (const [grow, color] of [[1.4, M.rim], [0, M.road]]) { g.fillStyle = color; for (const o of roads) g.fillRect((o.x - T / 2) * k - grow, (o.y - T / 2) * k - grow, T * k + grow * 2 + 0.2, T * k + grow * 2 + 0.2); }
     else { dots(roads, 24 * k + 0.9, M.rim); dots(roads, 24 * k, M.road); }
+    const l = map.heli && Math.hypot(map.landing.x - x0 - SQUARE / 2, map.landing.y - y0 - SQUARE / 2) < map.landing.gas + SQUARE ? map.landing : null; // where the helicopter lands
     const ponds = (map.ponds ?? []).filter((p) => p.x + p.r + 20 > x0 && p.x - p.r - 20 < x0 + SQUARE && p.y + p.r + 20 > y0 && p.y - p.r - 20 < y0 + SQUARE);
     for (const p of ponds) for (const [grow, color] of [[1.3, M.shore], [0, M.pond]]) { g.fillStyle = color; g.beginPath(); g.ellipse(p.x * k, p.y * k, p.r * k + grow, (p.r * k) / 1.3 + grow, 0, 0, TAU); g.fill(); }
     const box = (o, w, h, fill, rim = INK) => { g.fillStyle = rim; g.fillRect((o.x - w / 2) * k - 1, (o.y - h / 2) * k - 1, w * k + 2, h * k + 2); g.fillStyle = fill; g.fillRect((o.x - w / 2) * k, (o.y - h / 2) * k, w * k, h * k); };
@@ -69,5 +70,10 @@ export class MiniGround {
     dots(by.nest ?? [], 6.2, '#2a1c40'); dots(by.nest ?? [], 5, '#8d5fc4'); dots(by.nest ?? [], 2.4, '#b8f04c');
     const trees = by.tree ?? [];
     dots(trees, 4.4, INK, 0.5); dots(trees, 3.5, M.tree); dots(trees, 1.6, M.top, -1.1);
+    if (!l) return;
+    const at = (r, color, w = 0) => { g.beginPath(); g.arc(l.x * k, l.y * k, r * k, 0, TAU); if (w) { g.lineWidth = w; g.strokeStyle = color; g.stroke(); } else { g.fillStyle = color; g.fill(); } };
+    g.fillStyle = 'rgba(190,220,50,0.42)'; g.beginPath(); g.arc(l.x * k, l.y * k, l.gas * k, 0, TAU); g.arc(l.x * k, l.y * k, l.clear * k, 0, TAU, true); g.fill(); // the gas
+    at(l.gas, 'rgba(74,92,16,0.75)', 1.6); at(l.clear, 'rgba(74,92,16,0.6)', 1.2);
+    at(l.pad + 9, INK); at(l.pad, '#a4adb8'); at(l.pad * 0.62, '#ffffff', 1.6);
   }
 }

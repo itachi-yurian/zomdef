@@ -200,7 +200,7 @@ export class HUD {
           el('div', { class: 'assists', role: 'group', 'aria-label': 'Assists' }, this.assists.btns),
           this.treeBtn,
           el('button', { class: 'btn block', onClick: () => openSettings(this.settings) }, icon('gear'), 'Settings'),
-          init.ranked ? el('p', { class: 'muted', id: 'pause-ranked', text: leaveText(init.mode) }) : null,
+          this.rankedText = init.ranked ? el('p', { class: 'muted', id: 'pause-ranked', text: leaveText(init.mode) }) : null,
           el('button', { class: 'btn danger block', onClick: () => { this.togglePause(false); this.onLeave(); } }, icon('logout'), 'Leave Match'))));
     this.layer.append(this.pause);
     this.layer.classList.toggle('training', !!init.tutorial);
@@ -401,8 +401,10 @@ export class HUD {
     this.emoteBtn.setAttribute('aria-expanded', String(open));
   }
 
-  setHint(text) {
+  /** What the Use button does here. `share`: how far you are with it, 0..1. */
+  setHint(text, share = 0) {
     this._set('hint', this.useHint, 'text', text);
+    if (share !== this._share) { this._share = share; this.useHint.style.setProperty('--p', `${Math.round(share * 100)}%`); }
     this._set('hinth', this.useHint, 'hidden', !text);
   }
 
@@ -676,10 +678,13 @@ export class HUD {
     if (st === 1) { title = 'You are down!'; sub = game.drawPlayers.some((p) => p.id !== game.me && p.team === game.myTeam && p.state === 0) ? `A teammate can still help you up · ${you.dl}s` : `Nobody can help you up · ${you.dl}s`; }
     else if (st === 2 && this.mode === 'bomb') { title = 'You died'; sub = 'You are back next round.'; }
     else if (st === 2) { title = 'You died'; sub = this.mode === 'brawl' ? `Back in the fight in ${you.rl}s` : `Back in ${you.rl}s${you.res.gold ? ` · costs ${Math.min(you.res.gold, RULES.respawnGoldPenalty)} gold` : ''}`; }
-    else if (st === 3) { title = 'Eliminated'; sub = 'Spectating until the match ends.'; }
+    else if (st === 3) { title = you.away ? 'Rescued!' : 'Eliminated'; sub = !you.away ? 'Spectating until the match ends.' : game.heli.eye ? 'You won!' : 'You won. The others are still playing.'; }
+    if (you.away && this.rankedText) this._set('rkt', this.rankedText, 'text', 'Ranked: you were rescued. Leaving costs nothing.');
     if (title && st === 1) this.setSpectating(null);
     if (this.stateOverlay.hidden === !!title) { this.stateOverlay.hidden = !title; this.layer.classList.toggle('dead', !!title); }
+    this.out = st === 3;
     this.layer.classList.toggle('gone', st >= 2); // (nothing to press until you are back)
+    this.layer.classList.toggle('fly', !!game.heli.eye); // (you see yourself fly away, and nothing else)
     this.stateOverlay.dataset.state = String(st);
     if (title) { this._set('stt', this.stateTitle, 'text', title); this._set('sts', this.stateSub, 'text', sub); }
     this._skills(you, game);
@@ -709,7 +714,7 @@ export class HUD {
     this.wavePanel.hidden = false;
     this._countdown(w);
     this._intel(w);
-    this._go(w.go);
+    this._go(this.out ? null : w.go); // (who only watches has no say in it)
     const key = `${w.n}|${w.ph}|${w.t}|${w.left}|${w.total}|${w.boss}|${!!w.s}`;
     if (key === this._lastWaveKey) return;
     this._lastWaveKey = key;
@@ -812,15 +817,22 @@ export class HUD {
       g.lineWidth = 2 * u;
       g.stroke();
     }
-    if (game.wave?.ph === 0) { // build phase: where the next horde / raiders will come in (pinned to the map's edge)
+    const pin = (x, y, r) => [Math.max(ox + (r * u) / k, Math.min(ox + MINI_VIEW - (r * u) / k, x)), Math.max(oy + (r * u) / k, Math.min(oy + MINI_VIEW - (r * u) / k, y))]; // what is further away stands at the map's edge
+    if (game.wave?.ph === 0) { // build phase: where the next horde / raiders will come in
       for (const [t, color] of [[game.wave.hd, MARK_COLORS.horde], [game.wave.rd, MARK_COLORS.raid]]) {
         if (!t) continue;
-        const px = Math.max(ox + (6 * u) / k, Math.min(ox + MINI_VIEW - (6 * u) / k, t[0])), py = Math.max(oy + (6 * u) / k, Math.min(oy + MINI_VIEW - (6 * u) / k, t[1]));
+        const [px, py] = pin(t[0], t[1], 6);
         g.beginPath();
         g.arc(px * k, py * k, (3.5 + pulse * 2.5) * u, 0, 7);
         g.fillStyle = color; g.globalAlpha = 0.85; g.fill(); g.globalAlpha = 1;
         g.lineWidth = 1.5 * u; g.strokeStyle = '#1a2230'; g.stroke();
       }
+    }
+    if (game.heli.at) { // the helicopter, or on which side it lies
+      const [px, py] = pin(game.heli.place.x, game.heli.place.y, 15), x = px * k, y = py * k;
+      if (game.heli.since < 25 || !game.heli.here) { g.beginPath(); g.arc(x, y, (12 + pulse * 7) * u, 0, 7); g.fillStyle = 'rgba(255,211,77,0.45)'; g.fill(); }
+      g.beginPath(); g.arc(x, y, 12 * u, 0, 7); g.fillStyle = 'rgba(26,34,48,0.86)'; g.fill(); g.lineWidth = 1.8 * u; g.strokeStyle = '#ffd34d'; g.stroke();
+      game.assets.icon(g, 'heli', x, y, 21 * u);
     }
     for (const m of this.markers ?? []) {
       if (m.until < game.time) continue;

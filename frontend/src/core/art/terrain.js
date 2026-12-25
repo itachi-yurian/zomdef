@@ -12,6 +12,7 @@ import { pondTex, worldOf } from './worlds.js';
  *          natural edges; grass hangs over them and throws a little shadow
  *  plaza   rings of old paving stones around the core
  *  details tufts along every edge, flowers, clover, stones, litter under trees, rot around zombie nests
+ *  landing the concrete pad for the helicopter, and the sick ground in the belt of gas around it
  *
  * The other worlds (worlds.js) swap the textures, colours and details. All but forest and city have ponds: ice, water
  * with a wet shore, black swamp water with lily pads, or lava in scorched ground. The city has straight asphalt streets
@@ -92,7 +93,7 @@ export class Ground {
     this.ss = 2;
     this._near = new Map(); // chunk key -> map objects that leave a mark on it
     for (const o of map.objects) {
-      if (o.kind === 'hwall' || o.kind === 'crate' || o.kind === 'fence' || o.kind === 'lamp') continue;
+      if (o.kind === 'hwall' || o.kind === 'crate' || o.kind === 'fence' || o.kind === 'lamp' || o.kind === 'sign') continue;
       const r = (o.w ? Math.max(o.w, o.h) / 2 : o.r) + (o.kind === 'nest' ? 120 : 40);
       for (let cy = Math.floor((o.y - r) / CW); cy <= Math.floor((o.y + r) / CW); cy++)
         for (let cx = Math.floor((o.x - r) / CW); cx <= Math.floor((o.x + r) / CW); cx++) {
@@ -104,6 +105,8 @@ export class Ground {
     }
     const z = map.baseZone;
     this.plaza = z?.radius ? { x: z.x, y: z.y, r: 108 } : null;
+    this.landing = map.heli ? map.landing : null; // where the helicopter lands
+    if (this.landing) this.sheets.push('w_pad');
   }
 
   /** Are the textures there? (Until then the ground is a plain green.) */
@@ -238,6 +241,12 @@ export class Ground {
     if (city) { world(); this._markings(g, ox, oy); yield; }
     if (pl && this._sees(pl, 130, ox, oy)) this._put(g, this.art.sheet(this.plazaSheet), 'plaza', pl.x - ox, pl.y - oy, false, 1);
     world();
+    const l = this.landing;
+    if (l && this._sees(l, l.gas + 90, ox, oy)) {
+      this._gassed(g, l, ox, oy);
+      if (this._sees(l, 124, ox, oy)) { this._put(g, this.art.sheet('w_pad'), 'pad', l.x - ox, l.y - oy, false, 1); world(); }
+      for (const o of near) if (o.kind === 'drum') this._sludge(g, o);
+    }
     for (const o of near) if (o.kind === 'nest') this._rot(g, o);
     yield;
     yield* this._details(g, cx, cy, field, paved);
@@ -515,6 +524,36 @@ export class Ground {
     }
   }
 
+  /** The gas has made the ground sick: yellow-green all through the belt, with darker and paler patches. Around the pad it is clean. */
+  _gassed(g, l, ox, oy) {
+    const R = l.gas + 90, gr = g.createRadialGradient(l.x, l.y, 0, l.x, l.y, R), [r, gn, b] = [168, 184, 48];
+    for (const [d, a] of [[l.clear - 40, 0], [l.clear + 170, 0.34], [l.gas - 240, 0.34], [R, 0]]) gr.addColorStop(d / R, `rgba(${r},${gn},${b},${a})`);
+    g.fillStyle = gr; g.fillRect(ox, oy, CW, CW);
+    const CELL = 104, PR = 84;
+    for (let j = Math.floor((oy - PR) / CELL); j <= Math.floor((oy + CW + PR) / CELL); j++)
+      for (let i = Math.floor((ox - PR) / CELL); i <= Math.floor((ox + CW + PR) / CELL); i++) {
+        const kind = hash2(i, j, 90), x = (i + hash2(i, j, 91)) * CELL, y = (j + hash2(i, j, 92)) * CELL, q = 34 + hash2(i, j, 93) * 48, d = Math.hypot(x - l.x, y - l.y);
+        if (kind > 0.62 || d < l.clear + 60 + q || d > l.gas - q * 0.5) continue;
+        this._stain(g, x, y, q, q * 0.72, kind < 0.36 ? '92,108,22' : '206,222,92', kind < 0.36 ? 0.34 : 0.26);
+      }
+  }
+
+  /** What runs out of a leaking barrel: a thick puddle that shines. */
+  _sludge(g, o) {
+    this._stain(g, o.x + 3, o.y + 6, 46, 32, '116,140,20', 0.5);
+    const blob = (k, dx, dy, col) => {
+      g.fillStyle = col;
+      g.beginPath();
+      for (let i = 0; i <= 14; i++) { const a = ((i % 14) / 14) * TAU, r = (17 + hash2(o.x + (i % 14), o.y, 94) * 11) * k; g.lineTo(o.x + 5 + dx + Math.cos(a) * r, o.y + 8 + dy + Math.sin(a) * r * 0.66); }
+      g.fill();
+    };
+    blob(1.12, 0, 1, 'rgba(42,58,12,0.75)');
+    blob(1, 0, 0, '#93bd2c');
+    blob(0.72, -1.5, -1.2, '#b7dc46');
+    g.fillStyle = 'rgba(244,255,196,0.75)';
+    for (let i = 0; i < 4; i++) { const a = hash2(o.y, i, 95) * TAU, d = 9 + hash2(o.x, i, 96) * 9, r = 1.4 + hash2(i, o.x, 97) * 2.2; g.beginPath(); g.ellipse(o.x + 5 + Math.cos(a) * d, o.y + 8 + Math.sin(a) * d * 0.6, r, r * 0.7, 0, 0, TAU); g.fill(); }
+  }
+
   /** A frame of a sheet painted into a chunk, at (x, y) from its corner. */
   _put(g, sh, name, x, y, flip, sc) {
     const i = sh.id(name) * 6, f = sh.f, w = f[i + 2], h = f[i + 3], q = (this.ss / sh.s) * sc;
@@ -526,6 +565,7 @@ export class Ground {
   /** Grass tufts, flowers, stones: one candidate per 8×8 units, thick along the edge of a path. */
   * _details(g, cx, cy, field, paved) {
     const sh = this.art.sheet(this.decalSheet), pl = this.plaza, D = this.world.decals, rag = this.world.road.rag;
+    const l = this.landing && this._sees(this.landing, this.landing.gas, cx * CW, cy * CW) ? this.landing : null;
     const ponds = (this.map.ponds ?? []).filter((p) => this._sees(p, p.r * 1.5, cx * CW, cy * CW));
     const put = (name, x, y, flip, sc) => this._put(g, sh, name, x - cx * CW, y - cy * CW, flip, sc);
     const C = 8, R = 2, n = CW / C, nz = noise();
@@ -541,6 +581,10 @@ export class Ground {
         if (pl) { // grass grows where the paving breaks up
           const d = Math.hypot(x - pl.x, y - pl.y);
           if (d < pl.r + 12) { if (d > 84 && h < (d > 98 ? 0.26 : 0.05)) put(D.plaza(h, h2), x, y, flip, sc * 0.85); continue; }
+        }
+        if (l) { // nothing grows on the pad, and little in the gas
+          const d = Math.hypot(x - l.x, y - l.y);
+          if (d < 117 || (d > l.clear + 60 && d < l.gas - 60 && hash2(X, Y, 98) < 0.6)) continue;
         }
         if (ponds.length) {
           let q = 9;

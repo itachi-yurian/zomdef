@@ -12,6 +12,7 @@ import { Effects } from './Effects.js';
 import { MatchFx } from './MatchFx.js';
 import { Companions } from './Companions.js';
 import { Emotes } from './Emotes.js';
+import { Heli } from './Heli.js';
 import { Trading } from './Trading.js';
 import { Throwing } from './Throwing.js';
 import { BuildMode, TO_BUILD } from './BuildMode.js';
@@ -31,7 +32,7 @@ import { showResults } from '../ui/ResultsScreen.js';
 import { seasonGain } from '../ui/Season.js';
 import { levelGain, levelGives } from '../ui/Levels.js';
 import { showTrained } from '../ui/Tutorial.js';
-import { clearNotes, note, toast } from '../ui/dom.js';
+import { clearNotes, hush, note, toast } from '../ui/dom.js';
 import { MAP_SIGNS } from '../ui/icons.js';
 import { flip, graphicsLevel, lowerAutoQuality } from '../ui/Settings.js';
 import { LIFT } from './art/looks.js';
@@ -181,7 +182,9 @@ export class Game {
     this.mates = new Companions(this); // pets, and the loot they fetch
     this.stays = new Stays(this); // healing circles and mini turrets
     this.emotes = new Emotes(this); // who waves or dances
-    this.scene = { look: this.fx.look, mates: this.mates, stays: this.stays, humans: this.humans, world: this.cw, players: this.drawPlayers, zombies: this.zombies, projectiles: this.projectiles, tracers: this.lc.tracers, effects: this.effects, preview: null, selected: null, localId: this.me, time: 0, showGrid: false };
+    this.heli = new Heli(this); // the helicopter, and the gas around its landing place
+    this.rescued = false; // it has got you
+    this.scene = { look: this.fx.look, mates: this.mates, stays: this.stays, heli: this.heli, humans: this.humans, world: this.cw, players: this.drawPlayers, zombies: this.zombies, projectiles: this.projectiles, tracers: this.lc.tracers, effects: this.effects, preview: null, selected: null, localId: this.me, time: 0, showGrid: false };
 
     this.offs = [
       socket.on('match:snapshot', (s) => this.onSnapshot(s)),
@@ -191,6 +194,7 @@ export class Game {
       socket.on('match:notice', (n) => this.onNotice(n)),
       socket.on('match:trade', (m) => this.trading.heard(m)),
       socket.on('match:end', (r) => this.onEnd(r)),
+      socket.on('match:rescued', (r) => this.onRescued(r)),
       socket.on('match:rewards', (r) => this.onRewards(r)),
       socket.on('match:playerLeft', ({ id }) => { if (id === this.me) return; this.entities.delete(id); this.sampled.delete(id); }),
       socket.on('room:state', (st) => this.hud.setRoom(st)),
@@ -236,6 +240,7 @@ export class Game {
     this.stays.fill(init.stays);
     for (const p of init.players) if (!this.entities.has(p.id)) this.entities.set(p.id, new ClientPlayer(p, this.entities.size));
     this.emotes.fill(init.emotes);
+    this.heli.fill(init.heli);
     this.trading.fill(init.trade);
   }
 
@@ -275,7 +280,7 @@ export class Game {
     setTimeout(() => curtain.remove(), 450);
     if (this.running && !this.init.tutorial) toast(`${MAP_SIGNS[world.id]} ${world.name}`, 'info', 2600, null, null);
     setTimeout(() => this._firstSteps(), 7000);
-    if (this.running) for (const n of this.assets.extras()) bank.get(n, 5);
+    if (this.running) for (const n of this.assets.extras(this.map)) bank.get(n, 5);
   }
 
   /** Fetch the sprites of the zombies in the coming wave (and of the one after a boss) before they show up. */
@@ -336,6 +341,7 @@ export class Game {
     this.interp.push(s, now);
     if (s.w) { this.wave = s.w; this._waveIntel(s.w); this._expect(s.w); if (s.w.hd) this.building.horde = s.w.hd; }
     this.modeInfo = s.m ?? null;
+    this.heli.getIn = (s.gi ?? 0) / 100;
     this.rv.clear();
     if (s.rv) for (const [id, v] of s.rv) this.rv.set(id, v / 100);
     const row = this.interp.latest?.get(this.me);
@@ -351,6 +357,10 @@ export class Game {
   }
 
   onEvents(evs) {
+    if (this.resultsOpen && !this.ended) hush(() => this._events(evs)); else this._events(evs); // (you are out and read what it brought you: the match goes on quietly)
+  }
+
+  _events(evs) {
     const cw = this.cw;
     for (const e of evs) {
       switch (e.k) {
@@ -377,6 +387,7 @@ export class Game {
           if (e.team === this.myTeam) {
             this.hud.flash(`✅ Wave ${e.n} cleared! Loot and build`, 'good', 3500);
             this.fx.waveCleared(isBossWave(e.n, EVENTS[this.init.special?.id]?.bossEvery));
+            this.heli.cleared(e.n);
           }
           break;
         case 'surv':
@@ -408,6 +419,8 @@ export class Game {
         case 'petgo': this.mates.go(e); break;
         case 'stay': this.stays.add(e.s); break;
         case 'stayx': this.stays.end(e.id); break;
+        case 'heli': this.heli.called(e.at); break;
+        case 'rescued': this.heli.got(e.id); break;
         case 'emote': this.emotes.heard(e); break;
         case 'tut': this.hud.coach?.cheer(e.s); this.cancelBuild(); break; // (it stands: back to your weapons)
         case 'turned': {
@@ -520,7 +533,7 @@ export class Game {
 
   /** "Start now", or take it back while the others still think about it. */
   async startWave() {
-    if (!this.wave?.go) return;
+    if (!this.wave?.go || this.you?.st === 3) return;
     const r = await this.act({ t: 'start', on: !this.wave.go[2] }, { silent: true });
     if (r?.ok) this.audio.play('ready');
   }
@@ -639,28 +652,59 @@ export class Game {
   onEnd(results) {
     if (this.ended) return;
     this.ended = true;
-    this.resultsOpen = true;
-    this.onSkills?.(false);
-    this.hud.toggleEmotes(false);
-    this.btn.fire = this.btn.use = false;
-    this.cancelBuild();
-    this.buildMenu.hide(); this.inventory.hide(); this.deselect();
-    this.trading.fill(false);
+    this._last = results;
+    this._tidy();
     if (results.tutorial) {
       this.trained = showTrained(this.root, { face: this.hud.face.who, gift: this.rewards?.gift, onPlay: () => this.onTrained?.(true), onMenu: () => this.onTrained?.(false) });
       this.fx.over(true);
       return;
     }
-    const won = showResults(this.root, results, {
-      me: this.me, face: this.hud.face.who,
-      onContinue: () => { this.resultsOpen = false; this.onContinue?.(); },
+    if (!this.heli.leaving) this._card(); // (else as soon as you have seen it fly away)
+  }
+
+  /** You are in the helicopter, and have won: it takes off with you. Then you see what that was worth, and can watch the others. */
+  onRescued(results) {
+    if (this.ended || this.rescued) return;
+    this.rescued = true;
+    this._last = results;
+    this._tidy();
+    clearNotes();
+    this.heli.leave(() => this._card());
+  }
+
+  /** It is over for you: everything you had open or held down goes. */
+  _tidy() {
+    this.resultsOpen = true;
+    this.onSkills?.(false);
+    this.hud.toggleEmotes(false);
+    this.hud.toggleChat(false);
+    this.hud.togglePause(false);
+    this.btn.fire = this.btn.use = false;
+    this.cancelBuild();
+    this.buildMenu.hide(); this.inventory.hide(); this.deselect();
+    this.trading.fill(false);
+  }
+
+  /** The scoreboard: of the whole match once that is over, before that only what you did in it. */
+  _card() {
+    const again = !!this.root.querySelector('.results'); // (yours is still open, and the match has just ended)
+    const won = showResults(this.root, this._last, {
+      me: this.me, face: this.hud.face.who, goesOn: !this.ended,
+      onContinue: () => { this.resultsOpen = false; if (this.ended) this.onContinue?.(); else this._watchOn(); },
       onLeave: () => { this.resultsOpen = false; this.onLeave?.(); },
     });
-    this.fx.over(won);
+    if (!again) this.fx.over(won);
     clearNotes();
     this._showGain();
     this._showRewards();
     this._showSeason();
+  }
+
+  /** From the helicopter back to those who are still down there. */
+  _watchOn() {
+    this.heli.back();
+    this.camera.snapNext = true;
+    this.audio.goOn();
   }
 
   /** The xp and coins of this match, and the levels you reached with them (may come before the scoreboard is open). */
@@ -671,7 +715,8 @@ export class Game {
     if (!this.gain || !box || box.querySelector('.level-gain')) return;
     box.hidden = false;
     box.prepend(levelGain(this.gain));
-    this.audio.play('reward', { delay: 1.8 }); // (after the fanfare has begun)
+    if (!this.gain.heard) this.audio.play('reward', { delay: 1.8 }); // (after the fanfare has begun)
+    this.gain.heard = true;
   }
 
   /** What the account got for the match: the rank goes onto the scoreboard (xp and coins: see onGain). */
@@ -688,7 +733,8 @@ export class Game {
     if (!this.season || !box || box.querySelector('.season-gain:not(.level-gain)')) return;
     box.hidden = false;
     box.append(seasonGain(this.season.view, this.season.got));
-    if (this.season.got.length) this.audio.play('reward', { delay: 2.4 });
+    if (this.season.got.length && !this.season.heard) this.audio.play('reward', { delay: 2.4 });
+    this.season.heard = true;
   }
 
   _showRewards() {
@@ -793,7 +839,7 @@ export class Game {
   }
 
   onKey(code) {
-    if (this.ended) return false;
+    if (this.ended || this.resultsOpen) return false;
     const wi = WEAPON_KEYS.indexOf(code);
     if (wi >= 0 && this.hud.emotes.open) { this.hud.emotes.pick(wi); return true; }
     if (wi >= 0 && this.building.on) { this.building.pick(TO_BUILD[wi]); return true; }
@@ -823,7 +869,7 @@ export class Game {
   }
 
   onPointer(type, p) {
-    if (this.ended) return;
+    if (this.ended || this.resultsOpen) return;
     if (this.throwing.aiming && type === 'down' && !p.touch && p.button === 2) { this.throwing.cancel(); return; }
     if (this.building.on) { this.building.pointer(type, p); return; }
     const wx = this.camera.screenToWorldX(p.x), wy = this.camera.screenToWorldY(p.y);
@@ -834,7 +880,7 @@ export class Game {
   }
 
   onTap(sx, sy) {
-    if (this.ended || this.building.on) return;
+    if (this.ended || this.resultsOpen || this.building.on) return;
     const wx = this.camera.screenToWorldX(sx), wy = this.camera.screenToWorldY(sy);
     const b = this.cw.buildingAt(wx, wy + LIFT) ?? this.cw.buildingAt(wx, wy);
     if (b) this.select(b); else this.deselect();
@@ -886,6 +932,7 @@ export class Game {
     this.trading.update();
     this.mates.update(dt);
     this.stays.update(dt);
+    this.heli.update(dt);
     this.effects.update(dt);
     this.lc.update(dt);
     for (const b of this.cw.buildings.values()) if (b.hit > 0) b.hit -= dt;
@@ -893,7 +940,8 @@ export class Game {
     // camera: the local player, or (while dead / eliminated) the teammate being watched
     const local = this.entities.get(this.me);
     let focus = local;
-    if (this.you && (this.you.st === 2 || this.you.st === 3)) {
+    if (this.heli.eye) { focus = this.heli.eye; this.hud.setSpectating(null); } // it flies off with you
+    else if (this.you && (this.you.st === 2 || this.you.st === 3)) {
       const list = this._watchable();
       let t = list.find((p) => p.id === this.specId);
       if (!t && list.length) { t = list[0]; this._watch(t.id); }
@@ -1091,19 +1139,20 @@ export class Game {
   /** "Use" prompt next to an unsearched crate or a survivor waiting for help. */
   _useHint() {
     const me = this.entities.get(this.me);
-    let text = '';
+    let text = '', share = 0;
     if (me && this.alive && !this.building.on) {
       const key = this.input.touchMode ? 'Use' : 'E';
       const m = this.modeInfo;
       const crate = this.you?.zombie ? null : this.cw.crateNear(me.x, me.y, RULES.interactRange);
-      if (m?.k === 'bomb' && m.pr > 0) text = `${this.myTeam === 't' ? 'Planting' : 'Defusing'}… ${m.pr}%`;
+      if (this.heli.atHand(me)) { share = this.heli.getIn; text = share ? 'Getting in…' : `Hold ${key}: get in the helicopter`; }
+      else if (m?.k === 'bomb' && m.pr > 0) text = `${this.myTeam === 't' ? 'Planting' : 'Defusing'}… ${m.pr}%`;
       else if (m?.k === 'bomb' && this.you?.bomb && this.map.sites?.some((st) => Math.hypot(st.x - me.x, st.y - me.y) < BOMB.siteRadius)) text = `Hold ${key}: plant the bomb`;
       else if (m?.k === 'bomb' && this.myTeam === 'ct' && m.b === 'planted' && m.bx !== null && Math.hypot(m.bx - me.x, m.by - me.y) < BOMB.defuseRange) text = `Hold ${key}: defuse the bomb`;
       else if (this.humans.some((h) => h.stranded && Math.hypot(h.x - me.x, h.y - me.y) < 90)) text = `${key}: rescue survivor`;
       else if (crate) text = `${key}: ${crate.kind === 'wreck' ? 'search wreck' : 'search crate'}`;
       else if (!this.you?.veh?.ride && !this.you?.veh?.seat && !this.you?.zombie && this._driverNear()) text = `${key}: hop in`;
     }
-    this.hud.setHint(text);
+    this.hud.setHint(text, share);
   }
 
   /** Survivors: drawn like players, from their interpolated snapshot rows. */

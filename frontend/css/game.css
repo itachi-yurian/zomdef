@@ -192,6 +192,7 @@
 .state-overlay h2 { font-size: 24px; line-height: 1; text-shadow: 0 3px 0 var(--ink), 0 -2px 0 var(--ink), 2px 0 0 var(--ink), -2px 0 0 var(--ink); }
 .state-overlay p { font: 800 12.5px/1.25 var(--font); padding: 3px 11px; border-radius: 11px; background: rgba(18, 26, 38, calc(0.35 + 0.4 * var(--hud-a))); text-wrap: balance; }
 #hud.dead .hud-bottom, #hud.gone .action-btns { visibility: hidden; }
+#hud.fly > :not(.state-overlay) { opacity: 0; visibility: hidden; transition: opacity 0.35s, visibility 0s 0.35s; } #hud.fly > .state-overlay { background: none; }
 
 /* ---------- bottom sheets: build menu, inventory, inspect ---------- */
 .panel.sheet, .panel.inspect { border-radius: 20px; border-image: var(--ui-panel) 66 fill / 22px; background: #222d42; background-clip: padding-box; box-shadow: 0 8px 22px rgba(8, 14, 26, 0.45); } /* solid, unlike the rest of the HUD */
@@ -254,7 +255,7 @@
 .results th, .results td { padding: 8px; border-bottom: 1px solid var(--line); }
 .results th { font-size: 10px; color: var(--muted); letter-spacing: 0.08em; text-transform: uppercase; line-height: 1.2; white-space: normal; } /* (two words may stand in two lines) */
 .results tr.me { background: rgba(255, 194, 51, 0.14); }
-.results td:nth-child(2), .results th:nth-child(2) { text-align: left; }
+.results td:nth-child(2), .results th:nth-child(2) { text-align: left; } .results td:nth-child(2) > .i { margin-left: 4px; }
 @media (max-width: 720px) { .results :is(th, td) { padding-left: 6px; padding-right: 6px; } }
 @media (max-height: 520px) and (min-width: 560px) { /* phones on their side: your face next to the title */
   .results-hero { display: grid; grid-template-columns: auto auto; justify-content: center; align-items: center; column-gap: 34px; text-align: left; padding: 0; }
@@ -340,7 +341,7 @@
 .chat-log .chat-line:nth-child(n+7) { display: none; }
 
 /* use prompt, bag, ride */
-.use-hint { padding: 4px 12px 5px; border-radius: 999px; background: rgba(10, 16, 26, calc(0.35 + 0.45 * var(--hud-a))); color: #fff; font: 900 12.5px/1.25 var(--font); white-space: nowrap; pointer-events: none; }
+.use-hint { --p: 0%; padding: 4px 12px 5px; border-radius: 999px; background: linear-gradient(90deg, rgba(96, 196, 72, 0.9) var(--p), transparent var(--p)), rgba(10, 16, 26, calc(0.35 + 0.45 * var(--hud-a))); color: #fff; font: 900 12.5px/1.25 var(--font); white-space: nowrap; pointer-events: none; }
 .hud-res .cap.full { color: #ff8a8a; font-weight: 700; }
 .bag-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 6px; }
 .bag-slot { position: relative; aspect-ratio: 1; border: 2px solid transparent; border-image: var(--ui-slot) 45 fill / 13px; display: grid; place-items: center; }

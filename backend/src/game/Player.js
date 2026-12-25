@@ -272,6 +272,7 @@ export class GamePlayer {
       xpNext: xpForLevel(this.level + 1) - xpForLevel(this.level),
       level: this.level,
       st: this.state,
+      away: this.rescued || undefined, // out, but as a winner: the helicopter has got them
       dl: Math.ceil(this.downedLeft),
       rl: Math.ceil(this.respawnLeft),
       rd: Math.round(this.reloadLeft * 100) / 100,

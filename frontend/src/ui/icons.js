@@ -53,7 +53,7 @@ export function icon(name, cls = '') {
 
 /** Messages in the game may start with an emoji: it stands for one of our own pictures. */
 const EMOJI = {
-  '🐾': 'dog', '🧟': 'zombie', '🦠': 'zombie', '😱': 'screamer', '⚠': 'boss', '⚡': 'boss2', '🔫': 'raider', '🆘': 'survivor', '🤝': 'survivor', '🧍': 'survivor', '🎯': 'crosshair', '💣': 'bomb', '💔': 'home', '💥': 'car',
+  '🐾': 'dog', '🧟': 'zombie', '🦠': 'zombie', '😱': 'screamer', '⚠': 'boss', '⚡': 'boss2', '🔫': 'raider', '🆘': 'survivor', '🤝': 'survivor', '🧍': 'survivor', '🎯': 'crosshair', '💣': 'bomb', '💔': 'home', '💥': 'car', '🚁': 'heli', '☠': 'skull',
   '🎒': 'bag', '🛡': 'shield', '💉': 'antidote', '🩹': 'medkit', '🎁': 'gift', '⭐': 'star', '✅': 'star', '🪙': 'coin', '🏁': 'crown', '👑': 'crown', '🏆': 'trophy',
   '🔄': 'trade', '🔧': 'wrench', '🔨': 'hammer', '🌳': 'tree', '🌲': 'forest', '❄': 'snow', '🌵': 'desert', '🏙': 'city', '🍄': 'swamp', '🌋': 'volcano', '🔥': 'fire', '📧': 'mail', '🔗': 'link',
 };

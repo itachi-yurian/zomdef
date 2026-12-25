@@ -273,7 +273,7 @@ export function bigMap(small, seed, L, heli = false) {
   for (let i = 0; i < L.bushes * MORE.bushes; i++) put('bush', rng.range(0, SIZE), rng.range(0, SIZE), 6, { variant: look() });
   if (heli) gasStuff(rng, landing, roads, put);
 
-  return { ...small, n: N, size: SIZE, mid: { x0: D, y0: D, x1: SIZE - D, y1: SIZE - D }, tiles, objects, houses, towns, ponds, streets, blocks, places, landing };
+  return { ...small, n: N, size: SIZE, mid: { x0: D, y0: D, x1: SIZE - D, y1: SIZE - D }, tiles, objects, houses, towns, ponds, streets, blocks, places, landing, heli };
 }
 
 /** The barrels the gas comes from, and signs all around it, two of them where the road goes in. */

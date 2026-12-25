@@ -56,7 +56,7 @@ export class MatchFx {
     // how the view moves: shake 0..1, recoil, leaning in; and what lies over it: red edges, a flash, a coloured rim
     this.shake = 0; this.kx = 0; this.ky = 0; this.lean = 0;
     this.dx = 0; this.dy = 0; this.scale = 1;
-    this.look = { hurt: 0, hurtA: undefined, flash: 0, flashColor: '#ffffff', rim: 0, rimColor: RED, cold: 0, heat: 0, weather: this.weather };
+    this.look = { hurt: 0, hurtA: undefined, flash: 0, flashColor: '#ffffff', rim: 0, rimColor: RED, cold: 0, heat: 0, gas: 0, weather: this.weather };
     this.calm = !!game._calm; // the player prefers less motion
     this._seed = (game.init.seed ?? 0) % 7;
   }
@@ -683,6 +683,17 @@ const MOVES = {
   demolisher(m, x, y, who) { who?.attacked(false); },
 };
 
+/** The poison gas hurts: nobody hits you and there is no blood, you gasp for air. */
+function choked(m, e, near) {
+  const g = m.g, who = g.entities.get(e.p), mine = e.p === g.me, x = who?.x ?? e.x, y = who?.y ?? e.y;
+  if (who) who.hurt = 0.14;
+  m.fx.add('num', x, y - 12, 0.8, { text: `-${e.d}`, color: '#c6e85a', size: mine ? 17 : 13, tilt: mine ? 0.1 : 0 });
+  if (near) m.fx.wisps(x, y - 12, 3, '#d3ec6a', { r: 11, up: 34 });
+  if (!mine) return;
+  m.look.hurt = Math.min(0.5, m.look.hurt + 0.24); m.look.hurtA = undefined;
+  if (g.time - (m._gasp ?? -9) > 0.9) { m._gasp = g.time; m.a.play('hurt', { vol: 0.8 }); if (g.settings.vibrate !== false) navigator.vibrate?.(35); }
+}
+
 /** Every message there is, by name: (m, e, near) with e = {x, y, …}; near = close enough to be seen. */
 const ON = {
   // ---- fighting ----
@@ -1159,6 +1170,7 @@ const ON = {
     if (e.p !== m.g.me && near) m.dash(e.x, e.y, e.a, who); // ours was shown when we pressed it
   },
   hurt(m, e, near) {
+    if (e.gas) return choked(m, e, near);
     const g = m.g, who = g.entities.get(e.p), mine = e.p === g.me, fx = m.fx, x = who?.x ?? e.x, y = who?.y ?? e.y, z = m.zombieAt(x, y, 62);
     if (who) who.hurt = 0.2;
     fx.add('num', x, y - 12, 0.8, { text: `-${e.d}`, color: '#ff6b6b', size: mine ? 17 : 13, tilt: mine ? 0.1 : 0 });

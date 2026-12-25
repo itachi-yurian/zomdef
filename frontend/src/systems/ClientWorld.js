@@ -18,6 +18,7 @@ export class ClientWorld {
     this.decor = new CollisionWorld(map.size);
     this.crates = new ByPlace(); // what can be searched
     this.nodes = new ByPlace(); // what can be chopped or mined
+    this.drums = map.objects.filter((o) => o.kind === 'drum'); // the leaking barrels in the gas
     for (const o of map.objects) {
       if (DECOR_KINDS.has(o.kind)) this.decor.add(o);
       if (SEARCH_KINDS.has(o.kind)) this.crates.add(o);
@@ -91,7 +92,7 @@ export class ClientWorld {
       const d = c.w !== undefined ? Math.hypot(Math.max(0, Math.abs(x - c.x) - c.w / 2), Math.max(0, Math.abs(y - c.y) - c.h / 2)) : Math.max(0, Math.hypot(x - c.x, y - c.y) - c.r);
       if (d >= bd) return;
       bd = d;
-      what = typeof c.id === 'string' ? this.madeOf(c.x, c.y) : c.kind === 'tree' || c.kind === 'hwall' ? 'wood' : c.kind === 'wreck' ? 'metal' : 'stone';
+      what = typeof c.id === 'string' ? this.madeOf(c.x, c.y) : c.kind === 'tree' || c.kind === 'hwall' ? 'wood' : c.kind === 'wreck' || c.kind === 'drum' ? 'metal' : 'stone';
     });
     return what;
   }
@@ -212,6 +213,8 @@ export class ClientWorld {
         const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
         for (const n of this.map.nests) if (Math.hypot(cx - n.x, cy - n.y) < RULES.nestNoBuildRadius) return 'near_zombie_nest';
         if (inLava(this.map, x0, y0, x1, y1)) return 'in_lava';
+        const l = this.map.heli ? this.map.landing : null;
+        if (l && (l.x - Math.max(x0, Math.min(l.x, x1))) ** 2 + (l.y - Math.max(y0, Math.min(l.y, y1))) ** 2 < l.clear * l.clear) return 'landing_place';
         return this.zoneRestriction?.(x0, y0, x1, y1) ?? null;
       },
     });
@@ -229,6 +232,7 @@ export const REASON_TEXT = {
   out_of_bounds: 'Outside the map',
   near_zombie_nest: 'Too close to a zombie nest',
   in_lava: 'Not in the lava',
+  landing_place: 'The helicopter needs this place',
   protected_spawn_zone: "Another player's protected zone",
   too_far: 'Too far away',
   cannot_afford: 'Not enough resources',

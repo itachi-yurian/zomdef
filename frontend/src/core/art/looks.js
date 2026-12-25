@@ -2,6 +2,7 @@ import { BOSS_VARIANTS } from '@zd/shared';
 
 /** Facts about the baked art that the renderer, the effects and the menus share. */
 
+export const NAME_FONT = '"Lilita One", "Trebuchet MS", system-ui, sans-serif'; // what is written in the world
 export const INK = '#1d2b3a';
 
 // The sprites are 3D models seen from 50° above the horizon: how much of a height / a depth shows on screen.

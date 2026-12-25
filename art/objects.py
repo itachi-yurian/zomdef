@@ -1003,11 +1003,38 @@ def news_icon():
     return m
 
 
+def heli_icon():
+    """The rescue helicopter, as a toy: few, big shapes that can still be told apart when they are tiny."""
+    m = Model()
+    red, white, yel = mat('#f2512d', **GLOSS), mat('#fdf6ea', **GLOSS), mat('#ffc93c', **GLOSS)
+    glass, dk, st = mat('#63bdf0', rough=0.1, spec=0.9, coat=0.8, ao=0.1, emit=0.12), mat('#3a4256', rough=0.55, ao=0.4), mat('#c9d5e4', rough=0.4, ao=0.4)
+    V = lambda x, y, z: Vector((x, y, z))
+    m.limb(V(-6, 0, 1.6), V(-25, 0, 4.6), 5.2, 2.7, red, 'boom')
+    m.box(V(-26.4, 0, 9.0), (6.4, 2.6, 12.4), white, 1.2, R('Y', -16), 'fin')
+    m.soft(V(2, 0, 0), (15.4, 10.4, 10.6), red, 0.8, 0.85, line='hull')
+    m.soft(V(-1.4, 0, 5.2), (11.6, 9.4, 7.6), white, 0.8, 0.85, line='top')
+    m.soft(V(9.6, 0, 1.8), (10.4, 9.8, 8.8), glass, 0.9, 0.9, line='wind')
+    m.box(V(-5.4, -9.6, -0.6), (8.4, 2.4, 10.4), dk, 1.4, None, 'way')
+    for sy in (-1, 1):
+        m.tube([V(-13, sy * 8.4, -16.4), V(12, sy * 8.4, -16.4), V(18, sy * 8.4, -14.8), V(21, sy * 8.4, -11.6)], [1.9, 1.9, 1.9, 1.7], st, 'skid%d' % sy)
+        for x in (-6, 8):
+            m.tube([V(x, sy * 8.0, -16), V(x, sy * 6.6, -8)], [1.7, 1.7], dk, 'strut%d%d' % (sy, x))
+    m.cyl(V(1, 0, 10), V(1, 0, 17), 2.4, 2.2, st, 0.6, 'mast')
+    m.box(V(1, 0, 17.6), (47, 5.4, 3.4), dk, 1.4, R('Z', 9), 'blade')
+    for sx in (-1, 1):
+        m.box(V(1 + sx * 21.6, sx * 3.4, 17.6), (6.6, 5.9, 3.9), yel, 1.2, R('Z', 9), 'tip%d' % sx)
+    m.ball(V(1, 0, 19.0), (3.8, 3.8, 2.6), st, 'hub', n=3)
+    for a in (35, 125):
+        m.box(V(-25.6, -2.8, 6.4), (11.4, 1.5, 2.4), yel, 0.6, R('Y', a), 'tr%d' % a)
+    return m
+
+
 SKILLS = {
     'dance': (dancer_icon, (20, 0, 0)), 'trade': (trade_icon, (6, 0, 10)), 'nametag': (nametag_icon, (8, -8, 12)), 'news': (news_icon, (6, 0, 0)),
     'tree': (tree_icon, (6, 0, 8)), 'circle': (circle_icon, (38, 0, 0)), 'wings': (wings_icon, (4, 0, 0)), 'blood': (blood_icon, (4, 0, 0)), 'boot': (boot_icon, (14, 0, 12)),
     'wall': (wall_icon, (20, 0, 22)), 'battery': (battery_icon, (16, -12, 0)), 'tower': (turrets_icon, (26, 0, 40)), 'twins': (twins_icon, (24, 0, 24)), 'spikes': (spikes_icon, (4, 0, 0)),
     'fist': (fist_icon, (4, 0, 8)), 'shock': (shock_icon, (34, 0, 0)), 'boom': (boom_icon, (4, 0, 6)), 'cluster': (cluster_icon, (4, 0, 0)), 'flame': (flame_icon, (4, 0, 0)),
+    'heli': (heli_icon, (17, -5, 22)),
 }
 
 

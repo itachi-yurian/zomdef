@@ -1,4 +1,4 @@
-import { HELI, HELI_MODES, gasShare, heliBody, inGas } from '@zd/shared';
+import { HELI, gasShare, heliBody, inGas } from '@zd/shared';
 import { PSTATE } from './Player.js';
 
 const GAS_EVERY = 0.5; // seconds
@@ -10,7 +10,7 @@ const GAS_EVERY = 0.5; // seconds
 export class Helicopter {
   constructor(room) {
     this.room = room;
-    this.place = HELI_MODES.has(room.mode) ? room.map.landing ?? null : null;
+    this.place = room.map.heli ? room.map.landing : null;
     this.lands = 0; // the tick it stands on its pad (0: not called yet)
     this.here = false;
   }

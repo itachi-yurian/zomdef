@@ -3,6 +3,7 @@ import iconsUrl from '../assets/art/icons.webp?url';
 import iconMap from '../assets/art/icons.json';
 import { SheetBank } from './art/sheets.js';
 import { Dye, flatInk, rgb } from './art/dye.js';
+import { heliSheet } from './art/heli.js';
 import { LOOKS, TURRET_PIVOT } from './art/looks.js';
 import { worldSheets } from './art/worlds.js';
 import { softShapes } from './fx/soft.js';
@@ -156,9 +157,9 @@ export class AssetManager {
 
   expectBoss(variant) { this.bank.get(`z_boss_${variant}`, 2); }
 
-  /** Seldom-needed things, fetched when nothing else is waiting. */
-  extras() {
-    return ['b_head_machine_gun_turret', 'b_head_sniper_turret', 'b_head_flame_turret', 'fx_rubble', 'fx_splash', 'fx_ice', 'p_u_axe', 'p_u_pickaxe', 'p_u_shotgun', 'p_u_smg', 'p_u_assault_rifle', 'v_car', 'v_motorcycle', 'fx_trail', 'e_key', 'p_mood'];
+  /** Seldom-needed things, fetched when nothing else is waiting. (`map`: of a match, not in the menu.) */
+  extras(map = null) {
+    return [...(map?.heli ? ['w_gas', 'w_pad', heliSheet(map.landing)] : []), 'b_head_machine_gun_turret', 'b_head_sniper_turret', 'b_head_flame_turret', 'fx_rubble', 'fx_splash', 'fx_ice', 'p_u_axe', 'p_u_pickaxe', 'p_u_shotgun', 'p_u_smg', 'p_u_assault_rifle', 'v_car', 'v_motorcycle', 'fx_trail', 'e_key', 'p_mood'];
   }
 
   /** The sprite of a structure: [sheet, frame name]. */

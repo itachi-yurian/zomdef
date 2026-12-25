@@ -20,7 +20,7 @@ const person = (id, x = 0, o = {}) => ({ id, name: `P${id}`, x, y: 0, state: 0, 
 function match(answer = () => ({ ok: true }), init = {}) {
   const sent = [], heard = [], people = [person(1), person(2, 100), person(3, 900)];
   const g = {
-    me: 1, time: 100, init, ended: false, alive: true, entities: new Map(people.map((p) => [p.id, p])), drawPlayers: people, interp: { offset: 0 }, wave: { ph: 0 }, input: {}, inventory: {}, buildMenu: {},
+    me: 1, time: 100, init, ended: false, alive: true, entities: new Map(people.map((p) => [p.id, p])), drawPlayers: people, interp: { offset: 0 }, wave: { ph: 0 }, input: {}, inventory: {}, buildMenu: {}, map: {},
     you: { res: { wood: 25, stone: 0, iron: 3, gold: 0 }, reserve: { pistol: 30 }, gear: { antidote: 2 }, owned: ['pistol', 'axe', 'shotgun'] },
     socket: { request: async (type, d) => { sent.push([type, d]); return answer(type, d); } }, audio: { emote: (p) => heard.push(p.move.e.id), play: (n) => heard.push(n), stop() {} }, cancelBuild() {},
   };

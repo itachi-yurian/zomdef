@@ -36,6 +36,10 @@ function makeRoom(older) {
 /** There is less room for them than a moment ago. */
 export function fitNotes() { if (inMatch() && toastHost?.childElementCount) makeRoom([...toastHost.children].filter((x) => !x.classList.contains('out'))); }
 
+let hushed = false;
+/** Nothing new is put up while `fn` runs (what the others are doing, while you read what the match brought you). */
+export function hush(fn) { hushed = true; try { fn(); } finally { hushed = false; } }
+
 /**
  * Puts a short message at the edge of the screen: at the top in the menus, small and at the right (under the
  * map) during a match, where only a few fit at a time. The same message again just stays longer.
@@ -43,6 +47,7 @@ export function fitNotes() { if (inMatch() && toastHost?.childElementCount) make
  * Returns whether it is a new one.
  */
 export function note(msg, { kind = 'info', ms = 3200, action = null, no = null, strong = false, sub = '' } = {}) {
+  if (hushed) return false;
   toastHost ??= document.body.appendChild(el('div', { id: 'toasts', 'aria-live': 'polite' }));
   const live = [...toastHost.children].filter((x) => !x.classList.contains('out'));
   let t = live.find((x) => x.said === msg);

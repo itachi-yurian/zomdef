@@ -218,11 +218,11 @@ export class AudioEngine {
    * `key` tells several of the same kind apart; loops nobody asks for any more fade out by themselves.
    * `at`: how many seconds into the loop this moment is (without it, a loop starts anywhere).
    */
-  keep(key, name, { vol = 1, rate = 1, x, y, fade = 0.12, bus = 'sfx', at, pan = 0 } = {}) {
-    this.trace?.('keep', key, name, { vol, rate, x, y, fade, bus, at, pan });
+  keep(key, name, { vol = 1, rate = 1, x, y, reach = 1.1, fade = 0.12, bus = 'sfx', at, pan = 0 } = {}) {
+    this.trace?.('keep', key, name, { vol, rate, x, y, reach, fade, bus, at, pan });
     if (!this.live) return;
     let l = this.loops.get(key);
-    if (x !== undefined) { const p = this.place(x, y, 1.1); vol *= p.v; pan = p.pan; }
+    if (x !== undefined) { const p = this.place(x, y, reach); vol *= p.v; pan = p.pan; }
     if (l && at !== undefined) { // out of step (the app was asleep, the clocks were set anew)? Then it starts afresh
       const d = MANIFEST.loops[l.name].d, off = (at - l.at - (this.now - l.t0)) % d;
       if (Math.min(Math.abs(off), d - Math.abs(off)) > 0.09) { this._endLoop(key, l); l = null; }

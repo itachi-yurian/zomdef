@@ -2,9 +2,10 @@ import { ByPlace, TILE_SIZE, ZOMBIES, ZOMBIE_BY_ID, BUILDINGS, DROPS, CLASSES, m
 import { Pen, dir8, row8, flip8, dir16, row16, flip16, dir32, row32, flip32, angle32 } from './art/sheets.js';
 import { flatInk } from './art/dye.js';
 import { Ghosts } from './art/ghosts.js';
-import { LOOKS, LIFT, INK, SEEN_DEPTH, TURRET_PIVOT, tallness, gooColor, bodyPoint } from './art/looks.js';
+import { INK, LIFT, LOOKS, NAME_FONT, SEEN_DEPTH, TURRET_PIVOT, bodyPoint, gooColor, tallness } from './art/looks.js';
 import { drawMark, drawSight, drawThrow } from './art/aim.js';
 import { drawBuild } from './art/build.js';
+import { drawGas, drawHeli, drawPad, drawWay, shadeHeli } from './art/heli.js';
 import { drawPerson, drawVehicle, seatOf } from './art/people.js';
 import { HOVER, drawPet } from './art/pets.js';
 import { writeName } from './art/names.js';
@@ -32,7 +33,6 @@ const BULLET = { // tracer look per gun: streak length, thickness and glow colou
 const SWAY = { cactus: 0.2, pole: 0, dead: 0.5, bare: 0.5, palm: 1.5, willow: 1.5, gnarl: 0.4, shroom: 0.6, char: 0.3, thorn: 0.2 }; // how much a tree moves in the wind (1: like any other)
 const MOST_EXT = 190; // so far the biggest things of the map reach (`ext` of a lamp)
 const RISE = ZOMBIES.drowned.rise.wait; // so long a Drowned lies in the mud
-const NAME_FONT = '"Lilita One", "Trebuchet MS", system-ui, sans-serif';
 
 /** Which sprite resolution suits `px` device pixels per world unit. Sticks to `now`, the one in use, for a bit. */
 export function tierFor(quality, px, now = '') {
@@ -130,6 +130,7 @@ export class Renderer {
       case 'wreck': add(big, `wreck/${v}${lying ? 'h' : 'v'}`, { ext: 80, open: `wreck/${v}${lying ? 'h' : 'v'}o` }); break;
       case 'ruin': add(big, `ruin/${v}${lying ? 'h' : 'v'}`, { ext: 110 }); break;
       case 'nest': add(big, 'nest', { ext: 100 }); break;
+      case 'sign': case 'drum': add('w_gas', `${o.kind}/${v % 2}`, { ext: 60 }); break; // around the helicopter's landing place
       case 'fence': { // concrete barriers: one module per tile, so people can stand between them
         const L = lying ? o.w : o.h, n = Math.max(1, Math.round(L / T)), step = L / n;
         for (let i = 0; i < n; i++) {
@@ -219,6 +220,7 @@ export class Renderer {
     let me = null;
     for (const p of players) if (p.id === localId) me = p;
     this._me = me;
+    const land = scene.heli?.place, heli = this._heli = scene.heli?.seen(camera) ?? null;
     this._gather(list, camera, scene, dt);
     this._shadeAll(ctx, camera, list);
     if (this.gone.length) this._leftovers(ctx);
@@ -226,6 +228,7 @@ export class Renderer {
     if (scene.showGrid) this._grid(ctx, camera);
     if (this.map.sites?.length) this._sites(ctx, camera, scene.mode, time);
     if (scene.stays) for (const q of scene.stays.list.values()) if (q.k === 'heal' && camera.sees(q.x, q.y, q.r)) this._circle(ctx, q, time);
+    if (land && camera.sees(land.x, land.y, 140)) drawPad(ctx, this, land, time, scene.heli.at > 0 && !scene.heli.here);
     effects.ground?.(ctx, pen, art, camera);
     if (this.corpses.length) this._corpses(ctx, camera);
     for (let i = 0; i < list.length; i++) {
@@ -239,6 +242,7 @@ export class Renderer {
         case 7: this._pet(ctx, it); break;
         case 8: this._loot(ctx, it, time); break;
         case 9: this._mini(ctx, it, time); break;
+        case 10: drawHeli(ctx, this, it, time); break;
         case 5: { const sh = it.art(art); if (sh) pen.upper(ctx, sh, it.i, it.x, it.y, false, 34 - it.o.h / 2); break; } // the back wall
         default: this._roof(ctx, it, dt);
       }
@@ -249,7 +253,10 @@ export class Renderer {
       this._projectile(ctx, pr, time);
     }
     if (scene.tracers) for (const t of scene.tracers) if (camera.sees(t.x, t.y, 130)) this._projectile(ctx, t, time);
+    if (land) drawGas(ctx, this, camera, land, time);
     for (let i = 0; i < list.length; i++) if (list[i]._k === 3) this._overhead(ctx, list[i], time, s); // names stay readable in a crowd
+    if (heli && heli.h > 0) drawHeli(ctx, this, heli, time); // in the air: above everything
+    if (me && scene.heli?.way.k > 0) drawWay(ctx, this, scene.heli.way, me.x, me.y, s);
     pen.world(ctx);
     this._sky(ctx, camera, scene, me); // clouds, night and lights: under the numbers and the build preview
     if (scene.mark) drawMark(ctx, scene.mark.x, scene.mark.y, scene.mark.r, time);
@@ -292,6 +299,7 @@ export class Renderer {
     for (const z of this.dying) if (camera.sees(z.x, z.y, 90)) { z._k = 2; z.sortY = z.y; this._poseZombie(z, time, dt); list.push(z); }
     scene.mates?.gather(list, camera);
     scene.stays?.gather(list, camera);
+    if (this._heli && this._heli.h <= 0) list.push(this._heli); // on its pad
     for (const p of players) if (p.vehicle && !p.seated) { p._crew ??= [null, null, null, null]; p._crew[0] = p; p._crew[1] = p._crew[2] = p._crew[3] = null; }
     for (const p of players) {
       p._driver = null;
@@ -344,6 +352,7 @@ export class Renderer {
         default:
       }
     }
+    if (this._heli) shadeHeli(g, pen, this, this._heli);
     if (layer) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalAlpha = SHADE * (1 - this._night * 0.3);
@@ -500,6 +509,7 @@ export class Renderer {
     }
     if (L?.cold > 0.03) { ctx.globalAlpha = L.cold * 0.75; ctx.drawImage(this.assets.tint('vignette', '#bfe9ff'), 0, 0, W, H); } // cold legs: ice at the edges
     if (L?.heat > 0.03) { ctx.globalAlpha = L.heat * (0.62 + 0.14 * Math.sin(time * 9)); ctx.drawImage(this.assets.tint('vignette', '#ff6a1a'), 0, 0, W, H); } // you are on fire
+    if (L?.gas > 0.03) { ctx.globalAlpha = L.gas * (0.8 + 0.12 * Math.sin(time * 6)); ctx.drawImage(this.assets.tint('vignette', '#a8d028'), 0, 0, W, H); } // you breathe the gas
     if (L?.rim > 0.03) { ctx.globalAlpha = L.rim; ctx.drawImage(this.assets.tint('vignette', L.rimColor), 0, 0, W, H); }
     if (L?.flash > 0.02) { ctx.globalAlpha = L.flash; ctx.fillStyle = L.flashColor; ctx.fillRect(0, 0, W, H); }
     ctx.globalAlpha = 1;
@@ -630,6 +640,7 @@ export class Renderer {
     this.pen.put(ctx, sh, searched ? it.oi : it.i, it.x + (shook < 0.25 ? Math.sin(shook * 75) * 1.8 * (1 - shook / 0.25) : 0), it.y);
     const k = o.kind, hp = world.nodeHp.get(o.id);
     if (it.lamp) this._lamp(ctx, it, time);
+    if (k === 'drum' && this._night > 0.02) this._light(o.x + 5, o.y + 6, 74, '#b7e04a', 0.55); // (what runs out of it glows)
     if (k === 'nest') { if (this.quality !== 'low') { this.pen.world(ctx); this._nestGlow(ctx, o, time); } } else if (!searched && (k === 'crate' || k === 'wreck' || k === 'iron' || k === 'gold')) this._glint(ctx, o, time);
     if (hp !== undefined && hp > 0) { this.pen.world(ctx); this._bar(ctx, o.x, o.y - 38, 26, hp / 100, '#7bd957'); }
   }

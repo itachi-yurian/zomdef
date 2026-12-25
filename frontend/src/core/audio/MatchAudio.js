@@ -45,7 +45,7 @@ export class MatchAudio {
     this.quiet = this.style.music ?? 'calm';
     engine.preload([...PACKS, this.style.pack].filter(Boolean), 1);
     engine.preload(this.pvp ? ['mus_versus', 'mus_boss'] : [`mus_${this.quiet}`, 'mus_battle', 'mus_battle_hot'], 3);
-    engine.preload([this.style.amb, 'horde', 'heartbeat', 'fire', 'hum', this.style.ambNight, 'engine_car', 'engine_moto', 'flame'], 6);
+    engine.preload([this.style.amb, 'horde', 'heartbeat', 'fire', 'hum', this.style.ambNight, 'engine_car', 'engine_moto', 'flame', ...(game.map.heli ? ['heli', 'fumes'] : [])], 6);
   }
 
   // ---- playing ------------------------------------------------------------------------------------------
@@ -159,6 +159,9 @@ export class MatchAudio {
     this.after = this.g.time + 8.5; // then something quiet while everyone reads the scoreboard
   }
 
+  /** You watch the others now: the music of the match is back. */
+  goOn() { this.hold = 0; }
+
   /** Which track fits right now. */
   _track() {
     const g = this.g, w = g.wave;
@@ -195,7 +198,7 @@ export class MatchAudio {
     this._scanT -= dt;
     if (this._scanT <= 0) { this._scanT = 0.2; this._scan(); }
     this._music(dt);
-    if (!g.ended) { this._voices(dt); this._people(dt); this._loops(dt); this._dances(dt); this._body(dt); }
+    if (!g.ended) { this._voices(dt); this._people(dt); this._loops(dt); this._dances(dt); this._body(dt); } else if (g.heli.eye) g.heli.sound(this.e); // (it flies off with the last of you)
     e.update();
   }
 
@@ -296,6 +299,7 @@ export class MatchAudio {
     if (this._crowd > 0.03) e.keep('horde', 'horde', { ...x, vol: this._crowd * 0.8 });
     const { hum, fire } = this.src;
     if (hum) e.keep('hum', 'hum', { x: hum.x, y: hum.y, vol: 0.8 });
+    g.heli.sound(e);
     if (fire) e.keep('fire', 'fire', { x: fire.x, y: fire.y, vol: 0.8, fade: 0.3 });
     // flames in the air: yours, a teammate's or a turret's sound as one
     let n = 0, fx = 0, fy = 0;

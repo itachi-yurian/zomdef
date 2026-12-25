@@ -1,5 +1,7 @@
 import { WORLD_SIZE } from '@zd/shared';
 
+const JUMP = 1500; // units: what is further away than this is shown at once (watching somebody else, on a big map)
+
 /** Smooth-follow camera with world-boundary clamping. Pure maths (no DOM) => unit-testable. */
 export class Camera {
   /** `size`: how big the world is. */
@@ -49,7 +51,7 @@ export class Camera {
 
   follow(tx, ty, dt) {
     const [cx, cy] = this._clamp(tx, ty);
-    if (this.snapNext) {
+    if (this.snapNext || Math.hypot(cx - this.x, cy - this.y) > JUMP) {
       this.x = cx; this.y = cy; this.snapNext = false;
       return;
     }

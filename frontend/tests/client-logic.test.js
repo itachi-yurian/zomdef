@@ -10,7 +10,8 @@ describe('what the shop says about a price', () => {
   it('tells you when your bag is too small to save up for it', async () => {
     const { bagNote } = await import('../src/ui/format.js'), none = { wood: 0, stone: 0, iron: 0, gold: 0 };
     expect(bagNote(none, VEHICLES.car.cost, BAG.slots[0])).toBe('Needs 14 bag slots, you have 6');
-    expect(bagNote(none, VEHICLES.motorcycle.cost, BAG.slots[1])).toBe('Needs 12 bag slots, you have 8');
+    expect(bagNote(none, VEHICLES.motorcycle.cost, BAG.slots[0])).toBe('Needs 8 bag slots, you have 6');
+    expect(bagNote(none, VEHICLES.motorcycle.cost, BAG.slots[1])).toBe(''); // (the way to the helicopter: one bigger bag is enough)
     expect(bagNote(none, VEHICLES.car.cost, BAG.slots.at(-1))).toBe('');
     expect(bagNote(VEHICLES.car.cost, VEHICLES.car.cost, BAG.slots[0])).toBe(''); // a Storage broke down, but you have it all
     for (const x of [...Object.values(WEAPONS), ...Object.values(AMMO)]) if (x.cost) expect(bagNote(none, x.cost, BAG.slots[0]), x.name).toBe('');
