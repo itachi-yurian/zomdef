@@ -57,7 +57,7 @@ function step(r, { level, look }) {
 function ten(from, { level, look }) {
   const to = from + 9, first = Math.max(2, from), next = Math.min(level + 1, LEVELS_WITH_LOOKS), has = Math.min(level, to) - from + 1, rows = [], best = [];
   for (let l = first; l <= to; l++) { const r = levelReward(l); rows.push(step(r, { level, look })); best.push(...(r.map ? [r.map.name] : []), ...r.looks.map((it) => it.name)); }
-  return el('details', { class: 'lv-ten', open: next >= from && next <= to },
+  return el('details', { class: 'fold lv-ten', open: next >= from && next <= to },
     el('summary', {}, el('b', { text: `${from}–${to}` }), el('small', { text: best.slice(-4).reverse().join(', ') }),
       has >= 10 ? el('span', { class: 'season-tick' }, icon('check')) : has > 0 ? el('span', { class: 'lv-part', text: `${has}/10` }) : null),
     el('ol', { class: 'lv-track', 'aria-label': `Levels ${first} to ${to}` }, rows));

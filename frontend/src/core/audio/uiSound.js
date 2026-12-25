@@ -11,7 +11,7 @@ const BACK = '#btn-leave, #btn-cancel-build, .btn.danger';
  */
 export function initUiSound(root = document) {
   root.addEventListener('click', (e) => {
-    const b = e.target.closest?.('button, a[href], [role="button"], [role="tab"]');
+    const b = e.target.closest?.('button, a[href], summary, [role="button"], [role="tab"]');
     if (!b || b.disabled || b.closest(SILENT)) return;
     sound.play(b.matches(BACK) ? 'back' : b.matches(PRESS) ? 'press' : 'tap');
   }, { capture: true, passive: true });

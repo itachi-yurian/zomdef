@@ -30,6 +30,7 @@ import { openChallenges, challengeStore } from './ui/Challenges.js';
 import { openSeason, seasonStore } from './ui/Season.js';
 import { openLevels, levelGives } from './ui/Levels.js';
 import { openSkills, pointsText } from './ui/Skills.js';
+import { openVersions } from './ui/Versions.js';
 import { openClan, clanMessage } from './ui/Clan.js';
 import { trainingSeen, markTrainingSeen, offerTraining } from './ui/Tutorial.js';
 import { bodyOf, CLASS_LEVEL, freePoints, isAutoName, isNameAllowed, lookItem, rankFor, sanitizeLook, shopAt, SKILLS, spentPoints, WAVE_REWARDS } from '@zd/shared';
@@ -89,6 +90,7 @@ class App {
       onClan: () => openClan(this),
       onClass: () => this.openClasses(),
       onSkills: () => this.openSkills(),
+      onVersions: () => this.openVersions(),
     });
     this.showLevel();
     this.menu.setFace(faceOf(loadLook()));
@@ -552,6 +554,9 @@ class App {
     this.audio.music('menu', { fade: 1.6 });
     if (this.entered && (name === 'menu' || this.room?.status === 'lobby')) this.onAccountChange(); // (signed out during the match)
   }
+
+  /** What every version brought: from the menu, the login screen and the settings. */
+  openVersions() { openVersions(); this.menu.setNews(false); }
 
   // used by Settings → Account
   openAccount() { openAccount(this); }

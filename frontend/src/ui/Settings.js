@@ -167,7 +167,8 @@ export function openSettings(settings, { tab = 'audio' } = {}) {
       offs.push(onInstallChange(render));
       return [card, group('About', 'info', el('dl', { class: 'kv' },
         el('dt', { text: 'Version' }), el('dd', { text: APP_VERSION }),
-        el('dt', { text: 'Multiplayer' }), el('dd', { text: 'Online only (needs internet)' })))];
+        el('dt', { text: 'Multiplayer' }), el('dd', { text: 'Online only (needs internet)' })),
+      el('button', { class: 'btn block', id: 'set-versions', onClick: () => appCtx?.openVersions() }, icon('news'), 'Versions log'))];
     },
     account() {
       const acc = appCtx?.account;

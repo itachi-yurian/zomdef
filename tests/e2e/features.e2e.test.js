@@ -5,6 +5,7 @@ import { createGameServer } from '../../backend/src/server.js';
 import { comeBack, played } from './helpers.js';
 import { ProgressTokens } from '../../backend/src/auth/ProgressTokens.js';
 import { LEVELS_WITH_LOOKS, levelCoinsBetween, levelForXp, xpForLevel } from '../../shared/index.js';
+import { VERSIONS } from '../../frontend/src/versions.js';
 
 const require = createRequire(import.meta.url);
 const { chromium, devices } = require('playwright');
@@ -297,6 +298,65 @@ describe('new features in the browser', () => {
     expect([...backend.sessions.byId.values()].at(-1)).toMatchObject({ coins, paid: 9 });
     expect(problems).toEqual([]);
     await ctx.close();
+  });
+
+  it('versions log: NEW after an update until you have looked, what every version brought, and all the ways to it (phone)', async () => {
+    const ctx = await browser.newContext({ ...devices['iPhone 13'] });
+    const page = await ctx.newPage(), marked = () => page.isVisible('.news-badge .season-pip');
+    watch(page, 'versions');
+    await played(page, { 'zd.version': VERSIONS[2].v }); // (two updates ago)
+    await page.goto(url);
+    await page.waitForSelector('#btn-play');
+    expect(await marked()).toBe(true);
+    await page.tap('#btn-versions-mini');
+    await page.waitForSelector('.versions');
+    expect(await page.$$eval('.ver', (all) => all.map((d) => d.dataset.version))).toEqual(VERSIONS.map((x) => x.v));
+    expect([await page.$$eval('.ver[open]', (all) => all.map((d) => d.dataset.version)), await page.locator('.ver .new-tag').count()]).toEqual([[VERSIONS[0].v], 2]);
+    const box = await dialogBox(page), vp = page.viewportSize();
+    expect([box.x >= 0, box.x + box.width <= vp.width, box.y + box.height <= vp.height + 1]).toEqual([true, true, true]);
+    // an older one folds out, with pictures of the maps it brought
+    const worlds = VERSIONS.find((x) => x.maps?.length === 3), row = `[data-version="${worlds.v}"]`;
+    await page.tap(`${row} summary`);
+    await page.waitForFunction((r) => [...document.querySelectorAll(`${r} img`)].filter((i) => i.naturalWidth).length === 3, row);
+    for (const [, text] of worlds.news) expect(await page.textContent(`${row} ul`)).toContain(text);
+    await page.screenshot({ path: `${SHOTS}/f10-versions-phone.png` });
+    // on the narrowest phone, with all of them open, nothing sticks out
+    await page.setViewportSize({ width: 320, height: 568 });
+    expect(await page.$$eval('.ver', (all) => { for (const d of all) d.open = true; return [...document.querySelectorAll('.versions *')].filter((n) => { const r = n.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth; }).length; })).toBe(0);
+    await page.keyboard.press('Escape');
+    // read: the mark is gone, also the next time
+    expect(await marked()).toBe(false);
+    await page.reload();
+    await page.waitForSelector('#btn-play');
+    expect([await page.isVisible('#btn-versions-mini'), await marked()]).toEqual([true, false]);
+    // held sideways it is next to the connection; and it is in the settings
+    await page.setViewportSize({ width: 844, height: 390 });
+    expect(await page.isVisible('#btn-versions-mini')).toBe(false);
+    await page.tap('#btn-versions');
+    await page.waitForSelector('.versions');
+    await page.keyboard.press('Escape');
+    await page.click('#btn-settings');
+    await page.click('.settings-tabs button:has-text("App")');
+    await page.click('#set-versions');
+    await page.waitForSelector('.versions');
+    expect(await page.locator('.ver .new-tag').count()).toBe(0);
+    await ctx.close();
+
+    // somebody who opens the game for the first time can read it on the login screen, but has missed nothing
+    const other = await browser.newContext({ ...devices['iPhone 13'] }), first = await other.newPage();
+    first.on('pageerror', (e) => problems.push(`[first] pageerror: ${e.message}`));
+    await first.goto(url);
+    await first.tap('#login-version');
+    await first.waitForSelector('.versions');
+    expect([await first.locator('.ver').count(), await first.locator('.ver .new-tag').count()]).toEqual([VERSIONS.length, 0]);
+    await first.keyboard.press('Escape');
+    await first.tap('#login-guest');
+    await first.fill('#login-name', 'Nova');
+    await first.tap('#login-go');
+    await first.waitForSelector('#btn-play');
+    expect([await first.isVisible('#btn-versions-mini'), await first.isVisible('.news-badge .season-pip')]).toEqual([true, false]);
+    expect(problems).toEqual([]);
+    await other.close();
   });
 
   it('skill tree: a point for every level, two paths for every class, and all of it back for coins (phone)', async () => {

@@ -1,0 +1,168 @@
+/**
+ * Every version of the game, the newest first: what the versions log shows (ui/Versions.js).
+ *
+ * A new version number in package.json needs its entry here (a test makes sure). `date`: the day it went live (UTC).
+ * `news`: [kind, text] for the people who play, about what they see and feel. `maps`: the maps it brought, as pictures.
+ * Before 0.5.0 many updates went live under one number; those have got a number of their own here, in their order.
+ */
+export const KINDS = { new: 'good', better: 'info', fixed: 'warn' }; // and the colour of each (see .pill)
+
+export const VERSIONS = [
+  { v: '0.5.3', date: '2026-12-25', title: 'Versions log', icon: 'news', news: [
+    ['new', 'Versions log: read what every version of the game brought'],
+    ['new', 'The megaphone in the menu says NEW after every update'],
+  ] },
+  { v: '0.5.2', date: '2026-12-24', title: 'Gold pocket', icon: 'gold', news: [
+    ['new', 'Gold has its own pocket in your bag. It takes no slots and is never full'],
+    ['better', 'The Car needs 14 bag slots instead of 18, so the biggest bag can hold its price'],
+    ['better', 'The shop tells you when your bag is too small for something'],
+  ] },
+  { v: '0.5.1', date: '2026-12-24', title: 'Account binding', icon: 'lock', news: [
+    ['new', 'Account binding: see what your account is bound with'],
+    ['better', 'The game tells you when your account was signed out on another device'],
+  ] },
+  { v: '0.5.0', date: '2026-12-24', title: 'Six maps, from easy to hard', icon: 'volcano', maps: ['swamp', 'volcano'], news: [
+    ['new', 'Rotten Swamp, from level 15: deep mud, and the Drowned, who get up again'],
+    ['new', 'Burning Lands, from level 20: lava, and the Cinders, who set you on fire'],
+    ['new', 'Maps open with your level. Each is harder than the one before, and gives more XP and coins'],
+    ['new', 'Login screen: log in with your e-mail, or play as a guest'],
+    ['better', 'What you earn as a guest moves into your new account'],
+  ] },
+  { v: '0.4.9', date: '2026-12-24', title: 'Classes in every mode', icon: 'swords', news: [
+    ['better', 'Classes, special moves and skills count in Versus, Brawl and Ranked too. Only Bomb goes without them'],
+    ['fixed', 'Bomb in the desert showed an empty screen'],
+  ] },
+  { v: '0.4.8', date: '2026-12-23', title: 'Dances, trading and level 100', icon: 'dance', news: [
+    ['new', '39 emotes and dances, with 14 tunes to dance to'],
+    ['new', 'Trade with a teammate in Co-op and Homes'],
+    ['new', 'Something new at every level up to 100'],
+    ['better', 'The season has 50 steps instead of 20'],
+  ] },
+  { v: '0.4.7', date: '2026-12-23', title: 'Skill tree', icon: 'tree', news: [
+    ['new', 'Skill tree: a point for every level up to 30, instead of an ability after every boss'],
+    ['new', 'Every class has two paths, and you pick one'],
+    ['better', 'A boss pays the whole team. The last hit gets extra, everybody else gets a boss assist'],
+  ] },
+  { v: '0.4.6', date: '2026-12-23', title: 'Smaller match screen', icon: 'crosshair', news: [
+    ['new', 'Choose how see-through the match screen is: Settings, Graphics'],
+    ['better', 'All buttons and panels in a match are smaller'],
+    ['fixed', 'Ranked: leaving cost you points even after you were knocked out, or had cleared many waves'],
+  ] },
+  { v: '0.4.5', date: '2026-12-23', title: 'Every level counts', icon: 'star', news: [
+    ['new', 'Every level gives coins, and the levels page shows what else you get'],
+    ['better', 'A zombie pays XP to the whole team, not only to the one with the last hit'],
+    ['better', 'More XP in Versus, Brawl and Bomb'],
+    ['better', 'All classes are about equally strong'],
+    ['fixed', 'The extra damage of your level was missing at the start of a match'],
+  ] },
+  { v: '0.4.4', date: '2026-12-23', title: 'Five classes', icon: 'medkit', news: [
+    ['new', 'Classes from level 5: Medic, Engineer, Tank, Soldier and Demolisher'],
+    ['new', 'Every class has a special move: Healing Circle, Mini Turret, Shield, Rage or Sticky Bomb'],
+    ['new', 'Buy pets with your coins, the first ones from level 3'],
+  ] },
+  { v: '0.4.3', date: '2026-12-22', title: 'A minute to breathe', icon: 'clock', news: [
+    ['new', 'A minute before every wave to build and to loot'],
+    ['new', 'Start now: when everybody has tapped it, the wave comes at once'],
+    ['new', 'Choose your gender, skin tone, hairdo and hair colour'],
+    ['better', 'Co-op and Homes are a little easier'],
+    ['better', 'Messages in a match are small and stay at the right side'],
+    ['fixed', 'Friends who were in the menu did not get your invites'],
+    ['fixed', 'The last zombies could get lost, and the wave never ended'],
+  ] },
+  { v: '0.4.2', date: '2026-12-22', title: 'New worlds, bots, seasons and pets', icon: 'dog', maps: ['snow', 'desert', 'city'], news: [
+    ['new', 'Three new maps, each with a zombie that lives only there'],
+    ['new', 'Bots can fill the empty spots, in every mode'],
+    ['new', 'Training: learn the game in two minutes and get the Cadet Cap'],
+    ['new', 'Seasons: new rewards every month'],
+    ['new', 'Pets: a dog or a drone brings you loot and helps you fight'],
+    ['new', 'Zombies drop ammo, materials and medkits now and then'],
+  ] },
+  { v: '0.4.1', date: '2026-12-22', title: 'Effects, sounds and music', icon: 'sound', news: [
+    ['new', 'New explosions, fire, lightning, frost and weather'],
+    ['new', '170 new sounds, and you hear where they come from'],
+    ['new', 'New music for the menu, for building, for fights and for bosses'],
+    ['fixed', 'Bomb: an explosion that took out a whole team counted as two rounds'],
+  ] },
+  { v: '0.4.0', date: '2026-12-22', title: 'A whole new look', icon: 'survivor', news: [
+    ['new', 'Survivors, zombies, bosses, buildings and the world are all drawn new'],
+    ['new', 'New menu, lobby and match screen'],
+    ['new', 'See your survivor up close while you dress them up'],
+    ['better', 'Trees leave a stump behind, and rocks leave rubble'],
+  ] },
+  { v: '0.3.9', date: '2026-12-21', title: 'Punchier fights', icon: 'dash', news: [
+    ['new', 'Dash: get out of the way in a flash'],
+    ['new', 'Critical hits with gold numbers, and combos that give bonus XP'],
+    ['new', 'While you build, you see where the next horde and the raiders come from'],
+    ['better', 'Your shots go off the moment you press'],
+    ['better', 'Hits push zombies back'],
+  ] },
+  { v: '0.3.8', date: '2026-12-21', title: 'Shop, events and traps', icon: 'coin', news: [
+    ['new', 'Shop: buy hats, colours and weapon skins with your coins'],
+    ['new', 'Weekly events: Boss Rush, Night Hunt and Double XP Weekend'],
+    ['new', 'Landmine and Frost Tower'],
+    ['new', 'Clans: more XP when you play together, a clan chat and a weekly race'],
+    ['new', 'Invite friends who are online into your lobby'],
+    ['new', 'Guests have a profile too'],
+  ] },
+  { v: '0.3.7', date: '2026-12-21', title: 'Big bosses and clans', icon: 'boss4', news: [
+    ['new', 'Every 10th wave brings a big boss: Gravedigger, Inferno Titan, Bone Colossus or Storm Howler'],
+    ['new', 'Daily and weekly challenges'],
+    ['new', 'Clans: start your own, or join one with its tag'],
+    ['new', 'Special looks for clearing waves 10 to 50'],
+    ['new', 'Watch your teammates when you are out'],
+  ] },
+  { v: '0.3.6', date: '2026-12-20', title: 'Homes, Brawl and Bomb', icon: 'home', news: [
+    ['new', 'Homes: everybody guards their own house and crystal'],
+    ['new', 'Brawl: fight everybody and the zombies. Most points wins'],
+    ['new', 'Bomb: attackers against defenders, without zombies'],
+    ['new', 'Start at any wave you have already cleared'],
+    ['new', 'Zombie bites can infect you. Take an antidote, or you turn into a zombie'],
+    ['new', 'Cars have 4 seats and motorcycles 2, and passengers can shoot'],
+    ['new', 'Car wrecks to search, and a leaderboard for cleared waves'],
+  ] },
+  { v: '0.3.5', date: '2026-12-20', title: 'Ranked', icon: 'trophy', news: [
+    ['new', 'Ranked: climb from Bronze to Master. Classic stays just for fun'],
+    ['better', 'One level for everything: the menu and every match'],
+    ['fixed', 'The last zombies got stuck far away. Now they come to you, and the map shows them'],
+  ] },
+  { v: '0.3.4', date: '2026-12-20', title: 'The big survival update', icon: 'bag', news: [
+    ['new', 'A bag of your own with slots, and loot that is only yours'],
+    ['new', 'Houses you can walk into, with crates to search'],
+    ['new', 'A boss every 5 waves, and hordes that come from one side'],
+    ['new', 'Spitter, Screamer and Leaper, and raiders with guns'],
+    ['new', 'SMG, flamethrower, rocket launcher and machete'],
+    ['new', 'Cars and motorcycles'],
+    ['new', 'Stranded survivors join you and fight with you'],
+    ['new', 'Write to the others in the chat'],
+  ] },
+  { v: '0.3.3', date: '2026-12-20', title: 'Accounts', icon: 'user', news: [
+    ['new', 'Make an account with your e-mail, and your level and coins come with you to every device'],
+    ['new', 'Friends, your stats and a leaderboard'],
+  ] },
+  { v: '0.3.2', date: '2026-12-20', title: 'Quick chat and new zombies', icon: 'chat', news: [
+    ['new', 'Quick chat: phrases and emojis above your head'],
+    ['new', 'Crawler, Shielder and Splitter'],
+    ['new', 'Crossbow and grenades'],
+    ['new', 'Pick one of three perks after every wave you clear'],
+    ['new', 'Hats, colours and weapon skins that open with your level'],
+  ] },
+  { v: '0.3.1', date: '2026-12-20', title: 'Night falls', icon: 'moon', news: [
+    ['new', 'It gets dark when a wave attacks, with light around you, your turrets and every fire'],
+    ['new', 'New graphics for zombies, buildings, trees and the ground'],
+    ['new', 'Music: calm while you build, wild in a fight'],
+    ['better', 'When the server is asleep, the game wakes it up and joins by itself'],
+  ] },
+  { v: '0.3.0', date: '2026-12-19', title: 'Ready for phones', icon: 'axe', news: [
+    ['new', 'New controls for phones: a joystick, and an Attack button to aim with'],
+    ['new', 'Everybody starts with an axe and a pickaxe'],
+    ['new', 'A countdown before every wave'],
+    ['new', 'Put the game on your home screen like an app'],
+    ['better', 'Runs smoother on phones'],
+  ] },
+  { v: '0.2.0', date: '2026-12-19', title: 'The first version', icon: 'zombie', news: [
+    ['new', 'Co-op: up to 6 players defend one base together'],
+    ['new', 'Versus: the last base standing wins'],
+    ['new', 'Walls, gates, traps and turrets to build and upgrade'],
+    ['new', 'Private rooms with a code for your friends'],
+  ] },
+];

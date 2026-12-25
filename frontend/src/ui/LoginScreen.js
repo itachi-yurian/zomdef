@@ -29,7 +29,7 @@ export class LoginScreen {
     this.card = el('section', { class: 'menu-card panel login-card', 'aria-label': 'Log in' }, this.backBtn, this.sign, this.note, this.page, this.bad);
     this.title = el('div', { class: 'menu-title' }, el('img', { src: logoUrl, alt: 'Zombie Defense', width: 1116, height: 653, draggable: 'false' }), el('span', { class: 'slogan', text: 'BUILD. SURVIVE. DEFEND. CONQUER.' }));
     root.replaceChildren(this.bg, el('div', { class: 'menu-wrap login-wrap' }, this.title, this.card,
-      el('footer', { class: 'login-foot' }, el('a', { href: '/privacy.html', id: 'login-privacy', text: 'Privacy' }), el('span', { text: `v${__APP_VERSION__}` }))));
+      el('footer', { class: 'login-foot' }, el('a', { href: '/privacy.html', id: 'login-privacy', text: 'Privacy' }), el('button', { id: 'login-version', 'aria-label': `Version ${__APP_VERSION__}: versions log`, onClick: () => app.openVersions(), text: `v${__APP_VERSION__}` }))));
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !root.hidden && !document.querySelector('.overlay')) this.back(); });
     window.addEventListener('pageshow', (e) => { if (e.persisted && !root.hidden) this.draw(); }); // (back from Google with the back button: nothing is on its way any more)
   }

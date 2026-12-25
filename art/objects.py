@@ -979,8 +979,32 @@ def nametag_icon():
     return m
 
 
+def news_icon():
+    """What's new: a megaphone with something to say."""
+    m = Model()
+    a, b = Vector((-11.5, 2.4, -3.4)), Vector((6.4, -3.6, 5.0))  # from the mouthpiece to the opening
+    d = (b - a).normalized()
+    red, white, yel = mat('#f0483e', **GLOSS), mat('#fdf6ea', **GLOSS), mat('#ffc93c', **GLOSS)
+    bell = [(0, 0), (3.9, 0), (4.6, 3.0), (5.7, 8.0), (7.7, 13.0), (10.8, 17.4), (11.6, 18.4), (10.2, 18.6), (6.6, 13.6), (0, 11.0)]
+    m.add(lathe_mesh(bell, 44, 3), red, aim_matrix(a + d * 2.4, b), 'bell')
+    m.add(torus_mesh(11.3, 1.55, 48, 14), white, aim_matrix(a + d * 20.6, b + d * 9), 'rim')
+    m.ball(a + d * 14.2, 3.5, yel, 'in', n=4)
+    m.cyl(a - d * 3.4, a + d * 3.6, 5.4, 5.2, white, 1.2, 'back')
+    m.cyl(a - d * 5.6, a - d * 2.8, 3.2, 3.8, yel, 0.8, 'mouth')
+    grip = a + d * 3.0
+    m.limb(grip + Vector((0, 0, -3.4)), grip + Vector((1.8, 0, -11.4)), 2.6, 2.9, rubber('#33435f'), 'grip')
+    side = d.cross(Vector((0, 1, 0))).normalized()  # up, as seen by the viewer
+    if side.z < 0:
+        side = -side
+    for i, (t, r0, r1) in enumerate(((0.0, 25.4, 31.0), (0.62, 24.0, 29.6), (-0.62, 24.0, 29.6))):  # what it says
+        q = (d * math.cos(t) + side * math.sin(t)).normalized()
+        o = a + d * 5.0
+        m.limb(o + q * r0, o + q * r1, 1.7, 1.9, yel, 'ray%d' % i)
+    return m
+
+
 SKILLS = {
-    'dance': (dancer_icon, (20, 0, 0)), 'trade': (trade_icon, (6, 0, 10)), 'nametag': (nametag_icon, (8, -8, 12)),
+    'dance': (dancer_icon, (20, 0, 0)), 'trade': (trade_icon, (6, 0, 10)), 'nametag': (nametag_icon, (8, -8, 12)), 'news': (news_icon, (6, 0, 0)),
     'tree': (tree_icon, (6, 0, 8)), 'circle': (circle_icon, (38, 0, 0)), 'wings': (wings_icon, (4, 0, 0)), 'blood': (blood_icon, (4, 0, 0)), 'boot': (boot_icon, (14, 0, 12)),
     'wall': (wall_icon, (20, 0, 22)), 'battery': (battery_icon, (16, -12, 0)), 'tower': (turrets_icon, (26, 0, 40)), 'twins': (twins_icon, (24, 0, 24)), 'spikes': (spikes_icon, (4, 0, 0)),
     'fist': (fist_icon, (4, 0, 8)), 'shock': (shock_icon, (34, 0, 0)), 'boom': (boom_icon, (4, 0, 6)), 'cluster': (cluster_icon, (4, 0, 0)), 'flame': (flame_icon, (4, 0, 0)),

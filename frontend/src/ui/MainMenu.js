@@ -7,11 +7,13 @@ import { seasonStore, seasonStep, timeLeft } from './Season.js';
 import { levelAt } from './Levels.js';
 import { pointsText } from './Skills.js';
 import { openSettings } from './Settings.js';
+import { newVersions } from './Versions.js';
 import { icon } from './icons.js';
 import { MenuScene } from './MenuScene.js';
 import { Portrait } from './portrait.js';
 import { rankBadge } from './AccountUI.js';
 import { accountsConfigured } from '../auth/AccountClient.js';
+import { VERSIONS } from '../versions.js';
 import logoUrl from '../assets/art/logo.webp';
 
 const MODE_IDS = { coop: 'btn-coop', competitive: 'btn-versus', homes: 'btn-homes', brawl: 'btn-brawl', bomb: 'btn-bomb' };
@@ -23,9 +25,9 @@ const MODES = Object.fromEntries(['coop', 'homes', 'competitive', 'brawl', 'bomb
  * behind them (MenuScene); the title and PLAY share the open middle with it.
  */
 export class MainMenu {
-  constructor(root, { onQuick, onCreate, onJoin, onBrowse, onAccount, onFriends, onLeaderboard, onStats, onSettings, onCustomize, onChallenges, onSeason, onClan, onTraining, onClass, onLevels, onSkills, settings, name }) {
+  constructor(root, { onQuick, onCreate, onJoin, onBrowse, onAccount, onFriends, onLeaderboard, onStats, onSettings, onCustomize, onChallenges, onSeason, onClan, onTraining, onClass, onLevels, onSkills, onVersions, settings, name }) {
     this.root = root;
-    this.api = { onQuick, onCreate, onJoin, onBrowse, onAccount, onFriends, onLeaderboard, onStats, onSettings, onCustomize, onChallenges, onSeason, onClan, onTraining, onClass, onLevels, onSkills };
+    this.api = { onQuick, onCreate, onJoin, onBrowse, onAccount, onFriends, onLeaderboard, onStats, onSettings, onCustomize, onChallenges, onSeason, onClan, onTraining, onClass, onLevels, onSkills, onVersions };
     this.settings = settings;
     this.mode = MODES[localStorage.getItem('zd.mode')] ? localStorage.getItem('zd.mode') : 'coop';
     // who you play with: people only, people and bots, or people on the ladder
@@ -70,6 +72,10 @@ export class MainMenu {
     this.treeSub = el('small', { class: 'ch-sub' }); this.treePip = el('b', { class: 'season-pip' });
     this.treeBtn = el('button', { class: 'btn block ch-btn tree-btn', id: 'btn-tree', hidden: true, onClick: () => this.api.onSkills?.() }, icon('tree'), el('span', { class: 'col' }, el('b', { text: 'Skills' }), this.treeSub));
     this.treeBadge = el('button', { class: 'season-badge tree-badge', id: 'btn-tree-mini', hidden: true, onClick: () => this.api.onSkills?.() }, el('span', {}, icon('tree')), this.treePip);
+    // the versions log: a megaphone, on phones below the season and elsewhere next to the connection. NEW until you have looked
+    this.newsBadge = el('button', { class: 'season-badge news-badge', id: 'btn-versions-mini', onClick: () => this.api.onVersions?.() }, el('span', {}, icon('news')), el('b', { class: 'season-pip', text: 'NEW' }));
+    this.newsBtn = el('button', { class: 'conn news-btn', id: 'btn-versions', onClick: () => this.api.onVersions?.() }, icon('news'), el('span', {}, el('em', { text: 'Versions log' }), `v${VERSIONS[0].v}`), el('b', { class: 'new-tag', text: 'NEW' }));
+    this.setNews(newVersions() > 0);
     this.eventEl = el('div', { class: 'event-banner', id: 'event-banner', role: 'note' });
     this.playText = el('span', { text: 'PLAY' });
     this.playSub = el('small');
@@ -97,11 +103,12 @@ export class MainMenu {
       el('div', { class: 'name-row' }, this.faceBtn, el('label', { class: 'sr-only', for: 'player-name', text: 'Player name' }), this.nameInput,
         el('button', { class: 'btn icon how-btn', id: 'btn-training', title: 'Training: learn to play in two minutes', 'aria-label': 'How to play: start the training', onClick: () => this.api.onTraining?.(this._name()), text: '?' })),
       this.playBtn,
-      this.status);
+      el('div', { class: 'menu-foot' }, this.status, this.newsBtn));
     this.root.replaceChildren(
       this.bg,
       el('div', { class: 'menu-wrap main-menu' },
         this.seasonBadge,
+        this.newsBadge,
         this.levelBadge,
         this.treeBadge,
         this.title,
@@ -309,6 +316,11 @@ export class MainMenu {
     this.levelBadge.style.setProperty('--p', `${at.pct}%`);
     for (const n of [this.levelBtn, this.levelBadge]) n.setAttribute('aria-label', `Level ${level}: ${left}. See what every level gives`);
     this._renderPicks();
+  }
+
+  /** Whether there is a version you have not read about: the ways to the log say NEW. */
+  setNews(on) {
+    for (const b of [this.newsBtn, this.newsBadge]) { b.classList.toggle('new', on); b.lastChild.hidden = !on; b.setAttribute('aria-label', `Versions log${on ? ': there is something new' : ''}`); }
   }
 
   /** Skill points you can spend (null: there is no tree, or not yet, at level 1). */

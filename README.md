@@ -89,6 +89,9 @@ build a turret, survive a small wave); it can be skipped, and the button next to
   (with a word filter, also for names), daily and weekly challenges, and events on the weekend and on some weekdays.
 * **The match screen** is small and see-through. *Settings → Graphics → HUD transparency* goes from solid plates to only icons and
   texts; in a match the windows step aside while the slider moves, so you see what it does.
+* **Versions log:** what every version of the game brought. The megaphone in the menu leads to it and says NEW after an update, until
+  you have looked; it is also in *Settings → App* and behind the version number on the login screen. The list is
+  `frontend/src/versions.js`: every new version number in `package.json` needs an entry there (a test makes sure).
 
 | | PC | Mobile |
 |---|---|---|
