@@ -24,14 +24,14 @@ export class ClassMoves {
     if (p.boostLeft > 0 && ((p.boostLeft -= dt) <= 0 || !p.alive || p.zombie)) { p.boostLeft = 0; p.boost = 1; }
   }
 
-  /** The button was pressed. */
-  use(p) {
+  /** The button was pressed. `at`: how they aimed it, {a, d} (only what is thrown can be aimed). */
+  use(p, at = {}) {
     const move = p.ownMove;
     if (!move) return fail('no_class');
     if (!p.alive) return fail('not_alive');
     if (p.riding) return fail('riding');
     if (p.moveCd > 0) return fail('not_ready');
-    this[p.cls](p, move);
+    this[p.cls](p, move, at);
     p.moveCd = move.cooldown;
     p.dirty = true;
     this.room.fx('move', p.x, p.y, { p: p.id, c: p.cls, r: move.shock?.radius }); // (r: with a shockwave, this far)
@@ -94,9 +94,11 @@ export class ClassMoves {
     slot.mag += n; p.reserve[w.ammo] -= n;
   }
 
-  demolisher(p, m) {
+  /** The bomb flies straight ahead until it hits something, or in a high arc to a spot `d` away: over everybody's heads. */
+  demolisher(p, m, { a = p.aim, d }) {
+    const far = d === undefined ? m.range : Math.max(m.nearest, Math.min(m.range, d)) - 16;
     this.room.combat.spawn({
-      kind: 'sticky', x: p.x + Math.cos(p.aim) * 16, y: p.y + Math.sin(p.aim) * 16, angle: p.aim, speed: m.speed, range: m.range,
+      kind: 'sticky', x: p.x + Math.cos(a) * 16, y: p.y + Math.sin(a) * 16, angle: a, speed: m.speed, range: far, lob: d !== undefined,
       damage: m.damage * p.dmgMult, vs: m.vsPlayers, aoe: m.radius * p.mods.blast, kb: m.kb, fuse: m.fuse, cluster: m.cluster, ownerId: p.id, team: p.team, hand: true,
     });
   }

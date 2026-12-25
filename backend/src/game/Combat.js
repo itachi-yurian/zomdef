@@ -6,6 +6,8 @@ const KB_MAX_SPEED = 1600;
 /** Chain Reaction: how big and strong the explosions of zombies are (`damage`: of the one that started it), how far it goes and how many there are at most. */
 const CHAIN = { radius: 62, damage: 0.3, kb: 30, delay: 0.14, links: 2, most: 8 };
 const DAZED = 0.6; // how fast zombies are when an explosion has dazed them
+/** What is thrown in a high arc: this close to where it lands it is low enough to hit somebody, and it still gets hold of whoever stands this close to it. */
+const LOB_LOW = 30, LOB_CATCH = 22;
 
 /**
  * Server-side combat: weapons, projectiles, melee, and all damage application.
@@ -109,11 +111,11 @@ export class Combat {
   /** `pierce`: true = passes through everything, a number = passes through that many extra targets. `aoe`: explodes with this radius. */
   /** `kb`: knockback on zombies; `crit`: crit chance on zombies, for `critMult` times the damage; `hand`: fired by a player (not a turret, trap or survivor). */
   /** `vs`: how much of the damage players take; `fuse`: sticks to whatever it hits and explodes this many seconds later; `cluster`: into small bombs. */
-  spawn({ kind, x, y, angle, speed, range, damage, bDamage = null, ownerId = null, team, pierce = false, hostile = false, aoe = 0, kb = 0, crit = 0, critMult = CRIT_MULT, hand = false, vs = 1, fuse = 0, cluster = null }) {
+  spawn({ kind, x, y, angle, speed, range, damage, bDamage = null, ownerId = null, team, pierce = false, hostile = false, aoe = 0, kb = 0, crit = 0, critMult = CRIT_MULT, hand = false, vs = 1, fuse = 0, cluster = null, lob = false }) {
     this.projectiles.push({
       id: this.room.nextId(), kind, x, y, angle, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
       speed, left: range, damage, bDamage, ownerId, team, pierce: !!pierce, pl: pierce === true ? Infinity : (pierce | 0), hostile, aoe,
-      hits: pierce ? new Set() : null, age: 0, kb, crit, critMult, hand, vs, fuse, cluster, on: null, stuck: false,
+      hits: pierce ? new Set() : null, age: 0, kb, crit, critMult, hand, vs, fuse, cluster, on: null, stuck: false, lob, air: lob ? range / speed : 0, // (air: seconds in the air)
     });
   }
 
@@ -124,7 +126,7 @@ export class Combat {
     for (let i = list.length - 1; i >= 0; i--) {
       const pr = list[i];
       if (pr.stuck) { if (this._fused(pr, dt)) { list.splice(i, 1); this.explode(pr); } continue; }
-      const step = Math.min(pr.left, pr.speed * dt);
+      const step = Math.min(pr.left, pr.speed * dt), high = pr.lob && pr.left - step > LOB_LOW; // over everybody's heads, until it comes down
       const n = Math.max(1, Math.ceil(step / 10)); // sample every <=10 units: no tunnelling through 24-unit zombies
       const sx = (pr.vx / pr.speed) * (step / n), sy = (pr.vy / pr.speed) * (step / n);
       let dead = false;
@@ -136,7 +138,7 @@ export class Combat {
           dead = true;
           break;
         }
-        dead = this._hitTest(pr);
+        dead = high ? this._hitWall(pr) : this._hitTest(pr);
       }
       pr.left -= step;
       pr.age += dt;
@@ -151,6 +153,7 @@ export class Combat {
   /** A sticky bomb has hit something (or the ground): it holds on to it, and the fuse burns. */
   _stick(pr) {
     pr.stuck = true;
+    if (pr.lob) pr.on ??= this._below(pr);
     if (pr.on) { pr.dx = (pr.x - pr.on.x) * 0.7; pr.dy = (pr.y - pr.on.y) * 0.7; }
     this.room.fx('stick', pr.x, pr.y, { t: pr.fuse, r: Math.round(pr.aoe) });
   }
@@ -202,16 +205,28 @@ export class Combat {
         }
       }
     }
-    if (room.rules.pvp) {
-      const b = this._buildingAt(pr.x, pr.y);
-      if (b && b.team !== pr.team && !pr.hits?.has(`b${b.id}`)) {
-        if (pr.aoe) return true;
-        pr.hits?.add(`b${b.id}`);
-        this.damageBuilding(b, pr.damage, pr.ownerId);
-        if (pr.pl > 0) pr.pl--; else return true;
-      }
+    return this._hitWall(pr);
+  }
+
+  /** Somebody else's walls and turrets stop it, too, where players fight each other. */
+  _hitWall(pr) {
+    const b = this.room.rules.pvp && this._buildingAt(pr.x, pr.y);
+    if (b && b.team !== pr.team && !pr.hits?.has(`b${b.id}`)) {
+      if (pr.aoe) return true;
+      pr.hits?.add(`b${b.id}`);
+      this.damageBuilding(b, pr.damage, pr.ownerId);
+      if (pr.pl > 0) pr.pl--; else return true;
     }
     return false;
+  }
+
+  /** Whom a bomb hits that comes down here: the closest enemy it (nearly) touches. */
+  _below(pr) {
+    let best = null, bd = LOB_CATCH;
+    const look = (o, r) => { const d = Math.hypot(o.x - pr.x, o.y - pr.y) - r; if (d < bd) { bd = d; best = o; } };
+    this.room.zhash.forEachNear(pr.x, pr.y, LOB_CATCH + 60, (z) => { if (!z.dead) look(z, z.radius); });
+    for (const q of this.room.players.values()) if (q.alive && q.id !== pr.ownerId && this.room.hostileTo(pr.team, q)) look(q, PLAYER.radius);
+    return best;
   }
 
   /** Chain Reaction: a zombie that an explosion has killed blows up too, a moment later. */

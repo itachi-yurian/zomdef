@@ -111,6 +111,7 @@ export class GamePlayer {
     this.deaths = 0;
     this.gathered = 0;
     this.built = 0;
+    this.xpOwed = 0; // XP they got for buildings they have taken back
     this.revives = 0;
     this.damageDealt = 0;
     this.bossKills = 0;

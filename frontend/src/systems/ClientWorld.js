@@ -232,6 +232,7 @@ export const REASON_TEXT = {
   max_level: 'Already max level',
   full_health: 'Already at full health',
   need_crafting_station: 'Build a Crafting Station nearby first',
+  too_late: 'Too late to take that back',
   doors_are_automatic: 'Doors open by themselves when you walk up to them',
   no_vehicle: 'Build a vehicle at a Crafting Station first',
   vehicle_broken: 'Your vehicle is too damaged — let it repair a bit',

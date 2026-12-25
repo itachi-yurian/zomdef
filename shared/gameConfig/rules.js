@@ -40,6 +40,8 @@ export const RULES = Object.freeze({
   startResources: { wood: 60, stone: 10, iron: 0, gold: 0 },
 
   buildRange: 380, // max distance between a player and the thing they build/upgrade/repair
+  rowMost: 24, // walls or traps in one stroke
+  undoSeconds: 15, // for this long you can take back what you have built, for the full price
   interactRange: 70,
   craftRange: 220, // must be this close to an owned Crafting Station to buy weapons/ammo
 

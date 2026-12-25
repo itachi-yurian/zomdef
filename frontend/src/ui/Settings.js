@@ -9,7 +9,7 @@ const KEY = 'zd.settings';
 export const DEFAULTS = {
   sound: true, volume: 0.8, music: true, musicVolume: 0.6,
   quality: 'auto', showNames: true, showMinimap: true, showFps: false,
-  aimAssist: true, stickMode: 'fixed', vibrate: true,
+  aimAssist: true, bombAssist: true, buildAssist: true, stickMode: 'fixed', vibrate: true,
   particles: true, shadows: true, shake: true, stickSens: 1,
   hudClear: 0.5, // how see-through the HUD is: 0 solid … 1 only its icons and texts
 };
@@ -60,6 +60,31 @@ function save(settings) {
   localStorage.setItem(KEY, JSON.stringify(settings));
   showHud(settings);
   window.dispatchEvent(new CustomEvent('zd:settings', { detail: settings }));
+}
+
+/** What the game does for you if you like: {setting: [icon, short name, name, what it does]}. */
+const ASSISTS = {
+  aimAssist: ['crosshair', 'Aim assist', 'Aim assist: Attack button', 'Hold it: it aims at the nearest zombie. Pull it: you aim'],
+  bombAssist: ['bomb', 'Bomb assist', 'Aim assist: skill bomb', 'Tap: it finds the best spot. Pull: you aim (Demolisher)'],
+  buildAssist: ['hammer', 'Build assist', 'Build assist', 'Shows you good places, and thick fingers hit the right tile'],
+};
+
+/** Switch one of them on or off, right in a match. */
+export function flip(settings, key) {
+  settings[key] = settings[key] === false;
+  save(settings);
+}
+
+/** Buttons to switch some of them on and off right in a match. `sync` shows a change that was made somewhere else. */
+export function assistSwitches(settings, keys) {
+  const btns = keys.map((k) => {
+    const [ic, short, name] = ASSISTS[k], state = el('b');
+    const b = el('button', { class: 'btn small assist', id: `quick-${k}`, 'aria-label': name, onClick: () => flip(settings, k) }, el('span', { class: 'a-on' }, icon(ic), state), el('small', { text: short }));
+    b.sync = () => { const on = settings[k] !== false; state.textContent = on ? 'ON' : 'OFF'; b.setAttribute('aria-pressed', String(on)); };
+    b.sync();
+    return b;
+  });
+  return { btns, sync: () => btns.forEach((b) => b.sync()) };
 }
 
 let appCtx = null;
@@ -119,6 +144,8 @@ export function openSettings(settings, { tab = 'audio' } = {}) {
       el('span', { class: 'slot sel' }, icon('pistol')), el('span', { class: 'slot' }, icon('bat')),
       el('span', { class: 'abtn' }, icon('hand'), el('small', { text: 'Use' })))];
   };
+  const assist = (key) => toggle(key, ...ASSISTS[key].slice(2));
+  const keys = (list) => el('dl', { class: 'kv' }, list.flatMap(([what, key]) => [el('dt', { text: what }), el('dd', { text: key })]));
   const group = (title, ic, ...rows) => el('div', { class: 'settings-group' }, el('h3', { class: 'section-title' }, icon(ic), title), ...rows);
 
   const sections = {
@@ -150,15 +177,14 @@ export function openSettings(settings, { tab = 'audio' } = {}) {
     },
     controls() {
       const rows = [
-        toggle('aimAssist', 'Aim assist (touch)', 'Tapping Attack aims at the nearest zombie'),
         slider('stickSens', 'Joystick sensitivity', { min: 0.6, max: 1.6, step: 0.1, fmt: (v) => (v === 1 ? 'Normal' : v < 1 ? `Finer (${v.toFixed(1)}×)` : `Faster (${v.toFixed(1)}×)`) }),
         choice('stickMode', 'Move joystick', 'Fixed: always bottom-left. Floating: appears where your thumb lands', [['fixed', 'Fixed'], ['floating', 'Floating']]),
       ];
       if ('vibrate' in navigator) rows.push(toggle('vibrate', 'Vibration', 'Short buzz when you take damage (Android)'));
-      return [group('Touch controls', 'gamepad', ...rows),
-        group('Keyboard & mouse', 'monitor', el('dl', { class: 'kv' },
-          ...[['Move', 'WASD / Arrows'], ['Aim / attack', 'Mouse / Left click, Space'], ['Weapons & tools', '1 – 9, 0'], ['Use / revive / loot', 'E'], ['Dash', 'Shift'], ['Special move of your class', 'F'], ['Reload · Rotate', 'R'], ['Build menu', 'B'], ['Inspect building', 'Right click'], ['Start the wave now', 'G'], ['Inventory', 'I or Tab'], ['Dances & gestures', 'C, then 1 – 9'], ['Trade with a teammate', 'X'], ['Skill tree', 'K'], ['Ride / get off', 'V'], ['Quick chat · Type', 'T · Enter'], ['Zoom', 'Mouse wheel'], ['Menu', 'Esc']]
-            .flatMap(([k, v]) => [el('dt', { text: k }), el('dd', { text: v })])))];
+      return [group('Assists', 'crosshair', ...Object.keys(ASSISTS).map(assist)),
+        group('Touch controls', 'gamepad', ...rows),
+        group('Keyboard & mouse', 'monitor', keys([['Move', 'WASD / Arrows'], ['Aim / attack', 'Mouse / Left click, Space'], ['Weapons & tools', '1 – 9, 0'], ['Use / revive / loot', 'E'], ['Dash', 'Shift'], ['Special move of your class', 'F (a bomb: hold it to aim)'], ['Reload', 'R'], ['Build', 'B'], ['Inspect building', 'Right click'], ['Start the wave now', 'G'], ['Inventory', 'I or Tab'], ['Dances & gestures', 'C, then 1 – 9'], ['Trade with a teammate', 'X'], ['Skill tree', 'K'], ['Ride / get off', 'V'], ['Quick chat · Type', 'T · Enter'], ['Zoom', 'Mouse wheel'], ['Menu', 'Esc']])),
+        group('While you build', 'hammer', keys([['Build', 'Click, or draw a row'], ['Build where it glows', 'Space (hold it for more)'], ['Pick what to build', '1 – 9, 0'], ['Turn a gate', 'R'], ['Undo', 'Z'], ['Repair everything around you', 'H'], ['Done', 'B, Esc or right click']]))];
     },
     app() {
       const card = el('div', { class: 'app-card', id: 'install-card' });

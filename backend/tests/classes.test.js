@@ -368,6 +368,62 @@ describe('Demolisher', () => {
     idle(r, 30);
     expect(r.combat.projectiles).toHaveLength(0);
   });
+  const throwAt = (r, a, d) => { expect(act(r, 0, { t: 'special', a, d })).toEqual({ ok: true }); return r.combat.projectiles.find((q) => q.kind === 'sticky'); };
+  const land = (r, pr) => { for (let i = 0; i < 30 && !pr.stuck; i++) idle(r, 1); return pr; };
+  it('can be aimed: it lands where you want it, whatever you look at', () => {
+    for (const [a, d, far] of [[0, 180, 180], [Math.PI / 2, 120, 120], [-2.5, 250, 250], [1, 5000, demolisher.move.range], [1, 0, demolisher.move.nearest]]) {
+      const r = room('demolisher'), at = near(r, 220), p = P(r);
+      r.solid.circleBlocked = () => false; // (no trees in the way)
+      place(r, 0, at.x, at.y);
+      p.aim = 3;
+      const pr = land(r, throwAt(r, a, d));
+      expect(Math.hypot(pr.x - p.x, pr.y - p.y)).toBeCloseTo(far, 0);
+      expect(Math.cos(Math.atan2(pr.y - p.y, pr.x - p.x) - a)).toBeCloseTo(1, 3);
+      expect(pr.on).toBe(null);
+    }
+  });
+  it('an aimed bomb flies over the first zombie and gets hold of the one it comes down on', () => {
+    const r = room('demolisher'), at = near(r, 220);
+    place(r, 0, at.x, at.y);
+    dummy(r, at.x + 60, at.y); dummy(r, at.x + 110, at.y + 4);
+    const boss = dummy(r, at.x + 215, at.y + 20);
+    expect(land(r, throwAt(r, 0, 200)).on).toBe(boss);
+    const q = room('demolisher'); // straight ahead it sticks to the first
+    place(q, 0, at.x, at.y);
+    const first = dummy(q, at.x + 60, at.y); dummy(q, at.x + 200, at.y);
+    special(q);
+    expect(land(q, q.combat.projectiles[0]).on).toBe(first);
+  });
+  it('trees and houses stop it, and so do the walls of others where players fight each other', () => {
+    const r = room('demolisher'), at = near(r, 220), p = P(r);
+    place(r, 0, at.x, at.y);
+    const solid = r.solid.circleBlocked;
+    r.solid.circleBlocked = (x) => x > at.x + 100;
+    expect(land(r, throwAt(r, 0, 250)).x - p.x).toBeLessThan(101);
+    r.solid.circleBlocked = solid;
+    const v = makeRoom('competitive', 2, {}, 42, [{ cls: 'demolisher' }, {}]), a = P(v), b = P(v, 1), home = core(v, v.teamOf(b));
+    v.solid.circleBlocked = () => false;
+    give(v, 1, { stone: 99, wood: 99 });
+    const [tx, ty] = [-6, -5, 5, 6, 7].flatMap((dy) => [-4, -2, 0, 2, 4].map((dx) => [home.tx + dx, home.ty + dy])).find(([x, y]) => v.buildings.check(b, { type: 'stone_wall', tx: x, ty: y }).ok);
+    const wall = { x: (tx + 0.5) * TILE_SIZE, y: (ty + 0.5) * TILE_SIZE }, { id } = act(v, 1, { t: 'build', type: 'stone_wall', tx, ty });
+    place(v, 0, wall.x - 120, wall.y); place(v, 1, home.x, home.y + 60);
+    expect(land(v, throwAt(v, 0, 200)).x).toBeLessThan(wall.x);
+    v.buildings.remove(v.buildings.list.get(id), 'collapse');
+    a.moveCd = 0; v.combat.projectiles.length = 0;
+    expect(land(v, throwAt(v, 0, 200)).x - a.x).toBeCloseTo(200, 0);
+  });
+  it('the page is told how long an aimed bomb is in the air', () => {
+    const r = room('demolisher'), at = near(r, 220);
+    place(r, 0, at.x, at.y);
+    let snap;
+    r.emitTo = (id, ev, s) => { if (ev === 'match:snapshot') snap = s; };
+    throwAt(r, 0, 246);
+    idle(r, 4);
+    expect(snap.pr[0].slice(5)).toEqual([0, 50]);
+  });
+  it('only a bomb is aimed: the other moves do not care', () => {
+    for (const cls of ['medic', 'engineer', 'tank', 'soldier']) expect(act(room(cls), 0, { t: 'special', a: 1, d: 100 })).toEqual({ ok: true });
+  });
   it('mines and grenades reach further', () => {
     const radius = (cls) => {
       const r = room(cls), c = core(r), tx = tile(c.x) + 5, ty = tile(c.y);

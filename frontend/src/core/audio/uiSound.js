@@ -1,9 +1,9 @@
 import { sound } from './bus.js';
 
 /** These have a sound of their own: what they do in the world, what they buy, or the dialog they close. */
-const SILENT = '.abtn, .hotbar *, #btn-place, .joystick, #btn-learn, #inventory .card, [aria-label="Close"], [data-quiet]';
+const SILENT = '.abtn:not([data-clicks]), .hotbar:not(.build-bar) *, .joystick, #btn-learn, #inventory .card, [aria-label="Close"], [data-quiet]';
 const PRESS = '.btn.primary, .btn.accent, .btn.big, .brand, .mode-card, .menu-card, #btn-play';
-const BACK = '#btn-leave, #btn-cancel-build, .btn.danger';
+const BACK = '#btn-leave, .btn.danger';
 
 /**
  * Every button of the interface clicks, without each of them having to say so: a full press for the big

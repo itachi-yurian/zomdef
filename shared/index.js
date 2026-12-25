@@ -12,6 +12,7 @@ export * from './gameConfig/weapons.js';
 export * from './gameConfig/zombies.js';
 export * from './gameConfig/waves.js';
 export * from './gameConfig/placement.js';
+export * from './gameConfig/basePlan.js';
 export * from './gameConfig/chat.js';
 export * from './gameConfig/seasons.js';
 export * from './gameConfig/emotes.js';

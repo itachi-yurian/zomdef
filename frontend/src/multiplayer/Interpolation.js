@@ -55,7 +55,7 @@ export class Interpolation {
   /**
    * Generic channel sampling for zombies ('z') and projectiles ('pr').
    * Rows are arrays; xi/yi/ai are the column indexes of x, y and the angle. `out` maps
-   * id -> {x,y,aim,row}; entries are reused across frames.
+   * id -> {x,y,aim,row,vx,vy} (v: how fast it goes, per second); entries are reused across frames.
    */
   sampleChannel(localNow, key, out, xi, yi, ai) {
     if (!this.ready) return out;
@@ -64,14 +64,16 @@ export class Interpolation {
     let i = buf.length - 1;
     while (i > 0 && buf[i - 1].st > rt) i--;
     const b = buf[i], a = i > 0 ? buf[i - 1] : b;
-    const t = b.st > a.st ? Math.max(0, Math.min(1, (rt - a.st) / (b.st - a.st))) : 0;
+    const t = b.st > a.st ? Math.max(0, Math.min(1, (rt - a.st) / (b.st - a.st))) : 0, per = b.st > a.st ? 1000 / (b.st - a.st) : 0;
     for (const [id, rb] of b[key]) {
       const ra = a[key].get(id) ?? rb;
       let e = out.get(id);
-      if (!e) out.set(id, (e = { x: 0, y: 0, aim: 0, row: rb }));
+      if (!e) out.set(id, (e = { x: 0, y: 0, aim: 0, row: rb, vx: 0, vy: 0 }));
       e.row = rb;
       e.x = ra[xi] + (rb[xi] - ra[xi]) * t;
       e.y = ra[yi] + (rb[yi] - ra[yi]) * t;
+      e.vx = (rb[xi] - ra[xi]) * per;
+      e.vy = (rb[yi] - ra[yi]) * per;
       let da = rb[ai] - ra[ai];
       if (da > Math.PI) da -= Math.PI * 2; else if (da < -Math.PI) da += Math.PI * 2;
       e.aim = ra[ai] + da * t;

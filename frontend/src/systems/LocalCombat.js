@@ -96,7 +96,7 @@ export class LocalCombat {
     }
     const mag = this.mag.get(id) ?? 0;
     if (mag <= 0) {
-      if ((you.reserve?.[w.ammo] ?? 0) <= 0 && g.time - this._emptyAt > 0.4) { this._emptyAt = g.time; g.audio.play('empty'); }
+      if ((you.reserve?.[w.ammo] ?? 0) <= 0 && g.time - this._emptyAt > 0.4) { this._emptyAt = g.time; g.noAmmo(); }
       return false;
     }
     const late = this.cd;

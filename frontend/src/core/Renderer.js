@@ -3,6 +3,8 @@ import { Pen, dir8, row8, flip8, dir16, row16, flip16, dir32, row32, flip32, ang
 import { flatInk } from './art/dye.js';
 import { Ghosts } from './art/ghosts.js';
 import { LOOKS, LIFT, INK, SEEN_DEPTH, TURRET_PIVOT, tallness, gooColor, bodyPoint } from './art/looks.js';
+import { drawMark, drawSight, drawThrow } from './art/aim.js';
+import { drawBuild } from './art/build.js';
 import { drawPerson, drawVehicle, seatOf } from './art/people.js';
 import { HOVER, drawPet } from './art/pets.js';
 import { writeName } from './art/names.js';
@@ -182,7 +184,8 @@ export class Renderer {
 
   /**
    * @param camera Camera
-   * @param scene {world, players, zombies, projectiles, effects, preview, selected, localId, time, showGrid, look (see MatchFx)}
+   * @param scene {world, players, zombies, projectiles, effects, preview, selected, localId, time, showGrid, look (see MatchFx),
+   *   aim (Throwing.view), sight, mark (see art/aim.js); preview: BuildMode.view (see art/build.js)}
    */
   render(camera, scene) {
     const ctx = this.ctx, pen = this.pen, art = this.assets, s = camera.scale;
@@ -247,7 +250,11 @@ export class Renderer {
     for (let i = 0; i < list.length; i++) if (list[i]._k === 3) this._overhead(ctx, list[i], time, s); // names stay readable in a crowd
     pen.world(ctx);
     this._sky(ctx, camera, scene, me); // clouds, night and lights: under the numbers and the build preview
-    if (preview) this._preview(ctx, preview);
+    if (scene.mark) drawMark(ctx, scene.mark.x, scene.mark.y, scene.mark.r, time);
+    if (scene.sight) drawSight(ctx, scene.sight);
+    if (scene.aim) drawThrow(ctx, scene.aim, time);
+    ctx.globalAlpha = 1;
+    if (preview) drawBuild(ctx, this, preview, world, time);
     effects.draw(ctx, pen, art, camera);
     this._screen(ctx, scene);
   }
@@ -1069,7 +1076,9 @@ export class Renderer {
   /** A Demolisher's bomb: it tumbles through the air, sticks to whatever it hits (see MatchFx), and blinks faster and faster. */
   _sticky(ctx, pr, time, age) {
     const pen = this.pen, sh = this.assets.sheet('fx_obj'), on = pr._stuck !== undefined, burnt = on ? Math.min(1, (time - pr._stuck) / pr._fuse) : 0;
-    const x = pr.x, y = on ? pr.y - pr._high : pr.y - LIFT * Math.max(0.3, 1 - age) - Math.sin(Math.min(1, age / 0.6) * Math.PI) * 15;
+    // (thrown to a spot it goes up high and comes down there: the server says how long that takes)
+    const air = pr.row[6] > 1 ? pr.row[6] / 100 : 0, f = Math.min(1, age / (air || 0.6));
+    const x = pr.x, y = on ? pr.y - pr._high : pr.y - LIFT * (air ? 1 - f : Math.max(0.3, 1 - age)) - Math.sin(f * Math.PI) * (air ? 14 + air * 60 : 15);
     if (!pr._high) { ctx.globalAlpha = SHADE; this._blob(ctx, pen, x, pr.y + 1, 14, 11, 0); ctx.globalAlpha = 1; } // (nothing to throw a shadow on when it hangs on a zombie)
     pr._tick = (pr._tick ?? 0) + (time - (pr._tickT ?? time)) * (on ? 4 + burnt * 13 : 5); pr._tickT = time;
     const lit = pr._tick % 1 < 0.5;
@@ -1147,25 +1156,6 @@ export class Renderer {
     for (let i = 0; i < 2; i++) { const w = Math.cos(time * 1.7 + i * 1.57); ctx.beginPath(); ctx.ellipse(x, y, R * Math.abs(w), R, 0, 0, TAU); ctx.stroke(); }
     ctx.strokeStyle = 'rgba(255,255,255,0.92)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, R - 5.5, -2.62, -1.95); ctx.stroke(); // the shine on it
     this._light(x, y, 150, '#8fd0ff', 0.8);
-  }
-
-  _preview(ctx, pv) {
-    const x = pv.tx * T, y = pv.ty * T, W = pv.w * T, H = pv.h * T, cx = x + W / 2, cy = y + H / 2, pen = this.pen, art = this.assets, def = BUILDINGS[pv.type];
-    ctx.globalAlpha = 0.4;
-    ctx.fillStyle = pv.ok ? '#3ddc5a' : '#ff3b3b';
-    ctx.fillRect(x, y, W, H);
-    ctx.globalAlpha = 1;
-    ctx.strokeStyle = pv.ok ? '#c8ffd2' : '#ffc0c0'; ctx.lineWidth = 2;
-    ctx.strokeRect(x, y, W, H);
-    const reach = def.turret ? turretStats(pv.type, 1).range : def.frost ? def.frost.radius[0] : def.mine ? def.mine.radius[0] : 0;
-    if (reach) { ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.setLineDash([10, 8]); ctx.beginPath(); ctx.arc(cx, cy, reach, 0, TAU); ctx.stroke(); ctx.setLineDash([]); }
-    const [name, frame] = art.building(pv.type, 1, false, 0, pv.h > pv.w), sh = art.sheet(name), i = sh.id(frame);
-    ctx.globalAlpha = 0.82;
-    pen.put(ctx, sh, i, cx, cy);
-    if (def.turret) { const hs = art.sheet(`b_head_${pv.type}`); pen.put(ctx, hs, hs.id('1/5'), cx, cy - TURRET_PIVOT); }
-    if (!pv.ok) { const gh = this.ghosts.frame(sh, i, '#ff3b3b'); if (gh) { ctx.globalAlpha = 0.5; pen.cell(ctx, gh, cx, cy); } }
-    ctx.globalAlpha = 1;
-    pen.world(ctx);
   }
 
   /** Bomb mode: the two plant sites painted on the ground, and the dropped or planted bomb. */

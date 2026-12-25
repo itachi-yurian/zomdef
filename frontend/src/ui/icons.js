@@ -33,6 +33,7 @@ const SIGNS = {
   share: L('M12 14V4M8.4 7.4 12 4l3.6 3.4M7.5 11H5v9h14v-9h-2.5'),
   wifi: L('M3.5 9.5a12 12 0 0 1 17 0M7 13.2a7 7 0 0 1 10 0') + F('M12 16a1.9 1.9 0 1 1 0 3.8 1.9 1.9 0 0 1 0-3.8Z'),
   mail: L('M4 6h16v12H4ZM4.6 7l7.4 6 7.4-6'),
+  undo: L('M8.6 5 4.2 9.4l4.4 4.4M4.6 9.4h9.2a5.3 5.3 0 0 1 0 10.6H9'),
   info: L('M12 11v7') + F('M12 4.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6Z'),
 };
 
@@ -54,7 +55,7 @@ export function icon(name, cls = '') {
 const EMOJI = {
   '🐾': 'dog', '🧟': 'zombie', '🦠': 'zombie', '😱': 'screamer', '⚠': 'boss', '⚡': 'boss2', '🔫': 'raider', '🆘': 'survivor', '🤝': 'survivor', '🧍': 'survivor', '🎯': 'crosshair', '💣': 'bomb', '💔': 'home', '💥': 'car',
   '🎒': 'bag', '🛡': 'shield', '💉': 'antidote', '🩹': 'medkit', '🎁': 'gift', '⭐': 'star', '✅': 'star', '🪙': 'coin', '🏁': 'crown', '👑': 'crown', '🏆': 'trophy',
-  '🔄': 'trade', '🌳': 'tree', '🌲': 'forest', '❄': 'snow', '🌵': 'desert', '🏙': 'city', '🍄': 'swamp', '🌋': 'volcano', '🔥': 'fire', '📧': 'mail', '🔗': 'link',
+  '🔄': 'trade', '🔧': 'wrench', '🔨': 'hammer', '🌳': 'tree', '🌲': 'forest', '❄': 'snow', '🌵': 'desert', '🏙': 'city', '🍄': 'swamp', '🌋': 'volcano', '🔥': 'fire', '📧': 'mail', '🔗': 'link',
 };
 /** The sign of each map, for a message that starts with it. */
 export const MAP_SIGNS = { forest: '🌲', snow: '❄', desert: '🌵', city: '🏙', swamp: '🍄', volcano: '🌋' };

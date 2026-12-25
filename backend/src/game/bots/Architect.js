@@ -1,4 +1,4 @@
-import { BUILDINGS, TILE_SIZE, ZOMBIES, upgradeCost, repairCost } from '@zd/shared';
+import { BASE, BUILDINGS, TILE_SIZE, ZOMBIES, upgradeCost, repairCost } from '@zd/shared';
 
 const T = TILE_SIZE;
 /**
@@ -95,17 +95,17 @@ export class Architect {
 
   /** The wall of a fort, piece by piece, with a door at the bottom. */
   _ring(p, core) {
-    const x0 = core.tx - 3, y0 = core.ty - 3, x1 = core.tx + 4, y1 = core.ty + 4, B = this.room.buildings;
+    const x0 = core.tx + BASE.from, y0 = core.ty + BASE.from, x1 = core.tx + BASE.to, y1 = core.ty + BASE.to, door = core.tx + BASE.door, B = this.room.buildings;
     let walls = 0;
     const open = [];
     for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) {
       if (tx !== x0 && tx !== x1 && ty !== y0 && ty !== y1) continue;
-      if (ty === y1 && (tx === core.tx || tx === core.tx + 1)) continue;
+      if (ty === y1 && (tx === door || tx === door + 1)) continue;
       if (B.occupied(tx, ty)) { walls++; continue; }
       open.push([tx, ty]);
     }
-    if (walls >= 16 && !B.occupied(core.tx, y1) && !B.occupied(core.tx + 1, y1)) {
-      const at = { type: 'wood_gate', tx: core.tx, ty: y1, rot: 0 };
+    if (walls >= 16 && !B.occupied(door, y1) && !B.occupied(door + 1, y1)) {
+      const at = { type: 'wood_gate', tx: door, ty: y1, rot: 0 };
       if (B.check(p, at).ok) return { ...at, key: 'gate', cost: BUILDINGS.wood_gate.build };
     }
     for (const [tx, ty] of open) {

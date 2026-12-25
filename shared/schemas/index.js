@@ -4,6 +4,7 @@ import { THEME_CHOICES } from '../gameConfig/themes.js';
 import { CLASS_IDS } from '../gameConfig/classes.js';
 import { SKILL_IDS } from '../gameConfig/skills.js';
 import { GOODS_IDS } from '../gameConfig/trade.js';
+import { RULES } from '../gameConfig/rules.js';
 
 // All client -> server payloads are validated with these schemas before use.
 
@@ -51,10 +52,14 @@ export const inputSchema = z
   .strict();
 
 const id = z.number().int().min(0).max(1e9);
+const tile = z.number().int().min(0).max(MAP_TILES - 1);
 const buildType = z.string().regex(/^[a-z_]{3,32}$/);
 // One-shot gameplay requests (answered with an ack). Everything is re-validated server-side.
 export const actionSchema = z.discriminatedUnion('t', [
-  z.object({ t: z.literal('build'), type: buildType, tx: z.number().int().min(0).max(MAP_TILES - 1), ty: z.number().int().min(0).max(MAP_TILES - 1), rot: z.number().int().min(0).max(1).optional() }).strict(),
+  z.object({ t: z.literal('build'), type: buildType, tx: tile, ty: tile, rot: z.number().int().min(0).max(1).optional() }).strict(),
+  z.object({ t: z.literal('row'), type: buildType, at: z.array(z.tuple([tile, tile])).min(1).max(RULES.rowMost) }).strict(), // several walls or traps with one stroke
+  z.object({ t: z.literal('undo'), ids: z.array(id).min(1).max(RULES.rowMost) }).strict(), // take back what you have just built
+  z.object({ t: z.literal('mend') }).strict(), // repair everything of ours around here
   z.object({ t: z.literal('upgrade'), id }).strict(),
   z.object({ t: z.literal('repair'), id }).strict(),
   z.object({ t: z.literal('demolish'), id }).strict(),
@@ -65,7 +70,7 @@ export const actionSchema = z.discriminatedUnion('t', [
   z.object({ t: z.literal('cure') }).strict(),
   z.object({ t: z.literal('bag') }).strict(),
   z.object({ t: z.literal('start'), on: z.boolean() }).strict(), // the next wave may come now (or not yet, after all)
-  z.object({ t: z.literal('special') }).strict(), // the special move of your class
+  z.object({ t: z.literal('special'), a: z.number().min(-10).max(10).optional(), d: z.number().min(0).max(2000).optional() }).strict(), // the special move of your class (a, d: throw it in this direction, this far)
   z.object({ t: z.literal('vehicle'), what: z.enum(['buy', 'ride']), item: buildType.optional() }).strict(),
   z.object({ t: z.literal('spectate'), p: z.string().min(1).max(64) }).strict(), // while dead: whose view to watch
 ]);

@@ -63,16 +63,21 @@ export class BuildingSystem {
   coreOf(team) { return this.core?.get(team) ?? null; }
 
   // ---- player actions -------------------------------------------------------
-  /** XP for a new building or level: only once for every spot, so selling it and building it again pays nothing. */
+  /**
+   * XP for a new building or level: only once for every spot, so selling it and building it again pays nothing.
+   * @returns {{xp: number, spots: number[]}} how much, and for which spots
+   */
   _reward(p, b, cost) {
-    let fresh = 0;
+    const spots = [];
     for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) {
       const t = (b.ty + j) * N + b.tx + i;
       if ((this.paid.get(t) ?? 0) >= b.level) continue;
       this.paid.set(t, b.level);
-      fresh++;
+      spots.push(t);
     }
-    this.room.addXp(p, (buildXp(cost) * fresh) / (b.w * b.h));
+    const xp = (buildXp(cost) * spots.length) / (b.w * b.h);
+    this.room.addXp(p, xp);
+    return { xp, spots };
   }
 
   /** May `p` build this there (whatever it costs and wherever they stand)? */
@@ -117,10 +122,44 @@ export class BuildingSystem {
     this._harden(b, p);
     if (type === 'storage') room.recomputeCaps();
     p.built++;
-    this._reward(p, b, def.build);
+    b.fresh = { until: room.time + RULES.undoSeconds, cost, ...this._reward(p, b, def.build) };
     room.event({ k: 'b+', b: this._netOf(b) });
     room.fx('build', b.x, b.y, {});
     return { ok: true, id: b.id };
+  }
+
+  /** Several of the same with one stroke. Where one of them cannot stand it is left out; when the bag is empty that was it. */
+  row(p, { type, at }) {
+    const ids = [];
+    let error;
+    for (const [tx, ty] of at) {
+      const r = this.place(p, { type, tx, ty });
+      if (r.ok) ids.push(r.id); else error ??= r.error;
+      if (r.error === 'cannot_afford') break;
+    }
+    return ids.length ? { ok: true, ids } : fail(error);
+  }
+
+  /**
+   * Take back what you have just built: you get all of it back, and its XP is gone again. That works for a few seconds,
+   * and only while it is as new: a turret that has fired or a wall with a scratch stays (or is demolished).
+   */
+  undo(p, ids) {
+    const pool = this.room.poolOf(p);
+    let n = 0, error;
+    for (const id of ids) {
+      const [b, err] = this._manage(p, id);
+      if (err) { error ??= err.error; continue; }
+      const f = b.fresh;
+      if (!f || b.ownerId !== p.id || f.until < this.room.time || b.level > 1 || b.hp < b.maxHp) { error ??= 'too_late'; continue; }
+      p.xpOwed += f.xp; // (and the spots pay again)
+      for (const t of f.spots) this.paid.delete(t);
+      p.built--;
+      this.remove(b, 'undo');
+      pool.refund(f.cost);
+      n++;
+    }
+    return n ? { ok: true, n } : fail(error);
   }
 
   /** A building gets the health for its level and for whoever works on it. What it gains is there at once. */
@@ -185,6 +224,18 @@ export class BuildingSystem {
     }
     this.room.addXp(p, mended * XP.repair);
     return { ok: true };
+  }
+
+  /** Everything of theirs within reach that is damaged, the worst first, as far as the bag goes. */
+  repairAll(p) {
+    const list = [...this.list.values()].filter((b) => b.hp < b.maxHp && !this._manage(p, b.id)[1]).sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp);
+    let n = 0, error = p.alive ? 'full_health' : 'not_alive';
+    for (const b of list) {
+      if (b.hp >= b.maxHp) continue; // (an Engineer has mended it along with another)
+      const r = this.repair(p, b.id);
+      if (r.ok) n++; else error = r.error;
+    }
+    return n ? { ok: true, n } : fail(error);
   }
 
   demolish(p, id) {
@@ -347,6 +398,7 @@ export class BuildingSystem {
     // lead the target a little for fast zombies
     const ang = Math.atan2(best.y - b.y, best.x - b.x) + (Math.random() - 0.5) * 2 * st.spread;
     b.cool += st.interval;
+    b.fresh = null; // (it has been of use: no taking back)
     room.combat.spawn({
       kind: st.kind, x: b.x + Math.cos(ang) * 22, y: b.y + Math.sin(ang) * 22, angle: ang,
       speed: st.speed, range: st.range, damage: st.damage * this._power(b), ownerId: b.ownerId, team: b.team, pierce: st.kind === 'flame',
@@ -400,7 +452,7 @@ export class BuildingSystem {
       any = true;
     });
     b.acc = 0;
-    if (any) room.fx('frost', b.x, b.y, { r: R });
+    if (any) { b.fresh = null; room.fx('frost', b.x, b.y, { r: R }); }
   }
 }
 export { MAX_BUILDING_LEVEL };

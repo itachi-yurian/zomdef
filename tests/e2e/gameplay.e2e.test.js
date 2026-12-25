@@ -3,7 +3,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createServer } from 'vite';
 import { createGameServer } from '../../backend/src/server.js';
 import { played } from './helpers.js';
-import { RULES, BUILDINGS } from '@zd/shared';
+import { RULES, BUILDINGS, moveOf, playerMods } from '@zd/shared';
 
 const require = createRequire(import.meta.url);
 const { chromium, devices } = require('playwright');
@@ -57,13 +57,13 @@ describe('gameplay in the browser', () => {
     expect(await page.locator('#hotbar .slot').count()).toBe(4); // pistol, bat, axe, pickaxe
     await page.screenshot({ path: `${SHOTS}/g1-start.png` });
 
-    // Build a wall through the UI: Build button -> card -> click the map.
+    // Build a wall through the UI: the Build button, then a click on the map.
     const count = () => page.evaluate(() => window.__zd.game.cw.buildings.size);
     expect(await count()).toBe(1); // the base core
     await page.click('#btn-build');
-    await page.waitForSelector('#build-menu .card[data-type="wood_wall"]');
-    await page.screenshot({ path: `${SHOTS}/g2-buildmenu.png` });
-    await page.click('#build-menu .card[data-type="wood_wall"]');
+    await page.waitForSelector('#build-bar [data-b="wood_wall"].sel');
+    expect(await page.locator('#hotbar').isVisible()).toBe(false); // (what you can build is there instead)
+    await page.screenshot({ path: `${SHOTS}/g2-buildmode.png` });
     const me = await page.evaluate(() => { const g = window.__zd.game, p = g.entities.get(g.me); return { x: g.camera.worldToScreenX(p.x), y: g.camera.worldToScreenY(p.y) }; });
     let placed = false;
     for (const [dx, dy] of [[100, 0], [-100, 0], [0, 100], [0, -100], [140, 60], [-140, -60]]) {
@@ -76,9 +76,22 @@ describe('gameplay in the browser', () => {
       throw new Error(`build not applied; toasts=${JSON.stringify(await page.locator('.toast').allTextContents())} build=${JSON.stringify(await page.evaluate(() => window.__zd.game.build))}`);
     });
     await page.screenshot({ path: `${SHOTS}/g3-built.png` });
-    expect(await page.textContent('.res-wood b')).toBe(String(RULES.startResources.wood - BUILDINGS.wood_wall.build.wood)); // paid for the wall
+    const paid = String(RULES.startResources.wood - BUILDINGS.wood_wall.build.wood), wood = (n) => page.waitForFunction((x) => document.querySelector('.res-wood b').textContent === x, n, { timeout: 4000 });
+    await wood(paid);
+    // the space bar builds where it glows, Z takes it back for all it has cost
+    await page.keyboard.press('Space');
+    await page.waitForFunction(() => window.__zd.game.cw.buildings.size === 3, null, { timeout: 4000 });
+    await page.keyboard.press('KeyZ');
+    await page.waitForFunction(() => window.__zd.game.cw.buildings.size === 2, null, { timeout: 4000 });
+    await wood(paid);
+    // the list of everything with what it does; picking a card goes on with it
+    await page.click('#btn-build-all');
+    await page.waitForSelector('#build-menu .card[data-type="spike_trap"]');
+    await page.screenshot({ path: `${SHOTS}/g2-buildmenu.png` });
+    await page.click('#build-menu .card[data-type="spike_trap"]');
+    await page.waitForSelector('#build-bar [data-b="spike_trap"].sel');
 
-    // cancel build mode, right-click the wall -> inspect panel -> upgrade
+    // leave build mode, right-click the wall -> inspect panel -> upgrade
     await page.keyboard.press('Escape');
     expect(await page.evaluate(() => window.__zd.game.build)).toBeNull();
     const wall = await page.evaluate(() => { const g = window.__zd.game; const b = [...g.cw.buildings.values()].find((x) => x.type === 'wood_wall'); return { sx: g.camera.worldToScreenX(b.x), sy: g.camera.worldToScreenY(b.y) }; });
@@ -141,9 +154,9 @@ describe('gameplay in the browser', () => {
     await ctx.close();
   });
 
-  it('mobile: touch buttons visible, HUD fits, build sheet + tap-to-place work', async () => {
+  it('mobile: touch buttons visible, HUD fits, building with the big button, a tap and a finger', async () => {
     const phone = devices['iPhone 13'];
-    const { ctx, page } = await soloCoop('Phoney', { ...phone });
+    const { ctx, page, room } = await soloCoop('Phoney', { ...phone });
     await page.waitForTimeout(500);
     for (const id of ['#btn-attack', '#btn-use', '#btn-reload', '#btn-build', '#btn-bag']) {
       const box = await page.locator(id).boundingBox();
@@ -158,27 +171,103 @@ describe('gameplay in the browser', () => {
     expect(overflow).toEqual([]);
     await page.screenshot({ path: `${SHOTS}/m1-hud.png` });
 
+    const pool = room.poolOf([...room.players.values()][0]);
+    pool.res.wood = 200; pool.dirty = true;
+    const walls = () => page.evaluate(() => [...window.__zd.game.cw.buildings.values()].filter((b) => b.type === 'wood_wall').length);
+    const wallsAre = (n) => page.waitForFunction((k) => [...window.__zd.game.cw.buildings.values()].filter((b) => b.type === 'wood_wall').length === k, n, { timeout: 4000 });
+    const cdp = await ctx.newCDPSession(page), touch = (type, ...pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+    const mid = async (sel) => { const b = await page.locator(sel).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+
     await page.tap('#btn-build');
-    await page.waitForSelector('#build-menu .card[data-type="wood_wall"]');
+    await page.waitForSelector('#build-bar [data-b="wood_wall"].sel');
+    for (const id of ['#btn-place', '#btn-undo', '#btn-mend', '#btn-build', '#build-sign', '#build-bar']) {
+      const box = await page.locator(id).boundingBox();
+      expect(box, id).toBeTruthy();
+      expect(Math.min(box.width, box.height), id).toBeGreaterThanOrEqual(id === '#build-bar' ? 40 : 44);
+      expect([box.x >= 0, box.x + box.width <= phone.viewport.width + 1, box.y + box.height <= phone.viewport.height], id).toEqual([true, true, true]);
+    }
+    for (const id of ['#btn-attack', '#btn-dash', '#btn-turn', '#hotbar']) expect(await page.locator(id).isVisible(), id).toBe(false);
     await page.screenshot({ path: `${SHOTS}/m2-build.png` });
-    await page.tap('#build-menu .card[data-type="wood_wall"]');
-    await page.waitForSelector('#place-bar:not([hidden])');
-    // Touch: tap a clear spot on the map to aim the preview, then press Place.
-    const spot = await page.evaluate(() => { // find a placeable tile within build range, converted to screen px
-      const g = window.__zd.game, me = g.entities.get(g.me), b = g.build;
-      for (let r = 60; r < 300; r += 24) for (let a = 0; a < 6.28; a += 0.5) {
-        const wx = me.x + Math.cos(a) * r, wy = me.y + Math.sin(a) * r;
-        const tx = Math.round(wx / 32 - 0.5), ty = Math.round(wy / 32 - 0.5);
-        if (g.cw.previewPlacement(b.type, tx, ty, 0, me, g.you.res).ok) return { x: g.camera.worldToScreenX(wx), y: g.camera.worldToScreenY(wy) };
+
+    // the big button, held: one wall after the other; once more on "undo" and the last one is gone
+    await touch('touchStart', await mid('#btn-place'));
+    await page.waitForTimeout(900);
+    await touch('touchEnd');
+    await page.waitForTimeout(400);
+    const n = await walls();
+    expect(n).toBeGreaterThanOrEqual(3);
+    await page.tap('#btn-undo');
+    await wallsAre(n - 1);
+
+    // a tap on the map: right there. A finger drawn over it: a row
+    const free = (len) => page.evaluate((k) => { // `k` free tiles beside each other, in the open part of the screen
+      const g = window.__zd.game, me = g.entities.get(g.me), c = g.camera, X = Math.floor(me.x / 32), Y = Math.floor(me.y / 32), at = (tx, ty) => [c.worldToScreenX((tx + 0.5) * 32), c.worldToScreenY((ty + 0.5) * 32)];
+      for (let ty = Y - 9; ty < Y + 9; ty++) for (let tx = X - 8; tx < X + 8 - k; tx++) {
+        const row = Array.from({ length: k }, (_, i) => [tx + i, ty]);
+        if (row.every(([x, y]) => g.cw.previewPlacement('wood_wall', x, y, 0, me).ok && document.elementFromPoint(...at(x, y)) === g.canvas) && Math.hypot((tx + k / 2) * 32 - me.x, ty * 32 - me.y) > 90) return row.map(([x, y]) => [[x, y], at(x, y)]);
       }
       return null;
-    });
-    expect(spot).toBeTruthy();
-    await page.touchscreen.tap(spot.x, spot.y);
-    await page.waitForFunction(() => window.__zd.game.build?.ok, null, { timeout: 3000 });
-    await page.tap('#btn-place');
-    await page.waitForFunction(() => window.__zd.game.cw.buildings.size === 2, null, { timeout: 4000 });
-    await page.screenshot({ path: `${SHOTS}/m3-place.png` });
+    }, len);
+    await page.tap('#btn-build-assist'); // (without the build assist it is exactly that tile)
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('zd.settings')).buildAssist)).toBe(false);
+    const [[tile, xy]] = await free(1);
+    await page.touchscreen.tap(...xy);
+    await wallsAre(n);
+    expect(await page.evaluate(([x, y]) => [...window.__zd.game.cw.buildings.values()].some((b) => b.type === 'wood_wall' && b.tx === x && b.ty === y), tile)).toBe(true);
+    const row = await free(5);
+    await touch('touchStart', row[0][1]);
+    for (const [, p] of row.slice(1)) { await touch('touchMove', p); await page.waitForTimeout(30); }
+    expect(await page.evaluate(() => window.__zd.game.build)).toMatchObject({ row: true, n: 5 });
+    await page.screenshot({ path: `${SHOTS}/m3-row.png` });
+    await touch('touchEnd');
+    await wallsAre(n + 5);
+    // the joystick still walks
+    const from = await page.evaluate(() => { const g = window.__zd.game, p = g.entities.get(g.me); return [p.x, p.y]; }), [jx, jy] = await mid('#joystick');
+    await touch('touchStart', [jx, jy]); await touch('touchMove', [jx, jy + 40]); await page.waitForTimeout(500); await touch('touchEnd');
+    expect(await page.evaluate(([x, y]) => { const g = window.__zd.game, p = g.entities.get(g.me); return Math.hypot(p.x - x, p.y - y); }, from)).toBeGreaterThan(20);
+    expect(await walls()).toBe(n + 5);
+    // done: the weapons are back
+    await page.tap('#btn-build');
+    expect(await page.evaluate(() => window.__zd.game.build)).toBeNull();
+    expect(await page.locator('#hotbar').isVisible()).toBe(true);
+    await page.screenshot({ path: `${SHOTS}/m4-done.png` });
+    await ctx.close();
+  });
+
+  it('mobile: the skill bomb is aimed with its button, and the aim assists go on and off in the pause window', async () => {
+    const { ctx, page, room } = await soloCoop('Bomber', { ...devices['iPhone 13'] });
+    const p = [...room.players.values()][0], ready = async () => { p.moveCd = 0; p.dirty = true; await page.waitForFunction(() => window.__zd.game.moveCd <= 0); };
+    p.cls = 'demolisher'; p.mods = playerMods({}, p.cls); p.ownMove = moveOf(p.cls, {}); p.dirty = true;
+    await page.waitForSelector('#btn-special:visible');
+    await page.waitForFunction(() => !document.querySelector('.curtain'));
+    const cdp = await ctx.newCDPSession(page), touch = (type, ...pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+    const box = await page.locator('#btn-special').boundingBox(), x = box.x + box.width / 2, y = box.y + box.height / 2;
+    const bombs = () => room.combat.projectiles.filter((b) => b.kind === 'sticky').map((b) => b.angle);
+    // pull it to the left: it shows where the bomb lands, and there it flies
+    await ready();
+    await touch('touchStart', [x, y]); await touch('touchMove', [x - 20, y]); await touch('touchMove', [x - 50, y]); await page.waitForTimeout(150);
+    expect(await page.evaluate(() => window.__zd.game.throwing.view)).toMatchObject({ own: true });
+    await page.screenshot({ path: `${SHOTS}/m5-aim.png` });
+    await touch('touchEnd');
+    await expect.poll(() => bombs().length, { timeout: 3000 }).toBe(1);
+    expect(Math.abs(Math.abs(bombs()[0]) - Math.PI)).toBeLessThan(0.1);
+    // pulled, and back to its middle: nothing is thrown
+    room.combat.projectiles.length = 0;
+    await ready();
+    await touch('touchStart', [x, y]); await touch('touchMove', [x - 50, y]); await touch('touchMove', [x - 2, y]); await page.waitForTimeout(80); await touch('touchEnd');
+    await page.waitForTimeout(300);
+    expect(bombs()).toEqual([]);
+    // the switches in the pause window
+    await page.tap('#btn-pause');
+    for (const key of ['aimAssist', 'bombAssist', 'buildAssist']) {
+      const b = page.locator(`#quick-${key}`);
+      expect(await b.getAttribute('aria-pressed'), key).toBe('true');
+      await b.tap();
+      expect(await b.getAttribute('aria-pressed'), key).toBe('false');
+      expect(await b.textContent(), key).toMatch(/OFF/);
+    }
+    await page.screenshot({ path: `${SHOTS}/m6-pause.png` });
+    expect(await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('zd.settings')); return [s.aimAssist, s.bombAssist, s.buildAssist]; })).toEqual([false, false, false]);
     await ctx.close();
   });
 

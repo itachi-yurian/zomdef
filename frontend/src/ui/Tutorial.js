@@ -21,10 +21,12 @@ const STEPS = {
     icon: 'pickaxe', title: 'Mine stone', touch: g.cur === 'pickaxe' ? 'Hit the rock the same way.' : 'Tap the pickaxe.', mouse: g.cur === 'pickaxe' ? 'Hit the rock the same way.' : 'Take the pickaxe: press 4.',
     hi: [g.cur === 'pickaxe' ? '#btn-attack' : '[data-w="pickaxe"]'], unit: 'stone',
   }),
-  build: (g) => (g.placing
-    ? { icon: 'hammer', title: 'Build a turret', touch: 'Tap a spot near the crystal, then Place.', mouse: 'Click a spot near the crystal.', hi: ['#btn-place'] }
-    : g.menuOpen
-      ? { icon: 'hammer', title: 'Build a turret', touch: 'Pick the Basic Turret.', mouse: 'Pick the Basic Turret.', hi: ['.card[data-type="basic_turret"]'] }
+  build: (g) => (g.menuOpen
+    ? { icon: 'hammer', title: 'Build a turret', touch: 'Pick the Basic Turret.', mouse: 'Pick the Basic Turret.', hi: ['.card[data-type="basic_turret"]'] }
+    : g.placing
+      ? g.turret
+        ? { icon: 'hammer', title: 'Build a turret', touch: 'You see where it goes. Tap the green button.', mouse: 'Click a spot near the crystal.', hi: ['#btn-place'] }
+        : { icon: 'hammer', title: 'Build a turret', touch: 'Pick the Basic Turret.', mouse: 'Pick the Basic Turret.', hi: ['[data-b="basic_turret"]'] }
       : { icon: 'hammer', title: 'Build a turret', touch: 'Go back to the crystal and tap BUILD.', mouse: 'Go back to the crystal and press B.', hi: ['#btn-build'] }),
   fight: (g) => (g.prep
     ? { icon: 'zombie', title: 'Zombies are coming!', touch: 'They want your crystal. Tap the pistol.', mouse: 'They want your crystal. Take the pistol: press 1.', hi: g.ranged ? [] : ['[data-w="pistol"]'] }
@@ -67,7 +69,7 @@ export class Coach {
   update(m, game) {
     const i = Math.min(m.s, TUTORIAL.steps.length - 1), step = TUTORIAL.steps[i], touch = game.input.touchMode || game._coarse;
     const you = game.you, state = {
-      cur: you?.cur, ranged: !!you && !['bat', 'axe', 'pickaxe'].includes(you.cur), placing: !!game.build, menuOpen: game.buildMenu.open,
+      cur: you?.cur, ranged: !!you && !['bat', 'axe', 'pickaxe'].includes(you.cur), placing: game.building.on, turret: game.building.type === 'basic_turret', menuOpen: game.buildMenu.open,
       prep: game.wave?.ph !== 1,
     };
     const s = STEPS[step.id](state), text = m.ok ? '' : touch ? s.touch : s.mouse;

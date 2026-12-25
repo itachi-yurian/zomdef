@@ -235,6 +235,7 @@ export class GameRoom {
 
   addXp(p, n) {
     if (p.state === PSTATE.ELIMINATED || this.tutorial) return;
+    if (p.xpOwed > 0 && n > 0) { const back = Math.min(p.xpOwed, n); p.xpOwed -= back; n -= back; } // (for something they took down again)
     if (p.grantXp(n)) this.fx('level', p.x, p.y, { p: p.id, l: p.level });
   }
 
@@ -722,8 +723,11 @@ export class GameRoom {
     if (EMOTE_ENDS.has(a.t)) this.emotes.stop(p);
     switch (a.t) {
       case 'cure': return this.cure(p);
-      case 'special': return this.classes.use(p);
+      case 'special': return this.classes.use(p, a);
       case 'build': return this.buildings.place(p, a);
+      case 'row': return this.buildings.row(p, a);
+      case 'undo': return this.buildings.undo(p, a.ids);
+      case 'mend': return this.buildings.repairAll(p);
       case 'upgrade': return this.buildings.upgrade(p, a.id);
       case 'repair': return this.buildings.repair(p, a.id);
       case 'demolish': return this.buildings.demolish(p, a.id);
@@ -953,7 +957,7 @@ export class GameRoom {
         const dx = b.x - fx, dy = b.y - fy;
         if (dx * dx + dy * dy > R2) continue;
         const row = [b.id, PROJ_KIND[b.kind], Math.round(b.x * 10) / 10, Math.round(b.y * 10) / 10, Math.round(b.angle * 10) / 10];
-        if (b.kind === 'sticky') row.push(0, 1); else if (b.hand && b.ownerId === p.id) row.push(1); // yours: your client shows its own copy of it
+        if (b.kind === 'sticky') row.push(0, Math.round(b.air * 100) || 1); else if (b.hand && b.ownerId === p.id) row.push(1); // yours: your client shows its own copy of it
         pr.push(row);
       }
       const wm = this.waves.get(p.team);

@@ -6,7 +6,7 @@ import { canPay, costNodes as costNodesRaw } from './format.js';
 const costNodes = (res, cost) => costNodesRaw(res, cost, el, icon);
 const RICH = { wood: 1e9, stone: 1e9, iron: 1e9, gold: 1e9 }; // refunds are never "unaffordable"
 const CAT_ICON = { defense: 'shield', offense: 'crosshair', utility: 'wrench' };
-const DESC = {
+export const DESC = {
   wood_wall: 'Cheap barrier', stone_wall: 'Sturdy barrier', metal_wall: 'Toughest barrier',
   wood_gate: 'Door that opens for your team', reinforced_gate: 'Armoured auto door',
   spike_trap: 'Hurts zombies that step on it', electric_trap: 'Shocks and slows · needs a Generator', landmine: 'Blows up once when a zombie steps on it',
@@ -40,7 +40,7 @@ function statLine(t, d, lv = 0) {
   return `${d.hp[lv]} HP · ${d.size[0]}×${d.size[1]}`;
 }
 
-/** Bottom sheet listing everything that can be built. Picking an item starts build mode. */
+/** Bottom sheet with everything that can be built and what it does. Picking an item starts build mode with it. */
 export class BuildMenu {
   constructor(layer, { onPick, assets }) {
     this.onPick = onPick;
@@ -81,7 +81,7 @@ export class BuildMenu {
     this.sheet.replaceChildren(
       el('div', { class: 'sheet-head' }, el('h3', {}, icon('hammer'), 'Build'), el('button', { class: 'btn small icon ghost', 'aria-label': 'Close', onClick: () => this.hide() }, icon('close'))),
       el('div', { class: 'sheet-body' }, tabs, grid,
-        el('p', { class: 'hint', text: 'Pick a structure, then place it on the map. Green = valid spot, red = blocked. Dimmed cards cost more than you have.' })));
+        el('p', { class: 'hint', text: 'Pick one, then tap the map or press the green button. Dimmed cards cost more than you have.' })));
   }
 }
 

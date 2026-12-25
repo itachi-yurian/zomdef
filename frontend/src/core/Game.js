@@ -1,8 +1,8 @@
 import { rankBadge } from '../ui/AccountUI.js';
 import logoUrl from '../assets/art/logo.webp';
 import {
-  BOSS_VARIANTS, EVENTS, isBossWave, isBigBossWave, generateMap, mapChecksum, TICK_MS, WORLD_SIZE, TILE_SIZE, MAP_TILES, BUILDINGS, buildingSize, RULES, WEAPON_ORDER, WEAPONS, RES, QUICK_CHAT, isEmojiChat,
-  VEHICLES, VEHICLE_ORDER, BOMB, DASH, EMOTE_ENDS, ZOMBIE_BY_ID, COMPASS, COMPASS_SHORT, WAVE_ORDER, bossVariantFor, CHILL, THEMES, createRng, randomBody, hasClasses, isEven,
+  BOSS_VARIANTS, EVENTS, isBossWave, isBigBossWave, generateMap, mapChecksum, TICK_MS, WORLD_SIZE, RULES, WEAPON_ORDER, WEAPONS, RES, QUICK_CHAT, isEmojiChat,
+  VEHICLES, VEHICLE_ORDER, BOMB, DASH, EMOTE_ENDS, ZOMBIES, ZOMBIE_BY_ID, COMPASS, COMPASS_SHORT, WAVE_ORDER, bossVariantFor, CHILL, THEMES, createRng, randomBody, hasClasses, isEven,
 } from '@zd/shared';
 import { getAssets } from './AssetManager.js';
 import { Camera } from './Camera.js';
@@ -13,6 +13,8 @@ import { MatchFx } from './MatchFx.js';
 import { Companions } from './Companions.js';
 import { Emotes } from './Emotes.js';
 import { Trading } from './Trading.js';
+import { Throwing } from './Throwing.js';
+import { BuildMode, TO_BUILD } from './BuildMode.js';
 import { Stays } from './Stays.js';
 import { MatchAudio } from './audio/MatchAudio.js';
 import { LocalCombat } from '../systems/LocalCombat.js';
@@ -22,6 +24,7 @@ import { ClientPlayer } from '../entities/Player.js';
 import { ClientWorld, REASON_TEXT } from '../systems/ClientWorld.js';
 import { HUD } from '../ui/HUD.js';
 import { BuildMenu, InspectPanel } from '../ui/BuildingMenu.js';
+import { BuildBar } from '../ui/BuildBar.js';
 import { InventoryUI } from '../ui/InventoryUI.js';
 import { TradeView } from '../ui/TradeView.js';
 import { showResults } from '../ui/ResultsScreen.js';
@@ -30,7 +33,7 @@ import { levelGain, levelGives } from '../ui/Levels.js';
 import { showTrained } from '../ui/Tutorial.js';
 import { clearNotes, note, toast } from '../ui/dom.js';
 import { MAP_SIGNS } from '../ui/icons.js';
-import { graphicsLevel, lowerAutoQuality } from '../ui/Settings.js';
+import { flip, graphicsLevel, lowerAutoQuality } from '../ui/Settings.js';
 import { LIFT } from './art/looks.js';
 
 const WEAPON_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0'];
@@ -82,13 +85,10 @@ export class Game {
       setWeapon: (id) => this.setWeapon(id),
       spectate: (dir) => this.spectate(dir),
       reload: () => this.reload(),
-      toggleBuild: () => this.toggleBuildMenu(),
+      toggleBuild: () => this.toggleBuild(),
       openInventory: () => this.toggleInventory(),
       setHeld: (k, v) => { this.btn[k] = v; },
       setAimStick: (a) => { this.input.aimStick = a; },
-      rotate: () => this.rotate(),
-      placeAtPreview: () => this.placeAtPreview(),
-      cancelBuild: () => this.cancelBuild(),
       chat: (i) => this.chat(i),
       say: (text) => this.say(text),
       skills: () => this.openSkills(),
@@ -98,12 +98,16 @@ export class Game {
       dash: () => this.dash(),
       emote: (id) => this.emotes.play(id),
       emotes: () => [this.entities.get(this.me), this.you?.level ?? 1, this.owned()],
-      special: () => this.special(),
+      moveDown: (by) => this.moveDown(by),
+      movePull: (dx, dy) => this.throwing.pull(dx, dy),
+      moveUp: (go) => this.moveUp(go),
+      moveKey: () => { if (this.moveDown('button')) this.moveUp(true); },
     };
     this.btn = { fire: false, use: false };
     this.hud = new HUD(root, { map: this.map, settings, onLeave, init, actions: this.actions, audio: this.audio });
-    this.buildMenu = new BuildMenu(this.hud.layer, { onPick: (t) => this.startBuild(t), assets });
-    if (init.tutorial) this.buildMenu.cat = 'offense'; // where the turrets are
+    this.building = new BuildMode(this); // putting up walls and turrets
+    this.buildMenu = new BuildMenu(this.hud.layer, { onPick: (t) => this.building.open(t), assets });
+    this.buildBar = new BuildBar(this.hud, this.building, { assets, onAll: () => this.buildMenu.show(), onAssist: () => flip(settings, 'buildAssist') });
     this.inspect = new InspectPanel(this.hud.layer, { onAction: (kind, id) => this.manage(kind, id), assets });
     this.trading = new Trading(this, { open: () => this.openTrade(), done: () => { if (this.inventory.tab === 'trade') this.inventory.hide(); } });
     this.inventory = new InventoryUI(this.hud.layer, {
@@ -125,6 +129,9 @@ export class Game {
       onZoom: (f) => this.camera.setZoom(this.camera.zoom * f),
       onEscape: () => this.escape(),
       onKey: (code) => this.onKey(code),
+      onKeyUp: (code) => { if (code === 'KeyF' && this.throwing.by === 'key') this.moveUp(true); else if (code === 'Space' || code === 'KeyZ') this.building.press(null, false); },
+      onBlur: () => { this.throwing.cancel(); this.building.finger = null; this.building.press(null, false); },
+      walks: (x, y) => this.building.walks(x, y),
       onPointer: (type, p) => this.onPointer(type, p),
       onTap: (x, y) => this.onTap(x, y),
       onTouchMode: (v) => { root.classList.toggle('touch', v); this.hud?.layout(); },
@@ -149,9 +156,6 @@ export class Game {
     this.resumeSeq = init.resumeSeq ?? 0;
     this.mv = { mx: 0, my: 0 };
     this.localAim = 0;
-    this.build = null; // {type, rot, tx, ty, w, h, ok, reason}
-    this.pv = { x: 0, y: 0 };
-    this.dragTile = -1;
     this.selected = null;
     this.ended = false;
     this.resultsOpen = false;
@@ -171,6 +175,9 @@ export class Game {
     this._dashReq = 0; // input steps left that carry the dash flag
     this._calm = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     this.fx = new MatchFx(this); // what everything that happens looks, sounds and feels like
+    this.throwing = new Throwing(this); // the skill bomb, while you aim it
+    this._assist = null; // whom the aim assist aims at
+    this._assistT = -9;
     this.mates = new Companions(this); // pets, and the loot they fetch
     this.stays = new Stays(this); // healing circles and mini turrets
     this.emotes = new Emotes(this); // who waves or dances
@@ -267,6 +274,7 @@ export class Game {
     curtain.classList.add('open');
     setTimeout(() => curtain.remove(), 450);
     if (this.running && !this.init.tutorial) toast(`${MAP_SIGNS[world.id]} ${world.name}`, 'info', 2600, null, null);
+    setTimeout(() => this._firstSteps(), 7000);
     if (this.running) for (const n of this.assets.extras()) bank.get(n, 5);
   }
 
@@ -326,7 +334,7 @@ export class Game {
   onSnapshot(s) {
     const now = performance.now();
     this.interp.push(s, now);
-    if (s.w) { this.wave = s.w; this._waveIntel(s.w); this._expect(s.w); }
+    if (s.w) { this.wave = s.w; this._waveIntel(s.w); this._expect(s.w); if (s.w.hd) this.building.horde = s.w.hd; }
     this.modeInfo = s.m ?? null;
     this.rv.clear();
     if (s.rv) for (const [id, v] of s.rv) this.rv.set(id, v / 100);
@@ -539,12 +547,25 @@ export class Game {
   get moveCd() { return Math.max(0, (this.you?.cls?.cd ?? 0) - (this.time - this._youT)); }
   get moveOn() { return Math.max(0, (this.you?.cls?.on ?? 0) - (this.time - this._youT)); }
 
-  /** F, or the button with your class's sign. */
-  special() {
+  /**
+   * F, or the button with your class's sign, goes down. Most moves happen at once; a bomb is aimed first.
+   * @param {'key' | 'button'} by
+   * @returns {boolean} you are aiming now: `moveUp` throws it
+   */
+  moveDown(by) {
+    if (!this.throwing.able || this.moveCd > 0 || this._moveAsked || !this.alive || this.ended || this.you.veh?.ride) { this.special(); return false; }
+    this.throwing.begin(by);
+    return this.throwing.aiming;
+  }
+
+  moveUp(go = true) { if (go) this.throwing.release(); else this.throwing.cancel(); }
+
+  /** Your special move. `at`: {a, d}, for what is thrown (see Throwing). */
+  special(at) {
     if (!this.you?.cls || !this.alive || this.ended || this._moveAsked) return;
     if (this.moveCd > 0) { this.audio.play('empty', { vol: 0.7 }); this.hud.notReady(); return; }
     this._moveAsked = true; // one press, one move
-    this.act({ t: 'special' }).finally(() => { this._moveAsked = false; });
+    this.act({ t: 'special', ...at }).finally(() => { this._moveAsked = false; });
   }
 
   /** A heads-up when the build phase starts and the next wave brings a horde or raiders. */
@@ -565,6 +586,20 @@ export class Game {
     if (n >= times) return;
     localStorage.setItem(key, String(n + 1));
     this.hud.flash(text, kind, 3600);
+  }
+
+  /** Click: nothing left for the gun in your hand. Where there is more. */
+  noAmmo() {
+    this.audio.play('empty');
+    if (this.init.mode === 'bomb' || this.you?.zombie) return;
+    this._hint('no_ammo', this.nearCrafting() ? '🎒 No ammo left! Buy more: Bag, then Shop' : '🎒 No ammo left! Search crates, or build a Crafting Station and buy some', 'warn', 5);
+  }
+
+  /** The first matches: what to do with the time before the zombies come. */
+  _firstSteps() {
+    if (!this.running || this.ended || this.init.tutorial || !this.alive || this.wave?.ph !== 0 || this.building.used) return;
+    for (const b of this.cw.buildings.values()) if (b.team === this.myTeam && b.type !== 'core') return;
+    if ([...this.cw.buildings.values()].some((b) => b.type === 'core' && b.team === this.myTeam)) this._hint('first_walls', `🔨 They want your crystal! ${this.input.touchMode || this._coarse ? 'Tap Build' : 'Press B'} and put walls around it`, 'info', 3);
   }
 
   /** Something happened in the world. MatchFx makes it seen and heard; what has to be put in words is said here. */
@@ -715,57 +750,28 @@ export class Game {
   }
 
   // ---- UI state: build mode, selection, sheets -------------------------------------------------------
-  toggleBuildMenu() {
+  /** What build mode shows, or null while you are not building (see BuildMode.view). */
+  get build() { return this.building.on ? this.building.view : null; }
+
+  toggleBuild() {
     if (this.ended) return;
-    if (this.build) { this.cancelBuild(); return; }
-    this.inventory.hide(); this.deselect();
-    if (this.buildMenu.open) this.buildMenu.hide(); else this.buildMenu.show();
+    if (this.building.on || this.buildMenu.open) this.cancelBuild(); else this.building.open();
   }
+
+  cancelBuild() { this.building.close(); this.buildMenu.hide(); }
 
   toggleInventory() {
     if (this.ended) return;
-    this.buildMenu.hide(); this.cancelBuild();
+    this.cancelBuild();
     if (this.inventory.open) this.inventory.hide(); else this.inventory.show();
   }
 
   /** The page for trading, in front of everything else you had open. */
   openTrade() {
     if (this.ended || !this.trading.on) return;
-    this.buildMenu.hide(); this.cancelBuild(); this.deselect();
+    this.cancelBuild(); this.deselect();
     this.hud.toggleEmotes(false);
     this.inventory.show('trade');
-  }
-
-  startBuild(type) {
-    this.buildMenu.hide();
-    this.deselect();
-    const [w, h] = buildingSize(type, 0);
-    this.build = { type, rot: 0, tx: 0, ty: 0, w, h, ok: false, reason: null };
-    const me = this.entities.get(this.me);
-    const a = this.localAim;
-    this.pv.x = (me?.x ?? 0) + Math.cos(a) * 72;
-    this.pv.y = (me?.y ?? 0) + Math.sin(a) * 72;
-    this.dragTile = -1;
-  }
-
-  cancelBuild() {
-    this.build = null;
-    this.hud.placeBar.hidden = true;
-    this.hud.placeInfo.hidden = true;
-  }
-
-  rotate() {
-    const b = this.build;
-    if (!b || BUILDINGS[b.type].size[0] === BUILDINGS[b.type].size[1]) return;
-    b.rot = b.rot ? 0 : 1;
-    [b.w, b.h] = buildingSize(b.type, b.rot);
-  }
-
-  placeAtPreview() {
-    const b = this.build;
-    if (!b || !this.alive) return;
-    if (!b.ok) { toast(REASON_TEXT[b.reason] ?? 'Cannot build there', 'bad', 1800, null, 'error'); return; }
-    this.act({ t: 'build', type: b.type, tx: b.tx, ty: b.ty, rot: b.rot });
   }
 
   select(b) {
@@ -778,7 +784,8 @@ export class Game {
 
   escape() {
     if (this.resultsOpen) return;
-    if (this.build) return this.cancelBuild();
+    if (this.throwing.aiming) { this.throwing.cancel(); return; }
+    if (this.building.on) { if (this.buildMenu.open) this.buildMenu.hide(); else this.cancelBuild(); return; }
     if (!this.hud.chatPanel.hidden) { this.hud.toggleChat(false); return; }
     if (this.hud.emotes.open) { this.hud.toggleEmotes(false); return; }
     if (this.buildMenu.open || this.inventory.open || this.inspect.open) { this.buildMenu.hide(); this.inventory.hide(); this.deselect(); return; }
@@ -789,17 +796,25 @@ export class Game {
     if (this.ended) return false;
     const wi = WEAPON_KEYS.indexOf(code);
     if (wi >= 0 && this.hud.emotes.open) { this.hud.emotes.pick(wi); return true; }
+    if (wi >= 0 && this.building.on) { this.building.pick(TO_BUILD[wi]); return true; }
     if (wi >= 0) { const id = this.you?.owned?.[wi]; if (id) this.setWeapon(id); return true; } // number keys pick from the weapons you own
+    if (this.building.on) switch (code) {
+      case 'Space': this.building.press('place'); return true;
+      case 'KeyR': this.building.turn(); return true;
+      case 'KeyZ': this.building.press('undo'); return true;
+      case 'KeyH': this.building.mend(); return true;
+      default: break;
+    }
     switch (code) {
-      case 'KeyR': if (this.build) this.rotate(); else this.reload(); return true;
-      case 'KeyB': this.toggleBuildMenu(); return true;
+      case 'KeyR': this.reload(); return true;
+      case 'KeyB': this.toggleBuild(); return true;
       case 'KeyI': case 'Tab': this.toggleInventory(); return true;
       case 'KeyT': this.hud.toggleChat(); return true;
       case 'KeyC': this.hud.toggleEmotes(); return true;
       case 'Enter': this.hud.focusChatInput?.(); return true;
       case 'KeyV': this.ride(); return true;
       case 'KeyG': this.startWave(); return true;
-      case 'KeyF': this.special(); return true;
+      case 'KeyF': this.moveDown('key'); return true;
       case 'KeyK': this.openSkills(); return true;
       case 'KeyX': if (this.inventory.open && this.inventory.tab === 'trade') this.inventory.hide(); else this.trading.key(); return true;
       case 'ShiftLeft': case 'ShiftRight': this.dash(); return true;
@@ -809,19 +824,9 @@ export class Game {
 
   onPointer(type, p) {
     if (this.ended) return;
+    if (this.throwing.aiming && type === 'down' && !p.touch && p.button === 2) { this.throwing.cancel(); return; }
+    if (this.building.on) { this.building.pointer(type, p); return; }
     const wx = this.camera.screenToWorldX(p.x), wy = this.camera.screenToWorldY(p.y);
-    if (this.build) {
-      if (type === 'down' && !p.touch && p.button === 2) { this.cancelBuild(); return; }
-      if (type === 'down' || (type === 'move' && (p.touch || this.input.mouse.down || true))) { this.pv.x = wx; this.pv.y = wy; }
-      if (p.touch) return; // touch: use the Place button
-      if (type === 'down' && p.button === 0) { this.dragTile = -1; this._computePreview(); this.placeAtPreview(); this.dragTile = this.build.tx * 100 + this.build.ty; }
-      else if (type === 'move' && this.input.mouse.down && this.build.w * this.build.h === 1) {
-        this._computePreview();
-        const t = this.build.tx * 100 + this.build.ty;
-        if (t !== this.dragTile && this.build.ok) { this.dragTile = t; this.placeAtPreview(); }
-      } else if (type === 'up') this.dragTile = -1;
-      return;
-    }
     if (type === 'down' && !p.touch && p.button === 2) {
       const b = this.cw.buildingAt(wx, wy + LIFT) ?? this.cw.buildingAt(wx, wy); // what you see stands above its footprint
       if (b) this.select(b); else this.deselect();
@@ -829,19 +834,10 @@ export class Game {
   }
 
   onTap(sx, sy) {
-    if (this.ended || this.build) return;
+    if (this.ended || this.building.on) return;
     const wx = this.camera.screenToWorldX(sx), wy = this.camera.screenToWorldY(sy);
     const b = this.cw.buildingAt(wx, wy + LIFT) ?? this.cw.buildingAt(wx, wy);
     if (b) this.select(b); else this.deselect();
-  }
-
-  _computePreview() {
-    const b = this.build, me = this.entities.get(this.me);
-    b.tx = Math.max(0, Math.min(MAP_TILES - b.w, Math.round(this.pv.x / TILE_SIZE - b.w / 2)));
-    b.ty = Math.max(0, Math.min(MAP_TILES - b.h, Math.round(this.pv.y / TILE_SIZE - b.h / 2)));
-    const r = this.cw.previewPlacement(b.type, b.tx, b.ty, b.rot, me, this.you?.res, this.lc.mods.build);
-    b.ok = !!r.ok && this.alive;
-    b.reason = r.ok ? (this.alive ? null : 'not_alive') : r.reason;
   }
 
   canManage(b) { return b.team === this.myTeam; }
@@ -904,21 +900,25 @@ export class Game {
       focus = t ?? local;
       this.hud.setSpectating(t ? (t.tag ? `[${t.tag}] ${t.name}` : t.name) : null, list.length > 1);
     } else if (this.specId) { this.specId = null; this.hud.setSpectating(null); }
-    if (focus && this.prediction) this.camera.follow(focus.x, focus.y, dt);
+    if (focus && this.prediction) this.camera.follow(focus.x + this.building.look.x, focus.y + this.building.look.y, dt);
 
     // build preview / panels
-    if (this.build) { this._computePreview(); }
+    this.building.update();
     const res = this.you?.res ?? {}, thrift = this.lc.mods.build;
     this.buildMenu.update(res, thrift);
     this.inspect.update(res, this.selected ? this.canManage(this.selected) : false, thrift);
     this.inventory.update(this.you, this.nearCrafting());
-    this._syncBuildUi();
+    this.buildBar.update(this.input.touchMode || this._coarse);
 
     // mood: night falls while a wave attacks, a red edge when nearly dead
     this.night += ((this.init.special?.night ? 0.92 : this.wave?.ph === 1 && !this.audio.pvp ? 1 : 0) - this.night) * (1 - Math.exp(-dt * 0.7));
     this.fx.frame(dt);
     this.audio.frame(dt);
+    this.throwing.update();
     const sc = this.scene;
+    sc.aim = this.throwing.view;
+    sc.sight = this._sight(local);
+    sc.mark = this._mark();
     sc.time = this.time;
     sc.preview = this.build;
     sc.selected = this.selected;
@@ -955,19 +955,6 @@ export class Game {
     }
   }
 
-  _syncBuildUi() {
-    const b = this.build, hud = this.hud;
-    const touch = this.input.touchMode || this._coarse;
-    hud.placeBar.hidden = !(b && touch);
-    hud.placeInfo.hidden = !b;
-    hud.layer.classList.toggle('building', !!b);
-    if (b) {
-      const d = BUILDINGS[b.type];
-      hud.placeInfo.textContent = b.ok ? `${d.name} — ${touch ? 'press Place' : 'click to place · R rotate · right-click cancel'}` : `${d.name} — ${REASON_TEXT[b.reason] ?? 'cannot build here'}`;
-      hud.placeInfo.className = `place-info ${b.ok ? 'ok' : 'bad'}`;
-    }
-  }
-
   _inputStep() {
     const pred = this.prediction;
     if (!pred) return;
@@ -982,16 +969,23 @@ export class Game {
     const local = this.entities.get(this.me);
     const sx = this.camera.worldToScreenX(local.x), sy = this.camera.worldToScreenY(local.y - LIFT); // guns are held above the ground, and so are shots
     this.localAim = this.input.getAim(sx, sy, this.mv, this.localAim);
+    const throwing = this.throwing.facing; // you look where you throw
+    if (throwing !== null) this.localAim = throwing;
 
     // riding: vehicles move faster (the server applies the same multiplier)
     pred.pos.speedMult = this.you?.veh?.ride ? VEHICLES[this.you.veh.ride].speed : (this.you?.zombie ? RULES.zombieSpeed : this.lc.mods.speed) * (this.you?.cold ? CHILL.mult : 1);
     this.cw.autoGates(pred.pos, this.myTeam);
     const k = this.input.keys;
-    const wantFire = alive && !this.ended && !this.build && (this.input.mouse.down || this.btn.fire || k.has('Space'));
+    const wantFire = alive && !this.ended && !this.building.on && (this.input.mouse.down || this.btn.fire || k.has('Space'));
     const wantUse = alive && !this.ended && (this.btn.use || k.has('KeyE'));
     if (wantFire && this.input.touchMode && this.settings.aimAssist !== false && this.input.aimStick === null && !this.input.aimTouch.active) { // touch: aim assist at the nearest zombie
-      const best = this._assistTarget(local);
-      if (best) this.localAim = Math.atan2(best.y - local.y, best.x - local.x);
+      const best = this._assist = this._assistTarget(local);
+      if (best) this.localAim = this._aimAt(local, best);
+      if (best && !best.kind) {
+        if (this.time - this._assistT > 1) this._assistSince = this.time;
+        this._assistT = this.time;
+        if (this.time - this._assistSince > 2.5) this._hint('pull_attack', '🎯 Pull the Attack button to aim yourself', 'good', 2);
+      }
     }
     const riding = !!this.you?.veh?.ride;
     if (local.move && (this.mv.mx || this.mv.my || wantFire || wantUse || this._dashReq > 0 || riding || seated || !alive)) this.emotes.stop();
@@ -1019,30 +1013,38 @@ export class Game {
     return !!m && m.k === 'bomb' && m.ph === 1;
   }
 
+  /** Do players fight each other here? */
+  get pvp() { return this.init.mode === 'competitive' || this.init.mode === 'brawl' || this.init.mode === 'bomb'; }
+
   /** Players we can hurt: other teams in PvP modes, and anyone on the other side of a zombie bite. */
   _hostile(p) {
     if (p.id === this.me || p.state !== 0) return false;
     const meZ = !!this.you?.zombie;
     if (meZ || p.zombie) return meZ !== !!p.zombie;
-    const pvp = this.init.mode === 'competitive' || this.init.mode === 'brawl' || this.init.mode === 'bomb';
-    return pvp && p.team !== this.myTeam;
+    return this.pvp && p.team !== this.myTeam;
   }
 
   /**
    * Aim assist (touch only, client-side aim — the server still validates every hit).
-   * Guns: nearest zombie in range. Melee weapons and tools: a zombie right next to you first,
-   * otherwise the nearest resource node this weapon can actually harvest (axe → trees, pickaxe → rock/iron).
+   * Guns: the nearest zombie in range with nothing in the way; it stays with one of them for as long as that makes sense.
+   * Melee weapons and tools: a zombie right next to you first, otherwise the nearest resource node this weapon can
+   * actually harvest (axe → trees, pickaxe → rock/iron).
    */
   _assistTarget(me) {
     const w = WEAPONS[this.you?.cur] ?? WEAPONS.pistol;
+    const far = (o) => Math.hypot(o.x - me.x, o.y - me.y) * (o === this._assist ? 0.8 : 1);
     const nearest = (iter, maxD, ok = () => true) => {
-      let best = null, bd = maxD * maxD;
-      for (const o of iter) { if (!ok(o)) continue; const dx = o.x - me.x, dy = o.y - me.y, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = o; } }
+      let best = null, bd = maxD;
+      for (const o of iter) { if (!ok(o)) continue; const d = far(o); if (d < bd) { bd = d; best = o; } }
       return best;
     };
-    const targets = this.you?.zombie ? [] : [...this.zombies.values()];
+    const targets = [];
+    if (!this.you?.zombie) for (const z of this.zombies.values()) if (z.row[5] !== 6) targets.push(z); // (6: under the ground)
     for (const p of this.drawPlayers) if (this._hostile(p)) targets.push(p);
-    if (w.type === 'ranged') return nearest(targets, Math.min(520, w.range));
+    if (w.type === 'ranged') {
+      const most = Math.min(520, w.range), near = targets.map((o) => [far(o), o]).filter(([d]) => d < most).sort((a, b) => a[0] - b[0]);
+      return (near.slice(0, 6).find(([, o]) => this._clear(me, o)) ?? near[0])?.[1] ?? null;
+    }
     const z = nearest(targets, w.range + 46);
     if (z && !w.tool) return z;
     if (w.gather) {
@@ -1052,11 +1054,45 @@ export class Game {
     return z;
   }
 
+  /** Is there no tree, rock or house between us? */
+  _clear(me, o) {
+    const dx = o.x - me.x, dy = o.y - me.y, d = Math.hypot(dx, dy);
+    for (let q = 16; q < d - 10; q += 14) if (this.cw.shotBlocked(me.x + (dx * q) / d, me.y + (dy * q) / d)) return false;
+    return true;
+  }
+
+  /** The direction that hits `o`: a bullet needs a moment, and they walk on. */
+  _aimAt(me, o) {
+    const w = WEAPONS[this.you?.cur], t = w?.type === 'ranged' && o.row ? Math.hypot(o.x - me.x, o.y - me.y) / w.speed : 0, v = (n) => Math.max(-150, Math.min(150, n || 0));
+    return Math.atan2(o.y + v(o.vy) * t - me.y, o.x + v(o.vx) * t - me.x);
+  }
+
+  /** Whom the aim assist has picked, for a mark around their feet. */
+  _mark() {
+    const o = this._assist;
+    if (!o || o.kind || this.time - this._assistT > 0.15) return null;
+    const m = (this._markAt ??= {});
+    m.x = o.x; m.y = o.y; m.r = (o.row ? ZOMBIES[ZOMBIE_BY_ID[o.row[1]]]?.radius ?? 12 : 12) + 7;
+    return m;
+  }
+
+  /** You aim your gun yourself with a finger: the way its bullets take. */
+  _sight(me) {
+    const i = this.input, w = WEAPONS[this.you?.cur];
+    if (!me || !i.touchMode || !this.alive || this.ended || this.building.on || this.throwing.aiming || w?.type !== 'ranged' || this.you.veh?.ride) return null;
+    if (i.aimStick === null && !(i.aimTouch.active && performance.now() - i.aimTouch.t0 > 160)) return null; // (a tap on the map is no aiming)
+    const c = Math.cos(this.localAim), s = Math.sin(this.localAim), most = Math.min(w.range, 640), l = (this._line ??= { from: 34 });
+    let to = 34;
+    while (to < most && !this.cw.shotBlocked(me.x + c * to, me.y + s * to)) to += 12;
+    l.x = me.x; l.y = me.y; l.a = this.localAim; l.to = Math.min(to, most); l.stop = to < most;
+    return l;
+  }
+
   /** "Use" prompt next to an unsearched crate or a survivor waiting for help. */
   _useHint() {
     const me = this.entities.get(this.me);
     let text = '';
-    if (me && this.alive && !this.build) {
+    if (me && this.alive && !this.building.on) {
       const key = this.input.touchMode ? 'Use' : 'E';
       const m = this.modeInfo;
       const crate = this.you?.zombie ? null : this.cw.crateNear(me.x, me.y, RULES.interactRange);

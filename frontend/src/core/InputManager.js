@@ -2,11 +2,12 @@
  * Keyboard + mouse + touch input. Produces *intent* only (movement vector, aim angle).
  *  - PC:     WASD / arrows, mouse aim, wheel zoom
  *  - Mobile: virtual joystick on the left half (fixed bottom-left base, or floating where the thumb lands),
- *            aim-drag on the right half; the HUD's Attack button doubles as an aim stick (see HUD)
+ *            aim-drag on the right half; the HUD's Attack button doubles as an aim stick (see HUD). In build mode only
+ *            the place of the joystick is for walking (`walks`): a finger anywhere else builds
  * Pointer events are used so that multi-touch (move with one thumb, aim with another) works.
  */
 export class InputManager {
-  constructor(target, { joystickEl, knobEl, onZoom, onEscape, onKey, onPointer, onTap, onTouchMode, settings = {} }) {
+  constructor(target, { joystickEl, knobEl, onZoom, onEscape, onKey, onKeyUp, onBlur, onPointer, onTap, onTouchMode, walks, settings = {} }) {
     this.target = target;
     this.keys = new Set();
     this.mouse = { x: 0, y: 0, active: false };
@@ -18,7 +19,10 @@ export class InputManager {
     this.onZoom = onZoom;
     this.onEscape = onEscape;
     this.onKey = onKey;
-    this.onPointer = onPointer; // (type 'down'|'up'|'move', {x,y,button,touch})
+    this.onKeyUp = onKeyUp;
+    this.onBlur = onBlur; // the window or the app is not in front any more: whatever is held is let go
+    this.onPointer = onPointer; // (type 'down'|'up'|'move'|'cancel', {x,y,button,touch})
+    this.walks = walks ?? ((x) => x < window.innerWidth * 0.5); // is a finger that comes down here for walking?
     this.onTap = onTap; // touch tap without drag: (x, y)
     this.mouse.down = false;
     this.maxRadius = 56;
@@ -38,8 +42,8 @@ export class InputManager {
         this.keys.add(e.code);
         if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
       },
-      ku: (e) => this.keys.delete(e.code),
-      blur: () => { this.keys.clear(); this.mouse.down = false; this.aimStick = null; this._releaseStick(); },
+      ku: (e) => { this.keys.delete(e.code); this.onKeyUp?.(e.code); },
+      blur: () => { this.keys.clear(); this.mouse.down = false; this.aimStick = null; this._releaseStick(); this.onBlur?.(); },
       wheel: (e) => { e.preventDefault(); this.onZoom?.(e.deltaY < 0 ? 1.1 : 1 / 1.1); },
       pd: (e) => this._down(e),
       pm: (e) => this._move(e),
@@ -85,7 +89,7 @@ export class InputManager {
     }
     this.setTouchMode(true);
     e.preventDefault();
-    const left = e.clientX < window.innerWidth * 0.5;
+    const left = this.walks(e.clientX, e.clientY);
     if (left && this.stick.id === null) {
       this.stick.id = e.pointerId;
       let ox = e.clientX, oy = e.clientY;
@@ -122,8 +126,9 @@ export class InputManager {
     if (e.pointerId === this.stick.id) this._releaseStick();
     else if (e.pointerId === this.aimTouch.id) {
       const a = this.aimTouch;
-      if (performance.now() - a.t0 < 280 && Math.hypot(a.x - a.sx, a.y - a.sy) < 14) this.onTap?.(a.x, a.y);
-      this.onPointer?.('up', { x: a.x, y: a.y, button: 0, touch: true });
+      const off = e.type === 'pointercancel';
+      if (!off && performance.now() - a.t0 < 280 && Math.hypot(a.x - a.sx, a.y - a.sy) < 14) this.onTap?.(a.x, a.y);
+      this.onPointer?.(off ? 'cancel' : 'up', { x: a.x, y: a.y, button: 0, touch: true });
       this.aimTouch = { id: null, x: 0, y: 0, active: false };
     }
   }

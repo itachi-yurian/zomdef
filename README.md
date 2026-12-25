@@ -51,6 +51,10 @@ build a turret, survive a small wave); it can be skipped, and the button next to
   Waves you have cleared can be the start of the next match: with three minutes to build, and materials.
 * **Infection:** a bite can turn you into a zombie; an antidote heals it in time.
 * **18 buildings:** walls, gates, traps, landmines, turrets, frost tower, generator, storage, crafting and repair stations.
+  The **build assist** knows a good base (`shared/gameConfig/basePlan.js`, the computer players build the same one): it shows where
+  walls, gates, traps and guns belong, the build button puts one after the other there, and a tap near a good tile hits it. What
+  you have just built can be taken back for all it has cost. It can be switched off, like the two aim assists (Attack button,
+  skill bomb): *Settings → Controls*, or in the pause menu.
   Free placement on a grid with a green/red preview, three levels, repair, demolish (half the cost back).
 * **15 weapons and tools**, bought and found; knockback, critical hits, kill combos and a **dash** with a moment of
   invulnerability. Your own shots and swings show at once; the server decides every hit.
@@ -97,13 +101,14 @@ build a turret, survive a small wave); it can be skipped, and the button next to
 | | PC | Mobile |
 |---|---|---|
 | Move / aim | WASD / mouse | joystick bottom-left (fixed or floating, Settings → Controls) / right-half drag |
-| Attack | hold left mouse or Space | **Attack** button: hold to fire with aim assist, or drag it to aim like a second stick |
+| Attack | hold left mouse or Space | **Attack** button: hold to fire with aim assist (it can be switched off), or drag it to aim like a second stick |
 | Weapons / tools | 1–9 and 0, bag (I / Tab) | hotbar, **Bag** button |
 | Quick chat | T | chat button (top right) |
 | Reload / Use | R / E | **Reload** / **Use** (hold to revive) |
 | Dash | Shift | **Dash** button (blue, next to Attack) |
 | Special move of your class | F | gold button next to Attack |
-| Build | B, click to place (drag for walls), R rotate, right-click cancel | **Build** → pick → tap map → **Place** / Cancel |
+| Throw the skill bomb | hold F: you see where it lands; let go to throw; right-click cancels | tap: the aim assist finds the best spot; pull the button: you aim; back to its middle: nothing is thrown |
+| Build | B, then click or draw a row; Space builds where it glows (hold it for more); 1–9 and 0 pick, R turns a gate, Z undo, H repairs all around you; B, Esc or right-click when done | **Build**, then hold the big green button, or tap the map, or draw a row on it; **Undo**, **Turn**, **Repair**; **Done** |
 | Inspect building | right-click | tap it |
 | Start the wave now | G | **Start now** in the wave panel |
 | Menu | Esc | Menu button (top right) |

@@ -1,7 +1,8 @@
-import { WORLD_SIZE, TILE_SIZE, MAP_TILES, TERRAIN, MODE_RULES, BOMB, RES, WEAPONS, AMMO, ZOMBIES, WAVE_ORDER, QUICK_CHAT, isEmojiChat, CLASSES, RULES, RANK_LEAVE_PENALTY, COMPASS_SHORT, slotsUsed, bagRoom, freePoints } from '@zd/shared';
+import { WORLD_SIZE, TILE_SIZE, MAP_TILES, TERRAIN, MODE_RULES, BOMB, RES, WEAPONS, AMMO, ZOMBIES, WAVE_ORDER, QUICK_CHAT, isEmojiChat, CLASSES, hasClasses, RULES, RANK_LEAVE_PENALTY, COMPASS_SHORT, slotsUsed, bagRoom, freePoints } from '@zd/shared';
 import { worldOf } from '../core/art/worlds.js';
 import { el, fitNotes, note, setOpen } from './dom.js';
-import { hudSolid, openSettings } from './Settings.js';
+import { PULL } from '../systems/BombAim.js';
+import { assistSwitches, hudSolid, openSettings } from './Settings.js';
 import { icon, iconHtml, ZOMBIE_ICONS } from './icons.js';
 import { Portrait } from './portrait.js';
 import { EmotePicker } from './EmotePicker.js';
@@ -148,14 +149,8 @@ export class HUD {
     this.reloadFill = el('i');
     this.reloadBar = el('div', { class: 'bar thin reload', hidden: true }, this.reloadFill);
     this.ammoEl = el('div', { class: 'ammo', id: 'ammo' }, this.ammoName, this.ammoCount, this.reloadBar);
-    // Build-mode controls (shown only while placing on touch)
-    this.placeBar = el('div', { class: 'place-bar panel glass', id: 'place-bar', hidden: true },
-      el('button', { class: 'btn', id: 'btn-rotate', onClick: () => actions.rotate() }, icon('rotate'), 'Rotate'),
-      el('button', { class: 'btn danger', id: 'btn-cancel-build', onClick: () => actions.cancelBuild() }, icon('close'), 'Cancel'),
-      el('button', { class: 'btn primary', id: 'btn-place', onClick: () => actions.placeAtPreview() }, icon('check'), 'Place'));
-    this.placeInfo = el('div', { class: 'place-info', hidden: true });
     this.useHint = el('div', { class: 'use-hint', id: 'use-hint', hidden: true });
-    this.bottom = el('div', { class: 'hud-bottom' }, this.useHint, this.placeInfo, this.ammoEl, this.hotbar, this.placeBar); // one column: nothing in it can cover the rest
+    this.bottom = el('div', { class: 'hud-bottom' }, this.useHint, this.ammoEl, this.hotbar); // one column: nothing in it can cover the rest (BuildBar adds its own)
 
     // ---- action buttons (touch) + build/bag (all devices) -----------------------------------
     this.attackBtn = this._attack();
@@ -192,6 +187,10 @@ export class HUD {
 
     this.layer.append(this.vignette, this.left, this.top, this.tr, this.chatPanel, this.emotes.node, this.chatLogEl, this.banner, this.zArrow, this.bottom, this.btns, this.stateOverlay);
 
+    this.assists = assistSwitches(settings, ['aimAssist', ...(hasClasses(init.mode) && !init.tutorial ? ['bombAssist'] : []), ...(init.mode === 'bomb' ? [] : ['buildAssist'])]);
+    this.bombSwitch = this.assists.btns.find((b) => b.id === 'quick-bombAssist');
+    this._onSettings = () => this.assists.sync();
+    window.addEventListener('zd:settings', this._onSettings);
     this.treeBtn = el('button', { class: 'btn block', id: 'pause-skills', hidden: true, onClick: () => { this.togglePause(false); actions.skills?.(); } }, icon('tree'), 'Skill tree');
     this.pause = el('div', { class: 'overlay', hidden: true, onClick: (e) => e.target === this.pause && this.togglePause(false) },
       el('div', { class: 'dialog panel pause', role: 'dialog', 'aria-label': 'Paused' },
@@ -201,6 +200,7 @@ export class HUD {
           el('p', { class: 'muted', text: 'Multiplayer keeps running while this menu is open.' }),
           el('div', { class: 'pause-room sunk' }, el('span', { class: 'label', text: MODE_RULES[init.mode]?.label }), el('b', { text: `Room ${init.code}` })),
           el('button', { class: 'btn primary block', onClick: () => this.togglePause(false) }, icon('play'), 'Resume'),
+          el('div', { class: 'assists', role: 'group', 'aria-label': 'Assists' }, this.assists.btns),
           this.treeBtn,
           el('button', { class: 'btn block', onClick: () => openSettings(this.settings) }, icon('gear'), 'Settings'),
           init.ranked ? el('p', { class: 'muted', id: 'pause-ranked', text: leaveText(init.mode) }) : null,
@@ -239,6 +239,9 @@ export class HUD {
     this.wins = list;
     for (const n of list) this._sizes.observe(n);
   }
+
+  /** The messages find their place again whenever one of these changes. */
+  watch(...list) { for (const n of list) this._sizes.observe(n); }
 
   /**
    * What has no fixed place: the small messages are at the right, below the map (or the chat, or the training card) and
@@ -326,11 +329,40 @@ export class HUD {
     return b;
   }
 
-  /** The special move of your class (update fills it in). It fills up again like the dash, with the seconds left on it. */
+  /**
+   * The special move of your class (update fills it in). It fills up again like the dash, with the seconds left on it.
+   * Most moves happen when it is touched. A bomb is thrown when you let go: until then the button is a little stick
+   * that you pull to aim (see Throwing).
+   */
   _special() {
-    const b = el('button', { class: 'abtn', id: 'btn-special', hidden: true }, icon('star'), el('small'), el('b', { class: 'm-left' }));
-    b.addEventListener('pointerdown', (e) => { e.preventDefault(); this.actions.special?.(); });
-    b.addEventListener('click', (e) => { if (e.detail === 0) this.actions.special?.(); });
+    this.moveLeft = el('b', { class: 'm-left' });
+    const ring = el('span', { class: 'aim-ring' }, el('i')), b = el('button', { class: 'abtn', id: 'btn-special', hidden: true }, icon('star'), el('small'), this.moveLeft, ring);
+    let id = null, sx = 0, sy = 0;
+    const end = (go) => {
+      id = null;
+      b.classList.remove('down', 'aiming');
+      ring.firstChild.style.transform = '';
+      this.actions.moveUp?.(go);
+    };
+    b.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (id !== null || e.button > 0 || !this.actions.moveDown?.('button')) return;
+      id = e.pointerId;
+      b.setPointerCapture?.(id);
+      const r = b.getBoundingClientRect();
+      sx = r.left + r.width / 2; sy = r.top + r.height / 2;
+      b.classList.add('down');
+    });
+    b.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== id) return;
+      const dx = e.clientX - sx, dy = e.clientY - sy, d = Math.hypot(dx, dy), k = Math.min(1, 40 / (d || 1));
+      b.classList.toggle('aiming', d > PULL.from);
+      ring.firstChild.style.transform = `translate(${dx * k}px, ${dy * k}px)`;
+      this.actions.movePull?.(dx, dy);
+    });
+    b.addEventListener('pointerup', (e) => { if (e.pointerId === id) end(true); });
+    for (const t of ['pointercancel', 'lostpointercapture']) b.addEventListener(t, (e) => { if (e.pointerId === id) end(false); });
+    b.addEventListener('click', (e) => { if (e.detail === 0) this.actions.moveKey?.(); }); // with the keyboard
     b.addEventListener('contextmenu', (e) => e.preventDefault());
     b.addEventListener('animationend', () => b.classList.remove('nope', 'fresh'));
     return b;
@@ -348,6 +380,7 @@ export class HUD {
   }
 
   destroy() {
+    window.removeEventListener('zd:settings', this._onSettings);
     this.coach?.destroy();
     this._sizes.disconnect();
     this.root.removeEventListener('pointerdown', this._outside, true);
@@ -535,7 +568,7 @@ export class HUD {
         b.firstChild.replaceWith(icon(m.icon));
         b.children[1].textContent = m.short;
         b.title = `${m.name} [F]: ${m.text}`;
-        b.setAttribute('aria-label', m.name);
+        b.setAttribute('aria-label', you.cls.id === 'demolisher' ? `${m.name} (drag to aim)` : m.name);
         b.style.setProperty('--tint', c.tint);
         this._last.moveCd = undefined;
       }
@@ -548,7 +581,7 @@ export class HUD {
     if (this._last.movePart !== part) { this._last.movePart = part; b.style.setProperty('--cd', String(Math.min(1, part))); }
     const look = on > 0 ? 'on' : cd > 0 ? 'cooling' : '';
     if (this._last.moveLook !== look) { this._last.moveLook = look; b.classList.toggle('on', look === 'on'); b.classList.toggle('cooling', look === 'cooling'); }
-    this._set('moveLeft', b.lastChild, 'text', left > 0 ? String(Math.ceil(left)) : '');
+    this._set('moveLeft', this.moveLeft, 'text', left > 0 ? String(Math.ceil(left)) : '');
     const off = !!(you.veh?.ride || you.veh?.seat);
     if (this._last.moveOff !== off) { this._last.moveOff = off; b.classList.toggle('off', off); }
   }
@@ -682,6 +715,7 @@ export class HUD {
     this.stateOverlay.dataset.state = String(st);
     if (title) { this._set('stt', this.stateTitle, 'text', title); this._set('sts', this.stateSub, 'text', sub); }
     this._skills(you, game);
+    if (this.bombSwitch) this._set('qbomb', this.bombSwitch, 'hidden', you.cls?.id !== 'demolisher');
     const canAct = st === 0;
     this.btns.classList.toggle('disabled', !canAct);
     this.hotbar.classList.toggle('disabled', !canAct);

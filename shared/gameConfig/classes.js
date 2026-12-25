@@ -34,7 +34,7 @@ export const CLASSES = {
   demolisher: {
     name: 'Demolisher', icon: 'grenade', tint: '#b07cff', text: 'Mines, grenades and rockets blow up 30% bigger',
     mods: { blast: 1.3 },
-    move: { name: 'Sticky Bomb', short: 'Bomb', icon: 'bomb', text: 'Throws a bomb that sticks to what it hits and blows up', cooldown: 20, damage: 220, radius: 120, kb: 90, range: 300, speed: 460, fuse: 1.3, vsPlayers: 0.4 },
+    move: { name: 'Sticky Bomb', short: 'Bomb', icon: 'bomb', text: 'Throws a bomb that sticks to what it hits and blows up. You can aim it', cooldown: 20, damage: 220, radius: 120, kb: 90, range: 300, nearest: 50, speed: 460, fuse: 1.3, vsPlayers: 0.4 }, // (range: it can be aimed at a spot between `nearest` and this far away)
   },
 };
 export const CLASS_IDS = Object.keys(CLASSES);
