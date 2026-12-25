@@ -1,4 +1,4 @@
-import { WORLD_SIZE, XP } from '@zd/shared';
+import { XP } from '@zd/shared';
 
 const SPEED = 150;
 const RANGE = 380;
@@ -23,14 +23,14 @@ export class Survivors {
   spawnStranded(team, wave, spec) {
     const room = this.room;
     if ([...this.list.values()].some((s) => s.team === team && s.state === 0)) return null;
-    const houses = room.map.houses ?? [];
+    const { mid, size } = room.map, houses = (room.map.houses ?? []).filter((h) => h.x > mid.x0 && h.x < mid.x1 && h.y > mid.y0 && h.y < mid.y1); // (not out in the big land)
     let x, y;
     if (houses.length) {
       const h = houses[Math.floor(room.rng() * houses.length)];
       x = h.x; y = h.y;
     } else {
-      const a = room.rng() * Math.PI * 2, r = WORLD_SIZE * 0.32;
-      x = WORLD_SIZE / 2 + Math.cos(a) * r; y = WORLD_SIZE / 2 + Math.sin(a) * r;
+      const a = room.rng() * Math.PI * 2, r = (mid.x1 - mid.x0) * 0.32;
+      x = size / 2 + Math.cos(a) * r; y = size / 2 + Math.sin(a) * r;
     }
     room.move.resolveCircle(x, y, 12, this._tmp);
     const s = {

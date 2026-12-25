@@ -1,5 +1,5 @@
 import {
-  generateMap, mapChecksum, CollisionWorld, stepPlayer, TICK_DT, PLAYER_COLORS, GAME_MODES, WORLD_SIZE, SOLID_KINDS, RULES,
+  generateMap, mapChecksum, CollisionWorld, stepPlayer, TICK_DT, PLAYER_COLORS, GAME_MODES, RULES,
   ZOMBIES, WEAPONS, AMMO, createRng, canAfford, MODE_RULES, PLAYER, QUICK_CHAT, QUICK_CHAT_COOLDOWN,
   sanitizeLook, DECOR_KINDS, BOT_SKILLS, DEFAULT_BOT_SKILL, XP, zombieXp, BAG, bagSlots, STAGE_MODES, stageKit, MAX_STAGE, VEHICLES, VEHICLE_ABSORB, VEHICLE_REGEN, filterChat, RES_NAMES, GEAR, BOMB, ZOMBIE_MODES,
   tickDash, DASH, COMBO, comboXp, THEMES, mapHardness, CHILL, BURN, PONDS, pondAt, pondKind, wadeOf, NO_EASE, isEven, hasClasses, EMOTE_ENDS,
@@ -45,7 +45,7 @@ const fail = (error) => ({ ok: false, error });
  * Mode specific behaviour lives in `rules` (CoopRules / CompetitiveRules).
  */
 export class GameRoom {
-  constructor({ code, mode, seed, members, emit, emitTo = () => {}, tickRate = 20, config = {}, onEnd = null, onLeave = null, ranked = false, stage = 1, special = null, botSkill = 'normal', tutorial = false, theme = 'forest' }) {
+  constructor({ code, mode, seed, members, emit, emitTo = () => {}, tickRate = 20, config = {}, onEnd = null, onLeave = null, ranked = false, stage = 1, special = null, botSkill = 'normal', tutorial = false, theme = 'forest', big = false }) {
     this.code = code;
     this.mode = mode;
     this.tutorial = !!tutorial; // the training match: nothing in it counts
@@ -73,8 +73,9 @@ export class GameRoom {
     this.cleared = 0; // highest wave cleared in this match (what unlocks stages and scores ranked)
     this.startedAt = Date.now();
 
-    this.map = generateMap(this.seed, mode, theme);
+    this.map = generateMap(this.seed, mode, theme, big && !this.tutorial); // (`big`: ten times as much land, see bigMap.js)
     this.theme = this.map.theme;
+    this.big = !!this.map.landing;
     this.zombieMode = ZOMBIE_MODES.has(mode);
     // the harder the map, the more zombies there are, and the tougher (not in the training, and there are none in Bomb)
     this.hard = mapHardness(this.zombieMode && !tutorial ? this.theme : 'forest', this.even);
@@ -85,12 +86,11 @@ export class GameRoom {
     this.armorMult = BOMB.armor;
     this.checksum = mapChecksum(this.map);
     // `solid` = map obstacles + live resource nodes (bullets, placement). `move` = solid + buildings (walking).
-    // They hold separate collider copies so spatial-hash stamps never interfere.
-    this.solid = this._staticWorld();
-    this.move = this._staticWorld();
+    this.solid = CollisionWorld.fromMap(this.map);
+    this.move = this.solid.copy();
     this.move.wade = wadeOf(this.map); // (mud slows you down)
     this.decor = new CollisionWorld(this.map.size);
-    for (const o of this.map.objects) if (DECOR_KINDS.has(o.kind)) this.decor.add({ ...o });
+    for (const o of this.map.objects) if (DECOR_KINDS.has(o.kind)) this.decor.add(o);
 
     this.players = new Map();
     this.departed = [];
@@ -126,12 +126,6 @@ export class GameRoom {
     this.recomputeCaps();
     this.bots = members.some((m) => m.bot) ? new BotSystem(this, botSkill) : null;
     this.loop = new GameLoop(() => this.tick(), tickRate);
-  }
-
-  _staticWorld() {
-    const w = new CollisionWorld(this.map.size);
-    for (const o of this.map.objects) if (SOLID_KINDS.has(o.kind)) w.add({ ...o });
-    return w;
   }
 
   nextId() { return this._id++; }
@@ -175,7 +169,7 @@ export class GameRoom {
 
   // ---- resource nodes (called by ResourceManager) -----------------------------------
   removeNodeCollider(o) { this.solid.remove(o.id); this.move.remove(o.id); }
-  restoreNodeCollider(o) { this.solid.add({ ...o }); this.move.add({ ...o }); }
+  restoreNodeCollider(o) { this.solid.add(o); this.move.add(o); }
   canRespawnNode(o) {
     if (this.move.circleBlocked(o.x, o.y, o.r + 2)) return false;
     for (const p of this.players.values()) if (Math.hypot(p.x - o.x, p.y - o.y) < o.r + 16) return false;
@@ -806,9 +800,10 @@ export class GameRoom {
       mode: this.mode,
       seed: this.seed,
       theme: this.theme,
+      big: this.big || undefined,
       checksum: this.checksum,
       tickRate: this.tickRate,
-      worldSize: WORLD_SIZE,
+      worldSize: this.map.size,
       you: forPlayerId,
       players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, color: p.color, team: p.team, hat: p.hat, skin: p.skin, pet: p.pet, trail: p.trail, nm: p.nm, sh: p.shirt ?? undefined, ...p.body, lv: p.lv, tag: p.tag, champ: p.champ || undefined, bot: p.bot || undefined, cls: p.cls || undefined })),
       tick: this.tick_n,

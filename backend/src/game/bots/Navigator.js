@@ -1,8 +1,17 @@
-import { MAP_TILES, TILE_SIZE, BUILDINGS, pondTiles } from '@zd/shared';
+import { TILE_SIZE, BUILDINGS, pondTiles } from '@zd/shared';
 
-const N = MAP_TILES, T = TILE_SIZE;
+const T = TILE_SIZE, MOST = 5200; // tiles a search looks at before it gives up
 const DIRS = [[1, 0, 10], [-1, 0, 10], [0, 1, 10], [0, -1, 10], [1, 1, 14], [1, -1, 14], [-1, 1, 14], [-1, -1, 14]];
-const clampT = (v) => Math.max(0, Math.min(N - 1, Math.floor(v / T)));
+
+/** Working memory for a search over `n` tiles. There is one search at a time, so all matches on this server share it. */
+const memory = { n: 0, stamp: 0 };
+function memoryFor(n) {
+  if (memory.n >= n) return memory;
+  return Object.assign(memory, {
+    n, stamp: 0, g: new Float32Array(n), from: new Int32Array(n), seen: new Uint32Array(n), done: new Uint32Array(n),
+    hk: new Float32Array(MOST * 8 + 16), hv: new Int32Array(MOST * 8 + 16), // heap: keys and tiles
+  });
+}
 
 /**
  * Path finding for bots: A* over the map's tiles, one short search per trip. (Zombies share flow
@@ -11,32 +20,27 @@ const clampT = (v) => Math.max(0, Math.min(N - 1, Math.floor(v / T)));
 export class Navigator {
   constructor(room) {
     this.room = room;
-    const n = N * N;
-    this.g = new Float32Array(n);
-    this.from = new Int32Array(n);
-    this.seen = new Uint32Array(n);
-    this.done = new Uint32Array(n);
-    this.stamp = 0;
-    this.hk = new Float32Array(n * 2); // heap: keys and tiles
-    this.hv = new Int32Array(n * 2);
-    this.hn = 0;
+    this.n = room.map.n; // tiles on each side of the map
+    this.hn = 0; // entries in the heap
     this.grids = new Map(); // team -> {v, g}
     this.searches = 0;
     this.hot = room.lava ? pondTiles(room.map, 8) : null; // the tiles with lava, and right beside it
   }
 
+  _tile(v) { return Math.max(0, Math.min(this.n - 1, Math.floor(v / T))); }
+
   /** Is there lava? */
-  burns(x, y) { return !!this.hot && this.hot[clampT(y) * N + clampT(x)] === 1; }
+  burns(x, y) { return !!this.hot && this.hot[this._tile(y) * this.n + this._tile(x)] === 1; }
 
   _push(k, v) {
     let i = this.hn++;
-    const { hk, hv } = this;
+    const { hk, hv } = memory;
     while (i > 0) { const p = (i - 1) >> 1; if (hk[p] <= k) break; hk[i] = hk[p]; hv[i] = hv[p]; i = p; }
     hk[i] = k; hv[i] = v;
   }
 
   _pop() {
-    const { hk, hv } = this, top = hv[0], n = --this.hn, k = hk[n], v = hv[n];
+    const { hk, hv } = memory, top = hv[0], n = --this.hn, k = hk[n], v = hv[n];
     let i = 0;
     for (;;) {
       let c = 2 * i + 1;
@@ -51,12 +55,15 @@ export class Navigator {
 
   /** What stands in the way of `team`: 0 free, 1 the map, 2 a building of their own, 3 somebody else's building, 4 lava. */
   grid(team) {
-    const B = this.room.buildings;
+    const B = this.room.buildings, N = this.n;
     let e = this.grids.get(team);
     if (e && e.v === B.version) return e.g;
     if (!e) this.grids.set(team, (e = { v: -1, g: new Uint8Array(N * N) }));
-    e.g.set(this.room.zsys.blocked);
-    if (this.hot) for (let i = 0; i < this.hot.length; i++) if (this.hot[i] && !e.g[i]) e.g[i] = 4;
+    if (!this.bare) { // the map alone
+      this.bare = this.room.zsys.blocked;
+      if (this.hot) { this.bare = this.bare.slice(); for (let i = 0; i < this.hot.length; i++) if (this.hot[i] && !this.bare[i]) this.bare[i] = 4; }
+    }
+    e.g.set(this.bare);
     for (const b of B.list.values()) {
       const def = BUILDINGS[b.type];
       if (!def.blocks || (def.gate && b.team === team)) continue; // your own doors open for you
@@ -81,12 +88,12 @@ export class Navigator {
     return way;
   }
 
-  _find(team, x0, y0, x1, y1, { reach = 0, max = 5200, breach = false } = {}) {
+  _find(team, x0, y0, x1, y1, { reach = 0, breach = false } = {}) {
     this.searches++;
-    const grid = this.grid(team), { g, from, seen, done } = this, open = this.room.zsys.pockets.main;
-    const s = ++this.stamp;
-    const sx = clampT(x0), sy = clampT(y0);
-    let gx = clampT(x1), gy = clampT(y1);
+    const N = this.n, grid = this.grid(team), m = memoryFor(N * N), { g, from, seen, done } = m, open = this.room.zsys.pockets.main;
+    const s = ++m.stamp;
+    const sx = this._tile(x0), sy = this._tile(y0);
+    let gx = this._tile(x1), gy = this._tile(y1);
     if (grid[gy * N + gx] === 1 || grid[gy * N + gx] === 2 || !open[gy * N + gx]) { // the spot itself is taken: the free tile closest to it will do
       let bd = Infinity, bx = gx, by = gy;
       for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
@@ -104,7 +111,7 @@ export class Navigator {
     g[start] = 0; from[start] = -1; seen[start] = s;
     this._push(h(sx, sy), start);
     let end = -1;
-    for (let n = 0; this.hn && n < max; n++) {
+    for (let n = 0; this.hn && n < MOST; n++) {
       const cur = this._pop();
       if (done[cur] === s) { n--; continue; }
       done[cur] = s;

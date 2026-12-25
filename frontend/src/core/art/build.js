@@ -1,4 +1,4 @@
-import { BUILDINGS, MAP_TILES, RULES, TILE_SIZE, turretStats } from '@zd/shared';
+import { BUILDINGS, RULES, TILE_SIZE, turretStats } from '@zd/shared';
 import { TURRET_PIVOT } from './looks.js';
 
 // Build mode, drawn over the world (and over the night): the plan, the pieces on their way, and the one under your thumb.
@@ -61,10 +61,10 @@ export function drawBuild(ctx, r, v, world, time) {
   if (reach) { ctx.strokeStyle = '#fff'; ctx.globalAlpha = 0.5; ctx.lineWidth = 2; ctx.setLineDash([10, 8]); ctx.beginPath(); ctx.arc(cx, cy, reach, 0, TAU); ctx.stroke(); ctx.setLineDash([]); }
 
   // the pieces themselves, the upper ones first
-  const row = new Set(v.tiles.filter((t) => t[2] < 2).map(([tx, ty]) => ty * MAP_TILES + tx));
-  for (const [t, s] of v.sent) if (s.ty * MAP_TILES + s.tx === t && !world.tile[t]) row.add(t);
-  const beside = (tx, ty) => { if (row.has(ty * MAP_TILES + tx)) return true; const b = world.tile[ty * MAP_TILES + tx]; return !!b && (b.type.endsWith('_wall') || (b.type.endsWith('_gate') && b.w > b.h)); };
-  for (const [t, s] of v.sent) if (s.ty * MAP_TILES + s.tx === t && !world.tile[t]) piece(ctx, r, s.type, s.tx, s.ty, s.rot, 0.62, false, beside);
+  const n = world.n, row = new Set(v.tiles.filter((t) => t[2] < 2).map(([tx, ty]) => ty * n + tx));
+  for (const [t, s] of v.sent) if (s.ty * n + s.tx === t && !world.tile.get(t)) row.add(t);
+  const beside = (tx, ty) => { if (row.has(ty * n + tx)) return true; const b = world.tile.get(ty * n + tx); return !!b && (b.type.endsWith('_wall') || (b.type.endsWith('_gate') && b.w > b.h)); };
+  for (const [t, s] of v.sent) if (s.ty * n + s.tx === t && !world.tile.get(t)) piece(ctx, r, s.type, s.tx, s.ty, s.rot, 0.62, false, beside);
   for (const [tx, ty, st] of v.tiles.length > 1 ? [...v.tiles].sort((a, b) => a[1] - b[1]) : v.tiles) piece(ctx, r, type, tx, ty, rot, st ? 0.6 : 0.86, st === 2, beside);
   ctx.globalAlpha = 1;
   r.pen.world(ctx);

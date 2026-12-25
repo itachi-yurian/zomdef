@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { USERNAME_RE, ROOM_CODE_LENGTH, ROOM_CODE_ALPHABET, MAP_TILES } from '../constants/index.js';
+import { USERNAME_RE, ROOM_CODE_LENGTH, ROOM_CODE_ALPHABET, BIG_MAP_TILES } from '../constants/index.js';
 import { THEME_CHOICES } from '../gameConfig/themes.js';
 import { CLASS_IDS } from '../gameConfig/classes.js';
 import { SKILL_IDS } from '../gameConfig/skills.js';
@@ -52,7 +52,7 @@ export const inputSchema = z
   .strict();
 
 const id = z.number().int().min(0).max(1e9);
-const tile = z.number().int().min(0).max(MAP_TILES - 1);
+const tile = z.number().int().min(0).max(BIG_MAP_TILES - 1);
 const buildType = z.string().regex(/^[a-z_]{3,32}$/);
 // One-shot gameplay requests (answered with an ack). Everything is re-validated server-side.
 export const actionSchema = z.discriminatedUnion('t', [

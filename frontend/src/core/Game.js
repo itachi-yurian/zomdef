@@ -1,7 +1,7 @@
 import { rankBadge } from '../ui/AccountUI.js';
 import logoUrl from '../assets/art/logo.webp';
 import {
-  BOSS_VARIANTS, EVENTS, isBossWave, isBigBossWave, generateMap, mapChecksum, TICK_MS, WORLD_SIZE, RULES, WEAPON_ORDER, WEAPONS, RES, QUICK_CHAT, isEmojiChat,
+  BOSS_VARIANTS, EVENTS, isBossWave, isBigBossWave, generateMap, mapChecksum, TICK_MS, RULES, WEAPON_ORDER, WEAPONS, RES, QUICK_CHAT, isEmojiChat,
   VEHICLES, VEHICLE_ORDER, BOMB, DASH, EMOTE_ENDS, ZOMBIES, ZOMBIE_BY_ID, COMPASS, COMPASS_SHORT, WAVE_ORDER, bossVariantFor, CHILL, THEMES, createRng, randomBody, hasClasses, isEven,
 } from '@zd/shared';
 import { getAssets } from './AssetManager.js';
@@ -63,7 +63,7 @@ export class Game {
     this.myTeam = init.players.find((p) => p.id === this.me)?.team;
 
     // The world is rebuilt locally from the seed; the checksum proves it matches the server's.
-    this.map = generateMap(init.seed, init.mode, init.theme);
+    this.map = generateMap(init.seed, init.mode, init.theme, !!init.big);
     this.modeInfo = null; // per-mode HUD info from the server (snap.m): bomb rounds, brawl scores
     this.teams = init.teams ?? null;
     if (mapChecksum(this.map) !== init.checksum) console.warn('[game] map checksum mismatch: client/server worlds differ');
@@ -76,7 +76,7 @@ export class Game {
     this.assets = assets;
     this.canvas = root.querySelector('#game-canvas');
     this.renderer = new Renderer(this.canvas, assets, this.map);
-    this.camera = new Camera();
+    this.camera = new Camera(this.map.size);
     this.effects = new Effects();
     this.effects.onSplat = (x, y, color, size, a) => this.renderer.addSplat(x, y, color, size, a);
     this.audio = new MatchAudio(audio, this);
@@ -1048,7 +1048,7 @@ export class Game {
     const z = nearest(targets, w.range + 46);
     if (z && !w.tool) return z;
     if (w.gather) {
-      const node = nearest(this.map.objects, w.range + 40, (o) => w.gather[o.kind] && !this.cw.isDead(o.id));
+      const node = nearest(this.cw.nodes.near(me.x, me.y, w.range + 80), w.range + 40, (o) => w.gather[o.kind] && !this.cw.isDead(o.id));
       if (node) return node;
     }
     return z;
@@ -1182,4 +1182,4 @@ export class Game {
   }
 }
 
-export { WORLD_SIZE, WEAPONS, RES };
+export { WEAPONS, RES };

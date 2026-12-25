@@ -1,9 +1,10 @@
-import { ZOMBIES, ZOMBIE_BY_ID, BOSS_VARIANTS, BOSS_ABILITY, PLAYER, TILE_SIZE, MAP_TILES, SOLID_KINDS, WORLD_SIZE, BURN, PONDS, pondKind, pondTiles } from '@zd/shared';
+import { ZOMBIES, ZOMBIE_BY_ID, BOSS_VARIANTS, BOSS_ABILITY, PLAYER, TILE_SIZE, SOLID_KINDS, BURN, PONDS, pondKind, pondTiles } from '@zd/shared';
 import { FlowField, buildBlockedTiles } from './FlowField.js';
 import { Pockets } from './Pockets.js';
 
-const N = MAP_TILES;
-const tileOf = (x, y) => Math.max(0, Math.min(N - 1, Math.floor(y / TILE_SIZE))) * N + Math.max(0, Math.min(N - 1, Math.floor(x / TILE_SIZE)));
+/** On a big map the last zombies of a wave come after you from this far; whoever is further away leaves them the crystal. */
+const HUNT = 2600;
+const FIELD_AROUND = 40; // tiles around a player the way to them is known, wherever they are
 
 /** Distance from a point to an axis-aligned collider (rect or circle), 0 if inside. */
 function colliderDist(c, x, y) {
@@ -21,12 +22,15 @@ function colliderDist(c, x, y) {
 export class ZombieSystem {
   constructor(room) {
     this.room = room;
-    this.flow = new FlowField();
+    this.n = room.map.n; // tiles on each side of the map
+    this.size = room.map.size;
+    this.hunting = room.map.landing ? HUNT : Infinity;
+    this.flow = new FlowField(this.n);
     this.blocked = buildBlockedTiles(room.map, SOLID_KINDS);
     this.pockets = new Pockets(room.move, this.blocked);
     this.pond = pondTiles(room.map); // (close enough for zombies)
     this.pondKind = pondKind(room.map);
-    this.fields = new Map(); // key -> {dist, goalKey, version, tick}
+    this.fields = new Map(); // key -> {dist, ox, oy (see FlowField), near, goalKey, version, tick}
     this.tmp = { x: 0, y: 0 };
     this.tmp2 = { x: 0, y: 0 };
     this._contactB = null;
@@ -69,6 +73,8 @@ export class ZombieSystem {
   }
 
   // ---- navigation ------------------------------------------------------------
+  tileOf(x, y) { const n = this.n; return Math.max(0, Math.min(n - 1, Math.floor(y / TILE_SIZE))) * n + Math.max(0, Math.min(n - 1, Math.floor(x / TILE_SIZE))); }
+
   /** The way to a player (`tp`) or to the core of a team: `dist`, how far every tile is, and `near` for the last bit into a gap (Pockets). */
   _field(key, goalKey, tp, team) {
     const room = this.room;
@@ -78,8 +84,7 @@ export class ZombieSystem {
     if (stale) {
       const goal = tp ? this.pockets.goals(tp.x, tp.y) : null, tiles = goal ? goal.tiles : this._coreTiles(team);
       if (!tiles) return null;
-      const dist = this.flow.compute(this.blocked, room.buildings.navCost(), tiles, f?.dist);
-      f = { dist, near: goal?.near ?? null, goalKey, version: room.buildings.version, tick: room.tick_n };
+      f = { ...this.flow.field(this.blocked, room.buildings.navCost(), tiles, tp ? FIELD_AROUND : 0, f), near: goal?.near ?? null, goalKey, version: room.buildings.version, tick: room.tick_n };
       this.fields.set(key, f);
       this.stats.fieldComputes++;
     }
@@ -90,7 +95,7 @@ export class ZombieSystem {
     const core = this.room.buildings.coreOf(team);
     if (!core) return null;
     const out = [];
-    for (let j = 0; j < core.h; j++) for (let i = 0; i < core.w; i++) out.push((core.ty + j) * N + core.tx + i);
+    for (let j = 0; j < core.h; j++) for (let i = 0; i < core.w; i++) out.push((core.ty + j) * this.n + core.tx + i);
     return out;
   }
 
@@ -126,7 +131,7 @@ export class ZombieSystem {
   /** Lava burns zombies, too, except bosses and those who come from there. Returns whether that was its end. */
   _inLava(z) {
     const T = ZOMBIES[z.type], room = this.room;
-    if (T.fire || z.type === 'boss' || z.under > 0 || room.time < z.lavaAt || !this.pond[tileOf(z.x, z.y)]) return false;
+    if (T.fire || z.type === 'boss' || z.under > 0 || room.time < z.lavaAt || !this.pond[this.tileOf(z.x, z.y)]) return false;
     z.lavaAt = room.time + PONDS.lava.every;
     if ((z.hp -= z.maxHp * PONDS.lava.zombies) <= 0) room.killZombie(z, null);
     return z.dead;
@@ -170,12 +175,12 @@ export class ZombieSystem {
   }
 
   /**
-   * Moves a zombie to a free spot 350-550 units from its target (nearest player, else the base).
+   * Moves a zombie to a free spot 350-550 units from its target (the nearest player it would hunt, else the base).
    * `close`: right next to it, with nothing in between.
    */
   unstick(z, close = false) {
     const room = this.room;
-    let goal = null, bd = Infinity;
+    let goal = null, bd = this.hunting;
     for (const p of room.players.values()) {
       if (!this.preys(z, p)) continue;
       const d = Math.hypot(p.x - z.x, p.y - z.y);
@@ -189,7 +194,7 @@ export class ZombieSystem {
       const a = base + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * (Math.PI / 12);
       const r = close ? 150 + (i % 3) * 40 : 350 + (i % 3) * 100;
       const x = goal.x + Math.cos(a) * r, y = goal.y + Math.sin(a) * r;
-      if (x < 60 || y < 60 || x > WORLD_SIZE - 60 || y > WORLD_SIZE - 60) continue;
+      if (x < 60 || y < 60 || x > this.size - 60 || y > this.size - 60) continue;
       if (room.move.circleBlocked(x, y, z.radius + 6)) continue;
       room.move.resolveCircle(x, y, z.radius, pos);
       if (this.pockets.inside(pos.x, pos.y) || (close && !room.lineClear(pos.x, pos.y, goal.x, goal.y))) continue;
@@ -215,7 +220,7 @@ export class ZombieSystem {
     let best = null, bs = Infinity;
     const consider = (p) => {
       const d = Math.hypot(p.x - z.x, p.y - z.y);
-      if (d > T.aggro && !z.hunt) return; // the last zombies of a wave hunt you from anywhere
+      if (d > (z.hunt ? this.hunting : T.aggro)) return; // the last zombies of a wave hunt you from anywhere
       const score = T.prefersWeak ? d * (0.4 + p.health / p.maxHealth) : d;
       if (score < bs) { bs = score; best = p; }
     };
@@ -357,8 +362,8 @@ export class ZombieSystem {
     if (z.fieldMode > 0) z.fieldMode--;
     let got = false;
     if (useField) {
-      const f = tp ? this._field(`p:${tp.id}`, tileOf(tp.x, tp.y), tp) : this._field(`core:${z.team}`, 'c', null, z.team);
-      if (f && ((f.near && this.pockets.step(f.near, z.x, z.y, this.tmp)) || FlowField.step(f.dist, this.blocked, z.x, z.y, this.tmp))) { tx = this.tmp.x; ty = this.tmp.y; got = true; }
+      const f = tp ? this._field(`p:${tp.id}`, this.tileOf(tp.x, tp.y), tp) : this._field(`core:${z.team}`, 'c', null, z.team);
+      if (f && ((f.near && this.pockets.step(f.near, z.x, z.y, this.tmp)) || this.flow.step(f, this.blocked, z.x, z.y, this.tmp))) { tx = this.tmp.x; ty = this.tmp.y; got = true; }
     }
     if (!got) {
       if (tp) { tx = tp.x; ty = tp.y; got = true; }
@@ -375,7 +380,7 @@ export class ZombieSystem {
     z.aim = Math.atan2(dy, dx);
     let speed = T.speed * (z.slowUntil > room.time ? z.slowMult : 1) * (z.hasteUntil > room.time ? z.hasteMult : 1);
     if (z.stagger > 0) speed *= 0.2; // reeling from a big hit
-    if (this.pondKind === 'bog' && !T.rise && this.pond[tileOf(z.x, z.y)]) speed *= PONDS.bog.slow; // knee-deep in the mud
+    if (this.pondKind === 'bog' && !T.rise && this.pond[this.tileOf(z.x, z.y)]) speed *= PONDS.bog.slow; // knee-deep in the mud
     if (z.charge > 0) { // boss dash / leaper jump
       z.charge -= dt;
       z.state = 4;
@@ -479,7 +484,7 @@ export class ZombieSystem {
     const a = Math.atan2(goal.y - z.y, goal.x - z.x), far = Math.min(D.range, Math.hypot(goal.x - z.x, goal.y - z.y) - (tp ? 26 : 70));
     for (let r = far; r >= 58; r -= 18) {
       const x = z.x + Math.cos(a) * r, y = z.y + Math.sin(a) * r;
-      if (x < 60 || y < 60 || x > WORLD_SIZE - 60 || y > WORLD_SIZE - 60 || this.blocked[tileOf(x, y)] || room.move.circleBlocked(x, y, z.radius + 2)) continue;
+      if (x < 60 || y < 60 || x > this.size - 60 || y > this.size - 60 || this.blocked[this.tileOf(x, y)] || room.move.circleBlocked(x, y, z.radius + 2)) continue;
       z.ab.dig = D.cooldown;
       z.dig = D.dig;
       z.exit = [x, y];
@@ -551,7 +556,7 @@ export class ZombieSystem {
       z.ab.boulders = B.cooldown;
       for (let i = 0; i < B.count; i++) {
         const a = room.rng() * Math.PI * 2, r = i === 0 ? 0 : B.spread * (0.6 + room.rng() * 0.6);
-        const x = Math.max(0, Math.min(WORLD_SIZE, tp.x + Math.cos(a) * r)), y = Math.max(0, Math.min(WORLD_SIZE, tp.y + Math.sin(a) * r));
+        const x = Math.max(0, Math.min(this.size, tp.x + Math.cos(a) * r)), y = Math.max(0, Math.min(this.size, tp.y + Math.sin(a) * r));
         const t = B.delay + i * 0.25;
         this.blasts.push({ z, x, y, r: B.radius, t, dmg: B.dmg, bDmg: B.bDmg });
         room.fx('mark', x, y, { r: B.radius, t: Math.round(t * 100) / 100, b: 1, sx: Math.round(z.x), sy: Math.round(z.y) });

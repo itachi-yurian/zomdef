@@ -1,4 +1,4 @@
-import { TILE_SIZE, MAP_TILES } from '../constants/index.js';
+import { TILE_SIZE } from '../constants/index.js';
 import { THEMES } from './themes.js';
 
 /**
@@ -33,9 +33,27 @@ export function pondDepth(p, x, y) {
   return Math.hypot(dx, dy) / shoreAt(p, Math.atan2(dy, dx));
 }
 
-/** The pond of this map that x, y is in, or null (`edge`: more than 1 counts the ground around it, too). */
+const CELL = 640, nearby = new WeakMap(); // a map's ponds -> which of them are in reach of every square of this size
+function pondsBy(ponds, x, y) {
+  let at = nearby.get(ponds);
+  if (!at || at.n !== ponds.length) {
+    nearby.set(ponds, (at = { n: ponds.length, cells: new Map() }));
+    for (const p of ponds) {
+      const r = p.r * 2; // (as far out as anybody asks for: `edge`)
+      for (let cy = Math.floor((p.y - r) / CELL); cy <= Math.floor((p.y + r) / CELL); cy++)
+        for (let cx = Math.floor((p.x - r) / CELL); cx <= Math.floor((p.x + r) / CELL); cx++) {
+          const k = cy * 4096 + cx, l = at.cells.get(k);
+          if (l) l.push(p); else at.cells.set(k, [p]);
+        }
+    }
+  }
+  return at.cells.get(Math.floor(y / CELL) * 4096 + Math.floor(x / CELL));
+}
+
+/** The pond of this map that x, y is in, or null (`edge`: more than 1 counts the ground around it, too, 1.6 at most). */
 export function pondAt(map, x, y, edge = 1) {
-  for (const p of map.ponds ?? []) {
+  if (!map.ponds?.length) return null;
+  for (const p of pondsBy(map.ponds, x, y) ?? []) {
     const r = p.r * 1.2 * edge;
     if (Math.abs(x - p.x) < r && Math.abs(y - p.y) < r && pondDepth(p, x, y) < edge) return p;
   }
@@ -58,7 +76,7 @@ export const inLava = (map, x0, y0, x1, y1) => pondKind(map) === 'lava' && map.p
  */
 export function pondTiles(map, pad = null) {
   if (!pondKind(map)) return null;
-  const N = MAP_TILES, T = TILE_SIZE, out = new Uint8Array(N * N), at = (v) => Math.max(0, Math.min(N - 1, Math.floor(v / T))), more = pad ?? 0;
+  const N = map.n, T = TILE_SIZE, out = new Uint8Array(N * N), at = (v) => Math.max(0, Math.min(N - 1, Math.floor(v / T))), more = pad ?? 0;
   for (const p of map.ponds) {
     const w = p.r * 1.2 + more, h = p.r + more;
     for (let ty = at(p.y - h); ty <= at(p.y + h); ty++) {

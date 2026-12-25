@@ -1,4 +1,6 @@
-import { CollisionWorld, SOLID_KINDS, DECOR_KINDS, BUILDINGS, TILE_SIZE, MAP_TILES, checkPlacement, buildingSize, RULES, canAfford, costFor, insideHouse, SEARCH_KINDS, searchDist, wadeOf, inLava } from '@zd/shared';
+import { ByPlace, CollisionWorld, DECOR_KINDS, BUILDINGS, TILE_SIZE, checkPlacement, buildingSize, RULES, canAfford, costFor, insideHouse, SEARCH_KINDS, searchDist, wadeOf, inLava } from '@zd/shared';
+
+const NODE_KINDS = new Set(['tree', 'rock', 'iron', 'gold']);
 
 /**
  * Client mirror of the world state the server announces: buildings, harvest nodes, loot.
@@ -8,18 +10,24 @@ import { CollisionWorld, SOLID_KINDS, DECOR_KINDS, BUILDINGS, TILE_SIZE, MAP_TIL
 export class ClientWorld {
   constructor(map) {
     this.map = map;
+    this.n = map.n; // tiles on each side of the map
     this.objects = new Map(map.objects.map((o) => [o.id, o]));
     this.houseById = new Map((map.houses ?? []).map((h) => [h.id, h]));
-    this.move = new CollisionWorld(map.size); // statics + nodes + blocking buildings (walking, preview)
-    for (const o of map.objects) if (SOLID_KINDS.has(o.kind)) this.move.add({ ...o });
+    this.move = CollisionWorld.fromMap(map); // statics + nodes + blocking buildings (walking, preview)
     this.move.wade = wadeOf(map); // (mud slows you down)
     this.decor = new CollisionWorld(map.size);
-    for (const o of map.objects) if (DECOR_KINDS.has(o.kind)) this.decor.add({ ...o });
+    this.crates = new ByPlace(); // what can be searched
+    this.nodes = new ByPlace(); // what can be chopped or mined
+    for (const o of map.objects) {
+      if (DECOR_KINDS.has(o.kind)) this.decor.add(o);
+      if (SEARCH_KINDS.has(o.kind)) this.crates.add(o);
+      if (NODE_KINDS.has(o.kind)) this.nodes.add(o);
+    }
     this.nodeHp = new Map(); // id -> 1..100 (absent = untouched), 0 = gone
     this.searched = new Map(); // crate id -> performance.now() when it has loot for you again
     this.buildings = new Map();
     this.occ = new Set();
-    this.tile = new Array(MAP_TILES * MAP_TILES).fill(null); // tile index -> building (for joined walls)
+    this.tile = new Map(); // tile index -> building (for joined walls)
     this.ver = 0; // bumps whenever a building appears or goes, so cached join masks refresh
   }
 
@@ -29,10 +37,10 @@ export class ClientWorld {
    */
   joinMask(b) {
     if (b._mv === this.ver) return b._mask;
-    const N = MAP_TILES, joinable = (o) => o.type.endsWith('_wall') || o.type.endsWith('_gate');
+    const N = this.n, joinable = (o) => o.type.endsWith('_wall') || o.type.endsWith('_gate');
     const at = (tx, ty, horizontal) => {
       if (tx < 0 || ty < 0 || tx >= N || ty >= N) return false;
-      const o = this.tile[ty * N + tx];
+      const o = this.tile.get(ty * N + tx);
       if (!o || o === b || !joinable(o)) return false;
       return !o.type.endsWith('_gate') || (o.w > o.h) === horizontal; // a gate only joins at its ends
     };
@@ -101,8 +109,7 @@ export class ClientWorld {
   crateNear(x, y, r) {
     if (this.noLoot) return null;
     let best = null, bd = r;
-    for (const o of this.objects.values()) {
-      if (!SEARCH_KINDS.has(o.kind)) continue;
+    for (const o of this.crates.near(x, y, r + 40)) {
       if (o.house !== undefined && !insideHouse(this.houseById.get(o.house), x, y)) continue; // not through walls
       const d = searchDist(o, x, y);
       if (d <= bd && !this.isSearched(o.id)) { bd = d; best = o; }
@@ -133,14 +140,14 @@ export class ClientWorld {
     const was = this.nodeHp.get(id);
     if (hp >= 100) this.nodeHp.delete(id); else this.nodeHp.set(id, hp);
     if (hp === 0 && was !== 0) this.move.remove(id);
-    else if (hp > 0 && was === 0) this.move.add({ ...o });
+    else if (hp > 0 && was === 0) this.move.add(o);
   }
 
   addBuilding(nb) {
     const [w, h] = buildingSize(nb.type, nb.rot);
     const b = { ...nb, w, h, x: (nb.tx + w / 2) * TILE_SIZE, y: (nb.ty + h / 2) * TILE_SIZE, collider: null, hpPrev: nb.hp, hit: 0, born: -1 };
     this.buildings.set(b.id, b);
-    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const t = (nb.ty + j) * MAP_TILES + nb.tx + i; this.occ.add(t); this.tile[t] = b; }
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const t = (nb.ty + j) * this.n + nb.tx + i; this.occ.add(t); this.tile.set(t, b); }
     this.ver++;
     this._syncCollider(b);
     return b;
@@ -155,9 +162,9 @@ export class ClientWorld {
   _dropBuilding(b) {
     if (b.collider) { this.move.remove(b.collider.id); b.collider = null; }
     for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) {
-      const t = (b.ty + j) * MAP_TILES + b.tx + i;
+      const t = (b.ty + j) * this.n + b.tx + i;
       this.occ.delete(t);
-      if (this.tile[t] === b) this.tile[t] = null;
+      if (this.tile.get(t) === b) this.tile.delete(t);
     }
     this.ver++;
   }
@@ -200,7 +207,7 @@ export class ClientWorld {
   previewPlacement(type, tx, ty, rot, me, pool, thrift = 1) {
     const r = checkPlacement({ type, tx, ty, rot }, {
       solid: this.move, decor: this.decor,
-      occupied: (x, y) => this.occ.has(y * MAP_TILES + x),
+      occupied: (x, y) => this.occ.has(y * this.n + x),
       restricted: (x0, y0, x1, y1) => {
         const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
         for (const n of this.map.nests) if (Math.hypot(cx - n.x, cy - n.y) < RULES.nestNoBuildRadius) return 'near_zombie_nest';

@@ -1,15 +1,14 @@
-import { MAP_TILES, TILE_SIZE } from '@zd/shared';
+import { TILE_SIZE } from '@zd/shared';
 
-const N = MAP_TILES, T = TILE_SIZE;
+const T = TILE_SIZE;
 const CELL = 4, HALF = 64, W = HALF * 2 + 1; // the close search: steps of 4, up to 256 to every side
 const NEW = -1, SHUT = -2;
 const AROUND = 12; // steps the search goes on outside: who arrives at a pocket finds the way in from there
 const STEPS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
-const tileAt = (x, y) => Math.max(0, Math.min(N - 1, Math.floor(y / T))) * N + Math.max(0, Math.min(N - 1, Math.floor(x / T)));
 
 /** Marks the biggest connected area of open tiles: a way leads from everywhere in it to everywhere else in it. */
 export function openArea(blocked) {
-  const id = new Int32Array(N * N), todo = new Int32Array(N * N);
+  const N = Math.sqrt(blocked.length), id = new Int32Array(N * N), todo = new Int32Array(N * N);
   let best = 0, most = 0, k = 0;
   for (let s = 0; s < N * N; s++) {
     if (blocked[s] || id[s]) continue;
@@ -38,13 +37,15 @@ export function openArea(blocked) {
 export class Pockets {
   constructor(world, blocked) {
     this.world = world;
+    this.n = Math.sqrt(blocked.length); // tiles on each side of the map
     this.main = openArea(blocked);
     this.from = new Int16Array(W * W); // cell -> the next one on the way to the middle
     this.out = new Uint8Array(W * W); // how many steps out on open ground a cell is
     this.todo = new Int32Array(W * W);
   }
 
-  inside(x, y) { return !this.main[tileAt(x, y)]; }
+  tileAt(x, y) { const m = this.n - 1; return Math.max(0, Math.min(m, Math.floor(y / T))) * this.n + Math.max(0, Math.min(m, Math.floor(x / T))); }
+  inside(x, y) { return !this.main[this.tileAt(x, y)]; }
 
   /**
    * The way from (x, y) to the open area: `path`, the walk to the closest open tile, and `doors`, every open tile the
@@ -59,7 +60,7 @@ export class Pockets {
     let head = 0, tail = 0, end = -1;
     todo[tail++] = mid; from[mid] = mid; out[mid] = 0;
     while (head < tail) {
-      const c = todo[head++], cx = c % W, cy = (c - cx) / W, px = x + (cx - HALF) * CELL, py = y + (cy - HALF) * CELL, t = tileAt(px, py);
+      const c = todo[head++], cx = c % W, cy = (c - cx) / W, px = x + (cx - HALF) * CELL, py = y + (cy - HALF) * CELL, t = this.tileAt(px, py);
       if (main[t]) {
         if (end < 0) end = c;
         if (!out[c] && !doors.includes(t)) doors.push(t);
@@ -84,7 +85,7 @@ export class Pockets {
    * way in from there (see `step`), if it takes one.
    */
   goals(x, y) {
-    const t = tileAt(x, y);
+    const N = this.n, t = this.tileAt(x, y);
     if (this.main[t]) return { tiles: [t], near: null };
     const way = this.wayOut(x, y);
     if (way) return { tiles: way.doors, near: { x, y, from: this.from.slice() } };

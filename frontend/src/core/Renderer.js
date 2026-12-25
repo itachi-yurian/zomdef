@@ -1,4 +1,4 @@
-import { TILE_SIZE, MAP_TILES, WORLD_SIZE, ZOMBIES, ZOMBIE_BY_ID, BUILDINGS, DROPS, CLASSES, moveOf, pondAt, pondDepth, turretStats } from '@zd/shared';
+import { ByPlace, TILE_SIZE, ZOMBIES, ZOMBIE_BY_ID, BUILDINGS, DROPS, CLASSES, moveOf, pondAt, pondDepth, turretStats } from '@zd/shared';
 import { Pen, dir8, row8, flip8, dir16, row16, flip16, dir32, row32, flip32, angle32 } from './art/sheets.js';
 import { flatInk } from './art/dye.js';
 import { Ghosts } from './art/ghosts.js';
@@ -30,6 +30,7 @@ const BULLET = { // tracer look per gun: streak length, thickness and glow colou
   sniper_rifle: { len: 120, w: 7, glow: '#ffe9ae' },
 };
 const SWAY = { cactus: 0.2, pole: 0, dead: 0.5, bare: 0.5, palm: 1.5, willow: 1.5, gnarl: 0.4, shroom: 0.6, char: 0.3, thorn: 0.2 }; // how much a tree moves in the wind (1: like any other)
+const MOST_EXT = 190; // so far the biggest things of the map reach (`ext` of a lamp)
 const RISE = ZOMBIES.drowned.rise.wait; // so long a Drowned lies in the mud
 const NAME_FONT = '"Lilita One", "Trebuchet MS", system-ui, sans-serif';
 
@@ -40,7 +41,7 @@ export function tierFor(quality, px, now = '') {
 
 /** Has someone built where this tree or rock stood? Then its stump or rubble is gone. */
 const builtOn = (world, x, y) => {
-  for (let i = 0; i < 4; i++) if (world.occ.has(Math.floor((y + (i & 2 ? 9 : -9)) / T) * MAP_TILES + Math.floor((x + (i & 1 ? 13 : -13)) / T))) return true;
+  for (let i = 0; i < 4; i++) if (world.occ.has(Math.floor((y + (i & 2 ? 9 : -9)) / T) * world.n + Math.floor((x + (i & 1 ? 13 : -13)) / T))) return true;
   return false;
 };
 
@@ -103,8 +104,9 @@ export class Renderer {
     this._shade = document.createElement('canvas'); // all shadows of a frame, at half resolution
     this._shadeG = this._shade.getContext('2d');
     this._shadePen = new Pen();
-    this.houses = [];
-    this.props = [];
+    this.houses = new ByPlace(); // (their floors)
+    this.props = new ByPlace(); // everything of the map that stands...
+    this._near = []; // ...and what of it is close to the view
     this.gone = []; // trees and rocks in view that are down at the moment
     this.byId = new Map(); // trees and rocks by the id of their map object
     for (const o of map.objects) this._prop(o);
@@ -112,7 +114,7 @@ export class Renderer {
 
   /** Static draw items, built once. */
   _prop(o) {
-    const add = (sheet, frame, at) => { const p = new Prop(o, sheet, frame, at); this.props.push(p); return p; };
+    const add = (sheet, frame, at) => { const p = new Prop(o, sheet, frame, at); this.props.add(p); return p; };
     const v = (o.variant ?? 0) % 3, lying = o.w > o.h, s = this.style.suffix, nature = `w_nature${s}`, big = `w_big${s}`;
     switch (o.kind) {
       case 'hwall': break; // the walls are part of the house art
@@ -140,7 +142,7 @@ export class Renderer {
       case 'house': { // floor and back wall; side and front walls around the doors; the roof on top of it all
         const S = `w_house${v}${s}`, W = o.tw * T, H = o.th * T, top = o.y - H / 2, size = `${o.tw}x${o.th}`, ext = 170;
         const base = new Prop(o, S, `base/${size}`, { ext });
-        this.houses.push(base);
+        this.houses.add(base);
         add(S, `base/${size}`, { sortY: top + 16, ext, kind: 5 }); // its back wall again, for whoever stands behind it
         for (const side of [-1, 1]) {
           const x = o.x + side * (W / 2 - 16), door = o.doors?.includes(side < 0 ? 'w' : 'e');
@@ -208,7 +210,7 @@ export class Renderer {
     const low = this.quality === 'low';
     this.ground.draw(ctx, pen, camera, art.bank.tier === 'l' ? 1.25 : 2, !low, low ? 3 : 5);
     if (this.map.ponds?.length) this._ponds(ctx, camera, time, low); // (the Bomb arena has none)
-    for (const h of this.houses) if (camera.sees(h.x, h.y, h.ext)) { const sh = h.art(art); if (sh) pen.put(ctx, sh, h.i, h.x, h.y); }
+    for (const h of this._close(this.houses, camera)) if (camera.sees(h.x, h.y, h.ext)) { const sh = h.art(art); if (sh) pen.put(ctx, sh, h.i, h.x, h.y); }
     if (this.decals.length) this._decals(ctx, camera);
     if (this.splats.length) this._splats(ctx, camera);
 
@@ -259,12 +261,19 @@ export class Renderer {
     this._screen(ctx, scene);
   }
 
+  /** What stands in the view or close to it. */
+  _close(what, cam) {
+    const hw = cam.worldViewW / 2 + MOST_EXT, hh = cam.worldViewH / 2 + MOST_EXT;
+    this._near.length = 0;
+    return what.within(cam.x - hw, cam.y - hh, cam.x + hw, cam.y + hh, this._near);
+  }
+
   /** Everything visible that stands on the ground, sorted by where it stands. Animation frames are picked here. */
   _gather(list, camera, scene, dt) {
     const { world, players, zombies, humans, localId, time } = scene;
     list.length = 0;
     this.gone.length = 0;
-    for (const it of this.props) if (camera.sees(it.x, it.y, it.ext)) { if (!world.isDead(it.o.id)) list.push(it); else if (it.left && !builtOn(world, it.x, it.y)) this.gone.push(it); }
+    for (const it of this._close(this.props, camera)) if (camera.sees(it.x, it.y, it.ext)) { if (!world.isDead(it.o.id)) list.push(it); else if (it.left && !builtOn(world, it.x, it.y)) this.gone.push(it); }
     if (humans) for (const h of humans) { if (!camera.sees(h.x, h.y, 70)) continue; h._k = 3; h.sortY = h.y; this._poseHuman(h, false, time); list.push(h); }
     for (const b of world.buildings.values()) {
       if (!camera.sees(b.x, b.y, 90)) continue;
@@ -591,8 +600,8 @@ export class Renderer {
   _look(type, row) { return type === 'boss' ? (row[7] ?? 0) % LOOKS.boss.looks : row[0] % LOOKS[type].looks; }
 
   _grid(ctx, cam) {
-    const x0 = Math.max(0, Math.floor((cam.x - cam.worldViewW / 2) / T)), x1 = Math.min(MAP_TILES, Math.ceil((cam.x + cam.worldViewW / 2) / T));
-    const y0 = Math.max(0, Math.floor((cam.y - cam.worldViewH / 2) / T)), y1 = Math.min(MAP_TILES, Math.ceil((cam.y + cam.worldViewH / 2) / T));
+    const x0 = Math.max(0, Math.floor((cam.x - cam.worldViewW / 2) / T)), x1 = Math.min(this.map.n, Math.ceil((cam.x + cam.worldViewW / 2) / T));
+    const y0 = Math.max(0, Math.floor((cam.y - cam.worldViewH / 2) / T)), y1 = Math.min(this.map.n, Math.ceil((cam.y + cam.worldViewH / 2) / T));
     ctx.strokeStyle = 'rgba(255,255,255,0.2)';
     ctx.lineWidth = 1 / cam.scale;
     ctx.beginPath();
@@ -1355,4 +1364,3 @@ function wrapA(a) { return a - Math.round(a / TAU) * TAU; }
 function time0(b, time) { return b.born >= 0 ? time - b.born : 9; }
 function hashId(id) { let h = 7; const t = String(id); for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) % 9973; return h; }
 
-export { WORLD_SIZE };

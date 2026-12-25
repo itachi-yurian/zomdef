@@ -1,4 +1,4 @@
-import { RULES, MAP_TILES, TILE_SIZE, inLava } from '@zd/shared';
+import { RULES, inLava } from '@zd/shared';
 import { PSTATE } from '../Player.js';
 
 /**
@@ -44,4 +44,3 @@ export class GameRules {
     p.dirty = true;
   }
 }
-export { MAP_TILES, TILE_SIZE };

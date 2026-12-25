@@ -24,8 +24,9 @@ export const THEMES = {
 export const THEME_IDS = Object.keys(THEMES);
 /** What a room can ask for: one of the worlds, or a surprise. */
 export const THEME_CHOICES = ['random', ...THEME_IDS];
-/** What today's pages can draw. Before, there was version 1 (four worlds), and before that only the forest. */
-export const WORLDS_VERSION = 2;
+/** What today's pages can draw: from version 3 on the big maps, too. 2 had all the worlds, 1 four of them, and before that there was only the forest. */
+export const WORLDS_VERSION = 3;
+export const BIG_SINCE = 3;
 
 export const mapLevel = (id) => THEMES[id]?.level ?? 1;
 /** Has somebody at this level opened the map? A surprise is always open. */

@@ -1,6 +1,8 @@
 import { WORLD_SIZE } from '../constants/index.js';
 import { SOLID_KINDS } from './mapGenerator.js';
 
+let stamp = 0; // of the newest search in any world (the same colliders can be in several of them)
+
 /**
  * Static collision world backed by a uniform spatial hash.
  * Colliders: circles {id,x,y,r} and axis-aligned rects {id,x,y,w,h} (x,y = centre).
@@ -12,13 +14,20 @@ export class CollisionWorld {
     this.cell = cell;
     this.cells = new Map();
     this.colliders = new Map();
-    this._stamp = 0;
     this.wade = null; // (x, y) -> how fast you are there (see wadeOf)
   }
 
   static fromMap(map) {
     const w = new CollisionWorld(map.size);
     for (const o of map.objects) if (SOLID_KINDS.has(o.kind)) w.add(o);
+    return w;
+  }
+
+  /** A second world with the same colliders in it, which goes its own way from here. */
+  copy() {
+    const w = new CollisionWorld(this.size, this.cell);
+    w.colliders = new Map(this.colliders);
+    for (const [k, b] of this.cells) w.cells.set(k, b.slice());
     return w;
   }
 
@@ -59,15 +68,15 @@ export class CollisionWorld {
 
   /** Calls fn(collider) once for each collider touching the AABB. */
   query(x0, y0, x1, y1, fn) {
-    const stamp = ++this._stamp;
+    const mine = (stamp = (stamp + 1) & 0x3fffffff);
     for (let cy = Math.floor(y0 / this.cell); cy <= Math.floor(y1 / this.cell); cy++)
       for (let cx = Math.floor(x0 / this.cell); cx <= Math.floor(x1 / this.cell); cx++) {
         const b = this.cells.get(this._key(cx, cy));
         if (!b) continue;
         for (let i = 0; i < b.length; i++) {
           const c = b[i];
-          if (c._q === stamp) continue;
-          c._q = stamp;
+          if (c._q === mine) continue;
+          c._q = mine;
           fn(c);
         }
       }

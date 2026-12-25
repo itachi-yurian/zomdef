@@ -1,4 +1,4 @@
-import { BUILDINGS, MAP_TILES, RES, RULES, TILE_SIZE, ZOMBIES, ZOMBIE_BY_ID, buildingSize, costFor, repairCost } from '@zd/shared';
+import { BUILDINGS, RES, RULES, TILE_SIZE, ZOMBIES, ZOMBIE_BY_ID, buildingSize, costFor, repairCost } from '@zd/shared';
 import { exactSpot, frontSpot, inDoor, isGate, isSmall, isWall, nextSpot, openSpots, rowTiles, snapSpot } from '../systems/BuildAssist.js';
 import { REASON_TEXT } from '../systems/ClientWorld.js';
 import { lacking } from '../ui/format.js';
@@ -42,8 +42,9 @@ export class BuildMode {
     this._held = null; // 'place' or 'undo' while that button is held
     this._can = (type, tx, ty, rot) => this._why(type, tx, ty, rot) === null;
     this._free = (type, tx, ty, rot) => this._why(type, tx, ty, rot, false) === null;
+    this.n = game.cw.n; // tiles on each side of the map
     this._wall = (tx, ty) => {
-      const b = tx < 0 || ty < 0 || tx >= MAP_TILES || ty >= MAP_TILES ? null : game.cw.tile[ty * MAP_TILES + tx], s = b?.type ?? this.sent.get(ty * MAP_TILES + tx)?.type;
+      const t = ty * this.n + tx, b = tx < 0 || ty < 0 || tx >= this.n || ty >= this.n ? null : game.cw.tile.get(t), s = b?.type ?? this.sent.get(t)?.type;
       return !!s && (b ? b.team === game.myTeam : true) && (isWall(s) || isGate(s));
     };
   }
@@ -91,11 +92,11 @@ export class BuildMode {
   /** Why it can't stand there, or null. (What it costs is another matter.) */
   _why(type, tx, ty, rot = 0, near = true) {
     const g = this.game, me = g.entities.get(g.me), [w, h] = buildingSize(type, rot);
-    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (this.sent.has((ty + j) * MAP_TILES + tx + i)) return 'overlap_building';
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (this.sent.has((ty + j) * this.n + tx + i)) return 'overlap_building';
     const r = g.cw.previewPlacement(type, tx, ty, rot, near ? me : null);
     if (!r.ok) return r.reason;
     if (!near) return null;
-    const no = this.refused.get(ty * MAP_TILES + tx);
+    const no = this.refused.get(ty * this.n + tx);
     if (no?.until > g.time) return no.why;
     if (!BUILDINGS[type].blocks) return null;
     const x0 = tx * TILE_SIZE, y0 = ty * TILE_SIZE, x1 = x0 + w * TILE_SIZE, y1 = y0 + h * TILE_SIZE;
@@ -227,7 +228,7 @@ export class BuildMode {
   async _send(at, rot = 0) {
     const g = this.game, type = this.type, until = g.time + WAITS, [w, h] = buildingSize(type, rot), bill = { cost: this.price, n: at.length }, tiles = [];
     for (const [tx, ty] of at) for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
-      const t = (ty + j) * MAP_TILES + tx + i;
+      const t = (ty + j) * this.n + tx + i;
       tiles.push(t);
       this.sent.set(t, { type, rot, tx, ty, until });
     }
@@ -237,7 +238,7 @@ export class BuildMode {
     if (r?.ok) this.strokes.push({ ids: r.ids ?? [r.id], until: g.time + RULES.undoSeconds - 0.3 });
     else {
       this._held = null;
-      if (r?.error) for (const [x, y] of at) this.refused.set(y * MAP_TILES + x, { why: r.error, until: g.time + 2.5 });
+      if (r?.error) for (const [x, y] of at) this.refused.set(y * this.n + x, { why: r.error, until: g.time + 2.5 });
     }
     for (const t of tiles) { const s = this.sent.get(t); if (s) s.until = r?.ok ? g.time + 0.35 : 0; } // (the news that it stands may still be on the way)
     setTimeout(() => { this.owed = this.owed.filter((o) => o !== bill); this._at = -1; }, r?.ok ? 200 : 0);

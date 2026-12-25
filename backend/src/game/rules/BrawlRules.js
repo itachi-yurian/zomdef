@@ -1,4 +1,4 @@
-import { ZOMBIES, WORLD_SIZE, PLAYER, XP, pondAt } from '@zd/shared';
+import { ZOMBIES, PLAYER, XP, pondAt } from '@zd/shared';
 import { GameRules } from './GameRules.js';
 import { PSTATE } from '../Player.js';
 
@@ -32,7 +32,7 @@ export class BrawlRules extends GameRules {
 
   /** Somewhere open, at least 500 away from every other player and from zombies. */
   _freeSpot(playerId) {
-    const room = this.room, C = WORLD_SIZE / 2;
+    const room = this.room, C = room.map.size / 2;
     let best = null, bestD = -1;
     for (let i = 0; i < 40; i++) {
       const a = room.rng() * Math.PI * 2, r = 200 + room.rng() * (C * 0.8);
@@ -134,7 +134,7 @@ export class BrawlRules extends GameRules {
       for (let t = 0; t < 10; t++) {
         const a = room.rng() * Math.PI * 2, r = 480 + room.rng() * 220;
         const x = p.x + Math.cos(a) * r, y = p.y + Math.sin(a) * r;
-        if (x < 60 || y < 60 || x > WORLD_SIZE - 60 || y > WORLD_SIZE - 60 || room.move.circleBlocked(x, y, 18)) continue;
+        if (x < 60 || y < 60 || x > room.map.size - 60 || y > room.map.size - 60 || room.move.circleBlocked(x, y, 18)) continue;
         if (alive.some((q) => Math.hypot(q.x - x, q.y - y) < 420)) continue;
         const type = pool[Math.floor(room.rng() * pool.length)];
         const z = room.zsys.spawn(type, '*', x, y, { hpMult: (1 + minutes * 0.18) * H.hp, dmgMult: (1 + minutes * 0.08) * H.dmg });

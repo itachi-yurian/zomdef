@@ -1,25 +1,26 @@
 import {
-  BUILDINGS, TILE_SIZE, MAP_TILES, RULES, checkPlacement, buildingHp, upgradeCost, repairCost, refundOf, turretStats, MAX_BUILDING_LEVEL, costFor, MEND_RADIUS, XP, buildXp,
+  BUILDINGS, TILE_SIZE, RULES, checkPlacement, buildingHp, upgradeCost, repairCost, refundOf, turretStats, MAX_BUILDING_LEVEL, costFor, MEND_RADIUS, XP, buildXp,
 } from '@zd/shared';
 import { PSTATE } from './Player.js';
 
-const N = MAP_TILES;
 const fail = (error) => ({ ok: false, error });
 
 /** Server-side buildings: placement, upgrades, repair, demolition and the active ones (turrets, traps...). */
 export class BuildingSystem {
   constructor(room) {
     this.room = room;
+    this.n = room.map.n; // tiles on each side of the map
     this.list = new Map(); // id -> building
     this.occ = new Map(); // tile index -> building id
     this.byCollider = new Map(); // 'b<id>' -> building
     this.paid = new Map(); // tile index -> the highest building level that has brought XP there
     this.version = 0; // bumps whenever navigation costs change
-    this._costCache = null;
+    this._cost = new Uint16Array(this.n * this.n); // (see navCost)
+    this._costAt = []; // where it is more than 0
     this._costVersion = -1;
   }
 
-  occupied = (tx, ty) => this.occ.has(ty * N + tx);
+  occupied = (tx, ty) => this.occ.has(ty * this.n + tx);
 
   _netOf(b) { return { id: b.id, type: b.type, team: b.team, owner: b.ownerId, tx: b.tx, ty: b.ty, rot: b.rot, lv: b.level, hp: Math.round(b.hp), mx: b.maxHp, open: b.open }; }
   netList() { return [...this.list.values()].map((b) => this._netOf(b)); }
@@ -32,7 +33,7 @@ export class BuildingSystem {
       cool: 0, acc: 0, aim: 0, solid: 1, // (times the usual health: a Builder's Solid Work)
     };
     this.list.set(b.id, b);
-    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) this.occ.set((ty + j) * N + tx + i, b.id);
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) this.occ.set((ty + j) * this.n + tx + i, b.id);
     if (def.blocks) this._addCollider(b);
     this.version++;
     return b;
@@ -70,7 +71,7 @@ export class BuildingSystem {
   _reward(p, b, cost) {
     const spots = [];
     for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) {
-      const t = (b.ty + j) * N + b.tx + i;
+      const t = (b.ty + j) * this.n + b.tx + i;
       if ((this.paid.get(t) ?? 0) >= b.level) continue;
       this.paid.set(t, b.level);
       spots.push(t);
@@ -301,7 +302,7 @@ export class BuildingSystem {
 
   remove(b, why, source) {
     if (!this.list.delete(b.id)) return;
-    for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) this.occ.delete((b.ty + j) * N + b.tx + i);
+    for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) this.occ.delete((b.ty + j) * this.n + b.tx + i);
     this._dropCollider(b);
     this.version++;
     if (b.type === 'storage') this.room.recomputeCaps();
@@ -315,12 +316,14 @@ export class BuildingSystem {
 
   /** Extra navigation cost per tile for zombies (buildings can be bashed through, at a price). */
   navCost() {
-    if (this._costVersion === this.version) return this._costCache;
-    const c = (this._costCache = new Uint16Array(N * N));
+    const c = this._cost;
+    if (this._costVersion === this.version) return c;
+    for (const t of this._costAt) c[t] = 0;
+    this._costAt.length = 0;
     for (const b of this.list.values()) {
       if (!BUILDINGS[b.type].blocks || b.open) continue;
       const cost = Math.min(900, 60 + Math.round(b.hp / 8));
-      for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) c[(b.ty + j) * N + b.tx + i] = cost;
+      for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) { const t = (b.ty + j) * this.n + b.tx + i; c[t] = cost; this._costAt.push(t); }
     }
     this._costVersion = this.version;
     return c;

@@ -1,4 +1,4 @@
-import { RULES, RES, XP, WEAPONS, SOLID_KINDS, AMMO, GEAR, bagRoom, slotsUsed, insideHouse, SEARCH_KINDS, searchDist } from '@zd/shared';
+import { ByPlace, RULES, RES, XP, WEAPONS, SOLID_KINDS, AMMO, GEAR, bagRoom, slotsUsed, insideHouse, SEARCH_KINDS, searchDist } from '@zd/shared';
 
 const NODE_KINDS = new Set(['tree', 'rock', 'iron', 'gold']);
 const NODE_RES = { tree: 'wood', rock: 'stone', iron: 'iron', gold: 'gold' };
@@ -44,10 +44,19 @@ export class ResourceManager {
     this.room = room;
     this.nodes = new Map(); // id -> node
     this.crates = new Map(); // id -> {o, searched: Map(playerId -> time it refills)}
+    this.gone = new Set(); // nodes that are used up and grow back
+    this.nodesAt = new ByPlace(); this.cratesAt = new ByPlace(); // both again, by place
     this.houses = new Map((room.map.houses ?? []).map((h) => [h.id, h]));
     for (const o of room.map.objects) {
-      if (NODE_KINDS.has(o.kind)) this.nodes.set(o.id, { o, kind: o.kind, hp: RULES.nodeHp[o.kind], max: RULES.nodeHp[o.kind], alive: true, respawnAt: 0 });
-      else if (SEARCH_KINDS.has(o.kind) && !room.rules.noLoot) this.crates.set(o.id, { o, searched: new Map() });
+      if (NODE_KINDS.has(o.kind)) {
+        const n = { o, kind: o.kind, hp: RULES.nodeHp[o.kind], max: RULES.nodeHp[o.kind], alive: true, respawnAt: 0 };
+        this.nodes.set(o.id, n);
+        this.nodesAt.add(n, o);
+      } else if (SEARCH_KINDS.has(o.kind) && !room.rules.noLoot) {
+        const c = { o, searched: new Map() };
+        this.crates.set(o.id, c);
+        this.cratesAt.add(c, o);
+      }
     }
   }
 
@@ -76,6 +85,7 @@ export class ResourceManager {
     if (node.hp <= 0) {
       node.alive = false;
       node.hp = 0;
+      this.gone.add(node);
       node.respawnAt = room.time + room.cfg.nodeRespawnSeconds[node.kind];
       gain += room.cfg.nodeFinalBonus[node.kind];
       room.removeNodeCollider(node.o);
@@ -92,7 +102,7 @@ export class ResourceManager {
 
   nearestInCone(x, y, aim, range, arc) {
     let best = null, bd = Infinity;
-    for (const n of this.nodes.values()) {
+    for (const n of this.nodesAt.near(x, y, range + 20)) {
       if (!n.alive) continue;
       const dx = n.o.x - x, dy = n.o.y - y;
       const d = Math.hypot(dx, dy) - (n.o.r ?? 16);
@@ -108,7 +118,7 @@ export class ResourceManager {
   /** Nearest crate this player can search right now. */
   nearestCrate(p, range) {
     let best = null, bd = range;
-    for (const c of this.crates.values()) {
+    for (const c of this.cratesAt.near(p.x, p.y, range + 40)) {
       if ((c.searched.get(p.id) ?? -Infinity) > this.room.time) continue;
       if (c.o.house !== undefined && !insideHouse(this.houses.get(c.o.house), p.x, p.y)) continue; // no looting through walls
       const d = searchDist(c.o, p.x, p.y);
@@ -194,9 +204,10 @@ export class ResourceManager {
 
   update() {
     const room = this.room;
-    for (const n of this.nodes.values()) {
-      if (n.alive || room.time < n.respawnAt) continue;
+    for (const n of this.gone) {
+      if (room.time < n.respawnAt) continue;
       if (!room.canRespawnNode(n.o)) { n.respawnAt = room.time + 8; continue; }
+      this.gone.delete(n);
       n.alive = true;
       n.hp = n.max;
       room.restoreNodeCollider(n.o);

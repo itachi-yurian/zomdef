@@ -3,6 +3,8 @@ export * from './gameConfig/rng.js';
 export * from './gameConfig/themes.js';
 export * from './gameConfig/ponds.js';
 export * from './gameConfig/mapGenerator.js';
+export * from './gameConfig/bigMap.js';
+export * from './gameConfig/byPlace.js';
 export * from './gameConfig/collision.js';
 export * from './gameConfig/movement.js';
 export * from './gameConfig/rules.js';

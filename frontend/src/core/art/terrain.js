@@ -1,4 +1,4 @@
-import { TILE_SIZE, MAP_TILES, WORLD_SIZE, TERRAIN, hash2, pondDepth, shoreAt } from '@zd/shared';
+import { TILE_SIZE, TERRAIN, hash2, pondDepth, shoreAt } from '@zd/shared';
 import { pondTex, worldOf } from './worlds.js';
 
 /**
@@ -19,7 +19,7 @@ import { pondTex, worldOf } from './worlds.js';
  */
 
 const T = TILE_SIZE;
-const CHUNK = 8, CW = CHUNK * T, N = Math.ceil(MAP_TILES / CHUNK);
+const CHUNK = 8, CW = CHUNK * T;
 const ROAD_R = 18; // half-width of a dirt stroke
 const PAD = 28; // extra units computed around a chunk (blur reach + ragged edge)
 const M = CW + PAD * 2;
@@ -80,6 +80,7 @@ const PAVED = 46; // so far from the kerb the ground is paved
 export class Ground {
   constructor(map, art) {
     this.map = map;
+    this.n = Math.ceil(map.n / CHUNK); // chunks on each side (64 at the most: see their keys)
     this.art = art;
     this.world = worldOf(map.theme);
     this.plazaSheet = `w_plaza${this.world.suffix}`;
@@ -119,12 +120,12 @@ export class Ground {
   }
 
   _view(cam) {
-    const hw = cam.worldViewW / 2, hh = cam.worldViewH / 2, at = (v) => Math.max(0, Math.min(N - 1, Math.floor(v / CW)));
+    const hw = cam.worldViewW / 2, hh = cam.worldViewH / 2, at = (v) => Math.max(0, Math.min(this.n - 1, Math.floor(v / CW)));
     return [at(cam.x - hw), at(cam.y - hh), at(cam.x + hw), at(cam.y + hh)];
   }
 
   /** Is there ground everywhere in view (and not the edge of the world)? */
-  covers(cam) { const w = cam.worldViewW / 2, h = cam.worldViewH / 2, m = N * CW; return cam.x - w >= 0 && cam.y - h >= 0 && cam.x + w <= m && cam.y + h <= m; }
+  covers(cam) { const w = cam.worldViewW / 2, h = cam.worldViewH / 2, m = this.n * CW; return cam.x - w >= 0 && cam.y - h >= 0 && cam.x + w <= m && cam.y + h <= m; }
 
   /** Draw the visible chunks and paint for up to `budget` ms on missing ones (visible first, then around the view). */
   draw(ctx, pen, cam, ss, detail, budget) {
@@ -162,8 +163,8 @@ export class Ground {
     const [x0, y0, x1, y1] = this._view(cam);
     if ((x1 - x0 + 3) * (y1 - y0 + 3) > this.max) return null;
     let best = null, bd = 1e9;
-    for (let cy = Math.max(0, y0 - 1); cy <= Math.min(N - 1, y1 + 1); cy++)
-      for (let cx = Math.max(0, x0 - 1); cx <= Math.min(N - 1, x1 + 1); cx++) {
+    for (let cy = Math.max(0, y0 - 1); cy <= Math.min(this.n - 1, y1 + 1); cy++)
+      for (let cx = Math.max(0, x0 - 1); cx <= Math.min(this.n - 1, x1 + 1); cx++) {
         const c = this.chunks.get(cy * 64 + cx);
         if (c?.ready) { c.used = this.frame; continue; }
         const d = Math.hypot((cx + 0.5) * CW - cam.x, (cy + 0.5) * CW - cam.y);
@@ -197,7 +198,7 @@ export class Ground {
     g.drawImage(img, (cx & 1) * s, (cy & 1) * s, s, s, x, y, size, size);
   }
 
-  isDirt(x, y) { return x >= 0 && y >= 0 && x < MAP_TILES && y < MAP_TILES && this.map.tiles[y * MAP_TILES + x] === TERRAIN.DIRT; }
+  isDirt(x, y) { const n = this.map.n; return x >= 0 && y >= 0 && x < n && y < n && this.map.tiles[y * n + x] === TERRAIN.DIRT; }
 
   /** Paint one chunk; yields now and then so the frame rate never notices. */
   * _paint(g, cx, cy) {
@@ -532,7 +533,7 @@ export class Ground {
       for (let i = -R; i < n + R; i++) {
         const X = cx * n + i, Y = cy * n + j;
         const x = (X + hash2(X, Y, 40)) * C, y = (Y + hash2(X, Y, 41)) * C;
-        if (x < 0 || y < 0 || x > WORLD_SIZE || y > WORLD_SIZE) continue;
+        if (x < 0 || y < 0 || x > this.map.size || y > this.map.size) continue;
         const lx = Math.round(x - cx * CW) + PAD, ly = Math.round(y - cy * CW) + PAD;
         let v = 0;
         if (field && lx >= 0 && ly >= 0 && lx < M && ly < M) v = field[ly * M + lx] + nz[((ly - PAD) & 255) * NOISE + ((lx - PAD) & 255)] * rag;

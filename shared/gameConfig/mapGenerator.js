@@ -1,5 +1,7 @@
 import { TILE_SIZE, MAP_TILES, WORLD_SIZE } from '../constants/index.js';
 import { createRng } from './rng.js';
+import { TERRAIN, OBJECT_RADIUS, OBJECT_SIZE, SOLID_KINDS, rectCircleOverlap, addHouse } from './mapObjects.js';
+import { bigMap } from './bigMap.js';
 
 /**
  * Deterministic world generator. Given a seed it always produces the same terrain and
@@ -25,26 +27,7 @@ import { createRng } from './rng.js';
  * `k`: which of the world's three kinds of tree it is.
  */
 
-export const TERRAIN = { GRASS: 0, DIRT: 1 };
-
-export const OBJECT_RADIUS = { tree: 14, rock: 16, iron: 16, gold: 16, nest: 30, bush: 14, crate: 12, lamp: 6 };
-export const OBJECT_SIZE = { ruin: [128, 64], wreck: [76, 40] };
-/** Wreck looks: 0 car, 1 van, 2 pickup. */
-export const WRECK_LOOKS = ['Wrecked car', 'Wrecked van', 'Wrecked pickup'];
-/** True when (x, y) is inside a house's walls (houses carry their tile rect). */
-export function insideHouse(h, x, y) {
-  if (!h) return false;
-  const T = TILE_SIZE;
-  return x > h.tx * T && x < (h.tx + h.tw) * T && y > h.ty * T && y < (h.ty + h.th) * T;
-}
-
-export const SOLID_KINDS = new Set(['tree', 'rock', 'iron', 'gold', 'nest', 'ruin', 'hwall', 'wreck', 'fence']);
-/** Things you can search with `use` (personal loot that refills). */
-export const SEARCH_KINDS = new Set(['crate', 'wreck']);
-/** Objects you walk over (they never block movement); crates can still be searched. */
-export const DECOR_KINDS = new Set(['bush', 'crate', 'lamp']);
-/** Crate looks: 0 wooden crate (outdoors), 1 cupboard, 2 fridge (indoors). */
-export const CRATE_LOOKS = ['Crate', 'Cupboard', 'Fridge'];
+export * from './mapObjects.js';
 
 const CENTER = WORLD_SIZE / 2;
 const S = WORLD_SIZE / 2560; // the layout was designed for a 2560 map; distances scale with the map
@@ -69,25 +52,11 @@ const LAYOUTS = {
   volcano: { houses: 20, ruins: 28, trees: [58, 11, 180], rocks: [56, 8, 110], singles: [270, 180], parked: 18, wild: 14, bushes: 300, lamps: 40, kinds: [0.6, 0.25, 0.15], ponds: { n: 18, r: [66, 150], gap: 380, tries: 700 } },
 };
 
-function rectCircleOverlap(rx, ry, rw, rh, cx, cy, cr) {
-  const nx = Math.max(rx - rw / 2, Math.min(cx, rx + rw / 2));
-  const ny = Math.max(ry - rh / 2, Math.min(cy, ry + rh / 2));
-  const dx = cx - nx, dy = cy - ny;
-  return dx * dx + dy * dy < cr * cr;
-}
-
-/** Distance from (x, y) to the edge of a searchable object (wrecks are rects). */
-export function searchDist(o, x, y) {
-  if (o.w) {
-    const nx = Math.max(o.x - o.w / 2, Math.min(x, o.x + o.w / 2)), ny = Math.max(o.y - o.h / 2, Math.min(y, o.y + o.h / 2));
-    return Math.hypot(x - nx, y - ny) + 12;
-  }
-  return Math.hypot(o.x - x, o.y - y);
-}
-
-/** Bomb Defusal gets a compact arena; every other mode the open world. `theme`: which world (themes.js). */
-export function generateMap(seed, mode = null, theme = 'forest') {
-  const map = mode === 'bomb' ? generateArena(seed) : generateWorld(seed, LAYOUTS[theme] ?? LAYOUTS.forest);
+/** Bomb Defusal gets a compact arena; every other mode the open world. `theme`: which world (themes.js). `big`: ten times as much land (bigMap.js). */
+export function generateMap(seed, mode = null, theme = 'forest', big = false) {
+  const L = LAYOUTS[theme] ?? LAYOUTS.forest;
+  let map = mode === 'bomb' ? generateArena(seed) : generateWorld(seed, L);
+  if (big && mode !== 'bomb') map = bigMap(map, seed, L);
   map.theme = LAYOUTS[theme] ? theme : 'forest';
   return map;
 }
@@ -256,35 +225,8 @@ function generateWorld(seed, L) {
     const cand = { kind: 'house', x, y, w, h };
     if (inKeepClear(x, y, extent(cand) + 12) || (!at && (nearRoad(x, y, extent(cand) + 10) || overlapsExisting(cand, 70)))) return false;
     if (at && nests.some((n) => rectCircleOverlap(x, y, w, h, n.x, n.y, 130))) return false;
-    const house = { id: objects.length, kind: 'house', x, y, w, h, tx, ty, tw: W, th: H, variant: rng.int(0, 2) };
-    objects.push(house);
+    const house = addHouse(rng, objects, tx, ty, W, H);
     addToGrid(house);
-    const T = TILE_SIZE;
-    const wall = (x0, y0, tw, th) => { // in tiles
-      if (tw <= 0 || th <= 0) return;
-      const o = { id: objects.length, kind: 'hwall', x: (x0 + tw / 2) * T, y: (y0 + th / 2) * T, w: tw * T, h: th * T, house: house.id };
-      objects.push(o);
-    };
-    const door = tx + Math.floor((W - 2) / 2); // 2-tile front door
-    wall(tx, ty, W, 1); // back wall
-    wall(tx, ty + H - 1, door - tx, 1); // front wall, left of the door
-    wall(door + 2, ty + H - 1, tx + W - door - 2, 1); // front wall, right of the door
-    const side = rng.chance(0.5) ? (rng.chance(0.5) ? 'w' : 'e') : null; // optional side door
-    for (const sx of [tx, tx + W - 1]) {
-      const here = (sx === tx ? 'w' : 'e') === side;
-      if (!here) wall(sx, ty + 1, 1, H - 2);
-      else { // gap of 2 tiles in the middle of the side wall (or as much wall as is left)
-        const gap = ty + 1 + Math.floor((H - 2 - 2) / 2);
-        wall(sx, ty + 1, 1, gap - ty - 1);
-        wall(sx, gap + 2, 1, ty + H - 1 - gap - 2);
-      }
-    }
-    house.doors = side ? ['s', side] : ['s'];
-    // furniture to search, along the back wall and in a corner
-    const ix0 = (tx + 1) * T, iy0 = (ty + 1) * T, iw = (W - 2) * T;
-    const spots = [[ix0 + 18, iy0 + 16, 1], [ix0 + iw - 18, iy0 + 16, 2]];
-    if (rng.chance(0.6)) spots.push([ix0 + iw / 2, iy0 + 16, 1]);
-    for (const [cx, cy, look] of spots) objects.push({ id: objects.length, kind: 'crate', x: Math.round(cx), y: Math.round(cy), r: OBJECT_RADIUS.crate, variant: look, house: house.id });
     houses.push(house);
     return true;
   };
@@ -377,7 +319,9 @@ function generateWorld(seed, L) {
 
   return {
     seed: seed >>> 0,
+    n: MAP_TILES, // tiles on each side
     size: WORLD_SIZE,
+    mid: { x0: 0, y0: 0, x1: WORLD_SIZE, y1: WORLD_SIZE }, // where the waves play (see bigMap.js)
     tiles,
     objects,
     baseZone,
@@ -555,7 +499,7 @@ function generateArena(seed) {
     if (x > x0 - 70 && x < x1 + 70 && y > y0 - 70 && y < y1 + 70) continue;
     add({ kind: 'tree', x, y, r: OBJECT_RADIUS.tree, variant: tr.int(0, 2) });
   }
-  return { seed: seed >>> 0, size: WORLD_SIZE, tiles, objects, baseZone: { x: cx, y: cy, radius: 0 }, spawnZones, nests: [], houses, towns: [], sites, arena: { x0, y0, x1, y1 } };
+  return { seed: seed >>> 0, n: MAP_TILES, size: WORLD_SIZE, mid: { x0: 0, y0: 0, x1: WORLD_SIZE, y1: WORLD_SIZE }, tiles, objects, baseZone: { x: cx, y: cy, radius: 0 }, spawnZones, nests: [], houses, towns: [], sites, arena: { x0, y0, x1, y1 } };
 }
 
 /** Cheap checksum so the client can verify that it generated the same world as the server. */
@@ -565,7 +509,9 @@ export function mapChecksum(map) {
     h ^= n | 0;
     h = Math.imul(h, 16777619) >>> 0;
   };
-  for (let i = 0; i < map.tiles.length; i++) mix(map.tiles[i]);
+  const t = map.tiles;
+  if (map.n === MAP_TILES) for (let i = 0; i < t.length; i++) mix(t[i]);
+  else for (let i = 0; i < t.length; i += 4) mix(t[i] | (t[i + 1] << 8) | (t[i + 2] << 16) | (t[i + 3] << 24)); // (a big one: four at a time)
   for (const o of map.objects) {
     mix(o.x);
     mix(o.y);
@@ -576,4 +522,3 @@ export function mapChecksum(map) {
 }
 
 export function isRectBlockedByTerrain() { return false; } // reserved for water/cliffs later
-export { rectCircleOverlap };

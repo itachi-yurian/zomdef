@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { GAME_MODES, MODE_RULES, ROOM_STATUS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, colorValue, levelForXp, STAGE_MODES, stageCap, clampStage, eventAt, botRoster, BOT_FILL, BOT_SKILLS, DEFAULT_BOT_SKILL, TUTORIAL, THEMES, WORLDS_VERSION, mapOpen, pickTheme, classFor, hasClasses } from '@zd/shared';
+import { GAME_MODES, MODE_RULES, ROOM_STATUS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, colorValue, levelForXp, STAGE_MODES, stageCap, clampStage, eventAt, botRoster, BOT_FILL, BOT_SKILLS, DEFAULT_BOT_SKILL, TUTORIAL, THEMES, WORLDS_VERSION, BIG_SINCE, BIG_MODES, mapOpen, pickTheme, classFor, hasClasses } from '@zd/shared';
 import { GameRoom } from '../game/GameRoom.js';
 import { botMembers } from '../game/bots/roster.js';
 
@@ -65,6 +65,9 @@ export class RoomManager {
   /** The map this room is set to right now. Picked, but not open to this company (the leader may have changed): a surprise. */
   _theme(room) { return room.theme !== 'random' && mapOpen(room.theme, this._mapLevel(room)) && THEMES[room.theme].since <= this._worlds(room) ? room.theme : 'random'; }
 
+  /** Is a match in this room on the big map (with the helicopter)? 'old': no, as somebody's page is from before there was one. */
+  _big(room) { return !BIG_MODES.has(room.mode) || room.tutorial ? false : this._worlds(room) >= BIG_SINCE || 'old'; }
+
   lobbyState(room) {
     const rules = MODE_RULES[room.mode], worlds = this._worlds(room);
     return {
@@ -85,6 +88,7 @@ export class RoomManager {
       mapLv: this._mapLevel(room), // the maps up to this level can be picked
       worlds: worlds < WORLDS_VERSION ? worlds : undefined, // somebody's page is too old for the newest maps...
       forestOnly: !worlds || undefined, // ...or for all but the first
+      small: this._big(room) === 'old' || undefined, // ...and for the big map
       members: [...room.members.entries()].map(([id, m]) => {
         const s = this.sessions.get(id);
         return { id, name: s?.username ?? '?', ready: id === room.leaderId ? true : m.ready, connected: !!s?.connected, lv: levelForXp(s?.xp ?? 0), rp: room.ranked ? s?.rp ?? 0 : undefined, acc: s?.accountId ? true : undefined, look: s?.look ?? undefined, cls: this._classOf(room, s) ?? undefined };
@@ -319,6 +323,7 @@ export class RoomManager {
       code: room.code, mode: room.mode, ranked: !!room.ranked, seed, members, botSkill: room.botSkill, tutorial: room.tutorial, special: this.config.events === false || room.tutorial ? null : eventAt(Date.now()),
       stage: Math.min(room.stage ?? 1, this._stageMax(room)), // checked again: the leader or the players may have changed
       theme: pickTheme(this._theme(room), seed, this._mapLevel(room), this._worlds(room)), // (checked again, like the stage)
+      big: this._big(room) === true,
       emit: (event, payload) => this.net.toRoom(room.code, event, payload),
       emitTo: (pid, event, payload) => { const s = this.sessions.get(pid); if (s) this.net.toSession(s, event, payload); },
       tickRate: this.config.tickRate,

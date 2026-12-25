@@ -1,4 +1,4 @@
-import { WEAPONS, ZOMBIE_BY_ID, BUILDINGS, TERRAIN, TILE_SIZE, MAP_TILES, EVENTS, insideHouse, isBossWave, isBigBossWave, gestureTime } from '@zd/shared';
+import { WEAPONS, ZOMBIE_BY_ID, BUILDINGS, TERRAIN, TILE_SIZE, EVENTS, insideHouse, isBossWave, isBigBossWave, gestureTime } from '@zd/shared';
 
 /** The sound of a shot from each weapon (flames are a loop). */
 const SHOT = { pistol: 'shot_pistol', smg: 'shot_smg', shotgun: 'shot_shotgun', assault_rifle: 'shot_rifle', sniper_rifle: 'shot_sniper', crossbow: 'shot_bow', rocket_launcher: 'shot_rocket', grenade: 'throw' };
@@ -271,7 +271,7 @@ export class MatchAudio {
     for (const h of map.houses ?? []) if (insideHouse(h, x, y)) return 'step_wood';
     if (WADE[st.pond] && soil.pondAt(x, y)) return WADE[st.pond];
     if (st.stepRoad && soil.paved(x, y)) return st.stepRoad;
-    return map.tiles[Math.floor(y / TILE_SIZE) * MAP_TILES + Math.floor(x / TILE_SIZE)] === TERRAIN.DIRT ? st.stepRoad ?? 'step_dirt' : st.step;
+    return map.tiles[Math.floor(y / TILE_SIZE) * map.n + Math.floor(x / TILE_SIZE)] === TERRAIN.DIRT ? st.stepRoad ?? 'step_dirt' : st.step;
   }
 
   _engine(p, dt) {

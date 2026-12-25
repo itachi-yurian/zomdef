@@ -2,8 +2,11 @@
 // for both sides, which is exactly what we want (single source of truth).
 
 export const TILE_SIZE = 32;
+/** The small map (Brawl, Bomb, the training match) has this many tiles on each side... */
 export const MAP_TILES = 150;
 export const WORLD_SIZE = TILE_SIZE * MAP_TILES; // 4800
+/** ...and the big one, with the small one in its middle, this many: ten times the ground. A map knows its own (`n`, `size`). */
+export const BIG_MAP_TILES = 480;
 
 export const TICK_RATE = 20; // server simulation ticks per second
 export const TICK_MS = 1000 / TICK_RATE;

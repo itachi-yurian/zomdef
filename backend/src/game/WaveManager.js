@@ -1,8 +1,8 @@
 import {
-  RULES, EVEN_RELIEF, waveSpec, ZOMBIES, WAVE_ORDER as ORDER, WORLD_SIZE, compassName, compassIndex, raidSize, bossHpScale, waveXp,
+  RULES, EVEN_RELIEF, waveSpec, ZOMBIES, WAVE_ORDER as ORDER, compassName, compassIndex, raidSize, bossHpScale, waveXp,
 } from '@zd/shared';
 
-const EDGE = 70; // hordes and raiders walk in from just inside the map edge
+const EDGE = 70; // hordes and raiders walk in from just inside the edge of the middle (all there is of a small map)
 const STRAGGLERS = 3; // this many zombies left or fewer...
 const STRAGGLER_AFTER = 12; // ...for this many seconds: they are revealed and hunt the players
 // Nobody has met the last zombies of a wave for this long: they turn up right next to somebody (and again every so
@@ -145,15 +145,15 @@ export class WaveManager {
     return out;
   }
 
-  /** A point just inside the map edge in direction `angle` from the team's base. */
+  /** A point just inside the edge of the middle (`mid` of the map) in direction `angle` from the team's base. */
   edgePoint(angle) {
-    const core = this.room.buildings.coreOf(this.team) ?? { x: WORLD_SIZE / 2, y: WORLD_SIZE / 2 };
+    const { mid, baseZone } = this.room.map, core = this.room.buildings.coreOf(this.team) ?? baseZone;
     const dx = Math.cos(angle), dy = Math.sin(angle);
     let t = Infinity;
-    if (dx > 1e-6) t = Math.min(t, (WORLD_SIZE - EDGE - core.x) / dx);
-    if (dx < -1e-6) t = Math.min(t, (EDGE - core.x) / dx);
-    if (dy > 1e-6) t = Math.min(t, (WORLD_SIZE - EDGE - core.y) / dy);
-    if (dy < -1e-6) t = Math.min(t, (EDGE - core.y) / dy);
+    if (dx > 1e-6) t = Math.min(t, (mid.x1 - EDGE - core.x) / dx);
+    if (dx < -1e-6) t = Math.min(t, (mid.x0 + EDGE - core.x) / dx);
+    if (dy > 1e-6) t = Math.min(t, (mid.y1 - EDGE - core.y) / dy);
+    if (dy < -1e-6) t = Math.min(t, (mid.y0 + EDGE - core.y) / dy);
     return { x: core.x + dx * t, y: core.y + dy * t };
   }
 
@@ -207,8 +207,11 @@ export class WaveManager {
     const room = this.room;
     let x, y;
     if (at) {
-      const a = room.rng() * Math.PI * 2, r = room.rng() * 70;
-      x = at.x + Math.cos(a) * r; y = at.y + Math.sin(a) * r;
+      for (let i = 0; i < 8; i++) { // (not into a wood or a house that stands there)
+        const a = room.rng() * Math.PI * 2, r = room.rng() * 70 + i * 14;
+        x = at.x + Math.cos(a) * r; y = at.y + Math.sin(a) * r;
+        if (!room.zsys.pockets.inside(x, y)) break;
+      }
     } else {
       const nests = room.map.nests;
       const nest = nests[Math.floor(room.rng() * nests.length)];

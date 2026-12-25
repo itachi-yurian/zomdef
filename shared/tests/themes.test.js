@@ -93,7 +93,7 @@ describe('the ladder of maps', () => {
       expect(mapSkulls(b.id)).toBe(i + 1);
     }
     expect(new Set(T.map((t) => t.grade)).size).toBe(T.length);
-    expect(Math.max(...T.map((t) => t.since))).toBe(WORLDS_VERSION);
+    expect(Math.max(...T.map((t) => t.since))).toBeLessThanOrEqual(WORLDS_VERSION);
   });
 
   it('a level opens its map, and the levels page says so', () => {

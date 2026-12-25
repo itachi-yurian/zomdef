@@ -1,5 +1,4 @@
-import { WORLD_SIZE, TILE_SIZE, MAP_TILES, TERRAIN, MODE_RULES, BOMB, RES, WEAPONS, AMMO, ZOMBIES, WAVE_ORDER, QUICK_CHAT, isEmojiChat, CLASSES, hasClasses, RULES, RANK_LEAVE_PENALTY, COMPASS_SHORT, slotsUsed, bagRoom, freePoints } from '@zd/shared';
-import { worldOf } from '../core/art/worlds.js';
+import { TILE_SIZE, MODE_RULES, BOMB, RES, WEAPONS, AMMO, ZOMBIES, WAVE_ORDER, QUICK_CHAT, isEmojiChat, CLASSES, hasClasses, RULES, RANK_LEAVE_PENALTY, COMPASS_SHORT, slotsUsed, bagRoom, freePoints } from '@zd/shared';
 import { el, fitNotes, note, setOpen } from './dom.js';
 import { PULL } from '../systems/BombAim.js';
 import { assistSwitches, hudSolid, openSettings } from './Settings.js';
@@ -9,15 +8,13 @@ import { EmotePicker } from './EmotePicker.js';
 import { nameTag } from './pictures.js';
 import { RES_NAME } from './format.js';
 import { Coach } from './Tutorial.js';
+import { MiniGround } from './miniGround.js';
 
-const ROOF_COLORS = ['#6f97cf', '#d9694a', '#d9b063']; // the three houses, as their roofs look
-const WRECK_COLORS = ['#d9d2bd', '#d86250', '#5b8fcb'];
 const MARK_COLORS = { horde: '#ff3b3b', raid: '#ff8a3c', surv: '#7be8ff' };
 const Z_ORDER = WAVE_ORDER.map((t, i) => [t, i]).sort((a, b) => (a[0] === 'boss') - (b[0] === 'boss')); // [type, place in the server's wave counts], bosses last
 export const slotKey = (i) => (i < 10 ? String((i + 1) % 10) : ''); // hotbar keys 1-9, then 0; from the 11th on there is none
 const MINI = 288; // minimap backing resolution (CSS scales it per layout)
-const MINI_VIEW = 2400; // the minimap shows this much of the world around you (the full map is twice as wide)
-const TERRAIN_RES = 864; // pixels of the whole-world minimap image
+const MINI_VIEW = 2400; // the minimap shows this much of the world around you
 const COUNTDOWN_FROM = 10; // the wave panel counts the last N seconds before a wave out loud
 /** What leaving a ranked match means (rankDelta in shared/gameConfig/ranks.js). */
 const leaveText = (mode) => {
@@ -106,7 +103,7 @@ export class HUD {
     // ---- top-right: minimap, status, menu -------------------------------------------------
     this.mini = el('canvas', { class: 'minimap', width: MINI, height: MINI, 'aria-label': 'Minimap' });
     this.mctx = this.mini.getContext('2d');
-    this.terrain = this._terrainImage();
+    this.land = new MiniGround(map, MINI / MINI_VIEW);
     this.playersEl = el('span', { text: `${init.players.length}/${MODE_RULES[init.mode].max}` });
     this.connDot = el('i', { class: 'dot' });
     this.pingEl = el('span', { text: '—' });
@@ -472,35 +469,6 @@ export class HUD {
   /** Something important: the same small message at the right as all the others, in colour (its sound comes with the event). */
   flash(text, kind = 'warn', ms = 3200) { note(text, { kind, ms, strong: true }); }
 
-  /** The whole world as a little cartoon map, painted once: roads, round trees, roofs, everything with a dark rim. */
-  _terrainImage() {
-    const S = TERRAIN_RES, k = S / WORLD_SIZE, TAU = Math.PI * 2, M = worldOf(this.map.theme).map, INK = M.ink;
-    const c = document.createElement('canvas');
-    c.width = c.height = S;
-    const g = c.getContext('2d');
-    g.fillStyle = M.ground; g.fillRect(0, 0, S, S);
-    const dots = (list, r, color, dy = 0) => { g.fillStyle = color; g.beginPath(); for (const o of list) { g.moveTo(o.x * k + r, o.y * k + dy); g.arc(o.x * k, o.y * k + dy, r, 0, TAU); } g.fill(); };
-    const roads = [], by = {};
-    for (let y = 0; y < MAP_TILES; y++) for (let x = 0; x < MAP_TILES; x++) if (this.map.tiles[y * MAP_TILES + x] === TERRAIN.DIRT) roads.push({ x: (x + 0.5) * TILE_SIZE, y: (y + 0.5) * TILE_SIZE });
-    for (const o of this.map.objects) (by[o.kind] ??= []).push(o);
-    if (this.map.streets) for (const [grow, color] of [[1.4, M.rim], [0, M.road]]) { g.fillStyle = color; for (const o of roads) g.fillRect((o.x - TILE_SIZE / 2) * k - grow, (o.y - TILE_SIZE / 2) * k - grow, TILE_SIZE * k + grow * 2 + 0.2, TILE_SIZE * k + grow * 2 + 0.2); }
-    else { dots(roads, 24 * k + 0.9, M.rim); dots(roads, 24 * k, M.road); }
-    for (const p of this.map.ponds ?? []) for (const [grow, color] of [[1.3, M.shore], [0, M.pond]]) { g.fillStyle = color; g.beginPath(); g.ellipse(p.x * k, p.y * k, p.r * k + grow, (p.r * k) / 1.3 + grow, 0, 0, TAU); g.fill(); }
-    const box = (o, w, h, fill, rim = INK) => { g.fillStyle = rim; g.fillRect((o.x - w / 2) * k - 1, (o.y - h / 2) * k - 1, w * k + 2, h * k + 2); g.fillStyle = fill; g.fillRect((o.x - w / 2) * k, (o.y - h / 2) * k, w * k, h * k); };
-    for (const o of by.ruin ?? []) box(o, o.w, o.h, '#b9b5a6', '#55564f');
-    for (const o of by.fence ?? []) { g.fillStyle = '#7a5a3a'; g.fillRect((o.x - (o.w ?? 32) / 2) * k, (o.y - (o.h ?? 32) / 2) * k, Math.max(1.5, (o.w ?? 32) * k), Math.max(1.5, (o.h ?? 32) * k)); }
-    for (const [kind, color] of [['rock', '#b3bcc6'], ['iron', '#ff9d4d'], ['gold', '#ffd34d']]) { dots(by[kind] ?? [], 3.3, '#3c4a4a'); dots(by[kind] ?? [], 2.3, color); }
-    for (const o of by.wreck ?? []) box(o, o.w ?? 60, o.h ?? 34, WRECK_COLORS[o.variant ?? 0]);
-    for (const o of by.house ?? []) {
-      box(o, o.w, o.h, (M.roofs ?? ROOF_COLORS)[o.variant ?? 0]);
-      g.fillStyle = 'rgba(255,255,255,0.28)'; g.fillRect((o.x - o.w / 2) * k, (o.y - o.h / 2) * k, o.w * k, (o.h * k) / 2.6); // the lit half of the roof
-    }
-    dots(by.nest ?? [], 6.2, '#2a1c40'); dots(by.nest ?? [], 5, '#8d5fc4'); dots(by.nest ?? [], 2.4, '#b8f04c');
-    const trees = by.tree ?? [];
-    dots(trees, 4.4, INK, 0.5); dots(trees, 3.5, M.tree); dots(trees, 1.6, M.top, -1.1);
-    return c;
-  }
-
   _set(key, node, prop, value) { // write to the DOM only when the value changed
     if (this._last[key] === value) return;
     this._last[key] = value;
@@ -809,15 +777,14 @@ export class HUD {
   _minimap(game) {
     const g = this.mctx, k = MINI / MINI_VIEW, u = MINI / 160, me = game.entities.get(game.me);
     // a window of the world around you (the arena in Bomb), so the big map stays big
-    const a = this.map.arena;
-    const cx = a ? (a.x0 + a.x1) / 2 : Math.max(MINI_VIEW / 2, Math.min(WORLD_SIZE - MINI_VIEW / 2, me?.x ?? WORLD_SIZE / 2));
-    const cy = a ? (a.y0 + a.y1) / 2 : Math.max(MINI_VIEW / 2, Math.min(WORLD_SIZE - MINI_VIEW / 2, me?.y ?? WORLD_SIZE / 2));
-    const ox = cx - MINI_VIEW / 2, oy = cy - MINI_VIEW / 2, tk = TERRAIN_RES / WORLD_SIZE;
+    const a = this.map.arena, S = this.map.size, mid = (v) => Math.max(MINI_VIEW / 2, Math.min(S - MINI_VIEW / 2, v ?? S / 2));
+    const cx = a ? (a.x0 + a.x1) / 2 : mid(me?.x), cy = a ? (a.y0 + a.y1) / 2 : mid(me?.y);
+    const ox = cx - MINI_VIEW / 2, oy = cy - MINI_VIEW / 2;
     g.clearRect(0, 0, MINI, MINI);
     g.globalAlpha = 0.25 + 0.75 * hudSolid(this.settings); // see-through like the rest of the HUD; everything on it stays clear
-    g.drawImage(this.terrain, ox * tk, oy * tk, MINI_VIEW * tk, MINI_VIEW * tk, 0, 0, MINI, MINI);
+    this.land.draw(g, ox, oy, MINI_VIEW);
     g.globalAlpha = 1;
-    g.save(); g.translate(-ox * k, -oy * k);
+    g.save(); g.translate(-Math.round(ox * k), -Math.round(oy * k));
     for (const st of this.map.sites ?? []) {
       g.strokeStyle = '#ffd34d'; g.lineWidth = 1.5 * u; g.beginPath(); g.arc(st.x * k, st.y * k, st.r * k, 0, 7); g.stroke();
       g.fillStyle = '#ffd34d'; g.font = `900 ${11 * u}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(st.name, st.x * k, st.y * k);

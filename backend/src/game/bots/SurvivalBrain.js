@@ -281,7 +281,7 @@ export class SurvivalBrain extends Brain {
   _node(kind, center, range) {
     const p = this.p, nests = this.room.map.nests;
     let best = null, bs = Infinity;
-    for (const n of this.room.resources.nodes.values()) {
+    for (const n of this.room.resources.nodesAt.near(center.x, center.y, range)) {
       if (!n.alive || n.kind !== kind) continue;
       const o = n.o, dc = Math.hypot(o.x - center.x, o.y - center.y);
       if (dc > range) continue;
@@ -299,7 +299,7 @@ export class SurvivalBrain extends Brain {
     let j = this.job;
     if (!(j?.type === 'loot' && now < j.until && !this.failed && (j.c.searched.get(p.id) ?? -1) < now)) {
       let best = null, bs = Infinity;
-      for (const c of R.crates.values()) {
+      for (const c of R.cratesAt.near(center.x, center.y, range)) {
         if ((c.searched.get(p.id) ?? -1) > now || (only && c.o.kind !== only) || this.avoided(`c${c.o.id}`)) continue;
         const dc = Math.hypot(c.o.x - center.x, c.o.y - center.y);
         if (dc > range) continue;

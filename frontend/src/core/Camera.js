@@ -2,9 +2,10 @@ import { WORLD_SIZE } from '@zd/shared';
 
 /** Smooth-follow camera with world-boundary clamping. Pure maths (no DOM) => unit-testable. */
 export class Camera {
-  constructor() {
-    this.x = WORLD_SIZE / 2;
-    this.y = WORLD_SIZE / 2;
+  /** `size`: how big the world is. */
+  constructor(size = WORLD_SIZE) {
+    this.size = size;
+    this.x = this.y = size / 2;
     this.zoom = 1;
     this.minZoom = 0.7;
     this.maxZoom = 1.8;
@@ -40,9 +41,9 @@ export class Camera {
   get worldViewH() { return this.viewH / this.scale; }
 
   _clamp(x, y) {
-    const hw = this.worldViewW / 2, hh = this.worldViewH / 2;
-    const cx = hw * 2 >= WORLD_SIZE ? WORLD_SIZE / 2 : Math.max(hw, Math.min(WORLD_SIZE - hw, x));
-    const cy = hh * 2 >= WORLD_SIZE ? WORLD_SIZE / 2 : Math.max(hh, Math.min(WORLD_SIZE - hh, y));
+    const hw = this.worldViewW / 2, hh = this.worldViewH / 2, S = this.size;
+    const cx = hw * 2 >= S ? S / 2 : Math.max(hw, Math.min(S - hw, x));
+    const cy = hh * 2 >= S ? S / 2 : Math.max(hh, Math.min(S - hh, y));
     return [cx, cy];
   }
 

@@ -444,7 +444,7 @@ describe('weapons and combat (server decides all damage)', () => {
     expect(actionSchema.safeParse({ t: 'build', type: 'wood_wall', tx: 1, ty: 1, hp: 99999 }).success).toBe(false);
     expect(actionSchema.safeParse({ t: 'setHealth', value: 100 }).success).toBe(false);
     expect(actionSchema.safeParse({ t: 'build', type: 'wood_wall', tx: 1.5, ty: 1 }).success).toBe(false);
-    expect(actionSchema.safeParse({ t: 'build', type: 'wood_wall', tx: 1, ty: 200 }).success).toBe(false);
+    expect(actionSchema.safeParse({ t: 'build', type: 'wood_wall', tx: 1, ty: 480 }).success).toBe(false); // (outside of every map)
   });
 });
 
