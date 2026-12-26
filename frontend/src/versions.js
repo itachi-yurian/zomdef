@@ -9,6 +9,11 @@
 export const KINDS = { new: 'good', better: 'info', fixed: 'warn' }; // and the colour of each (see .pill)
 
 export const VERSIONS = [
+  { v: '0.6.2', title: 'Paths that stay', icon: 'monitor', news: [
+    ['fixed', 'The paths on the ground no longer disappear when the picture quality changes'],
+    ['fixed', 'Come back at your base after dying far away, and its paths are there at once'],
+    ['fixed', 'The picture no longer stays blurry after you zoom in and out quickly'],
+  ] },
   { v: '0.6.1', title: 'Rare guns', icon: 'rocket_launcher', news: [
     ['new', 'Now you can find an Assault Rifle or a Rocket Launcher in houses and car wrecks'],
     ['better', 'Guns on the map: 50% SMG, 30% Shotgun, 15% Assault Rifle, 3% Rocket Launcher, 2% Flamethrower'],

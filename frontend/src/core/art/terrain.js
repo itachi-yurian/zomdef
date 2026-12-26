@@ -87,10 +87,14 @@ export class Ground {
     this.plazaSheet = `w_plaza${this.world.suffix}`;
     this.decalSheet = `w_decal${this.world.suffix}`;
     this.sheets = [this.world.ground.tex, this.world.road.tex, this.world.pave?.tex, pondTex(this.world), this.decalSheet].filter(Boolean);
-    this.chunks = new Map(); // key -> {c, ready, ss, used, job}
+    this.chunks = new Map(); // key -> {c, g, ready, used, job}: painted for the picture quality of now
+    this.past = new Map(); // the same, painted for the one before: shown until the new picture of the place is ready
+    this.max = 42; // so many chunks are kept
     this.frame = 0;
     this.detail = true;
     this.ss = 2;
+    this.sharp = 0; // how many big textures it was painted with (at 2 px per unit; below that any will do)
+    this._fills = new Map(); // textures as repeating fills (see _fill)
     this._near = new Map(); // chunk key -> map objects that leave a mark on it
     for (const o of map.objects) {
       if (o.kind === 'hwall' || o.kind === 'crate' || o.kind === 'fence' || o.kind === 'lamp' || o.kind === 'sign') continue;
@@ -105,20 +109,19 @@ export class Ground {
     }
     const z = map.baseZone;
     this.plaza = z?.radius ? { x: z.x, y: z.y, r: 108 } : null;
+    if (this.plaza) this.sheets.push(this.plazaSheet);
     this.landing = map.heli ? map.landing : null; // where the helicopter lands
     if (this.landing) this.sheets.push('w_pad');
   }
 
-  /** Are the textures there? (Until then the ground is a plain green.) */
-  get textures() {
-    return this.sheets.every((n) => this.art.sheet(n).ready) && (!this.plaza || this.art.sheet(this.plazaSheet).ready);
-  }
+  /** Are the textures there? (Until then the ground is one plain colour.) */
+  get textures() { return this.sheets.every((n) => this.art.sheet(n).ready); }
 
   /** Is everything the camera sees painted? */
   settled(cam) {
     if (!this.textures) return false;
     const [x0, y0, x1, y1] = this._view(cam);
-    for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) if (!this.chunks.get(cy * 64 + cx)?.ready) return false;
+    for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) { const k = cy * 64 + cx; if (!this.chunks.get(k)?.ready && !this.past.has(k)) return false; }
     return true;
   }
 
@@ -130,46 +133,108 @@ export class Ground {
   /** Is there ground everywhere in view (and not the edge of the world)? */
   covers(cam) { const w = cam.worldViewW / 2, h = cam.worldViewH / 2, m = this.n * CW; return cam.x - w >= 0 && cam.y - h >= 0 && cam.x + w <= m && cam.y + h <= m; }
 
-  /** Draw the visible chunks and paint for up to `budget` ms on missing ones (visible first, then around the view). */
+  /** Draw the visible chunks and paint for up to `budget` ms on missing ones (longer while something in view has no picture). */
   draw(ctx, pen, cam, ss, detail, budget) {
     this.frame++;
-    if (ss !== this.ss || detail !== this.detail) { this.chunks.clear(); this.ss = ss; this.detail = detail; }
-    const [x0, y0, x1, y1] = this._view(cam), tex = this.textures;
+    const wait = this._renew(ss, detail), view = this._view(cam), [x0, y0, x1, y1] = view, tex = this.textures;
     const visible = (x1 - x0 + 1) * (y1 - y0 + 1);
-    this.max = Math.max(ss > 1.5 ? 42 : 64, visible + 14);
-    let todo = null;
+    this.max = Math.max(this.ss > 1.5 ? 42 : 64, visible + 14);
+    let missing = false;
     pen.world(ctx);
     for (let cy = y0; cy <= y1; cy++)
       for (let cx = x0; cx <= x1; cx++) {
-        const k = cy * 64 + cx, c = this.chunks.get(k);
+        const k = cy * 64 + cx, c = this.chunks.get(k), p = c?.ready ? c : this.past.get(k);
         if (c) c.used = this.frame;
-        if (c?.ready) ctx.drawImage(c.c, cx * CW, cy * CW, CW + 0.5, CW + 0.5); // +0.5 hides hairline seams
+        if (p) ctx.drawImage(p.c, cx * CW, cy * CW, CW + 0.5, CW + 0.5); // +0.5 hides hairline seams
         else {
-          if (tex) this._quarter(ctx, this.world.ground.tex, cx, cy, cx * CW, cy * CW, CW + 0.5);
+          if (tex) this._sketch(ctx, pen, cx, cy);
           else { ctx.fillStyle = this.world.ground.base; ctx.fillRect(cx * CW, cy * CW, CW + 0.5, CW + 0.5); }
-          todo ??= [cx, cy];
+          missing = true;
         }
       }
     if (!tex) return;
-    const t0 = performance.now(), limit = todo ? Math.max(budget, 10) : budget;
+    const t0 = performance.now(), limit = missing ? Math.max(budget, 10) : budget;
     do {
-      const next = todo ?? this._around(cam);
-      todo = null;
-      if (!next) return;
-      this._work(next[0], next[1], t0 + limit);
-      if (performance.now() - t0 < limit) for (let cy = y0; cy <= y1 && !todo; cy++) for (let cx = x0; cx <= x1 && !todo; cx++) if (!this.chunks.get(cy * 64 + cx)?.ready) todo = [cx, cy];
+      const next = this._next(view, cam, wait);
+      if (next) this._work(next[0], next[1], t0 + limit);
+      else { if (!wait) for (const k of this.past.keys()) this._forget(k); return; }
     } while (performance.now() - t0 < limit);
   }
 
+  /**
+   * The picture quality has changed, or the big textures have come: everything is painted anew. What was painted before
+   * stays on screen until the new picture of its place is ready, or the paths would vanish for a moment.
+   * Returns true while the big textures are still on their way: until then the ground stays as it is.
+   */
+  _renew(ss, detail) {
+    let sharp = 0, coming = false;
+    if (ss > 1.5) for (const n of this.sheets) { const sh = this.art.sheet(n); if (sh.tier === 'h') sharp++; else if (sh.want) coming = true; }
+    if (ss === this.ss && detail === this.detail && sharp <= this.sharp) return false;
+    if (coming && this.chunks.size + this.past.size > 0) return true;
+    for (const [k, c] of this.chunks) if (c.ready) { this._forget(k); this.past.set(k, c); } else c.c.width = c.c.height = 0;
+    this.chunks.clear();
+    for (const k of this.past.keys()) { if (this.past.size <= this.max) break; this._forget(k); } // the oldest first
+    this.ss = ss; this.detail = detail; this.sharp = sharp;
+    return false;
+  }
+
+  /** Let go of the old picture of a chunk. (Phones have little memory for canvases: they get it back at once.) */
+  _forget(k) { const p = this.past.get(k); if (p) { p.c.width = p.c.height = 0; this.past.delete(k); } }
+
+  /** What to paint next: what has no picture in view, then what still shows its old one (`wait`: not yet), then what lies just outside. */
+  _next([x0, y0, x1, y1], cam, wait) {
+    let old = null;
+    for (let cy = y0; cy <= y1; cy++)
+      for (let cx = x0; cx <= x1; cx++) {
+        const k = cy * 64 + cx;
+        if (this.chunks.get(k)?.ready) continue;
+        if (!this.past.has(k)) return [cx, cy];
+        if (!wait) old ??= [cx, cy];
+      }
+    return old ?? this._around(cam, wait);
+  }
+
+  /**
+   * A quick sketch of a chunk that has no picture yet, straight onto the screen: its ground and its paths, without ragged
+   * edges and details. So there are paths at once when the camera jumps across the map.
+   */
+  _sketch(ctx, pen, cx, cy) {
+    const L = this.world, x = cx * CW, y = cy * CW, size = CW + 0.5, near = this._near.get(cy * 64 + cx) ?? [];
+    this._quarter(ctx, L.ground.tex, cx, cy, x, y, size);
+    if (L.ground.wash) { ctx.fillStyle = L.ground.wash; ctx.fillRect(x, y, size, size); }
+    ctx.save();
+    ctx.beginPath(); ctx.rect(x - 1, y - 1, CW + 2, CW + 2); ctx.clip(); // (a little over its neighbours, or thin lines show between them)
+    for (const p of this.map.ponds ?? []) if (this._sees(p, p.r * 1.2, x, y)) { shorePath(ctx, p); ctx.fillStyle = pondTex(L) ? this._fill(ctx, pondTex(L)) : '#2f9c9f'; ctx.fill(); }
+    const road = this.map.streets ? this._streets(cx, cy) : this._roads(cx, cy, near);
+    for (const [draw, way] of [[L.pave ? this._paving(cx, cy, near) : null, L.pave], [road, L.road]]) if (draw) { ctx.fillStyle = ctx.strokeStyle = this._fill(ctx, way.tex, way.wash); draw(ctx); }
+    for (const [o, name, frame] of [[this.plaza, this.plazaSheet, 'plaza'], [this.landing, 'w_pad', 'pad']]) if (o && this._sees(o, 130, x, y)) { const sh = this.art.sheet(name); pen.put(ctx, sh, sh.id(frame), o.x, o.y); }
+    ctx.restore();
+  }
+
+  /** A texture (with a wash over it) as a small repeating fill in world units. */
+  _fill(ctx, tex, wash = null) {
+    let f = this._fills.get(tex);
+    if (!f) {
+      const N = 256, [c, g] = make(N, N);
+      g.drawImage(this.art.sheet(tex).img, 0, 0, N, N);
+      if (wash) { g.fillStyle = wash; g.fillRect(0, 0, N, N); }
+      f = ctx.createPattern(c, 'repeat');
+      f.setTransform(new DOMMatrix().scale(TEX / N));
+      this._fills.set(tex, f);
+    }
+    return f;
+  }
+
   /** The nearest unpainted chunk just outside the view, so walking never shows an unfinished one. */
-  _around(cam) {
+  _around(cam, wait) {
     const [x0, y0, x1, y1] = this._view(cam);
     if ((x1 - x0 + 3) * (y1 - y0 + 3) > this.max) return null;
     let best = null, bd = 1e9;
     for (let cy = Math.max(0, y0 - 1); cy <= Math.min(this.n - 1, y1 + 1); cy++)
       for (let cx = Math.max(0, x0 - 1); cx <= Math.min(this.n - 1, x1 + 1); cx++) {
-        const c = this.chunks.get(cy * 64 + cx);
+        const k = cy * 64 + cx, c = this.chunks.get(k);
         if (c?.ready) { c.used = this.frame; continue; }
+        if (wait && this.past.has(k)) continue;
         const d = Math.hypot((cx + 0.5) * CW - cam.x, (cy + 0.5) * CW - cam.y);
         if (d < bd) { bd = d; best = [cx, cy]; }
       }
@@ -190,7 +255,7 @@ export class Ground {
       this.chunks.set(k, c);
     }
     while (!c.ready) {
-      if (c.job.next().done) { c.ready = true; c.job = null; }
+      if (c.job.next().done) { c.ready = true; c.job = null; this._forget(k); }
       if (performance.now() > until) return;
     }
   }
@@ -234,9 +299,9 @@ export class Ground {
     for (const p of this.map.ponds ?? []) if (this._sees(p, p.r * 1.8, ox, oy)) { this._pond(g, p, cx, cy); world(); yield; }
 
     const city = this.map.streets, pl = this.plaza;
-    const paved = L.pave ? yield* this._paved(cx, cy, near) : null;
+    const paved = L.pave ? yield* this._mask(cx, cy, this._paving(cx, cy, near), 5, 2) : null; // (grass creeps over its edge)
     if (paved) { yield* this._soil(g, cx, cy, paved, L.pave); world(); }
-    const field = yield* city ? this._street(cx, cy) : this._field(cx, cy, near);
+    const field = yield* city ? this._mask(cx, cy, this._streets(cx, cy), 1, 1) : this._mask(cx, cy, this._roads(cx, cy, near), 5, 2); // (streets have a sharp edge)
     if (field) yield* this._soil(g, cx, cy, field, L.road);
     if (city) { world(); this._markings(g, ox, oy); yield; }
     if (pl && this._sees(pl, 130, ox, oy)) this._put(g, this.art.sheet(this.plazaSheet), 'plaza', pl.x - ox, pl.y - oy, false, 1);
@@ -338,8 +403,9 @@ export class Ground {
     return null;
   }
 
-  /** What `draw` paints on this chunk (in world units, plus a margin) as a field of M×M, 0..1, blurred `passes` times. */
+  /** How much of what `draw` paints is on each unit of this chunk (plus a margin): a field of M×M, 0..1, blurred `passes` times; null without `draw`. */
   * _mask(cx, cy, draw, blur, passes) {
+    if (!draw) return null;
     if (!this._maskC) [this._maskC, this._mg] = make(M, M, { willReadFrequently: true });
     const g = this._mg;
     g.setTransform(1, 0, 0, 1, 0, 0);
@@ -364,17 +430,19 @@ export class Ground {
     return out;
   }
 
-  /** City streets: straight, with a sharp edge. */
-  * _street(cx, cy) {
+  // The ways on a chunk: each gives a function that draws them (in world units), or null when there are none here.
+
+  /** City streets. */
+  _streets(cx, cy) {
     const l = this._pieces(cx, cy, 0, true);
-    return l.length ? yield* this._mask(cx, cy, (g) => { for (const r of l) g.fillRect(...r); }, 1, 1) : null;
+    return l.length ? (g) => { for (const r of l) g.fillRect(...r); } : null;
   }
 
-  /** Paved ground along the streets and around houses; grass creeps over its edge. */
-  * _paved(cx, cy, near) {
+  /** Paved ground along the streets and around houses. */
+  _paving(cx, cy, near) {
     const l = this.map.streets ? this._pieces(cx, cy, PAVED, true) : [];
     for (const o of near) if (o.kind === 'house') l.push([o.x - o.w / 2 - 28, o.y - o.h / 2 - 24, o.w + 56, o.h + 62]);
-    return l.length ? yield* this._mask(cx, cy, (g) => { for (const r of l) g.fillRect(...r); }, 5, 2) : null;
+    return l.length ? (g) => { for (const r of l) g.fillRect(...r); } : null;
   }
 
   /** Kerbs, worn lines down the middle, zebra crossings and parking bays. */
@@ -424,8 +492,8 @@ export class Ground {
     }
   }
 
-  /** How much of a road each unit of the chunk (plus a margin) is, 0..1 in a field of M×M; null when there is none here. */
-  * _field(cx, cy, near) {
+  /** Paths: round strokes from one dirt tile to the next. */
+  _roads(cx, cy, near) {
     const ox = cx * CW - PAD, oy = cy * CW - PAD;
     const tx0 = Math.floor(ox / T) - 1, ty0 = Math.floor(oy / T) - 1, tx1 = Math.floor((ox + M) / T) + 1, ty1 = Math.floor((oy + M) / T) + 1;
     const segs = [], dots = [];
@@ -447,7 +515,7 @@ export class Ground {
       if (o.doors?.includes('e')) dots.push((o.tx + o.tw) * T + 8, o.y + 2, 23);
     }
     if (!dots.length) return null;
-    return yield* this._mask(cx, cy, (g) => {
+    return (g) => {
       g.lineCap = 'round'; g.lineWidth = ROAD_R * 2;
       g.beginPath();
       for (let i = 0; i < segs.length; i += 4) { g.moveTo(segs[i], segs[i + 1]); g.lineTo(segs[i + 2], segs[i + 3]); }
@@ -455,7 +523,7 @@ export class Ground {
       g.beginPath();
       for (let i = 0; i < dots.length; i += 3) { g.moveTo(dots[i] + dots[i + 2], dots[i + 1]); g.arc(dots[i], dots[i + 1], dots[i + 2], 0, TAU); }
       g.fill();
-    }, 5, 2);
+    };
   }
 
   /** Cut the dirt (or asphalt, or paving: `L`, see worlds.js) out along the ragged edge of the field and shade that edge. */

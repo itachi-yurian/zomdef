@@ -52,6 +52,21 @@ describe('pictures on a line that breaks off', () => {
     expect(bank.sheets.get('w_house0').ready).toBe(true);
   });
 
+  it('ends with the right size when the picture quality goes back and forth quickly', async () => {
+    const bank = new SheetBank(), sizes = () => names.map((n) => bank.get(n).tier);
+    await bank.load(names); await bank._manifest('l');
+    bank.setTier('l'); bank.setTier('h'); await pass(100); // back before the small ones were there
+    expect(sizes()).toEqual(['h', 'h', 'h']);
+    expect(names.map((n) => bank.get(n).want)).toEqual(['', '', '']);
+    bank.setTier('l'); await pass(100);
+    expect(sizes()).toEqual(['l', 'l', 'l']);
+    bank.setTier('h'); line = false; bank.setTier('l'); await pass(100); line = true; // (and what fails then was not needed any more)
+    expect(sizes()).toEqual(['l', 'l', 'l']);
+    expect(bank.missing.size).toBe(0);
+    bank.setTier('h'); bank.setTier('l'); bank.setTier('h'); await pass(100);
+    expect(sizes()).toEqual(['h', 'h', 'h']);
+  });
+
   it('does not ask for a broken file over and over', async () => {
     const bank = new SheetBank();
     line = /^(?!.*w_house0)/;

@@ -129,7 +129,8 @@ export class SheetBank {
   exists(name) { return !!url('l', name) || !!url('h', name); }
 
   _ask(sh, priority) {
-    if (sh.want === this.tier || sh.tier === this.tier) return;
+    if (sh.want === this.tier) return;
+    if (sh.tier === this.tier) { sh.want = ''; return; } // changed back: the other one, still on its way, must not replace it
     if (!url(this.tier, sh.name)) { sh._end(false); sh.retryAt = Infinity; return; }
     if (sh.over && !sh.img) sh._wait();
     sh.want = this.tier;
@@ -154,6 +155,7 @@ export class SheetBank {
 
   async _fetch(sh) {
     const tier = sh.want;
+    if (!tier) return; // changed back before it was its turn
     try {
       const m = sh.name.startsWith('t_') ? TEXTURE : (await this._manifest(tier))[sh.name]; // ground textures have no frames
       if (!m) throw new Error(`no manifest entry: ${sh.name}`);
@@ -176,6 +178,7 @@ export class SheetBank {
       if (this.missing.size && navigator.onLine !== false) this._again();
       if (this.bytes > this.budget) this._trim();
     } catch (e) {
+      if (sh.want !== tier) return;
       sh.want = '';
       sh.tries = (sh.tries ?? 0) + 1;
       sh.retryAt = performance.now() + Math.min(30000, 1500 * 2 ** sh.tries); // offline? asked for again later
