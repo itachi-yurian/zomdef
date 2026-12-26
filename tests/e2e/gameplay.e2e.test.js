@@ -166,7 +166,7 @@ describe('gameplay in the browser', () => {
     const station = room.buildings.list.get(built.id), stone = pool.res.stone, iron = pool.res.iron;
 
     // a small message at the right side tells you about it
-    await page.waitForFunction(() => /You can upgrade your Pistol here/.test(document.querySelector('#toasts').textContent), null, { timeout: 15000 });
+    await page.waitForFunction(() => /You can upgrade your Pistol here/.test(document.querySelector('#toasts')?.textContent), null, { timeout: 15000 });
     const note = await page.locator('#toasts .toast', { hasText: 'upgrade your Pistol' }).boundingBox();
     expect(note.x + note.width).toBeGreaterThan(devices['iPhone 13'].viewport.width - 24);
 
@@ -188,7 +188,7 @@ describe('gameplay in the browser', () => {
     // the second one needs a better station; that is said, and nothing is paid
     expect(await card.textContent()).toContain('level 2');
     await card.tap();
-    await page.waitForFunction(() => /Upgrade the Crafting Station first/.test(document.querySelector('#toasts').textContent));
+    await page.waitForFunction(() => /Upgrade the Crafting Station first/.test(document.querySelector('#toasts')?.textContent));
     expect(p.starsOf('pistol')).toBe(1);
     expect(room.handleAction(p.id, { t: 'upgrade', id: station.id }).ok).toBe(true);
     await page.waitForFunction(() => !/level 2/.test(document.querySelector('[data-star="pistol"]').textContent));
