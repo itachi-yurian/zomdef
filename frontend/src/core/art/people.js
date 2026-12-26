@@ -137,6 +137,11 @@ export function drawKey(pen, ctx, art, p, x, y, id) {
   if (i >= 0) figure(pen, ctx, art, p, x, y, sh, i, i + 1, false);
   return true;
 }
+/** How high the head, or the hat on it, reaches in that moment (somebody may be in the air). */
+export function keyTop(art, p, id) {
+  const sh = art.sheet('e_key'), i = sh.ready && sh.pose ? sh.id(`b/${id}`) : -1;
+  return headTop(art, p) / BIG - (i >= 0 ? sh.pose[sh.poseAt(i) + 1] : 0);
+}
 
 function figure(pen, ctx, art, p, x, y, sh, body, front, mirror) {
   const { skin, cloth, hair, shirt } = paints(p), dye = art.dye, pure = PURE_BODY, ink = inks({ cloth, skin, shirt, pure });
