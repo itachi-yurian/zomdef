@@ -241,7 +241,7 @@
 .inspect .stats { font: 700 12px var(--font); color: var(--text-2); }
 .inspect .btn { flex-direction: column; gap: 1px; }
 .inspect .to-guns.btn { flex-direction: row; gap: 6px; }
-.inspect .btn small { font-size: 10px; display: flex; gap: 4px; align-items: center; }
+.inspect .btn small { font-size: 10px; display: flex; flex-wrap: wrap; justify-content: center; gap: 0 4px; align-items: center; }
 .inspect .btn small .i { width: 16px; height: 16px; }
 .maxed { font: 800 12px var(--font); color: var(--muted); align-self: center; text-align: center; }
 

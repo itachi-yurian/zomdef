@@ -75,8 +75,7 @@
 .touch .build-sign { gap: 7px; padding: 3px 4px 5px 10px; } .touch .b-name { font-size: 13px; } .touch .b-note { font-size: 10.5px; } .touch .b-row { gap: 7px; }
 
 /* ---- sheets become real bottom sheets ---- */
-.touch .sheet, .touch .inspect { left: 0; right: 0; bottom: 0; transform: none; width: 100%; max-height: min(72dvh, 560px); border-radius: 20px 20px 0 0; border-image: var(--ui-panel-top) 66 66 1 66 fill / 22px 22px 0; padding-bottom: 0; animation: sheet-up var(--t-slow) var(--ease-out); }
-.touch-portrait .touch :is(.sheet, .inspect) { max-height: min(72dvh, 560px, 100dvh - var(--map-end, 150px) - 97px); } /* (there is room for a message between the map and it) */
+.touch .sheet, .touch .inspect { left: 0; right: 0; bottom: 0; transform: none; width: 100%; max-height: min(72dvh, 560px, 100dvh - var(--map-end, 150px) - 97px); border-radius: 20px 20px 0 0; border-image: var(--ui-panel-top) 66 66 1 66 fill / 22px 22px 0; padding-bottom: 0; animation: sheet-up var(--t-slow) var(--ease-out); } /* (room for a message between the map and it) */
 .touch .sheet-body { padding: 14px calc(8px + var(--safe-r)) calc(14px + var(--safe-b)) calc(8px + var(--safe-l)); }
 .touch .cards { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; }
 .touch .card { min-height: 126px; padding: 8px 6px 9px; }

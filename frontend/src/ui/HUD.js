@@ -256,7 +256,7 @@ export class HUD {
     const below = Math.max(end(this.tr), end(this.chatPanel), end(this.emotes.node), narrow ? end(this.coach?.card) : 0) + 6;
     const y = below + (this.banner.hidden ? 0 : 24); // (the line is down: that comes first)
     const tops = [this.btns, ...this.btns.children].filter((n) => n.offsetHeight).map((n) => n.getBoundingClientRect().top - 4); // (a round button may stick out of their block)
-    const open = touch ? this.wins?.find((n) => n.offsetHeight) : null, win = narrow ? open : null; // (its title sticks out at the top)
+    const open = touch ? this.wins?.find((n) => n.offsetHeight) : null, win = open && (narrow || open.offsetWidth > this.layer.offsetWidth - 9) ? open : null; // (as wide as the screen; its title sticks out at the top)
     const keys = touch ? Math.min(...tops, narrow ? this.bottom.offsetTop + this.ammoEl.offsetTop - 2 : H) : H - 90, low = Math.min(keys, win ? win.offsetTop - 32 : narrow ? H / 2 - 50 : H);
     put('--map-end', end(this.tr));
     put('--keys-top', keys);
