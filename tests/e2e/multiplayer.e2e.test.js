@@ -11,8 +11,8 @@ const SHOTS = process.env.E2E_SHOTS || '/tmp/claude-0/s/155799717771/scratchpad/
 let backend, vite, browser, url;
 const problems = []; // console errors / failed requests / page errors from any page
 
-function watch(page, label) {
-  played(page); // (straight to the menu)
+async function watch(page, label) {
+  await played(page); // (straight to the menu)
   page.on('console', (m) => m.type() === 'error' && problems.push(`[${label}] console: ${m.text()}`));
   page.on('pageerror', (e) => problems.push(`[${label}] pageerror: ${e.message}`));
   page.on('requestfailed', (r) => problems.push(`[${label}] requestfailed: ${r.url()}`));
@@ -38,7 +38,7 @@ afterAll(async () => {
 async function openPlayer(name, opts = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, ...opts });
   const page = await ctx.newPage();
-  watch(page, name);
+  await watch(page, name);
   await page.goto(url);
   await page.fill('#player-name', name);
   return { ctx, page, name };

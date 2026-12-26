@@ -13,8 +13,8 @@ const SHOTS = process.env.E2E_SHOTS || '/tmp/claude-0/s/155799717771/scratchpad/
 
 let backend, vite, browser, url;
 const problems = [];
-function watch(page, label) {
-  played(page); // (straight to the menu)
+async function watch(page, label) {
+  await played(page); // (straight to the menu)
   page.on('console', (m) => m.type() === 'error' && problems.push(`[${label}] console: ${m.text()}`));
   page.on('pageerror', (e) => problems.push(`[${label}] pageerror: ${e.message}`));
 }
@@ -96,7 +96,7 @@ describe('new features in the browser', () => {
   it('new zombies, crossbow + grenade, quick chat, skill tree, looks in the match', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
     const page = await ctx.newPage();
-    watch(page, 'desk');
+    await watch(page, 'desk');
     // a player who has earned level 21 picks some looks first
     await played(page, { 'zd.progress': new ProgressTokens('e2e-secret').sign(250000), 'zd.xp': '250000', 'zd.look': JSON.stringify({ hat: 'viking', color: 'navy', skin: 'gold', gender: 'woman', tone: 'cocoa', hair: 'long', dye: 'ginger' }) });
     const room = await soloCoop(page, 'Looker');
@@ -160,7 +160,7 @@ describe('new features in the browser', () => {
   it('Customize screen: who you are, level, locked items, choosing a look (phone)', async () => {
     const ctx = await browser.newContext({ ...devices['iPhone 13'] });
     const page = await ctx.newPage();
-    watch(page, 'phone');
+    await watch(page, 'phone');
     await played(page, { 'zd.progress': new ProgressTokens('e2e-secret').sign(3200), 'zd.xp': '3200' });
     await page.goto(url);
     expect(await page.textContent('#btn-customize .lvl-pip')).toBe('Lv 4');
@@ -199,7 +199,7 @@ describe('new features in the browser', () => {
   it('pets need a level and coins; classes open at level 5 (phone)', async () => {
     const ctx = await browser.newContext({ ...devices['iPhone 13'] });
     const page = await ctx.newPage();
-    watch(page, 'shop');
+    await watch(page, 'shop');
     await page.goto(url);
     const be = async (xp, coins) => {
       await comeBack(page, { 'zd.progress': new ProgressTokens('e2e-secret').sign(xp, 0, coins, [], null, levelForXp(xp)), 'zd.xp': xp, 'zd.coins': coins }); // (paid for their levels)
@@ -257,7 +257,7 @@ describe('new features in the browser', () => {
   it('levels: coins for the ones from before, once, and a page that shows what every one gives (phone)', async () => {
     const ctx = await browser.newContext({ ...devices['iPhone 13'] });
     const page = await ctx.newPage();
-    watch(page, 'levels');
+    await watch(page, 'levels');
     const xp = xpForLevel(9) + 100;
     await played(page, { 'zd.progress': new ProgressTokens('e2e-secret').sign(xp, 0, 10), 'zd.xp': String(xp), 'zd.coins': '10' });
     await page.goto(url);
@@ -303,7 +303,7 @@ describe('new features in the browser', () => {
   it('versions log: NEW after an update until you have looked, what every version brought, and all the ways to it (phone)', async () => {
     const ctx = await browser.newContext({ ...devices['iPhone 13'] });
     const page = await ctx.newPage(), marked = () => page.isVisible('.news-badge .season-pip');
-    watch(page, 'versions');
+    await watch(page, 'versions');
     await played(page, { 'zd.version': VERSIONS[2].v }); // (two updates ago)
     await page.goto(url);
     await page.waitForSelector('#btn-play');
@@ -363,7 +363,7 @@ describe('new features in the browser', () => {
   it('skill tree: a point for every level, two paths for every class, and all of it back for coins (phone)', async () => {
     const ctx = await browser.newContext({ ...devices['iPhone 13'] });
     const page = await ctx.newPage();
-    watch(page, 'tree');
+    await watch(page, 'tree');
     await page.goto(url);
     const be = async (level, coins) => {
       const xp = xpForLevel(level) + 50;
@@ -430,7 +430,7 @@ describe('new features in the browser', () => {
   it('the skill tree and quick chat fit an iPhone held sideways, in a match', async () => {
     const ctx = await browser.newContext({ ...devices['iPhone 13 landscape'] });
     const page = await ctx.newPage();
-    watch(page, 'land');
+    await watch(page, 'land');
     await played(page, { 'zd.progress': new ProgressTokens('e2e-secret').sign(xpForLevel(6) + 50, 0, 0, [], null, 6), 'zd.tree': '1' });
     await soloCoop(page, 'Thumbs');
     await page.waitForFunction(() => !document.querySelector('.curtain'));
@@ -453,7 +453,7 @@ describe('new features in the browser', () => {
   it('chat lines stay between your bag and the stick on a phone held sideways', async () => {
     const ctx = await browser.newContext({ ...devices['iPhone 13 landscape'], viewport: { width: 844, height: 390 } });
     const page = await ctx.newPage();
-    watch(page, 'chat-lines');
+    await watch(page, 'chat-lines');
     await page.goto(url);
     await soloCoop(page, 'Talky');
     const [log, left, stick] = await page.evaluate(() => {
@@ -469,7 +469,7 @@ describe('new features in the browser', () => {
 
   it('somebody who leaves in the middle of a match is told what it gave', async () => {
     const page = await browser.newPage();
-    watch(page, 'leaving');
+    await watch(page, 'leaving');
     const room = await soloCoop(page, 'Quitter');
     room.addXp([...room.players.values()][0], 360);
     await page.waitForSelector('.toast:has-text("Level 2!")'); // (the one in the match)
@@ -483,7 +483,7 @@ describe('new features in the browser', () => {
 
   it('guest earns XP at match end and the token is stored', async () => {
     const page = await browser.newPage();
-    watch(page, 'xp');
+    await watch(page, 'xp');
     const room = await soloCoop(page, 'Grinder');
     [...room.players.values()][0].xpEarned = 500;
     room.buildings.damage(room.buildings.coreOf('coop'), 1e6, null);

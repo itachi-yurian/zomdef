@@ -12,8 +12,8 @@ const SHOTS = process.env.E2E_SHOTS || '/tmp/claude-0/s/155799717771/scratchpad/
 let backend, vite, browser, url;
 const problems = [];
 
-function watch(page, label) {
-  played(page); // (straight to the menu)
+async function watch(page, label) {
+  await played(page); // (straight to the menu)
   page.on('console', (m) => m.type() === 'error' && problems.push(`[${label}] console: ${m.text()}`));
   page.on('pageerror', (e) => problems.push(`[${label}] pageerror: ${e.message}`));
   page.on('requestfailed', (r) => problems.push(`[${label}] requestfailed: ${r.url()}`));
@@ -34,7 +34,7 @@ afterAll(async () => { await browser?.close(); await vite?.close(); await backen
 async function soloCoop(name, ctxOpts = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, ...ctxOpts });
   const page = await ctx.newPage();
-  watch(page, name);
+  await watch(page, name);
   await page.goto(url);
   await page.fill('#player-name', name);
   await page.click('#btn-create');
@@ -275,7 +275,7 @@ describe('gameplay in the browser', () => {
     const mk = async (name) => {
       const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
       const page = await ctx.newPage();
-      watch(page, name);
+      await watch(page, name);
       await page.goto(url);
       await page.fill('#player-name', name);
       return { ctx, page };
@@ -318,7 +318,7 @@ describe('gameplay in the browser', () => {
   it('co-op: a boss pays both friends; a small message and the scoreboard say who got the kill and who an assist', async () => {
     const open = async (name, opts) => {
       const ctx = await browser.newContext(opts), page = await ctx.newPage();
-      watch(page, name);
+      await watch(page, name);
       await page.goto(url);
       await page.fill('#player-name', name);
       return { ctx, page };
@@ -360,7 +360,7 @@ describe('gameplay in the browser', () => {
   it('account features are honest when no database is configured', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
     const page = await ctx.newPage();
-    watch(page, 'acct');
+    await watch(page, 'acct');
     await page.goto(url);
     await page.click('#btn-account');
     await page.waitForSelector('.dialog');
