@@ -793,6 +793,7 @@ export class Game {
   buy(what, item) { return this.act({ t: 'buy', what, item }).then((r) => { if (r.ok) this.audio.play('buy'); }); }
 
   manage(kind, id) {
+    if (kind === 'guns') { this.deselect(); this.inventory.show('shop'); return null; } // (from a Crafting Station)
     return this.act({ t: kind, id }).then((r) => { if (r.ok && kind === 'demolish') this.deselect(); });
   }
 
@@ -967,7 +968,7 @@ export class Game {
     this.building.update();
     const res = this.you?.res ?? {}, thrift = this.lc.mods.build;
     this.buildMenu.update(res, thrift);
-    this.inspect.update(res, this.selected ? this.canManage(this.selected) : false, thrift);
+    this.inspect.update(res, this.selected ? this.canManage(this.selected) : false, thrift, this.init.stars && this.selected?.type === 'crafting_station' ? !!this.station() : undefined);
     this.inventory.update(this.you, this.nearCrafting(), this.inventory.open ? this.station()?.lv ?? 0 : 0);
     this._starTip();
     this.buildBar.update(this.input.touchMode || this._coarse);

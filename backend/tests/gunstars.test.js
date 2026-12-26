@@ -314,3 +314,23 @@ describe('stars and other people', () => {
     expect(brain._star(20, room.station)).toBeNull();
   });
 });
+
+describe('keeping them', () => {
+  it('finding the same gun again and dying change nothing about its stars', () => {
+    const room = makeRoom('coop', 2), p = arm(room, 0, 'smg', 2);
+    expect(p.giveWeapon('smg')).toBe(false);
+    expect(p.starsOf('smg')).toBe(2);
+    p.health = 1; p.invuln = 0;
+    room.combat.damagePlayer(p, 500, null);
+    expect(p.state).not.toBe(0);
+    p.state = 0; p.health = p.maxHealth;
+    expect(p.gunOf('smg')).toBe(gunAt('smg', 2));
+  });
+
+  it("a Soldier's special move fills the bigger magazine", () => {
+    const room = makeRoom('coop', 1, {}, 42, [{ cls: 'soldier', skills: {} }]), p = arm(room, 0, 'smg', 2);
+    p.weapons.get('smg').mag = 3;
+    expect(act(room, 0, { t: 'special' }).ok).toBe(true);
+    expect(p.weapons.get('smg').mag).toBe(gunAt('smg', 2).magazine);
+  });
+});

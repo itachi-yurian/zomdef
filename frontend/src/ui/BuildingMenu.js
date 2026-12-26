@@ -101,10 +101,11 @@ export class InspectPanel {
   hide() { setOpen(this.node, false); this.b = null; }
   show(b) { this.b = b; this._key = ''; setOpen(this.node, true); }
 
-  update(res, canManage, thrift = 1) {
+  /** `near`: at a Crafting Station, are you close enough to use it? (undefined where guns can't be upgraded) */
+  update(res, canManage, thrift = 1, near = undefined) {
     const b = this.b;
     if (!b) return;
-    const key = `${b.id}|${b.lv}|${b.hp}|${b.mx}|${b.open}|${canManage}|${['wood', 'stone', 'iron', 'gold'].map((r) => res[r] ?? 0).join(',')}`;
+    const key = `${b.id}|${b.lv}|${b.hp}|${b.mx}|${b.open}|${canManage}|${near}|${['wood', 'stone', 'iron', 'gold'].map((r) => res[r] ?? 0).join(',')}`;
     if (key === this._key) return;
     this._key = key;
     const d = BUILDINGS[b.type];
@@ -132,6 +133,13 @@ export class InspectPanel {
         el('button', { class: 'btn small icon ghost', 'aria-label': 'Close', onClick: () => this.hide() }, icon('close'))),
       el('div', { class: 'bar hp' }, el('i', { style: `width:${Math.max(0, (b.hp / b.mx) * 100)}%` }), el('span', { text: `${b.hp} / ${b.mx}` })),
       el('p', { class: 'stats', text: stats.join(' · ') }),
+      ...(canManage && b.type === 'crafting_station' && near !== undefined ? [this._guns(near)] : []),
       el('div', { class: 'row' }, rows));
+  }
+
+  /** What a Crafting Station is there for: from here to the stars of your guns. */
+  _guns(near) {
+    return near ? el('button', { class: 'btn primary to-guns', id: 'btn-guns', onClick: () => this.onAction('guns') }, icon('star'), 'Upgrade your guns')
+      : el('p', { class: 'stats to-guns', text: '⭐ Come closer to upgrade your guns here' });
   }
 }
