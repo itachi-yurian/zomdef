@@ -1,5 +1,6 @@
 import { flatInk } from './art/dye.js';
 import { FLASH, INK, LIFT, SEEN_DEPTH, TURRET_BARREL, TURRET_PIVOT, bodyPoint, muzzleAt } from './art/looks.js';
+import { RIDER } from './art/people.js';
 import { Particles } from './fx/Particles.js';
 import { Trails } from './fx/trails.js';
 
@@ -554,7 +555,7 @@ const KINDS = {
   /** Muzzle flash, on the gun's tip wherever the shooter is by now. */
   flash: { layer: 2, decor: true, draw(_, ctx, pen, art, e, t, d) {
     const small = art.sheet('fx_small'), ent = d.ent, a = ent ? ent.aim : d.a, look = FLASH[d.w] ?? FLASH.pistol, barrel = TURRET_BARREL[d.w], K = d.k ?? 1; // (k: how big the turret is)
-    const q = barrel ? bodyPoint(a, 0, barrel[0] * K, barrel[1] * K) : muzzleAt(d.w ?? 'pistol', a);
+    const q = barrel ? bodyPoint(a, 0, barrel[0] * K, barrel[1] * K) : muzzleAt(d.w ?? 'pistol', a, ent?._driver ? RIDER : undefined);
     const x = (ent ? ent.x + (ent._driver ? ent._sx ?? 0 : 0) : e.x) + q.x, y = (ent ? ent.y + (ent._driver ? ent._sy ?? 0 : 0) : e.y) + q.y - (barrel ? TURRET_PIVOT * K : 0), r = 34 * look[1] * K;
     lit(ctx, true);
     ctx.globalAlpha = 0.9 * (1 - t); ctx.drawImage(art.tint('glow', '#ff9a3a'), x - r, y - r, r * 2, r * 2);

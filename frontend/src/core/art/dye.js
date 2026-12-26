@@ -7,7 +7,7 @@ import { WSKINS } from './looks.js';
  * wood or blade. The first time a frame is needed in some set of colours it is painted into a shared
  * page and reused from then on, so a match full of players costs no more to draw than any other sprite.
  */
-const PAGE = 1024, MAX_PAGES = 7, PAD = 2;
+const PAGE = 1024, MAX_PAGES = 9, PAD = 2;
 const PURE = 0.8; // this brightness of the neutral sprite is the pure colour; brighter is a highlight
 /** The same for people's skin and hair: they were baked lighter, and a dark tone has to stay one. */
 export const PURE_BODY = 0.9;

@@ -1,5 +1,5 @@
 import { BUILDINGS, WEAPONS, ZOMBIES, ZOMBIE_BY_ID, CLASSES, isBigBossWave } from '@zd/shared';
-import { FLASH, LIFT, SEEN_DEPTH, TURRET_BARREL, muzzleAt } from './art/looks.js';
+import { BIG, FLASH, LIFT, SEEN_DEPTH, TURRET_BARREL, muzzleAt } from './art/looks.js';
 import { BOSS, bossAura, bossDies, bossEnters, bossStep } from './fx/bosses.js';
 import { Weather } from './fx/Weather.js';
 
@@ -20,7 +20,7 @@ const GUN = {
   pistol: { kick: 3, shell: ['casing', 0.85, 0], smoke: 0.26 }, smg: { kick: 1.6, shell: ['casing', 0.85, 0], smoke: 0.2 },
   assault_rifle: { kick: 2.2, shell: ['casing', 1, 0], smoke: 0.24 }, shotgun: { kick: 7, shell: ['shell', 1.1, 0.34], smoke: 0.5, zoom: 0.01 },
   sniper_rifle: { kick: 9, shell: ['casing', 1.3, 0.46], smoke: 0.46, zoom: 0.014 }, crossbow: { kick: 3 }, flamethrower: { kick: 0.5 },
-  rocket_launcher: { kick: 10, zoom: 0.018 }, grenade: { kick: 1.5 },
+  rocket_launcher: { kick: 10, zoom: 0.018 }, grenade: { kick: 1.5 }, raider: { kick: 1.6, shell: ['casing', 0.85, 0], smoke: 0.2 },
 };
 const BLADES = { axe: '#9fd8ff', machete: '#9fd8ff', pickaxe: '#cfe6ff', claws: '#b6ff6a' }; // these leave cuts
 const COMBO_TIER = ['#ffffff', GOLD, '#ff9a3c', RED, '#c77dff'];
@@ -138,12 +138,12 @@ export class MatchFx {
       fx.puff(x + q.x, y + q.y + LIFT, { kind: 'smoke', s: gun.smoke, vx: c * 38, vy: s * 38, vz: 10, life: 0.5, a: 0.5 });
     }
     if (id === 'rocket_launcher') { // it blows out behind you too
-      for (let i = 0; i < 3; i++) { const d = aim + Math.PI + rnd(-0.35, 0.35), v = rnd(90, 210); fx.puff(x - c * 30, y - s * 30, { kind: 'smoke', s: rnd(0.45, 0.7), z: LIFT, vx: Math.cos(d) * v, vy: Math.sin(d) * v, vz: 12, life: rnd(0.35, 0.55), a: 0.75 }); }
-      fx.sparks(x - c * 22, y - s * 22, 9, FIRE, { a: aim + Math.PI, fan: 0.5, v: 260, up: 50 });
+      for (let i = 0; i < 3; i++) { const d = aim + Math.PI + rnd(-0.35, 0.35), v = rnd(90, 210); fx.puff(x - c * 34, y - s * 34, { kind: 'smoke', s: rnd(0.45, 0.7), z: LIFT, vx: Math.cos(d) * v, vy: Math.sin(d) * v, vz: 12, life: rnd(0.35, 0.55), a: 0.75 }); }
+      fx.sparks(x - c * 26, y - s * 26, 9, FIRE, { a: aim + Math.PI, fan: 0.5, v: 260, up: 50 });
     }
     if (gun.shell && (own || Math.random() < fx.q * 0.6)) {
       const [an, size, wait] = gun.shell, a = aim + Math.PI / 2 + rnd(-0.35, 0.35), v = rnd(45, 85);
-      fx.parts.add('shell', x + c * 9, y + s * 9, { an, s: size, z: 16, vx: Math.cos(a) * v, vy: Math.sin(a) * v * SEEN_DEPTH, vz: rnd(95, 145), rot: rnd(0, 6), vr: rnd(14, 24), wait });
+      fx.parts.add('shell', x + c * 9 * BIG, y + s * 9 * BIG, { an, s: size * 1.1, z: 16 * BIG, vx: Math.cos(a) * v, vy: Math.sin(a) * v * SEEN_DEPTH, vz: rnd(95, 145), rot: rnd(0, 6), vr: rnd(14, 24), wait });
     }
   }
 
@@ -164,7 +164,7 @@ export class MatchFx {
     if (!me) return;
     me.attacked(true);
     const id = g.you?.cur ?? 'bat', w = WEAPONS[id] ?? WEAPONS.bat, reach = w.range ?? 50, claws = !!g.you?.zombie, blade = claws ? BLADES.claws : BLADES[id];
-    fx.add('swing', me.x, me.y, 0.24, { a: aim, ent: me, r: 26 + reach * 0.18, color: blade ?? '#ffdca8' });
+    fx.add('swing', me.x, me.y, 0.24, { a: aim, ent: me, r: 31 + reach * 0.18, color: blade ?? '#ffdca8' });
     this.a.swing(claws ? 'claws' : id, me.x, me.y);
     // the same cone as the server's
     let hit = null;
@@ -337,10 +337,10 @@ export class MatchFx {
     const tier = n >= 20 ? 4 : n >= 15 ? 3 : n >= 10 ? 2 : n >= 5 ? 1 : 0, color = COMBO_TIER[tier];
     if (c.num?.data?.combo) c.num.age = c.num.ttl; // the new count replaces the old one
     c.n = n; c.at = this.g.time; c.color = color;
-    c.num = fx.add('num', me.x, me.y - 56, 0.9, { text: `COMBO ×${n}`, color, size: 14 + tier * 2.5, pop: 0.55, rise: 10, combo: true }); // above the name tag
+    c.num = fx.add('num', me.x, me.y - 64, 0.9, { text: `COMBO ×${n}`, color, size: 14 + tier * 2.5, pop: 0.55, rise: 10, combo: true }); // above the name tag
     this.a.play('combo', { take: Math.min(5, n - 2), vol: 0.8 });
     if (!CALLOUT[n]) return;
-    fx.add('num', me.x, me.y - 82, 1.7, { text: CALLOUT[n], color, under: '#8a2a4a', size: 22 + tier * 2, pop: 0.7, rise: 16, tilt: 0.1 });
+    fx.add('num', me.x, me.y - 90, 1.7, { text: CALLOUT[n], color, under: '#8a2a4a', size: 22 + tier * 2, pop: 0.7, rise: 16, tilt: 0.1 });
     this.a.play('callout', { take: Math.min(2, tier - 1) });
     fx.pillar(me.x, me.y, color, { h: 130, w: 38, stars: 12, rays: 70, ring: 80 });
     this.rim(color, 0.5);
@@ -353,7 +353,7 @@ export class MatchFx {
     this.kills = 0;
     if (n < 2 || !me) return;
     const text = n === 2 ? 'DOUBLE KILL!' : n === 3 ? 'TRIPLE KILL!' : `MULTI KILL ×${n}!`;
-    this.fx.add('num', me.x, me.y - 108, 1.4, { text, color: VOLT, under: '#2f7fd8', size: 19 + Math.min(6, n), pop: 0.7, rise: 14, tilt: 0.08 });
+    this.fx.add('num', me.x, me.y - 116, 1.4, { text, color: VOLT, under: '#2f7fd8', size: 19 + Math.min(6, n), pop: 0.7, rise: 14, tilt: 0.08 });
     this.a.play('callout', { take: Math.min(2, n - 2), vol: 0.8 });
     this.zoom(Math.min(0.03, 0.008 * n));
   }
@@ -561,7 +561,7 @@ export class MatchFx {
   /** A little note rises from somebody who dances. */
   _note(p) {
     const side = Math.random() < 0.5 ? -1 : 1;
-    this.fx.parts.add('bit', p.x + side * rnd(9, 17), p.y - 2, { an: Math.random() < 0.6 ? 'note' : 'notes', row: (Math.random() * 4) | 0, z: rnd(24, 38), vx: side * rnd(4, 12), vz: rnd(16, 26), sway: 14, life: rnd(1, 1.5), fade: 0.6, pop: 0.18, s: rnd(0.75, 1) });
+    this.fx.parts.add('bit', p.x + side * rnd(11, 20), p.y - 2, { an: Math.random() < 0.6 ? 'note' : 'notes', row: (Math.random() * 4) | 0, z: rnd(29, 45), vx: side * rnd(4, 12), vz: rnd(16, 26), sway: 14, life: rnd(1, 1.5), fade: 0.6, pop: 0.18, s: rnd(0.75, 1) });
   }
 
   /** Slow things, eight times a second. */
@@ -574,10 +574,10 @@ export class MatchFx {
     for (const f of flames) this.around(f.x, f.y, 24, (z) => this.ignite(z, 1.1));
     for (const p of g.drawPlayers) { // a Tank's shield, a Soldier's rage
       const on = p.state === 0 ? (p.shield ? 1 : p.rage ? 2 : 0) : 0;
-      if (!on && p._moving && this.near(p.x, p.y)) fx.add('ring', p.x, p.y - 13, 0.35, { color: p._moving === 1 ? '#9fd6ff' : '#ff8a5a', r: 44 });
+      if (!on && p._moving && this.near(p.x, p.y)) fx.add('ring', p.x, p.y - 16, 0.35, { color: p._moving === 1 ? '#9fd6ff' : '#ff8a5a', r: 50 });
       p._moving = on;
       if (p.move?.e.beats && Math.random() < 0.17 * fx.q && this.near(p.x, p.y, 620)) this._note(p); // music is in the air
-      if (on === 2 && this.near(p.x, p.y, 620)) { fx.embers(p.x, p.y, 2.4, 14, { color: '#ff5a2a', up: 96, life: 0.6, z: 4, wait: 0 }); if (n % 3 === 0) fx.puff(p.x + rnd(-8, 8), p.y, { kind: 'smoke', s: 0.3, z: 34, vz: 46, life: 0.4, a: 0.5 }); }
+      if (on === 2 && this.near(p.x, p.y, 620)) { fx.embers(p.x, p.y, 2.4, 14, { color: '#ff5a2a', up: 96, life: 0.6, z: 4, wait: 0 }); if (n % 3 === 0) fx.puff(p.x + rnd(-9, 9), p.y, { kind: 'smoke', s: 0.3, z: 41, vz: 46, life: 0.4, a: 0.5 }); }
     }
     if (fx.low) return;
     for (const z of g.zombies.values()) {
@@ -801,7 +801,7 @@ const ON = {
     m.a.at(e.k ? 'shot_spit' : 'shot_rifle', e.x, e.y, e.k ? 0.8 : 0.6, { prio: 4 });
     if (!near) return;
     if (e.k) m.fx.drops(e.x + c * 14, e.y + s * 14, 5, '#9be04a', { a: e.a, v: 130, up: 60, s: 1.9 });
-    else m.muzzle('smg', e.x, e.y, e.a, z ?? null);
+    else m.muzzle('raider', e.x, e.y, e.a, z ?? null);
   },
   scream(m, e, near) {
     const z = m.g.zombies.get(e.z), boss = z?.row[1] === 4, fx = m.fx;

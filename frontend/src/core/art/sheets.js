@@ -1,7 +1,7 @@
 /**
  * SPRITESHEETS
  * All game art is modelled and baked offline (see /art) into WebP atlases, in two resolutions:
- * `h` = 2 px per world unit, `l` = 1.25 for phones. A sheet is fetched the first time something asks
+ * `h` = 2 px per world unit (people 2.5), `l` = 1.25 for phones. A sheet is fetched the first time something asks
  * for it; until then drawing it is a no-op, so nothing ever waits for the network mid-game.
  *
  * Creatures have 16 facing directions of which 9 are baked (towards the viewer, turning right, up to
@@ -31,6 +31,7 @@ async function decode(src) {
 export class Sheet {
   constructor(name) {
     this.name = name;
+    this.person = /^[pe]_/.test(name); // a survivor or one of their dances: they have a resolution of their own
     this.img = null; // what to draw now (null while loading)
     this.s = 2; // pixels per world unit of `img`
     this.f = []; // x, y, w, h, anchor x ·8, anchor y ·8 for every frame
@@ -83,7 +84,8 @@ const stored = async (u) => { try { return !!(await caches.match(u)); } catch { 
 
 export class SheetBank {
   constructor() {
-    this.tier = 'h';
+    this.tier = 'h'; // resolution of the world
+    this.people = 'h'; // ... and of the people in it
     this.sheets = new Map();
     this.queue = []; // [priority, sheet], lowest first
     this.busy = 0;
@@ -99,11 +101,11 @@ export class SheetBank {
   /** The connection works (again): ask at once for everything that is missing. */
   _again() { for (const sh of [...this.missing]) { sh.waited = false; if (!sh.img && !sh.want) this._ask(sh, 1); } }
 
-  /** Switch resolution: sheets keep drawing what they have until the other one is there. */
-  setTier(tier) {
-    if (tier === this.tier) return;
-    this.tier = tier;
-    this.budget = tier === 'h' ? 420e6 : 150e6;
+  /** Switch resolution (`people`: that of the people): sheets keep drawing what they have until the other one is there. */
+  setTier(tier, people = tier) {
+    if (tier === this.tier && people === this.people) return;
+    this.tier = tier; this.people = people;
+    this.budget = tier === 'h' ? 420e6 : people === 'h' ? 210e6 : 150e6;
     for (const sh of this.sheets.values()) if (sh.img || sh.want) this._ask(sh, 1);
   }
 
@@ -129,11 +131,12 @@ export class SheetBank {
   exists(name) { return !!url('l', name) || !!url('h', name); }
 
   _ask(sh, priority) {
-    if (sh.want === this.tier) return;
-    if (sh.tier === this.tier) { sh.want = ''; return; } // changed back: the other one, still on its way, must not replace it
-    if (!url(this.tier, sh.name)) { sh._end(false); sh.retryAt = Infinity; return; }
+    const tier = sh.person ? this.people : this.tier;
+    if (sh.want === tier) return;
+    if (sh.tier === tier) { sh.want = ''; return; } // changed back: the other one, still on its way, must not replace it
+    if (!url(tier, sh.name)) { sh._end(false); sh.retryAt = Infinity; return; }
     if (sh.over && !sh.img) sh._wait();
-    sh.want = this.tier;
+    sh.want = tier;
     let i = this.queue.length;
     while (i > 0 && this.queue[i - 1][0] > priority) i--;
     this.queue.splice(i, 0, [priority, sh]);

@@ -40,9 +40,9 @@ export function runPreview(canvas, getLook, { runner = true, name = '' } = {}) {
     trails.draw(g, EVERYWHERE);
     parts.draw(g, pen, art, EVERYWHERE, true);
     const front = !laps || small.y > 0; // (things in the air are in front of who runs behind them)
-    if (!front) drawPerson(pen, g, art, small, small.x, small.y, { time: t });
+    if (!front) drawPerson(pen, g, art, small, small.x, small.y, { time: t, big: 1 });
     parts.draw(g, pen, art, EVERYWHERE, false);
-    if (front) drawPerson(pen, g, art, small, small.x, small.y, { time: t });
+    if (front) drawPerson(pen, g, art, small, small.x, small.y, { time: t, big: 1 });
   };
   const frame = (now) => {
     if (!canvas.isConnected) { if (music) sound.dance(null); sound.stop(voice); return; }
@@ -84,7 +84,7 @@ export function runPreview(canvas, getLook, { runner = true, name = '' } = {}) {
       dress(dancer, look);
       pen.view(sk, (W / 2) * dpr, 14 * dpr + high / 2 + 17 * sk);
       stage(22, 8); shadow(0, 34, 0.45);
-      drawPerson(pen, g, art, dancer, 0, 0, { time: t, move: isDance(e) || at < e.times ? { e, at: calm ? 0.3 : at } : null });
+      drawPerson(pen, g, art, dancer, 0, 0, { time: t, big: 1, move: isDance(e) || at < e.times ? { e, at: calm ? 0.3 : at } : null });
     } else {
       pen.view(k, left, ground);
       stage(18.5, 6.5); shadow(0, 34, 0.45);

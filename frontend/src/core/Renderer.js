@@ -2,7 +2,7 @@ import { ByPlace, TILE_SIZE, ZOMBIES, ZOMBIE_BY_ID, BUILDINGS, DROPS, CLASSES, m
 import { Pen, dir8, row8, flip8, dir16, row16, flip16, dir32, row32, flip32, angle32 } from './art/sheets.js';
 import { flatInk } from './art/dye.js';
 import { Ghosts } from './art/ghosts.js';
-import { INK, LIFT, LOOKS, NAME_FONT, SEEN_DEPTH, TURRET_PIVOT, bodyPoint, gooColor, tallness } from './art/looks.js';
+import { BIG, INK, LIFT, LOOKS, NAME_FONT, SEEN_DEPTH, TURRET_PIVOT, bodyPoint, gooColor, tallness } from './art/looks.js';
 import { drawMark, drawSight, drawThrow } from './art/aim.js';
 import { drawBuild } from './art/build.js';
 import { drawGas, drawHeli, drawPad, drawWay, shadeHeli } from './art/heli.js';
@@ -34,9 +34,14 @@ const SWAY = { cactus: 0.2, pole: 0, dead: 0.5, bare: 0.5, palm: 1.5, willow: 1.
 const MOST_EXT = 190; // so far the biggest things of the map reach (`ext` of a lamp)
 const RISE = ZOMBIES.drowned.rise.wait; // so long a Drowned lies in the mud
 
-/** Which sprite resolution suits `px` device pixels per world unit. Sticks to `now`, the one in use, for a bit. */
-export function tierFor(quality, px, now = '') {
+/** Which sprite resolution suits the world at `dpr` pixels per point of the screen and `scale` points per unit. Sticks to `now`, the one in use, for a bit. */
+export function tierFor(quality, dpr, scale, now = '') {
+  const px = Math.min(dpr, quality === 'medium' ? 1.5 : 2) * scale; // (a sharper screen is for the people: the world stays as light as it was)
   return quality === 'low' || px < (now === 'h' ? 1.4 : now === 'l' ? 1.7 : 1.5) ? 'l' : 'h';
+}
+/** The same for people: they are what you look at, and small on a phone. */
+export function peopleTier(quality, dpr, scale, now = '') {
+  return quality === 'low' || dpr * scale * BIG < (now === 'h' ? 1.1 : now === 'l' ? 1.35 : 1.2) ? 'l' : 'h';
 }
 
 /** Has someone built where this tree or rock stood? Then its stump or rubble is gone. */
@@ -179,10 +184,10 @@ export class Renderer {
 
   /** Sprite resolution: phones get by with the small sheets; zooming in far fetches the big ones. */
   _tier(camera, dt) {
-    const bank = this.assets.bank, want = tierFor(this.quality, this.dpr * camera.scale, bank.tier);
-    if (want === bank.tier) { this._tierT = 0; return; }
+    const bank = this.assets.bank, want = tierFor(this.quality, this.dpr, camera.scale, bank.tier), people = peopleTier(this.quality, this.dpr, camera.scale, bank.people);
+    if (want === bank.tier && people === bank.people) { this._tierT = 0; return; }
     this._tierT = (this._tierT ?? 9) + dt;
-    if (this._tierT > 1.2) { bank.setTier(want); this._tierT = 0; }
+    if (this._tierT > 1.2) { bank.setTier(want, people); this._tierT = 0; }
   }
 
   /**
@@ -219,7 +224,7 @@ export class Renderer {
     const list = this.drawList;
     let me = null;
     for (const p of players) if (p.id === localId) me = p;
-    this._me = me; this._nameHalf = 0;
+    this._me = me; this._nameHalf = 0; this._foe = scene.foe;
     const land = scene.heli?.place, heli = this._heli = scene.heli?.seen(camera) ?? null;
     this._gather(list, camera, scene, dt);
     this._shadeAll(ctx, camera, list);
@@ -344,7 +349,7 @@ export class Renderer {
         case 3:
           if (!soft || it.state === 2 || it.state === 3 || it._driver) break;
           if (it.vehicle && it.state === 0) this._blob(g, pen, it.x, it.y, it.vehicle === 2 ? 52 : 38, it.vehicle === 2 ? 28 : 15, it.aim);
-          else this._blob(g, pen, it.x + 1.5, it.y + 1.5, 15.5, 14.5, 0);
+          else this._blob(g, pen, it.x + 2, it.y + 2, 18.5, 17, 0);
           break;
         case 7: if (soft) this._blob(g, pen, it.x, it.y + 1, it.dog ? 11 : 9, it.dog ? 9 : 7, 0); break;
         case 8: if (soft) this._blob(g, pen, it.x, it.y + 1, 9, 7, 0); break;
@@ -1158,7 +1163,7 @@ export class Renderer {
   /** A Tank's shield: a bubble of light around them, brighter where something hits it. */
   _dome(ctx, p, time) {
     p._domeT ??= time;
-    const t = Math.min(1, (time - p._domeT) / 0.22), R = 32 * (t < 1 ? 1.25 - 0.25 * t : 1 + 0.02 * Math.sin(time * 6)), x = p.x, y = p.y - 13, hot = p.hurt > 0 ? 0.35 : 0;
+    const t = Math.min(1, (time - p._domeT) / 0.22), R = 37 * (t < 1 ? 1.25 - 0.25 * t : 1 + 0.02 * Math.sin(time * 6)), x = p.x, y = p.y - 16, hot = p.hurt > 0 ? 0.35 : 0;
     this.pen.world(ctx);
     if (p.covers) { // friends in here are safer, too
       ctx.globalAlpha = 0.16 * t; ctx.fillStyle = '#4aa3ff'; ctx.beginPath(); ctx.arc(x, p.y, COVER * t, 0, TAU); ctx.fill();
@@ -1207,11 +1212,35 @@ export class Renderer {
     p._gh = null;
     if (p._driver) return;
     const riding = p.vehicle && p.state === 0, flash = p.hurt > 0 && ((p.hurt * 28) | 0) % 2 === 0;
-    if (p.dashing && !riding && p.state === 0) p._gh = this.ghosts.shot((pen, g) => drawPerson(pen, g, this.assets, p, p.x, p.y), p.x, p.y, 34, 62, 26, Math.min(2, this.pen.k), 'rgba(96,214,255,0.62)');
+    if (p.dashing && !riding && p.state === 0) p._gh = this.ghosts.shot((pen, g) => drawPerson(pen, g, this.assets, p, p.x, p.y), p.x, p.y, 45, 70, 28, Math.min(2, this.pen.k), 'rgba(96,214,255,0.62)');
     else if (flash && !p._crew?.[1]) {
-      const big = riding ? 60 : 38;
-      p._gh = this.ghosts.shot((pen, g) => (riding ? drawVehicle(pen, g, this.assets, p.vehicle, p._crew, p.x, p.y, time) : drawPerson(pen, g, this.assets, p, p.x, p.y, { pose: p.state === 1 ? 'down' : 'stand' })), p.x, p.y, big, 66, riding ? 50 : 26, Math.min(2, this.pen.k), '#ffffff');
+      const wide = riding ? 60 : 47;
+      p._gh = this.ghosts.shot((pen, g) => (riding ? drawVehicle(pen, g, this.assets, p.vehicle, p._crew, p.x, p.y, time) : drawPerson(pen, g, this.assets, p, p.x, p.y, { pose: p.state === 1 ? 'down' : 'stand' })), p.x, p.y, wide, 72, riding ? 50 : 28, Math.min(2, this.pen.k), '#ffffff');
     }
+  }
+
+  /**
+   * A ring on the ground: a bright one around yourself, with a small arrow the way you aim (and a blue arc while the dash recharges),
+   * a red one around whoever is against you, and a thin one in the colour of their shirt around everybody else.
+   */
+  _ring(ctx, p, isLocal, time, downed) {
+    const riding = p.vehicle && !downed, R = riding ? (p.vehicle === 2 ? 46 : 34) : isLocal ? 21 + Math.sin(time * 4) * 0.7 : 19, y = p.y + 1;
+    const line = (w, color, to = TAU) => { ctx.lineWidth = w; ctx.strokeStyle = color; ctx.beginPath(); ctx.ellipse(p.x, y, R, R * SEEN_DEPTH, 0, -Math.PI / 2, to - Math.PI / 2); ctx.stroke(); };
+    if (!isLocal) {
+      if (downed) return; // (theirs is red and pulses already)
+      if (this._foe?.(p)) { line(4.4, 'rgba(70,8,14,0.35)'); line(2.4, '#ff4a44'); } else { ctx.globalAlpha = 0.6; line(2, p.human ? '#9be8ff' : p.color); ctx.globalAlpha = 1; }
+      return;
+    }
+    line(4.6, 'rgba(18,34,54,0.4)'); // (white on snow needs an edge)
+    ctx.fillStyle = 'rgba(255,255,255,0.15)'; ctx.fill();
+    line(2.4, 'rgba(255,255,255,0.95)');
+    if (downed) return;
+    if (p.dashCharge < 1) line(3, 'rgba(123,232,255,0.95)', TAU * p.dashCharge);
+    if (riding) return;
+    const c = Math.cos(p.aim), s = Math.sin(p.aim), r = R / Math.hypot(c, s / SEEN_DEPTH) + 4, at = (f, w) => [p.x + c * (r + f) - s * w, y + s * (r + f) + c * w];
+    ctx.beginPath(); ctx.moveTo(...at(0, 5)); ctx.lineTo(...at(8, 0)); ctx.lineTo(...at(0, -5)); ctx.closePath();
+    ctx.lineWidth = 2.4; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(18,34,54,0.55)'; ctx.stroke();
+    ctx.fillStyle = '#ffffff'; ctx.fill();
   }
 
   _player(ctx, p, isLocal, time, scale) {
@@ -1219,28 +1248,20 @@ export class Renderer {
     if (p._driver) return; // drawn with the vehicle
     const downed = p.state === 1, pen = this.pen, art = this.assets;
     pen.world(ctx);
-    if (isLocal) { // a ring on the ground so you can always find yourself (a blue arc while the dash recharges)
-      ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 2;
-      const R = p.vehicle && !downed ? (p.vehicle === 2 ? 46 : 34) : 17 + Math.sin(time * 4) * 0.7;
-      ctx.beginPath(); ctx.ellipse(p.x, p.y + 1, R, R * SEEN_DEPTH, 0, 0, TAU); ctx.stroke();
-      if (p.dashCharge < 1 && !downed) {
-        ctx.strokeStyle = 'rgba(123,232,255,0.8)'; ctx.lineWidth = 3; // dash recharging
-        ctx.beginPath(); ctx.ellipse(p.x, p.y + 1, R, R * SEEN_DEPTH, 0, -Math.PI / 2, -Math.PI / 2 + TAU * p.dashCharge); ctx.stroke();
-      }
-    }
+    if (this.showNames) this._ring(ctx, p, isLocal, time, downed);
     if (downed) { // pulsing red ring and revive progress
       ctx.strokeStyle = `rgba(255,70,70,${0.65 + Math.sin(time * 6) * 0.3})`; ctx.lineWidth = 3 / scale;
-      ctx.beginPath(); ctx.ellipse(p.x, p.y, 23, 23 * SEEN_DEPTH, 0, 0, TAU); ctx.stroke();
-      if (p.revive > 0) { ctx.strokeStyle = '#7bd957'; ctx.lineWidth = 5 / scale; ctx.beginPath(); ctx.ellipse(p.x, p.y, 28, 28 * SEEN_DEPTH, 0, -Math.PI / 2, -Math.PI / 2 + TAU * p.revive); ctx.stroke(); }
+      ctx.beginPath(); ctx.ellipse(p.x, p.y, 27, 27 * SEEN_DEPTH, 0, 0, TAU); ctx.stroke();
+      if (p.revive > 0) { ctx.strokeStyle = '#7bd957'; ctx.lineWidth = 5 / scale; ctx.beginPath(); ctx.ellipse(p.x, p.y, 33, 33 * SEEN_DEPTH, 0, -Math.PI / 2, -Math.PI / 2 + TAU * p.revive); ctx.stroke(); }
     }
     if (p.rage) { // a Soldier in a rage glows like hot iron
       const k = 0.5 + 0.5 * Math.sin(time * 13);
-      this._glow(ctx, p.x, p.y - 8, 38 + k * 6, '#ff2f1a', 0.62 + 0.25 * k);
-      this._light(p.x, p.y - 8, 150, '#ff6a3a', 0.8);
+      this._glow(ctx, p.x, p.y - 10, 45 + k * 7, '#ff2f1a', 0.62 + 0.25 * k);
+      this._light(p.x, p.y - 10, 150, '#ff6a3a', 0.8);
     }
-    if (p.zombie) { ctx.fillStyle = 'rgba(120,220,70,0.26)'; ctx.beginPath(); ctx.ellipse(p.x, p.y, 25, 25 * SEEN_DEPTH, 0, 0, TAU); ctx.fill(); }
-    if (p.kick > 0.3) this._light(p.x + Math.cos(p.aim) * 26, p.y - LIFT + Math.sin(p.aim) * 26, 90, '#ffc46b', p.kick * 0.9);
-    else if (!isLocal) this._light(p.x, p.y - 6, 90, '#ffe9bd', 0.4);
+    if (p.zombie) { ctx.fillStyle = 'rgba(120,220,70,0.26)'; ctx.beginPath(); ctx.ellipse(p.x, p.y, 29, 29 * SEEN_DEPTH, 0, 0, TAU); ctx.fill(); }
+    if (p.kick > 0.3) this._light(p.x + Math.cos(p.aim) * 31, p.y - LIFT + Math.sin(p.aim) * 31, 90, '#ffc46b', p.kick * 0.9);
+    else if (!isLocal) this._light(p.x, p.y - 12, 95, '#ffe9bd', 0.55);
     if (p.dashing && p._gh) { // dash: cyan afterimages trail behind
       const ca = Math.cos(p.dashA), sa = Math.sin(p.dashA);
       for (let i = 3; i >= 1; i--) { ctx.globalAlpha = 0.62 - i * 0.15; pen.cell(ctx, p._gh, p.x - ca * i * 15, p.y - sa * i * 15); }
@@ -1258,27 +1279,27 @@ export class Renderer {
       if (p.bomb && back) this._pack(ctx, p, d, time);
     }
     if (!p.dashing && p._gh) { ctx.globalAlpha = 0.75; pen.cell(ctx, p._gh, p.x, p.y); ctx.globalAlpha = 1; }
-    if (!p.vehicle && !downed && this.quality !== 'low') this._wading(ctx, p.x, p.y, 13, time);
+    if (!p.vehicle && !downed && this.quality !== 'low') this._wading(ctx, p.x, p.y, 15, time);
     if (p.hot) this._aflame(ctx, p, time);
     if (p.cold) { // chilled: frost glitters around the legs
       pen.world(ctx);
-      this._glow(ctx, p.x, p.y - 8, 19, '#7fd6ff', 0.6);
+      this._glow(ctx, p.x, p.y - 10, 23, '#7fd6ff', 0.6);
       ctx.fillStyle = '#eefaff';
-      for (let i = 0; i < 5; i++) { const a = time * 1.4 + i * 1.26, k = 1.1 + Math.sin(time * 9 + i * 2) * 0.8; if (k > 0.4) ctx.fillRect(p.x + Math.cos(a) * 13 - k, p.y - 3 + Math.sin(a) * 7 - k, k * 2, k * 2); }
+      for (let i = 0; i < 5; i++) { const a = time * 1.4 + i * 1.26, k = 1.2 + Math.sin(time * 9 + i * 2) * 0.9; if (k > 0.4) ctx.fillRect(p.x + Math.cos(a) * 16 - k, p.y - 4 + Math.sin(a) * 8 - k, k * 2, k * 2); }
     }
     if (p.shield && !downed) this._dome(ctx, p, time); else p._domeT = undefined;
     if (p.infected && !p.zombie) { // green bubbles rising over an infected player
       const sh = art.sheet('fx_small');
-      for (let i = 0; i < 3; i++) { const k = (time * 0.8 + i / 3) % 1; pen.put(ctx, sh, sh.at('acid', 0, Math.floor(time * 10) + i), p.x - 9 + i * 9, p.y - 26 - k * 20, false, 0.5 * (1 - k) + 0.12); }
+      for (let i = 0; i < 3; i++) { const k = (time * 0.8 + i / 3) % 1; pen.put(ctx, sh, sh.at('acid', 0, Math.floor(time * 10) + i), p.x - 11 + i * 11, p.y - 31 - k * 22, false, 0.55 * (1 - k) + 0.14); }
     }
   }
 
   /** Somebody is on fire: flames at the feet, on the back and over a shoulder. */
   _aflame(ctx, p, time) {
     const sh = this.assets.sheet('fx_small'), pen = this.pen, f = Math.floor(time * 13);
-    for (const [x, y, s, flip, n] of [[-7, 2, 0.4, false, 0], [8, 3, 0.36, true, 3], [1, -15, 0.44, false, 5]]) pen.put(ctx, sh, sh.at('fire', 0, (f + n) & 7), p.x + x, p.y + y, flip, s);
+    for (const [x, y, s, flip, n] of [[-8, 2, 0.48, false, 0], [10, 4, 0.43, true, 3], [1, -18, 0.53, false, 5]]) pen.put(ctx, sh, sh.at('fire', 0, (f + n) & 7), p.x + x, p.y + y, flip, s);
     pen.world(ctx);
-    if (this.quality !== 'low') this._glow(ctx, p.x, p.y - 12, 30 + Math.sin(time * 17) * 3, '#ff7a1a', 0.32);
+    if (this.quality !== 'low') this._glow(ctx, p.x, p.y - 14, 36 + Math.sin(time * 17) * 3, '#ff7a1a', 0.32);
     this._light(p.x, p.y - 10, 130, '#ff9a3a', 0.85);
   }
 
@@ -1304,15 +1325,15 @@ export class Renderer {
   }
 
   _pack(ctx, p, d, time) {
-    const sh = this.assets.sheet('fx_obj'), q = bodyPoint((d * Math.PI) / 8, 0, -9.5, 15), x = p.x + q.x, y = p.y + q.y;
-    this.pen.put(ctx, sh, sh.at('pack', row16(d), 0), x, y, flip16(d));
-    if ((time * 2) % 1 < 0.5) { this.pen.world(ctx); this._glow(ctx, x, y - 2, 9, '#ff3b3b', 0.9); }
+    const sh = this.assets.sheet('fx_obj'), q = bodyPoint((d * Math.PI) / 8, 0, -9.5 * BIG, 15 * BIG), x = p.x + q.x, y = p.y + q.y;
+    this.pen.put(ctx, sh, sh.at('pack', row16(d), 0), x, y, flip16(d), BIG);
+    if ((time * 2) % 1 < 0.5) { this.pen.world(ctx); this._glow(ctx, x, y - 2, 10, '#ff3b3b', 0.9); }
   }
 
   /** Names, health of survivors, speech bubbles and dizzy stars: over everybody's heads, also in a crowd. */
   _overhead(ctx, p, time, scale) {
     if (p.state === 3 || p.state === 2) return;
-    const downed = p.state === 1, head = p.y - (p.vehicle || p._driver ? 48 : downed ? 34 : p.hat && p.hat !== 'none' && !p.zombie ? 47 : 41);
+    const downed = p.state === 1, head = p.y - (p.vehicle || p._driver ? 48 : downed ? 40 : p.hat && p.hat !== 'none' && !p.zombie ? 56 : 49);
     this.pen.world(ctx);
     if (this.showNames && !p.seated) { // a passenger's name would sit on the driver's
       const fs = 13 / scale; // constant on-screen size regardless of zoom
@@ -1342,7 +1363,7 @@ export class Renderer {
       }
     }
     if (p.human && p.hpPct < 100) this._bar(ctx, p.x, head - 1, 26, p.hpPct / 100, '#7be8ff');
-    if (downed) for (let i = 0; i < 3; i++) { const a = time * 3 + (i * TAU) / 3; this.assets.icon(ctx, 'star', p.x + Math.cos(a) * 13, p.y - 28 + Math.sin(a) * 5, 9); }
+    if (downed) for (let i = 0; i < 3; i++) { const a = time * 3 + (i * TAU) / 3; this.assets.icon(ctx, 'star', p.x + Math.cos(a) * 15, p.y - 34 + Math.sin(a) * 6, 10); }
     if (p.chat && p.chat.until > time) this._bubble(ctx, p, time, scale, head);
   }
 

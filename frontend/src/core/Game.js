@@ -34,7 +34,7 @@ import { levelGain, levelGives } from '../ui/Levels.js';
 import { showTrained } from '../ui/Tutorial.js';
 import { clearNotes, hush, note, toast } from '../ui/dom.js';
 import { MAP_SIGNS } from '../ui/icons.js';
-import { flip, graphicsLevel, lowerAutoQuality } from '../ui/Settings.js';
+import { flip, graphicsLevel, lowerAutoQuality, sharpness } from '../ui/Settings.js';
 import { LIFT } from './art/looks.js';
 
 const WEAPON_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0'];
@@ -184,7 +184,7 @@ export class Game {
     this.emotes = new Emotes(this); // who waves or dances
     this.heli = new Heli(this); // the helicopter, and the gas around its landing place
     this.rescued = false; // it has got you
-    this.scene = { look: this.fx.look, mates: this.mates, stays: this.stays, heli: this.heli, humans: this.humans, world: this.cw, players: this.drawPlayers, zombies: this.zombies, projectiles: this.projectiles, tracers: this.lc.tracers, effects: this.effects, preview: null, selected: null, localId: this.me, time: 0, showGrid: false };
+    this.scene = { foe: (p) => this._hostile(p), look: this.fx.look, mates: this.mates, stays: this.stays, heli: this.heli, humans: this.humans, world: this.cw, players: this.drawPlayers, zombies: this.zombies, projectiles: this.projectiles, tracers: this.lc.tracers, effects: this.effects, preview: null, selected: null, localId: this.me, time: 0, showGrid: false };
 
     this.offs = [
       socket.on('match:snapshot', (s) => this.onSnapshot(s)),
@@ -312,7 +312,7 @@ export class Game {
   applyGraphics() {
     const q = graphicsLevel(this.settings);
     this.renderer.quality = q;
-    this.renderer.maxDpr = q === 'low' ? 1 : q === 'medium' ? 1.5 : 2;
+    this.renderer.maxDpr = sharpness(this.settings);
     // the Effects/Shadows switches can turn these off at any quality; Low always turns them off
     this.effects.setQuality(q, this.settings.particles !== false);
     this.renderer.shadows = q !== 'low' && this.settings.shadows !== false;
@@ -996,10 +996,11 @@ export class Game {
     if (this.settings.quality !== 'auto' || this.renderer.quality === 'low' || this.time < 8 || document.hidden) { this._slow = 0; return; }
     const capped = this.fps >= 27 && this.fps <= 33;
     this._slow = this.fps < 42 && !capped ? (this._slow ?? 0) + 1 : 0;
+    const was = this.renderer.quality;
     if (this._slow >= 6 && lowerAutoQuality(this.settings)) {
       this._slow = 0;
       this.applyGraphics();
-      toast(`Graphics lowered to ${this.renderer.quality} for smoother play`, 'info', 3500);
+      toast(this.renderer.quality === was ? 'Picture a little softer for smoother play' : `Graphics lowered to ${this.renderer.quality} for smoother play`, 'info', 3500);
     }
   }
 
@@ -1120,7 +1121,7 @@ export class Game {
     const o = this._assist;
     if (!o || o.kind || this.time - this._assistT > 0.15) return null;
     const m = (this._markAt ??= {});
-    m.x = o.x; m.y = o.y; m.r = (o.row ? ZOMBIES[ZOMBIE_BY_ID[o.row[1]]]?.radius ?? 12 : 12) + 7;
+    m.x = o.x; m.y = o.y; m.r = (o.row ? ZOMBIES[ZOMBIE_BY_ID[o.row[1]]]?.radius ?? 12 : 17) + 7;
     return m;
   }
 
@@ -1129,8 +1130,8 @@ export class Game {
     const i = this.input, w = WEAPONS[this.you?.cur];
     if (!me || !i.touchMode || !this.alive || this.ended || this.building.on || this.throwing.aiming || w?.type !== 'ranged' || this.you.veh?.ride) return null;
     if (i.aimStick === null && !(i.aimTouch.active && performance.now() - i.aimTouch.t0 > 160)) return null; // (a tap on the map is no aiming)
-    const c = Math.cos(this.localAim), s = Math.sin(this.localAim), most = Math.min(w.range, 640), l = (this._line ??= { from: 34 });
-    let to = 34;
+    const c = Math.cos(this.localAim), s = Math.sin(this.localAim), most = Math.min(w.range, 640), l = (this._line ??= { from: 42 }); // (where the barrel ends)
+    let to = l.from;
     while (to < most && !this.cw.shotBlocked(me.x + c * to, me.y + s * to)) to += 12;
     l.x = me.x; l.y = me.y; l.a = this.localAim; l.to = Math.min(to, most); l.stop = to < most;
     return l;

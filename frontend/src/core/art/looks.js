@@ -8,8 +8,10 @@ export const INK = '#1d2b3a';
 // The sprites are 3D models seen from 50° above the horizon: how much of a height / a depth shows on screen.
 export const SEEN_HEIGHT = 0.643;
 export const SEEN_DEPTH = 0.766;
+/** People are drawn this much bigger than they were modelled, so that you see them well on a phone. Only their looks: what hits them is as small as ever. */
+export const BIG = 1.2;
 /** Guns are held this far above the ground (screen units): bullets and hits are drawn that much higher than they fly. */
-export const LIFT = 12;
+export const LIFT = 12 * BIG;
 
 /** How many different looks each creature has, and the distance one walk cycle covers (world units). */
 export const LOOKS = {
@@ -111,14 +113,14 @@ export const GUNS = new Set(['pistol', 'smg', 'shotgun', 'assault_rifle', 'snipe
 const SWING_FRAMES = { grenade: 4 };
 export const swingFrames = (weapon) => SWING_FRAMES[weapon] ?? 6;
 
-/** Muzzle of each gun in body space: to the side, forward, up. */
+/** Muzzle of each gun in body space: to the side, forward, up (and of a raider's: those are smaller than you). */
 const MUZZLE = {
-  pistol: [0.6, 21.8, 18.7], smg: [1.6, 22.4, 18.6], shotgun: [1.8, 27.6, 18.9], assault_rifle: [1.6, 30, 18.8], sniper_rifle: [1.6, 38.2, 19],
-  crossbow: [1.4, 23.6, 19.6], flamethrower: [2.4, 29.8, 18.6], rocket_launcher: [6.4, 30, 24.2],
+  pistol: [0.6, 24.4, 19.5], smg: [1.6, 24.2, 19], shotgun: [1.8, 27.6, 19.4], assault_rifle: [1.6, 30.5, 19.3], sniper_rifle: [1.6, 36.2, 19.8],
+  crossbow: [1.4, 24.7, 20.3], flamethrower: [2.4, 30.7, 19], rocket_launcher: [6.4, 30, 24.7], raider: [1.6, 22.4, 18.6],
 };
 /** Muzzle flash per gun: sprite and size. */
 export const FLASH = {
-  pistol: ['muzzle_small', 1], smg: ['muzzle_small', 0.95], shotgun: ['muzzle_wide', 1.25], assault_rifle: ['muzzle_long', 1], sniper_rifle: ['muzzle_long', 1.4],
+  pistol: ['muzzle_small', 1.1], smg: ['muzzle_small', 1.05], shotgun: ['muzzle_wide', 1.35], assault_rifle: ['muzzle_long', 1.1], sniper_rifle: ['muzzle_long', 1.5], raider: ['muzzle_small', 0.95],
   basic_turret: ['muzzle_small', 1.15], machine_gun_turret: ['muzzle_long', 0.95], sniper_turret: ['muzzle_long', 1.45],
 };
 
@@ -135,11 +137,11 @@ export function bodyPoint(a, s, f, u) {
   return out;
 }
 
-/** Muzzle position relative to the shooter's feet, on screen. */
-export function muzzleAt(weapon, a) {
+/** Muzzle position relative to the shooter's feet, on screen. `big`: how big they are drawn. */
+export function muzzleAt(weapon, a, big = weapon === 'raider' ? 1 : BIG) {
   const m = MUZZLE[weapon];
-  if (!m) { out.x = Math.cos(a) * 20; out.y = Math.sin(a) * 20 - LIFT; return out; }
-  return bodyPoint(a, m[0], m[1], m[2]);
+  if (!m) { out.x = Math.cos(a) * 20 * big; out.y = Math.sin(a) * 20 * big - LIFT; return out; }
+  return bodyPoint(a, m[0] * big, m[1] * big, m[2] * big);
 }
 
 /** End of each turret's barrel, from the pivot of its head: forward and up. */

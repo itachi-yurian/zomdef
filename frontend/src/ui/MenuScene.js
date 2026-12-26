@@ -2,13 +2,12 @@ import { generateMap, WORLD_SIZE, TILE_SIZE, ZOMBIE_BY_ID, WEAPON_ORDER, PLAYER_
 import { getAssets } from '../core/AssetManager.js';
 import { Camera } from '../core/Camera.js';
 import { Effects } from '../core/Effects.js';
-import { Renderer, tierFor } from '../core/Renderer.js';
+import { Renderer, peopleTier, tierFor } from '../core/Renderer.js';
 import { ClientWorld } from '../systems/ClientWorld.js';
 import { ClientPlayer } from '../entities/Player.js';
-import { LIFT, TURRET_BARREL } from '../core/art/looks.js';
-import { graphicsLevel } from './Settings.js';
+import { BIG, LIFT, TURRET_BARREL } from '../core/art/looks.js';
+import { graphicsLevel, sharpness } from './Settings.js';
 
-const MAX_DPR = { low: 1, medium: 1.5, high: 2 }; // as in Game.applyGraphics
 const SQUAD = [ // who defends the menu base: tile offset from the centre, weapon, colour and looks
   { x: -2.2, y: 2.4, w: 'assault_rifle', c: 0, look: { hat: 'cap', gender: 'woman', tone: 'honey', hair: 'ponytail', dye: 'auburn' } },
   { x: 1.6, y: -2.6, w: 'shotgun', c: 1, look: { hat: 'none', gender: 'man', tone: 'chestnut', hair: 'beard', dye: 'black' } },
@@ -68,9 +67,9 @@ export class MenuScene {
 
   /** Fetch the sprite resolution the next match will want on this screen. */
   _pickTier() {
-    const q = graphicsLevel(this.settings), cam = new Camera();
+    const q = graphicsLevel(this.settings), cam = new Camera(), dpr = Math.min(sharpness(this.settings), window.devicePixelRatio || 1);
     cam.resize(window.innerWidth, window.innerHeight);
-    this.assets.bank.setTier(tierFor(q, Math.min(MAX_DPR[q], window.devicePixelRatio || 1) * cam.scale, ''));
+    this.assets.bank.setTier(tierFor(q, dpr, cam.scale), peopleTier(q, dpr, cam.scale));
   }
 
   /** Everything the menu shows is there (the ground is painted piece by piece): fade it in, then fetch what a match may need later on. */
@@ -163,7 +162,7 @@ export class MenuScene {
   }
 
   /** One of the defenders or turrets fires at a zombie: a flash, and a bullet on its way (`tip`: from the body to the end of the barrel). */
-  _fire(z, x, y, a, w, { flame = false, ent = null, tip = 26 } = {}) {
+  _fire(z, x, y, a, w, { flame = false, ent = null, tip = 26 * BIG } = {}) {
     const c = Math.cos(a), s = Math.sin(a), n = ++this._n;
     this.shots.set(n, { id: n, row: [n, flame ? 1 : 0], w, x: x + c * 14, y: y + s * 14, x0: x + c * tip, y0: y + s * tip, aim: a, speed: flame ? 420 : 900, left: Math.hypot(z.x - x, z.y - y) - 16, z });
     if (flame) return;

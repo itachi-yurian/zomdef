@@ -1,6 +1,6 @@
 import { dir16, row16, flip16, dir32, row32, flip32, angle32 } from './sheets.js';
 import { inks, PURE_BODY } from './dye.js';
-import { GUNS, hairSprite, FULL_HATS, LIFT, SEEN_HEIGHT, bodyPoint, swingFrames } from './looks.js';
+import { BIG, GUNS, hairSprite, FULL_HATS, LIFT, SEEN_HEIGHT, bodyPoint, swingFrames } from './looks.js';
 
 /**
  * SURVIVORS
@@ -23,6 +23,7 @@ const hatOf = (p) => (p.zombie || !p.hat || p.hat === 'none' ? null : p.hat);
 // seats of the vehicles in body space (side, forward) and how much higher you sit than you stand
 const SEATS = { 1: [[0, -2], [0, -14]], 2: [[8.4, 1], [-8.4, 1], [8.4, -16], [-8.4, -16]] };
 const SEAT_UP = { 1: 4.6, 2: 5.4 };
+export const RIDER = 1; // (as big as the seats were made for)
 // where the server puts passengers (forward, to the right), in the order they got in
 const PLACES = { 1: [null, [-14, 0]], 2: [null, [5, 7], [-12, -7], [-12, 7]] };
 
@@ -39,9 +40,16 @@ export function seatOf(driver, q) {
  * Draw a survivor with their feet at (x, y).
  * `p` is a ClientPlayer (or anything with the same fields); `pose`: 'stand', 'down' (hurt, on the ground),
  * 'drive' (hands on the wheel) or 'sit' (passenger, may shoot); `legs`: false hides them (in a car).
- * `move`: the emote they are playing ({ e, at }, see drawMove).
+ * `move`: the emote they are playing ({ e, at }, see drawMove). `big`: how much bigger than life.
  */
-export function drawPerson(pen, ctx, art, p, x, y, { pose = 'stand', legs = true, ride = false, time = 0, move = null } = {}) {
+export function drawPerson(pen, ctx, art, p, x, y, { big = BIG, ...how } = {}) {
+  const { k, ox, oy } = pen;
+  pen.view(k * big, ox + k * x * (1 - big), oy + k * y * (1 - big)); // (their feet stay where they are)
+  person(pen, ctx, art, p, x, y, how);
+  pen.view(k, ox, oy);
+}
+
+function person(pen, ctx, art, p, x, y, { pose = 'stand', legs = true, ride = false, time = 0, move = null }) {
   if (move && pose === 'stand' && drawMove(pen, ctx, art, p, x, y, move.e, move.at)) return;
   const z = p.zombie, { skin, cloth, hair, shirt } = paints(p);
   const d = (p._d = dir16(p.aim, p._d ?? -1)), row = row16(d), flip = flip16(d);
@@ -68,7 +76,7 @@ export function drawPerson(pen, ctx, art, p, x, y, { pose = 'stand', legs = true
       if (gun) { // 32 directions plus a few degrees of turn, so the barrel points exactly where you aim
         const g = dir32(p.aim), back = (p.kick ?? 0) ** 2 * KICK[weapon];
         const rot = wrap(p.aim - angle32(g)), c = Math.cos(p.aim), s = Math.sin(p.aim);
-        pen.cell(ctx, dye.cell(sh, sh.at('hold', row32(g), 0), ink), x - c * back, uy - s * back, flip32(g), rot, 0, -LIFT);
+        pen.cell(ctx, dye.cell(sh, sh.at('hold', row32(g), 0), ink), x - c * back, uy - s * back, flip32(g), rot, 0, -GUN);
       } else {
         const n = swingFrames(weapon), sw = weapon === 'grenade' ? p.kick ?? 0 : p.swing ?? 0;
         pen.cell(ctx, dye.cell(sh, sh.at('hold', row, sw > 0 ? 1 + Math.min(n - 2, Math.floor((1 - sw) * (n - 1))) : 0), ink), x, uy, flip);
@@ -96,7 +104,8 @@ export function drawPerson(pen, ctx, art, p, x, y, { pose = 'stand', legs = true
 }
 
 const MOODS = ['', 'happy', 'sad', 'wow', 'cool', 'dizzy'];
-const NECK = -14.4; // a head tilts around this point (above the feet)
+const NECK = -15.1; // a head tilts around this point (above the feet)
+const GUN = LIFT / BIG; // and a gun turns around this one
 
 /**
  * EMOTES: somebody in the middle of a move (sheet e_<id>). The body is one piece, legs and all; what is in front of the head
@@ -175,7 +184,7 @@ export function drawVehicle(pen, ctx, art, kind, crew, x, y, time) {
     if (!q) continue;
     const at = bodyPoint(facing, seats[i][0], seats[i][1], SEAT_UP[kind]), px = x + at.x, py = vy + at.y;
     q._sx = px - q.x; q._sy = py - q.y; // where they really are on screen (muzzle flashes follow)
-    drawPerson(pen, ctx, art, q, px, py, { pose: i === 0 ? 'drive' : 'sit', legs: kind === 1, ride: true });
+    drawPerson(pen, ctx, art, q, px, py, { pose: i === 0 ? 'drive' : 'sit', legs: kind === 1, ride: true, big: RIDER });
   }
   pen.spin(ctx, sh, sh.at('front', row, 0), x, vy, flip, rot);
 }

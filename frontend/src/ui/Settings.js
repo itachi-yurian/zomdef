@@ -26,19 +26,19 @@ export function loadSettings() {
 export const hudSolid = (settings) => { const v = Number(settings.hudClear); return v >= 0 && v <= 1 ? 1 - v : 1 - DEFAULTS.hudClear; };
 const showHud = (settings) => document.documentElement.style.setProperty('--hud-a', hudSolid(settings).toFixed(2)); // (used all over game.css)
 
-const LEVELS = ['low', 'medium', 'high'];
+const LEVELS = ['low', 'soft', 'medium', 'high']; // ('soft': medium with fewer pixels, for a phone that is a little too slow)
 const CAP_KEY = 'zd.autoCap';
+const touch = () => !!window.matchMedia?.('(pointer: coarse)').matches;
 
 /**
- * Effective graphics level. "Auto" picks High on desktops and Medium on phones and tablets, or Low
- * on a weak Android phone. Safari reports 4 cores on every iPhone and iPad (to resist fingerprinting),
- * so the core count says nothing there. If the game then runs slowly, `lowerAutoQuality` steps Auto
- * down for the rest of the session.
+ * "Auto" picks High on desktops and Medium on phones and tablets, or Low on a weak Android phone. Safari
+ * reports 4 cores on every iPhone and iPad (to resist fingerprinting), so the core count says nothing there.
+ * If the game then runs slowly, `lowerAutoQuality` steps Auto down for the rest of the session.
  */
-export function graphicsLevel(settings) {
+function level(settings) {
   if (settings.quality && settings.quality !== 'auto') return settings.quality;
   let q = 'high';
-  if (window.matchMedia?.('(pointer: coarse)').matches) {
+  if (touch()) {
     const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     const mem = navigator.deviceMemory ?? 4, cores = navigator.hardwareConcurrency ?? 4;
     q = !ios && (mem <= 2 || cores <= 4) ? 'low' : 'medium';
@@ -48,11 +48,21 @@ export function graphicsLevel(settings) {
   return cap && LEVELS.indexOf(cap) < LEVELS.indexOf(q) ? cap : q;
 }
 
+/** Effective graphics level: low, medium or high. */
+export function graphicsLevel(settings) { const q = level(settings); return q === 'soft' ? 'medium' : q; }
+
+/** How many pixels a match is drawn with per point of the screen, at most. On a phone people are small: every pixel helps to see them. */
+export function sharpness(settings) {
+  const q = level(settings);
+  return q === 'low' ? 1 : q === 'soft' ? 1.5 : q === 'high' && touch() ? 2.5 : 2;
+}
+
 /** Auto quality ran slowly: use one level lower until the app is closed. Returns false if already Low. */
 export function lowerAutoQuality(settings) {
-  const q = graphicsLevel(settings), i = LEVELS.indexOf(q);
-  if (i <= 0) return false;
-  try { sessionStorage.setItem(CAP_KEY, LEVELS[i - 1]); } catch { return false; }
+  let i = LEVELS.indexOf(level(settings)) - 1;
+  if (LEVELS[i] === 'soft' && (window.devicePixelRatio || 1) <= 1.5) i--; // (this screen has no more pixels than that anyway)
+  if (i < 0) return false;
+  try { sessionStorage.setItem(CAP_KEY, LEVELS[i]); } catch { return false; }
   return true;
 }
 
