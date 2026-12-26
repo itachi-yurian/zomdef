@@ -6,7 +6,7 @@ import { BIG, INK, LIFT, LOOKS, NAME_FONT, SEEN_DEPTH, TURRET_PIVOT, bodyPoint, 
 import { drawMark, drawSight, drawThrow } from './art/aim.js';
 import { drawBuild } from './art/build.js';
 import { drawGas, drawHeli, drawPad, drawWay, shadeHeli } from './art/heli.js';
-import { drawPerson, drawVehicle, seatOf } from './art/people.js';
+import { drawPerson, drawVehicle, headTop, seatOf } from './art/people.js';
 import { HOVER, drawPet } from './art/pets.js';
 import { writeName } from './art/names.js';
 import { Ground } from './art/terrain.js';
@@ -1333,7 +1333,7 @@ export class Renderer {
   /** Names, health of survivors, speech bubbles and dizzy stars: over everybody's heads, also in a crowd. */
   _overhead(ctx, p, time, scale) {
     if (p.state === 3 || p.state === 2) return;
-    const downed = p.state === 1, head = p.y - (p.vehicle || p._driver ? 48 : downed ? 40 : p.hat && p.hat !== 'none' && !p.zombie ? 56 : 49);
+    const downed = p.state === 1, head = p.y - (p.vehicle || p._driver ? 48 : downed ? 40 : Math.max(49, headTop(this.assets, p) + 2)); // above the tallest hat, too
     this.pen.world(ctx);
     if (this.showNames && !p.seated) { // a passenger's name would sit on the driver's
       const fs = 13 / scale; // constant on-screen size regardless of zoom

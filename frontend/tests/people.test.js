@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const store = new Map();
@@ -10,8 +11,8 @@ beforeEach(() => {
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-const { Pen, SheetBank } = await import('../src/core/art/sheets.js');
-const { drawPerson } = await import('../src/core/art/people.js');
+const { Pen, Sheet, SheetBank } = await import('../src/core/art/sheets.js');
+const { drawPerson, headTop } = await import('../src/core/art/people.js');
 const { BIG, LIFT, bodyPoint, muzzleAt } = await import('../src/core/art/looks.js');
 const { Renderer, peopleTier, tierFor } = await import('../src/core/Renderer.js');
 const { graphicsLevel, lowerAutoQuality, sharpness } = await import('../src/ui/Settings.js');
@@ -62,6 +63,29 @@ describe('people are easy to see', () => {
     expect(at('assault_rifle', 0, 1)[0]).toBeCloseTo(x / BIG);
     const p = bodyPoint(0, 1.6, 22.4, 18.6), was = [p.x, p.y];
     expect(at('raider', 0)).toEqual(was);
+  });
+});
+
+describe('the name over a head', () => {
+  const man = JSON.parse(readFileSync(new URL('../src/assets/art/h.json', import.meta.url), 'utf8')), sheets = {}, art = { sheet: (n) => sheets[n], icon() {} };
+  for (const n of ['p_head', 'p_hats']) { sheets[n] = new Sheet(n); sheets[n]._index(man[n]); sheets[n].f = man[n].f; sheets[n].s = man[n].s; }
+  /** How high over the feet the name is written. */
+  const name = (p) => {
+    let up = null;
+    const ctx = new Proxy({ measureText: () => ({ width: 40 }), fillText(t, x, y) { up = -y; } }, { get: (o, k) => o[k] ?? (() => {}), set: () => true });
+    Renderer.prototype._overhead.call({ assets: art, pen: { world() {} }, showNames: true }, ctx, { x: 0, y: 0, name: 'Mika', connected: true, state: 0, ...p }, 0, 0.65);
+    return up;
+  };
+
+  it('stands above every hat and all hair, and close to a bare head', () => {
+    const hats = man.p_hats.a.map(([n]) => n), hair = ['short', 'buzz', 'spiky', 'beard', 'long', 'ponytail', 'bun', 'bob', 'pigtails', 'curly', 'beanie', 'none'];
+    expect(name({ hat: 'ufo' })).toBeLessThan(55); // (its picture is still loading)
+    for (const n in sheets) sheets[n].img = {};
+    expect(hats.length).toBeGreaterThan(40);
+    for (const style of hair) for (const hat of ['none', ...hats]) expect(name({ hat, style }), `${style} ${hat}`).toBeGreaterThan(headTop(art, { hat, style }) + 3);
+    expect(headTop(art, { hat: 'ufo' })).toBeGreaterThan(60);
+    expect(name({ hat: 'none', style: 'buzz' })).toBeLessThan(55);
+    expect(name({ hat: 'ufo', zombie: true })).toBeLessThan(57); // who has turned wears no hat
   });
 });
 

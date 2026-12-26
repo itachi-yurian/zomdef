@@ -103,6 +103,12 @@ function person(pen, ctx, art, p, x, y, { pose = 'stand', legs = true, ride = fa
   }
 }
 
+/** How high somebody reaches above their feet: to the top of their hair or hat. */
+export function headTop(art, p) {
+  const hat = hatOf(p), does = hairSprite(p.style ?? 'short', hat && FULL_HATS.has(hat));
+  return BIG * Math.max(does ? art.sheet('p_head').top(does) : 0, hat ? art.sheet('p_hats').top(hat) : 0);
+}
+
 const MOODS = ['', 'happy', 'sad', 'wow', 'cool', 'dizzy'];
 const NECK = -15.1; // a head tilts around this point (above the feet)
 const GUN = LIFT / BIG; // and a gun turns around this one

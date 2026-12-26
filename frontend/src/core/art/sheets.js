@@ -64,6 +64,14 @@ export class Sheet {
 
   has(anim) { return this._anims?.has(anim) ?? false; }
 
+  /** How far an animation reaches above its anchor, in world units (0 while the sheet is loading). */
+  top(anim) {
+    const a = this.ready ? this._anims?.get(anim) : null;
+    if (!a) return 0;
+    if (a.top === undefined) { a.top = 0; for (let i = a.o; i < a.o + a.d * a.n; i++) a.top = Math.max(a.top, this.f[i * 6 + 5] / 8 / this.s); }
+    return a.top;
+  }
+
   /** Where in `pose` the numbers of a dance's frame begin (its body and what is in front of the head share them), or -1. */
   poseAt(frame) { return this.pose ? (this._names ? frame >> 1 : frame % (this.pose.length / 5)) * 5 : -1; }
 
