@@ -68,7 +68,8 @@ and the button next to PLAY starts it again.
   you have just built can be taken back for all it has cost. It can be switched off, like the two aim assists (Attack button,
   skill bomb): *Settings → Controls*, or in the pause menu.
   Free placement on a grid with a green/red preview, three levels, repair, demolish (half the cost back).
-* **15 weapons and tools**, bought and found; knockback, critical hits, kill combos and a **dash** with a moment of
+* **15 weapons and tools**, bought at a crafting station or found in houses and car wrecks (of 100 guns there, 50 are SMGs, 30 shotguns,
+  15 assault rifles, 3 rocket launchers and 2 flamethrowers); knockback, critical hits, kill combos and a **dash** with a moment of
   invulnerability. Your own shots and swings show at once; the server decides every hit.
 * **Levels:** zombies, cleared waves, building, gathering and helping friends give XP, and a part of every zombie goes to the
   whole team, so all ways to play are worth about the same (`shared/gameConfig/xp.js`). A boss pays the whole team in full;

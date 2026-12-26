@@ -1,4 +1,4 @@
-import { ByPlace, RULES, RES, XP, WEAPONS, SOLID_KINDS, AMMO, GEAR, bagRoom, slotsUsed, insideHouse, SEARCH_KINDS, searchDist } from '@zd/shared';
+import { ByPlace, RULES, RES, XP, WEAPONS, FOUND_GUNS, SOLID_KINDS, AMMO, GEAR, bagRoom, foundGun, slotsUsed, insideHouse, SEARCH_KINDS, searchDist } from '@zd/shared';
 
 const NODE_KINDS = new Set(['tree', 'rock', 'iron', 'gold']);
 const NODE_RES = { tree: 'wood', rock: 'stone', iron: 'iron', gold: 'gold' };
@@ -45,6 +45,7 @@ export class ResourceManager {
     this.nodes = new Map(); // id -> node
     this.crates = new Map(); // id -> {o, searched: Map(playerId -> time it refills)}
     this.gone = new Set(); // nodes that are used up and grow back
+    this.guns = {}; // what is left of the 100 guns that lie on the map (see FOUND_GUNS)
     this.nodesAt = new ByPlace(); this.cratesAt = new ByPlace(); // both again, by place
     this.houses = new Map((room.map.houses ?? []).map((h) => [h.id, h]));
     for (const o of room.map.objects) {
@@ -153,10 +154,8 @@ export class ResourceManager {
     if (indoor && rng() < (c.o.variant === 2 ? 0.1 : 0.07)) gear('antidote'); // medicine in the kitchen and cupboards
     if (indoor) {
       const roll = rng();
-      if (roll < (room.rules.weaponLoot ?? 0.04)) { // a weapon you don't have yet
-        const pick = ['smg', 'machete', 'shotgun', 'crossbow'].filter((id) => !p.weapons.has(id));
-        if (pick.length) { item = pick[Math.floor(rng() * pick.length)]; p.giveWeapon(item); const am = WEAPONS[item].ammo; if (am) ammo(am, AMMO[am].pack); }
-      } else if (roll < 0.2 && p.health < p.maxHealth) { p.health = Math.min(p.maxHealth, p.health + 35); item = 'medkit'; }
+      if (roll < (room.rules.weaponLoot ?? 0.04)) item = this._gun(p, ammo);
+      else if (roll < 0.2 && p.health < p.maxHealth) { p.health = Math.min(p.maxHealth, p.health + 35); item = 'medkit'; }
     }
     room.addXp(p, XP.crate);
     room.fx('loot', c.o.x, c.o.y, { p: p.id, rare: !!item || found.some(([r]) => r === 'gold'), item, found });
@@ -182,14 +181,20 @@ export class ResourceManager {
     const roll = rng();
     if (roll < 0.06) gear('antidote');
     else if (roll < 0.2 && p.health < p.maxHealth) { p.health = Math.min(p.maxHealth, p.health + 30); item = 'medkit'; }
-    else if (roll < 0.2 + (room.rules.weaponLoot ?? 0.03)) {
-      const pick = ['shotgun', 'smg', 'crowbar', 'flamethrower'].filter((id) => !p.weapons.has(id));
-      if (pick.length) { item = pick[Math.floor(rng() * pick.length)]; p.giveWeapon(item); const am = WEAPONS[item].ammo; if (am) ammo(am, AMMO[am].pack); }
-    }
+    else if (roll < 0.2 + (room.rules.weaponLoot ?? 0.03)) item = this._gun(p, ammo);
     room.addXp(p, XP.wreck);
     room.fx('loot', c.o.x, c.o.y, { p: p.id, rare: !!item || found.some(([r]) => r === 'gold' || r === 'antidote'), item, found, wreck: 1 });
     p.dirty = true;
     return { ok: true, found, item };
+  }
+
+  /** One of the guns that lie on the map, with ammo. Whoever has it already gets only the ammo. Returns the new gun. */
+  _gun(p, ammo) {
+    if (!Object.values(this.guns).some(Boolean)) this.guns = { ...FOUND_GUNS }; // (the next hundred)
+    const id = foundGun(this.guns, this.room.rng()), { ammo: kind } = WEAPONS[id], isNew = p.giveWeapon(id);
+    this.guns[id]--;
+    ammo(kind, AMMO[kind].pack);
+    return isNew ? id : null;
   }
 
   /** Ids of crates this player searched and the seconds until each refills (for (re)joining clients). */

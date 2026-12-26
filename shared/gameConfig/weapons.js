@@ -38,6 +38,17 @@ export const comboXp = (n) => (n >= COMBO.from ? Math.min(COMBO.xpMax, Math.floo
 export const WEAPON_ORDER = ['pistol', 'shotgun', 'assault_rifle', 'sniper_rifle', 'bat', 'crowbar', 'axe', 'pickaxe', 'crossbow', 'grenade', 'smg', 'flamethrower', 'rocket_launcher', 'machete', 'claws'];
 export const STARTING_WEAPONS = ['pistol', 'bat', 'axe', 'pickaxe'];
 
+/**
+ * The guns that lie in houses and car wrecks, in percent: exactly so many of every 100 that are found in a match, on the
+ * whole map and in all of its waves. Nobody's bag changes that: a gun you have already gives you its ammo.
+ */
+export const FOUND_GUNS = Object.freeze({ smg: 50, shotgun: 30, assault_rifle: 15, rocket_launcher: 3, flamethrower: 2 });
+/** One of those that are left ({ gun: how many }). `roll`: 0 to 1. */
+export function foundGun(left, roll) {
+  let n = roll * Object.values(left).reduce((a, b) => a + b, 0);
+  return Object.keys(left).find((id) => (n -= left[id]) < 0);
+}
+
 /** Ammo packs are bought at a Crafting Station. */
 export const AMMO = {
   pistol: { name: 'Pistol ammo', pack: 24, cost: { wood: 4, stone: 4 }, max: 240 },

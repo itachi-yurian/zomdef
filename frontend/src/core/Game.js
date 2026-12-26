@@ -642,7 +642,7 @@ export class Game {
         if (e.p !== this.me) break; // what someone else found is their business
         if (e.item === 'antidote') toast('💉 Found an antidote!', 'good', 2400, null, null);
         else if (e.item === 'medkit') toast('🩹 Found a medkit: +35 HP', 'good', 2000, null, null);
-        else if (e.item) toast(`🎁 Found a ${WEAPONS[e.item]?.name ?? e.item}!`, 'good', 2600, null, null);
+        else if (e.item) { const name = WEAPONS[e.item]?.name ?? e.item; toast(`🎁 Found ${/^(A|SMG)/.test(name) ? 'an' : 'a'} ${name}!`, 'good', 2600, null, null); }
         else if (!(e.found ?? []).length) toast('Nothing useful (or your bag is full)', 'info', 1800, null, null);
         break;
       default: break;

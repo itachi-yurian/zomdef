@@ -9,6 +9,12 @@
 export const KINDS = { new: 'good', better: 'info', fixed: 'warn' }; // and the colour of each (see .pill)
 
 export const VERSIONS = [
+  { v: '0.6.1', title: 'Rare guns', icon: 'rocket_launcher', news: [
+    ['new', 'Now you can find an Assault Rifle or a Rocket Launcher in houses and car wrecks'],
+    ['better', 'Guns on the map: 50% SMG, 30% Shotgun, 15% Assault Rifle, 3% Rocket Launcher, 2% Flamethrower'],
+    ['better', 'Find a gun you already have, and you get ammo for it'],
+    ['better', 'Machete, Crowbar and Crossbow come from the Crafting Station only'],
+  ] },
   { v: '0.6.0', title: 'The helicopter', icon: 'heli', news: [
     ['new', 'Now you can win in Co-op and Homes: after 5 waves a helicopter lands, very far away. Get in!'],
     ['new', 'Whoever is rescued gets 25% more XP, more coins, and extra RP in Ranked'],
