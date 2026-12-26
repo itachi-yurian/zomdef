@@ -9,6 +9,14 @@
 export const KINDS = { new: 'good', better: 'info', fixed: 'warn' }; // and the colour of each (see .pill)
 
 export const VERSIONS = [
+  { v: '0.7.0', title: 'Players you can see', icon: 'survivor', news: [
+    ['new', 'Every player is drawn anew: big eyes, clear faces, big hands and boots, and a thick outline'],
+    ['new', 'You stand on a bright ring now, and a small arrow on it shows where you aim'],
+    ['new', 'Players against you stand on a red ring, friends on a thin one in another colour'],
+    ['better', 'Players are bigger in a match, and the whole picture is sharper on phones'],
+    ['better', 'Guns and tools are bigger, so you see at once what somebody has in their hands'],
+    ['better', 'All hats, hairstyles, armor and dances are drawn anew to fit'],
+  ] },
   { v: '0.6.2', title: 'Paths that stay', icon: 'monitor', news: [
     ['fixed', 'The paths on the ground no longer disappear when the picture quality changes'],
     ['fixed', 'Come back at your base after dying far away, and its paths are there at once'],

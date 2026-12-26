@@ -16,6 +16,7 @@ from kit import *
 
 OUT = os.environ.get('ART_OUT', '/tmp/art')
 SAMPLES = int(os.environ.get('ART_SAMPLES', '16'))
+PAGE_W, PAGE_H = (int(v) for v in os.environ.get('ART_PAGE', '1500x1200').split('x'))  # smaller pages take less memory
 D9 = [90 - i * 22.5 for i in range(9)]  # facing the viewer, turning to the right, up to facing away; the rest is mirrored
 D5 = D9[::2]
 
@@ -38,8 +39,8 @@ def bake(sheet):
     hi, lo = sheet.get('ppu', 2.0), sheet.get('low', 1.25)
     R0 = sheet.get('render', hi * 2)
     cells = sheet['cells']
-    max_cols = max(1, int(3000 // (cw * R0)))
-    max_rows = max(1, int(2200 // (ch * R0)))
+    max_cols = max(1, int(PAGE_W // (cw * R0)))
+    max_rows = max(1, int(PAGE_H // (ch * R0)))
     per = max_cols * max_rows
     out = {}
     index = []

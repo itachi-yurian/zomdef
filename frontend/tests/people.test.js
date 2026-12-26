@@ -13,7 +13,7 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const { Pen, SheetBank } = await import('../src/core/art/sheets.js');
 const { drawPerson } = await import('../src/core/art/people.js');
 const { BIG, LIFT, bodyPoint, muzzleAt } = await import('../src/core/art/looks.js');
-const { peopleTier, tierFor } = await import('../src/core/Renderer.js');
+const { Renderer, peopleTier, tierFor } = await import('../src/core/Renderer.js');
 const { graphicsLevel, lowerAutoQuality, sharpness } = await import('../src/ui/Settings.js');
 
 describe('people are easy to see', () => {
@@ -62,6 +62,28 @@ describe('people are easy to see', () => {
     expect(at('assault_rifle', 0, 1)[0]).toBeCloseTo(x / BIG);
     const p = bodyPoint(0, 1.6, 22.4, 18.6), was = [p.x, p.y];
     expect(at('raider', 0)).toEqual(was);
+  });
+});
+
+describe('the ring people stand on', () => {
+  /** The colours it is drawn in, the clearest line last. */
+  const ring = (p, { me = false, teams = false, foe = false } = {}) => {
+    const colors = [], nothing = () => {}, ctx = new Proxy({ stroke() { colors.push(this.strokeStyle); } }, { get: (o, k) => o[k] ?? nothing });
+    Renderer.prototype._ring.call({ _teams: teams, _foe: () => foe }, ctx, { x: 0, y: 0, aim: 0, dashCharge: 1, color: '#ff5a5f', ...p }, me, 0, false);
+    return colors;
+  };
+
+  it('is red for an enemy, and never for a friend in a red shirt when teams fight each other', () => {
+    expect(ring({}, { teams: true, foe: true }).at(-1)).toBe('#ff4a44');
+    expect(ring({}, { teams: true })).toEqual(['#5cc8ff']);
+    expect(ring({})).toEqual(['#ff5a5f']); // playing together it has the colour of the shirt
+  });
+
+  it('is bright under yourself, and fills up while the dash recharges', () => {
+    const blue = 'rgba(123,232,255,0.95)';
+    expect(ring({}, { me: true })).toContain('rgba(255,255,255,0.95)');
+    expect(ring({}, { me: true })).not.toContain(blue);
+    expect(ring({ dashCharge: 0.4 }, { me: true })).toContain(blue);
   });
 });
 

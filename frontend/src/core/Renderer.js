@@ -224,7 +224,7 @@ export class Renderer {
     const list = this.drawList;
     let me = null;
     for (const p of players) if (p.id === localId) me = p;
-    this._me = me; this._nameHalf = 0; this._foe = scene.foe;
+    this._me = me; this._nameHalf = 0; this._foe = scene.foe; this._teams = !!scene.teams;
     const land = scene.heli?.place, heli = this._heli = scene.heli?.seen(camera) ?? null;
     this._gather(list, camera, scene, dt);
     this._shadeAll(ctx, camera, list);
@@ -1228,7 +1228,7 @@ export class Renderer {
     const line = (w, color, to = TAU) => { ctx.lineWidth = w; ctx.strokeStyle = color; ctx.beginPath(); ctx.ellipse(p.x, y, R, R * SEEN_DEPTH, 0, -Math.PI / 2, to - Math.PI / 2); ctx.stroke(); };
     if (!isLocal) {
       if (downed) return; // (theirs is red and pulses already)
-      if (this._foe?.(p)) { line(4.4, 'rgba(70,8,14,0.35)'); line(2.4, '#ff4a44'); } else { ctx.globalAlpha = 0.6; line(2, p.human ? '#9be8ff' : p.color); ctx.globalAlpha = 1; }
+      if (this._foe?.(p)) { line(4.4, 'rgba(70,8,14,0.35)'); line(2.4, '#ff4a44'); } else { ctx.globalAlpha = this._teams ? 0.8 : 0.6; line(2, this._teams ? '#5cc8ff' : p.human ? '#9be8ff' : p.color); ctx.globalAlpha = 1; } // (a red shirt must not look like an enemy)
       return;
     }
     line(4.6, 'rgba(18,34,54,0.4)'); // (white on snow needs an edge)

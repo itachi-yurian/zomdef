@@ -184,7 +184,7 @@ export class Game {
     this.emotes = new Emotes(this); // who waves or dances
     this.heli = new Heli(this); // the helicopter, and the gas around its landing place
     this.rescued = false; // it has got you
-    this.scene = { foe: (p) => this._hostile(p), look: this.fx.look, mates: this.mates, stays: this.stays, heli: this.heli, humans: this.humans, world: this.cw, players: this.drawPlayers, zombies: this.zombies, projectiles: this.projectiles, tracers: this.lc.tracers, effects: this.effects, preview: null, selected: null, localId: this.me, time: 0, showGrid: false };
+    this.scene = { foe: (p) => this._hostile(p), teams: this.pvp, look: this.fx.look, mates: this.mates, stays: this.stays, heli: this.heli, humans: this.humans, world: this.cw, players: this.drawPlayers, zombies: this.zombies, projectiles: this.projectiles, tracers: this.lc.tracers, effects: this.effects, preview: null, selected: null, localId: this.me, time: 0, showGrid: false };
 
     this.offs = [
       socket.on('match:snapshot', (s) => this.onSnapshot(s)),

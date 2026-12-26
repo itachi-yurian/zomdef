@@ -26,7 +26,7 @@ def sheet(name, C, base, **k):
 
 def player(name, C, base, **k):
     """A sheet of (parts of) survivors: in their own light and lines, and finer than the rest, because that is where everybody looks."""
-    return sheet(name, C, base, **{**dict(masks=MASKS, light=people.player_light, post=people.POST, ppu=2.5, render=4.5), **k})
+    return sheet(name, C, base, **{**dict(masks=MASKS, light=people.player_light, post=people.POST, ppu=2.5, render=4.5, samples=10), **k})
 
 
 def legs_sheet():
