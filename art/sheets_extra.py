@@ -24,52 +24,57 @@ def sheet(name, C, base, **k):
     return {**dict(name=name, cells=[], cw=C, ch=C, base=base, ppu=2.0, low=1.25), **k}
 
 
+def player(name, C, base, **k):
+    """A sheet of (parts of) survivors: in their own light and lines, and finer than the rest, because that is where everybody looks."""
+    return sheet(name, C, base, **{**dict(masks=MASKS, light=people.player_light, post=people.POST, ppu=2.5, render=4.5), **k})
+
+
 def legs_sheet():
-    s = sheet('p_legs', 48, 16)
+    s = player('p_legs', 54, 19, masks=())
     for i, d in enumerate(D9):
         for f in range(8):
-            put(s['cells'], 'run/%d/%d' % (i, f), lambda f=f: people.legs('run', f / 8), d, 48, 16)
+            put(s['cells'], 'run/%d/%d' % (i, f), lambda f=f: people.legs('run', f / 8), d, 54, 19)
     for a in ('idle', 'sit', 'ride'):
         for i, d in enumerate(D9):
-            put(s['cells'], '%s/%d/0' % (a, i), lambda a=a: people.legs(a, 0), d, 48, 16)
+            put(s['cells'], '%s/%d/0' % (a, i), lambda a=a: people.legs(a, 0), d, 54, 19)
     return s
 
 
 def head_sheet():
-    s = sheet('p_head', 56, 16, masks=MASKS)
+    s = player('p_head', 60, 16)
     for mood in ('brave', 'brave_f', 'zombie', 'dizzy'):
         for i, d in enumerate(D9):
-            put(s['cells'], '%s/%d/0' % (mood, i), lambda mood=mood: people.head(mood=mood), d, 56, 16)
+            put(s['cells'], '%s/%d/0' % (mood, i), lambda mood=mood: people.head(mood=mood), people.glance(d), 60, 16)
     for st in people.HAIRS:
         for i, d in enumerate(D9):
-            put(s['cells'], '%s/%d/0' % (st, i), lambda st=st: people.hair_layer(st), d, 56, 16)
+            put(s['cells'], '%s/%d/0' % (st, i), lambda st=st: people.hair_layer(st), people.glance(d), 60, 16)
     for st in people.UNDER:
         for i, d in enumerate(D9):
-            put(s['cells'], '%s_under/%d/0' % (st, i), lambda st=st: people.hair_layer(st, True), d, 56, 16)
+            put(s['cells'], '%s_under/%d/0' % (st, i), lambda st=st: people.hair_layer(st, True), people.glance(d), 60, 16)
     return s
 
 
 def mood_sheet():
     """The faces for dances (only loaded once somebody dances)."""
-    s = sheet('p_mood', 56, 16, masks=MASKS)
+    s = player('p_mood', 60, 16)
     for mood in people.MOODS:
         for f in ('', '_f'):
             for i, d in enumerate(D9[:6]):  # from behind there is nothing to see
-                put(s['cells'], '%s%s/%d/0' % (mood, f, i), lambda mood=mood, f=f: people.head(mood=mood + f), d, 56, 16)
+                put(s['cells'], '%s%s/%d/0' % (mood, f, i), lambda mood=mood, f=f: people.head(mood=mood + f), people.glance(d), 60, 16)
     return s
 
 
 def hats_sheet():
-    s = sheet('p_hats', 88, 22, masks=MASKS)  # (feelers and horns reach far up; what stays empty is cut off)
+    s = player('p_hats', 88, 22, ppu=2.0, render=4.0)  # (feelers and horns reach far up; what stays empty is cut off)
     for h in people.HATS:
         for i, d in enumerate(D9):
-            put(s['cells'], '%s/%d/0' % (h, i), lambda h=h: people.hat_layer(h), d, 88, 22)
+            put(s['cells'], '%s/%d/0' % (h, i), lambda h=h: people.hat_layer(h), people.glance(d), 88, 22)
     return s
 
 
 def upper_sheet(w, armor):
-    C = 88 if w in ('sniper_rifle', 'axe', 'bat') else 76  # long things need a wider cell
-    s = sheet('p_u_%s%s' % (w, '_a' if armor else ''), C, C * 0.36, masks=MASKS)
+    C = 96 if w in ('sniper_rifle', 'axe', 'bat', 'crowbar', 'machete') else 84  # long things need a wider cell
+    s = player('p_u_%s%s' % (w, '_a' if armor else ''), C, C * 0.36)
     hold = WEAPONS[w]['hold'] if w in WEAPONS else w
     B = C * 0.36
     if hold in ('rifle', 'pistol', 'shoulder'):
@@ -84,17 +89,17 @@ def upper_sheet(w, armor):
 
 
 def misc_sheet(armor):
-    s = sheet('p_u_misc%s' % ('_a' if armor else ''), 60, 20, masks=MASKS)
+    s = player('p_u_misc%s' % ('_a' if armor else ''), 64, 22)
     for a in ('drive', 'hurt', 'empty'):
         for i, d in enumerate(D9):
-            put(s['cells'], '%s/%d/0' % (a, i), lambda a=a: people.upper(a, 0, armor), d, 60, 20)
+            put(s['cells'], '%s/%d/0' % (a, i), lambda a=a: people.upper(a, 0, armor), d, 64, 22)
     return s
 
 
 def hero_sheet():
     """One survivor from close by, looking a little to the right: portraits and the wardrobe."""
     C, B, d = 84, 24, D9[1]
-    s = sheet('p_hero', C, B, masks=MASKS, ppu=6.0, low=5.0, render=9.0)
+    s = player('p_hero', C, B, ppu=6.0, low=5.0, render=9.0, post={**people.POST, 'inner': 0.66, 'outer': 1.25, 'thin': 0.36})
     put(s['cells'], 'legs', lambda: people.legs('idle', 0), d, C, B)
     for w in ('empty', 'assault_rifle', 'claws'):
         put(s['cells'], 'body/' + w, lambda w=w: people.upper(w), d, C, B)

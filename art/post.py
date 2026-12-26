@@ -38,10 +38,10 @@ def grade(rgb, exposure=1.0, saturation=1.14, contrast=1.06, shoulder=0.72):
 
 
 def process(path, ppu, inner=0.7, outer=1.15, thin=0.34, crease=0.42, depth_edge=2.2, ink=1.0, exposure=1.0, saturation=1.14,
-            contrast=1.06, soft_ink=0.42, masks=(), line_noise=0.0, glow=None, outline=True):
+            contrast=1.06, soft_ink=0.42, masks=(), line_noise=0.0, glow=None, outline=True, scrap=0.0):
     """
     -> (H×W×4 straight-alpha sRGB floats, {mask: H×W}). Widths are in world units.
-    `glow`: optional dict id->colour, unused here.
+    `glow`: optional dict id->colour, unused here. `scrap`: lines inside a part that are shorter than this are left out.
     """
     ch = load(path)
     rgb = np.dstack([ch['Combined.R'], ch['Combined.G'], ch['Combined.B']])
@@ -76,6 +76,9 @@ def process(path, ppu, inner=0.7, outer=1.15, thin=0.34, crease=0.42, depth_edge
         if crease:
             dot = (nrm * np.roll(nrm, 1, ax)).sum(-1)
             edge |= ~small & s2 & (dot < crease)
+    if scrap and edge.any():  # little loose lines in hair and folds only look like dirt
+        lab, n = ndi.label(edge, np.ones((3, 3)))
+        edge &= np.isin(lab, 1 + np.flatnonzero(ndi.sum_labels(edge, lab, np.arange(1, n + 1)) >= scrap * ppu))
     aa = 0.75 / ppu
     line = np.zeros_like(a)
     for e, w, strength in ((edge, inner / 2, 1.0), (fine, thin / 2, 0.8)):

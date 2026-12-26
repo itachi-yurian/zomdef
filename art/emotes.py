@@ -76,9 +76,9 @@ def P(**k):
 
 
 # ---- the dancer ----------------------------------------------------------------------------------------
-SHO = (7.7, 0.3, 21.0)
-NECK = V(0, 0.8, 23.4)
-L1, L2 = 6.9, 7.2
+SHO = SHOULDER
+NECK = V(*HEAD_AT)
+L1, L2 = ARM
 
 
 def frames_of(p):
@@ -94,8 +94,7 @@ def dancer(p):
     """-> (body, arms): two models in the same space; props held in the hands belong to the arms."""
     body, arms = Model(), Model()
     root, pel, chest = frames_of(p)
-    pa, boot = cloth('#4a5d92', mottle=0.3), leather('#8a5530', mottle=0.25)
-    sole = leather(dark('#8a5530', 0.35))
+    pa, boot = trousers()
     ri = root.inverted()
     pl = ri @ pel  # the pelvis inside the root frame, where the feet are
     body.push(root)
@@ -104,22 +103,19 @@ def dancer(p):
         ft = V(*ft)
         far = (ft + Vector((0, 0, 1.6)) - hip).length
         l = 5.6 * max(1.0, min(1.35, far / 11.1))  # a leg may stretch a little, as in any cartoon
-        leg(body, hip, ft, V(*kn), pa, boot, r=(3.25, 2.75), l1=l, l2=l, shoe_size=(2.95, 4.5, 2.4), yaw=yw, toe=toe)
+        one_leg(body, hip, ft, V(*kn), pa, boot, side, yw, toe, l, l)
         if p['skates']:
             M = T(ft) @ R('Z', yw) @ R('X', toe)
             body.box(M @ V(0, 1.4, -0.9), (0.9, 9.0, 1.7), steel('#c9d6e6'), 0.3, R('Z', yw) @ R('X', toe), '~blade%d' % side)
-        k, e = ik2(hip, ft + Vector((0, 0, 1.6)), l, l, V(*kn))
-        body.cyl(e + (k - e) * 0.05, e + (k - e) * 0.5, 3.0, 3.35, sole, 0.5, 'cuff%d' % side)
     body.pop()
     body.push(pel)
-    body.soft((0, 0, 11.4), (6.5, 4.9, 3.6), pa, 0.7, 0.8, line='hips')
+    body.soft((0, 0, 11.4), (6.9, 5.2, 3.6), pa, 0.7, 0.8, line='hips')
     body.pop()
     body.push(chest)
     torso(body, 0, 0)
     body.pop()
     body.pop()
     arms.push(chest)
-    sh, sk = shirt_t(), skin_t()
     inv = chest.inverted()
     for side, tgt, el, g, d, up in ((1, p['hr'], p['er'], p['gr'], p['dr'], p['sr']), (-1, p['hl'], p['el'], p['gl'], p['dl'], p['sl'])):
         if tgt is None:
@@ -129,11 +125,7 @@ def dancer(p):
         sho = V(side * SHO[0], SHO[1], SHO[2] + up)
         k = max(1.0, min(p['stretch'], (q - sho).length / (0.985 * (L1 + L2))))
         l1, l2, b = L1 * k, L2 * k, V(*el)
-        arm(arms, sho, q, b, sh, sk, side=side, hsize=1.06, grip=None, r=(2.7, 2.2), l1=l1, l2=l2, cuff=0.95, torn=False)
-        e, wr = ik2(sho, q, l1, l2, b)
-        arms.add(torus_mesh(2.75, 0.75, 26, 8), shirt_t(0.55), aim_matrix(sho + (e - sho) * 0.95, e + (e - sho)), 'cuff%d' % side)
-        dd = V(*d) if d is not None else wr - e
-        (hand if g == 'hand' else fist)(arms, wr, dd, sk, 1.05, side=side)
+        one_arm(arms, q, b, side, g, V(*d) if d is not None else None, sho, l1, l2)
     if p['prop']:
         p['prop'](body, arms, p)
     arms.pop()
@@ -866,4 +858,4 @@ def strip(name):
         p = fn(i / n)
         x, y, roll, look = head_place(p)
         pose.append([x, y, roll, look, MOODS.index(p['mood'])])
-    return dict(name='e_' + name, cells=cells, cw=CELL_W, ch=CELL_H, base=BASE, ppu=2.0, low=1.25, masks=tuple(AOVS), pose=pose, **(dict(render=2.0) if DRAFT else {}))
+    return dict(name='e_' + name, cells=cells, cw=CELL_W, ch=CELL_H, base=BASE, ppu=2.0, low=1.25, masks=tuple(AOVS), light=player_light, post=POST, pose=pose, **(dict(render=2.0) if DRAFT else {}))
