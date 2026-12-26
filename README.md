@@ -194,7 +194,7 @@ frontend/src/
   core/Companions.js  pets and the loot they fetch; core/Stays.js: healing circles and mini turrets; core/Emotes.js, core/Trading.js
   core/MatchFx.js     what every moment of a match looks, sounds and feels like; core/fx/ has bosses, weather, particles
   core/audio/         the sound engine: mixer, files, the sound of a match, clicks of the interface
-  assets/art/         the baked spritesheets (h = 2 px per world unit, l = 1.25 for phones) and their manifests
+  assets/art/         the baked spritesheets (h = 2 px per world unit, people 2.5; l = 1.25 for phones) and their manifests
   assets/snd/         the baked sounds and music (MP3) and their list, snd.json
   multiplayer/        SocketClient, Interpolation, Prediction
   ui/                 MainMenu, Lobby, HUD, Settings, dom helpers
@@ -314,7 +314,9 @@ The game is an installable Progressive Web App (`frontend/public/manifest.webman
 ## Art
 Everything on the map is a small 3D model written in Python (`art/`), rendered with ink outlines and packed into WebP
 spritesheets in two resolutions. The game loads a sheet the first time it needs it; survivors are baked in neutral grey and
-coloured in the browser (`core/art/dye.js`), so outfits, skins and team colours cost no extra files.
+coloured in the browser (`core/art/dye.js`), so outfits, skins and team colours cost no extra files. On a phone people are small and what
+you look at: they come from the big sheets while the world around them comes from the small ones, and are drawn 1.2 times as big as they are
+(`BIG` in `core/art/looks.js`; what hits them is not).
 
 To change something: edit the model (`people.py`, `emotes.py` (gestures and dances), `hats.py`, `pets.py`, `zombies.py`, `natives.py` (the special zombies of the maps), `bosses.py`,
 `buildings.py`, `world.py`, `objects.py` (icons), …), then

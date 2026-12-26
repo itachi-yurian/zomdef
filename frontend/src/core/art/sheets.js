@@ -64,9 +64,10 @@ export class Sheet {
 
   has(anim) { return this._anims?.has(anim) ?? false; }
 
-  /** How far an animation reaches above its anchor, in world units (0 while the sheet is loading). */
-  top(anim) {
-    const a = this.ready ? this._anims?.get(anim) : null;
+  /** How far a named frame or an animation reaches above its anchor, in world units (0 while the sheet is loading). */
+  top(name) {
+    const a = this.ready ? this._anims?.get(name) : null, i = this.ready ? this.id(name) : -1;
+    if (i >= 0) return this.f[i * 6 + 5] / 8 / this.s;
     if (!a) return 0;
     if (a.top === undefined) { a.top = 0; for (let i = a.o; i < a.o + a.d * a.n; i++) a.top = Math.max(a.top, this.f[i * 6 + 5] / 8 / this.s); }
     return a.top;

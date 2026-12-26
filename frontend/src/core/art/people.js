@@ -103,9 +103,10 @@ function person(pen, ctx, art, p, x, y, { pose = 'stand', legs = true, ride = fa
   }
 }
 
-/** How high somebody reaches above their feet: to the top of their hair or hat. */
-export function headTop(art, p) {
+/** How high somebody reaches above their feet: to the top of their hair or hat. `close`: in the close-up (drawHero). */
+export function headTop(art, p, close = false) {
   const hat = hatOf(p), does = hairSprite(p.style ?? 'short', hat && FULL_HATS.has(hat));
+  if (close) return Math.max(art.sheet('p_hero').top(`hair/${does}`), art.sheet('p_hero').top(`hat/${hat}`));
   return BIG * Math.max(does ? art.sheet('p_head').top(does) : 0, hat ? art.sheet('p_hats').top(hat) : 0);
 }
 

@@ -1,6 +1,7 @@
 import { danceTime, emoteInfo, gestureTime, isDance, petInfo, trailInfo } from '@zd/shared';
 import { getAssets } from '../core/AssetManager.js';
-import { drawHero, drawPerson } from '../core/art/people.js';
+import { BIG } from '../core/art/looks.js';
+import { drawHero, drawPerson, headTop } from '../core/art/people.js';
 import { drawPetPicture } from '../core/art/pets.js';
 import { writeName } from '../core/art/names.js';
 import { Pen } from '../core/art/sheets.js';
@@ -56,12 +57,14 @@ export function runPreview(canvas, getLook, { runner = true, name = '' } = {}) {
     g.beginPath(); g.rect(14 * dpr, 14 * dpr, canvas.width - 28 * dpr, canvas.height - 28 * dpr); g.clip(); // nothing runs out of the picture
     g.imageSmoothingQuality = 'high';
     art.bank.now = now / 1000;
-    // the tallest hat ends 46 units above the ground, the muzzle 12 below it, and you with a pet (or with wings on your hat) are 54 wide; 14 px of frame all around
-    const look = getLook(), pet = petInfo(look.pet), dog = pet?.body === 'dog', high = (H - 28) * dpr, across = (W - 28) * dpr;
-    const wide = runner && W > H * 1.25, k = wide ? high / 61 : Math.min(high / 61, across / 54); // wide: there is room for everybody in one row
-    const ground = 14 * dpr + 46.5 * k + (high - 61 * k) / 2, left = wide ? W * dpr * 0.4 : 14 * dpr + (across - 54 * k) / 2 + 21.5 * k;
-    const e = emoteInfo(look.emote);
+    const look = getLook(), pet = petInfo(look.pet), dog = pet?.body === 'dog', high = (H - (name ? 45 : 28)) * dpr, across = (W - 28) * dpr; // (your name has the lowest 17 px to itself)
     dress(hero, look); dress(small, look);
+    const hat = headTop(art, small) / BIG; // how high the small one reaches
+    // the muzzle ends 12 units below the ground, and you with a pet (or with wings on your hat) are 56 wide; 14 px of frame all around
+    const up = Math.max(46.5, headTop(art, hero, true) + 1), tall = up + 14.5; // (a very tall hat makes room for itself)
+    const wide = runner && W > H * 1.25, k = wide ? high / tall : Math.min(high / tall, across / 56); // wide: there is room for everybody in one row
+    const ground = 14 * dpr + up * k + (high - tall * k) / 2, left = wide ? W * dpr * 0.4 : 14 * dpr + (across - 56 * k) / 2 + 23.5 * k;
+    const e = emoteInfo(look.emote);
     if (e !== doing) {
       doing = e; since = now;
       if (e) art.bank.load([`e_${e.id}`], 0);
@@ -80,9 +83,9 @@ export function runPreview(canvas, getLook, { runner = true, name = '' } = {}) {
       trails.follow(small, !calm);
       run(dt, true);
     } else if (e) { // in the middle, and not as close: dances are not baked as big as you are
-      const at = isDance(e) ? s / danceTime(e) : (s % (gestureTime(e) + PAUSE)) / e.secs, sk = Math.min(high / 66, across / 60, 2.7 * dpr);
+      const at = isDance(e) ? s / danceTime(e) : (s % (gestureTime(e) + PAUSE)) / e.secs, top = Math.max(50, hat + 4), sk = Math.min(high / (top + 16), across / 60, 2.7 * dpr);
       dress(dancer, look);
-      pen.view(sk, (W / 2) * dpr, 14 * dpr + high / 2 + 17 * sk);
+      pen.view(sk, (W / 2) * dpr, 14 * dpr + high / 2 + (top / 2 - 8) * sk);
       stage(22, 8); shadow(0, 34, 0.45);
       drawPerson(pen, g, art, dancer, 0, 0, { time: t, big: 1, move: isDance(e) || at < e.times ? { e, at: calm ? 0.3 : at } : null });
     } else {
@@ -95,8 +98,9 @@ export function runPreview(canvas, getLook, { runner = true, name = '' } = {}) {
         drawPetPicture(pen, g, art, pet, x, dog ? 4 : wide ? -4 : -16, calm ? 0 : t, dog || wide ? 1 : 0.66);
       }
       if (runner) {
-        const sk = Math.min(k * 0.42, 2.4 * dpr), right = (W - 14) * dpr - 18 * sk, top = wide || (pet && !dog) ? ground + 4 * k : 14 * dpr + 47 * sk; // (up in the corner when a dog sits there)
-        small.aim = small.legA = Math.PI / 2 - 0.6 + (calm ? 0 : Math.sin(t * 0.7) * 1.3); // mostly towards you
+        const sk = Math.min(k * 0.42, 2.4 * dpr), right = (W - 14) * dpr - 21.5 * sk; // (as far as the axe reaches)
+        const top = wide || (pet && !dog) ? ground + 4 * k : 14 * dpr + Math.max(47, hat + 1) * sk; // up in the corner when a dog sits there
+        small.aim = small.legA = Math.PI / 2 - 0.2 + (calm ? 0 : Math.sin(t * 0.7) * 1.15); // your face stays in view
         const v = trailInfo(look.trail) && !calm ? 92 * dt : 0; // on the spot: the ground moves instead
         small.x += Math.cos(small.aim) * v; small.y += Math.sin(small.aim) * v * 0.766;
         trails.follow(small, v > 0);
