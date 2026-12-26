@@ -110,22 +110,17 @@ export class FlowField {
   }
 }
 
-/** Static impassable tiles (solid map objects). Tiles whose centre is within r of an obstacle are blocked. */
-export function buildBlockedTiles(map, SOLID) {
-  const N = map.n, blocked = new Uint8Array(N * N);
-  for (const o of map.objects) {
-    if (!SOLID.has(o.kind)) continue;
-    const hw = o.w ? o.w / 2 : o.r, hh = o.h ? o.h / 2 : o.r;
-    const x0 = Math.max(0, Math.floor((o.x - hw - 6) / TILE_SIZE)), x1 = Math.min(N - 1, Math.floor((o.x + hw + 6) / TILE_SIZE));
-    const y0 = Math.max(0, Math.floor((o.y - hh - 6) / TILE_SIZE)), y1 = Math.min(N - 1, Math.floor((o.y + hh + 6) / TILE_SIZE));
-    for (let ty = y0; ty <= y1; ty++)
-      for (let tx = x0; tx <= x1; tx++) {
-        const cx = tx * TILE_SIZE + TILE_SIZE / 2, cy = ty * TILE_SIZE + TILE_SIZE / 2;
-        const nx = Math.max(o.x - hw, Math.min(cx, o.x + hw)), ny = Math.max(o.y - hh, Math.min(cy, o.y + hh));
-        const dx = cx - nx, dy = cy - ny;
-        // a tile is blocked when its centre lies inside (or very near) the obstacle: keeps 1-tile gaps open
-        if (dx * dx + dy * dy < (o.w ? 14 : 12) ** 2) blocked[ty * N + tx] = 1;
-      }
-  }
-  return blocked;
+/** Marks the tiles nobody gets over because of `o`, a solid object of the map: those whose centre it covers, or nearly. `N`: tiles on each side of the map. */
+export function blockTiles(blocked, N, o) {
+  const hw = o.w ? o.w / 2 : o.r, hh = o.h ? o.h / 2 : o.r;
+  const x0 = Math.max(0, Math.floor((o.x - hw - 6) / TILE_SIZE)), x1 = Math.min(N - 1, Math.floor((o.x + hw + 6) / TILE_SIZE));
+  const y0 = Math.max(0, Math.floor((o.y - hh - 6) / TILE_SIZE)), y1 = Math.min(N - 1, Math.floor((o.y + hh + 6) / TILE_SIZE));
+  for (let ty = y0; ty <= y1; ty++)
+    for (let tx = x0; tx <= x1; tx++) {
+      const cx = tx * TILE_SIZE + TILE_SIZE / 2, cy = ty * TILE_SIZE + TILE_SIZE / 2;
+      const nx = Math.max(o.x - hw, Math.min(cx, o.x + hw)), ny = Math.max(o.y - hh, Math.min(cy, o.y + hh));
+      const dx = cx - nx, dy = cy - ny;
+      // a tile is blocked when its centre lies inside (or very near) the obstacle: keeps 1-tile gaps open
+      if (dx * dx + dy * dy < (o.w ? 14 : 12) ** 2) blocked[ty * N + tx] = 1;
+    }
 }

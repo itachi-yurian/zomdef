@@ -6,15 +6,13 @@ const NEW = -1, SHUT = -2;
 const AROUND = 12; // steps the search goes on outside: who arrives at a pocket finds the way in from there
 const STEPS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
-/** Marks the biggest connected area of open tiles: a way leads from everywhere in it to everywhere else in it. */
-export function openArea(blocked) {
+/** Marks the biggest connected area of open tiles: a way leads from everywhere in it to everywhere else in it. (In steps, see steps.js.) */
+export function* openSteps(blocked) {
   const N = Math.sqrt(blocked.length), id = new Int32Array(N * N), todo = new Int32Array(N * N);
-  let best = 0, most = 0, k = 0;
-  for (let s = 0; s < N * N; s++) {
-    if (blocked[s] || id[s]) continue;
-    let n = 0, top = 0;
-    todo[top++] = s; id[s] = ++k;
-    while (top) {
+  let best = 0, most = 0, k = 0, open = 0; // (open: how many tiles still wait in `todo`)
+  const go = (max) => { // looks around on so many of them at most; returns on how many
+    let top = open, n = 0;
+    while (top && n < max) {
       const c = todo[--top], x = c % N;
       n++;
       if (x > 0 && !blocked[c - 1] && !id[c - 1]) { id[c - 1] = k; todo[top++] = c - 1; }
@@ -22,8 +20,17 @@ export function openArea(blocked) {
       if (c >= N && !blocked[c - N] && !id[c - N]) { id[c - N] = k; todo[top++] = c - N; }
       if (c < N * (N - 1) && !blocked[c + N] && !id[c + N]) { id[c + N] = k; todo[top++] = c + N; }
     }
+    open = top;
+    return n;
+  };
+  for (let s = 0; s < N * N; s++) {
+    if (blocked[s] || id[s]) continue;
+    let n = 0;
+    todo[open++] = s; id[s] = ++k;
+    while (open) { n += go(20000); if (open) yield; }
     if (n > most) { most = n; best = k; }
   }
+  yield;
   const main = new Uint8Array(N * N);
   for (let i = 0; i < main.length; i++) if (id[i] === best && best) main[i] = 1;
   return main;
@@ -35,10 +42,11 @@ export function openArea(blocked) {
  * zombies still find them (they go to where the pocket opens, and in from there) and bots find back out.
  */
 export class Pockets {
-  constructor(world, blocked) {
+  /** `main`: the open area (openSteps). */
+  constructor(world, main) {
     this.world = world;
-    this.n = Math.sqrt(blocked.length); // tiles on each side of the map
-    this.main = openArea(blocked);
+    this.n = Math.sqrt(main.length); // tiles on each side of the map
+    this.main = main;
     this.from = new Int16Array(W * W); // cell -> the next one on the way to the middle
     this.out = new Uint8Array(W * W); // how many steps out on open ground a cell is
     this.todo = new Int32Array(W * W);

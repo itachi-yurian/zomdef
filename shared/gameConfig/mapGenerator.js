@@ -2,6 +2,7 @@ import { TILE_SIZE, MAP_TILES, WORLD_SIZE } from '../constants/index.js';
 import { createRng } from './rng.js';
 import { TERRAIN, OBJECT_RADIUS, OBJECT_SIZE, SOLID_KINDS, rectCircleOverlap, addHouse } from './mapObjects.js';
 import { HELI_MODES, bigMap } from './bigMap.js';
+import { atOnce } from './steps.js';
 
 /**
  * Deterministic world generator. Given a seed it always produces the same terrain and
@@ -53,15 +54,18 @@ const LAYOUTS = {
 };
 
 /** Bomb Defusal gets a compact arena; every other mode the open world. `theme`: which world (themes.js). `big`: ten times as much land (bigMap.js). */
-export function generateMap(seed, mode = null, theme = 'forest', big = false) {
+export function generateMap(seed, mode = null, theme = 'forest', big = false) { return atOnce(mapSteps(seed, mode, theme, big)); }
+
+/** The same in many small steps (see steps.js), for a server on which others are playing meanwhile. */
+export function* mapSteps(seed, mode = null, theme = 'forest', big = false) {
   const L = LAYOUTS[theme] ?? LAYOUTS.forest;
-  let map = mode === 'bomb' ? generateArena(seed) : generateWorld(seed, L);
-  if (big && mode !== 'bomb') map = bigMap(map, seed, L, HELI_MODES.has(mode));
+  let map = mode === 'bomb' ? generateArena(seed) : yield* generateWorld(seed, L);
+  if (big && mode !== 'bomb') map = yield* bigMap(map, seed, L, HELI_MODES.has(mode));
   map.theme = LAYOUTS[theme] ? theme : 'forest';
   return map;
 }
 
-function generateWorld(seed, L) {
+function* generateWorld(seed, L) {
   const rng = createRng(seed);
   const tiles = new Uint8Array(MAP_TILES * MAP_TILES); // TERRAIN values
 
@@ -118,10 +122,13 @@ function generateWorld(seed, L) {
     for (const s of streets) for (let q = s.from * TILE_SIZE; q < s.to * TILE_SIZE; q += 32) roads.push(s.down ? { x: s.mid, y: q } : { x: q, y: s.mid });
   } else {
     for (const z of spawnZones) paintRoad(CENTER, CENTER, z.x, z.y);
+    yield;
     for (const n of nests) paintRoad(CENTER, CENTER, n.x, n.y);
     paintDisc(CENTER, CENTER, BASE_ZONE_RADIUS * 0.55); // plaza around the coop objective
     for (const z of spawnZones) paintDisc(z.x, z.y, z.radius * 0.5);
   }
+
+  yield;
 
   // ---- placement helpers -----------------------------------------------
   const objects = [];
@@ -240,11 +247,14 @@ function generateWorld(seed, L) {
     paintRoad(CENTER, CENTER, town.x, town.y);
     towns.push(town);
     for (let n = 0, tries = 0; n < 6 && tries < 200; tries++) if (placeHouse(town)) n++;
+    yield;
   }
   // ...and lone houses everywhere else.
-  for (let n = 0, tries = 0; n < L.houses && tries < 900; tries++) if (placeHouse()) n++;
-  const blocks = streets ? fillBlocks({ rng, streets, towns, placeHouse, tryPlace }) : null;
+  for (let n = 0, tries = 0; n < L.houses && tries < 900; tries++) { if (placeHouse()) n++; if (tries % 60 === 59) yield; }
+  const blocks = streets ? yield* fillBlocks({ rng, streets, towns, placeHouse, tryPlace }) : null;
+  yield;
   placeBand('ruin', L.ruins, 700 * S, OUTER, 60);
+  yield;
 
   // Which kind of tree grows here (forest: the client picks by look alone, see Renderer).
   const treeKind = () => { const q = rng.next(); return q < L.kinds[0] ? 0 : q < L.kinds[0] + L.kinds[1] ? 1 : 2; };
@@ -257,6 +267,7 @@ function generateWorld(seed, L) {
     if (ponds.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < (W.gap ?? 420)) || houses.some((h) => rectCircleOverlap(h.x, h.y, h.w, h.h, p.x, p.y, r + 60))) continue;
     ponds.push(p);
     n++;
+    yield;
     for (let i = 0; i < (W.trees ?? 0); i++) {
       const b = rng.next() * Math.PI * 2, q = r + rng.range(22, 84);
       tryPlace('tree', p.x + Math.cos(b) * q, p.y + (Math.sin(b) * q) / 1.3, 12, { variant: rng.int(0, 2), k: 1 });
@@ -268,8 +279,9 @@ function generateWorld(seed, L) {
   }
 
   // Clustered resources: forests, rock fields, iron veins.
-  const cluster = (kind, clusters, perCluster, spread, minR, maxR, gap) => {
+  const cluster = function* (kind, clusters, perCluster, spread, minR, maxR, gap) {
     for (let c = 0; c < clusters; c++) {
+      if (c % 6 === 0) yield;
       const a = rng.next() * Math.PI * 2;
       const r = rng.range(minR, maxR);
       const ox = CENTER + Math.cos(a) * r, oy = CENTER + Math.sin(a) * r;
@@ -282,10 +294,11 @@ function generateWorld(seed, L) {
     }
   };
   // Wood is everywhere, stone is common, steel is out in the wilds and gold is rare and far away.
-  cluster('tree', ...L.trees, 300, OUTER, 10);
-  cluster('rock', ...L.rocks, 330, OUTER, 8);
-  cluster('iron', 18, 3, 70, 700, OUTER, 10);
-  cluster('gold', 9, 2, 40, 1000, OUTER + 40, 14);
+  yield* cluster('tree', ...L.trees, 300, OUTER, 10);
+  yield* cluster('rock', ...L.rocks, 330, OUTER, 8);
+  yield* cluster('iron', 18, 3, 70, 700, OUTER, 10);
+  yield* cluster('gold', 9, 2, 40, 1000, OUTER + 40, 14);
+  yield;
   // Wrecked cars: most are left by the side of a road, some in town streets and a few out in the wild.
   const wreckAt = (x, y, rot) => tryPlace('wreck', x, y, 30, { rot, variant: rng.int(0, 2), roadGap: 6, onRoad: !!streets });
   const crossing = (x, y) => streets.some((s) => s.down && Math.abs(s.mid - x) < 120) && streets.some((s) => !s.down && Math.abs(s.mid - y) < 120);
@@ -303,9 +316,11 @@ function generateWorld(seed, L) {
     const a = rng.next() * Math.PI * 2, r = rng.range(500, OUTER);
     if (tryPlace('wreck', CENTER + Math.cos(a) * r, CENTER + Math.sin(a) * r, 40, { rot: rng.chance(0.5) ? 1 : 0, variant: rng.int(0, 2) })) k++;
   }
+  yield;
   // Scattered singles so open ground isn't barren.
-  for (let i = 0; i < L.singles[0]; i++) tryPlace('tree', rng.range(0, WORLD_SIZE), rng.range(0, WORLD_SIZE), 24, { variant: rng.int(0, 2), k: L.kinds ? treeKind() : undefined });
+  for (let i = 0; i < L.singles[0]; i++) { tryPlace('tree', rng.range(0, WORLD_SIZE), rng.range(0, WORLD_SIZE), 24, { variant: rng.int(0, 2), k: L.kinds ? treeKind() : undefined }); if (i % 90 === 89) yield; }
   for (let i = 0; i < L.singles[1]; i++) tryPlace('rock', rng.range(0, WORLD_SIZE), rng.range(0, WORLD_SIZE), 24, { variant: rng.int(0, 2) });
+  yield;
   // Decor (walk-through). Loot is only inside houses and in wrecks now.
   if (L.lamps) { // along the roads, most of them still burning
     for (let n = 0, tries = 0; n < L.lamps && tries < 600; tries++) {
@@ -315,7 +330,7 @@ function generateWorld(seed, L) {
     }
   }
   if (streets) streetLamps({ rng, streets, tryPlace });
-  for (let i = 0; i < L.bushes; i++) tryPlace('bush', rng.range(0, WORLD_SIZE), rng.range(0, WORLD_SIZE), 6, { variant: rng.int(0, 2) });
+  for (let i = 0; i < L.bushes; i++) { if (i % 90 === 0) yield; tryPlace('bush', rng.range(0, WORLD_SIZE), rng.range(0, WORLD_SIZE), 6, { variant: rng.int(0, 2) }); }
 
   return {
     seed: seed >>> 0,
@@ -358,13 +373,14 @@ function layStreets(rng, tiles) {
 }
 
 /** What is built between the streets: houses round a yard, a park, a row of ruins or a car park. */
-function fillBlocks({ rng, streets, towns, placeHouse, tryPlace }) {
+function* fillBlocks({ rng, streets, towns, placeHouse, tryPlace }) {
   const T = TILE_SIZE, mid = MAP_TILES / 2;
   const cols = streets.filter((s) => s.down).sort((a, b) => a.at - b.at), rows = streets.filter((s) => !s.down).sort((a, b) => a.at - b.at);
   const edges = (list) => { const e = [CITY_EDGE - 3 - STREET, ...list.map((s) => s.at), MAP_TILES - CITY_EDGE + 3]; return e.slice(1).map((q, i) => [e[i] + STREET, q]); }; // free tiles between two streets
   const plan = [];
   for (const [x0, x1] of edges(cols)) for (const [y0, y1] of edges(rows)) if (x1 - x0 > 9 && y1 - y0 > 9) plan.push({ x0, x1, y0, y1, d: Math.hypot((x0 + x1) / 2 - mid, (y0 + y1) / 2 - mid) });
   for (const b of plan) {
+    yield;
     const cx = ((b.x0 + b.x1) / 2) * T, cy = ((b.y0 + b.y1) / 2) * T, q = rng.next();
     const some = (kind, n, gap, opts) => { for (let i = 0; i < n; i++) tryPlace(kind, rng.range(b.x0 * T + 24, b.x1 * T - 24), rng.range(b.y0 * T + 24, b.y1 * T - 24), gap, opts()); };
     if (q < 0.58) { // houses, their doors to the street in the south or to the yard

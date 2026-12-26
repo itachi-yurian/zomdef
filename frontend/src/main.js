@@ -632,7 +632,7 @@ class App {
     if (!(await this.connectAs(name))) return;
     const res = await fn();
     if (this.check(res) && res.room) this.onRoomState(res.room);
-    if (this.at === 'connect') this._home(); // (it led nowhere)
+    if (this.at === 'connect' && this.room?.status !== 'starting') this._home(); // (it led nowhere)
   }
 
   /**
@@ -717,8 +717,12 @@ class App {
   onRoomState(st) {
     const was = this.room;
     this.room = st;
-    if (st.status === 'lobby') {
-      if (st.tutorial) return; // the training starts by itself and has no lobby
+    if (st.tutorial) { // the training starts by itself and has no lobby
+      if (st.status === 'starting') { this.show('connect'); this.link.start(); this.link.say('Making the map…', { to: 0.9, sec: 2 }); }
+      else if (was?.status === 'starting' && st.status === 'lobby') this.leave(); // (it didn't work)
+      return;
+    }
+    if (st.status === 'lobby' || st.status === 'starting') {
       if (this.game?.resultsOpen) return; // the scoreboard stays up until the player continues
       this.stopGame();
       if (this.at !== 'login' || was?.code !== st.code) this.show('lobby'); // (somebody logs in without leaving the lobby)
@@ -738,7 +742,7 @@ class App {
   /** "Back to Lobby" on the results screen: the room has (or will shortly) return to its lobby state. */
   afterResults() {
     this.stopGame();
-    if (this.room?.status === 'lobby') { this.show('lobby'); this.lobby.render(this.room, this.myId ?? this.socket.session?.id); }
+    if (this.room?.status === 'lobby' || this.room?.status === 'starting') { this.show('lobby'); this.lobby.render(this.room, this.myId ?? this.socket.session?.id); }
     else this.show('lobby');
   }
 

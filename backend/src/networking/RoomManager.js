@@ -1,6 +1,8 @@
 import { randomInt } from 'node:crypto';
-import { GAME_MODES, MODE_RULES, ROOM_STATUS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, colorValue, levelForXp, STAGE_MODES, stageCap, clampStage, eventAt, botRoster, BOT_FILL, BOT_SKILLS, DEFAULT_BOT_SKILL, TUTORIAL, THEMES, WORLDS_VERSION, BIG_SINCE, BIG_MODES, mapOpen, pickTheme, classFor, hasClasses } from '@zd/shared';
+import { atOnce, GAME_MODES, MODE_RULES, ROOM_STATUS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, colorValue, levelForXp, STAGE_MODES, stageCap, clampStage, eventAt, botRoster, BOT_FILL, BOT_SKILLS, DEFAULT_BOT_SKILL, TUTORIAL, THEMES, WORLDS_VERSION, BIG_SINCE, BIG_MODES, mapOpen, pickTheme, classFor, hasClasses } from '@zd/shared';
 import { GameRoom } from '../game/GameRoom.js';
+import { landSteps } from '../game/Land.js';
+import { Pieces } from '../game/Pieces.js';
 import { botMembers } from '../game/bots/roster.js';
 
 const fail = (error) => ({ ok: false, error });
@@ -20,6 +22,7 @@ export class RoomManager {
     this.sessions = sessions;
     this.rooms = new Map();
     this.timers = new Map(); // playerId -> grace timer
+    this.pieces = new Pieces(); // makes the land of a new match while others are playing
   }
 
   // ---- helpers -----------------------------------------------------------
@@ -136,6 +139,8 @@ export class RoomManager {
 
   /** The training match: a room for one that starts right away. */
   startTutorial(session) {
+    const now = this._room(session);
+    if (now?.tutorial && now.status === ROOM_STATUS.STARTING) return { ok: true }; // (tapped again)
     const r = this.createRoom(session, { mode: GAME_MODES.COOP, isPrivate: true, tutorial: true, theme: 'forest' });
     return r.ok ? this.startMatch(session) : r;
   }
@@ -296,19 +301,47 @@ export class RoomManager {
     return { ok: true, bots: this._botCount(room) };
   }
 
+  /** Is a match being played in another room? */
+  _othersPlay(room) {
+    for (const r of this.rooms.values()) if (r !== room && r.status === ROOM_STATUS.PLAYING && [...r.members.keys()].some((id) => !this._away(id))) return true;
+    return false;
+  }
+
   startMatch(session) {
     const room = this._room(session);
+    if (room?.status === ROOM_STATUS.STARTING) return { ok: true }; // (tapped again)
     if (!room || room.status !== ROOM_STATUS.LOBBY) return fail('not_in_lobby');
     if (room.leaderId !== session.id) return fail('not_leader');
 
     // Players who are offline right now are dropped from the lobby instead of blocking it.
     for (const id of [...room.members.keys()]) if (!this.sessions.get(id)?.connected) this._removeMember(room, this.sessions.get(id) ?? { id }, false);
-    const rules = MODE_RULES[room.mode];
-    const bots = this._botCount(room);
-    if (room.members.size + bots < rules.min) return fail('not_enough_players');
+    if (!this._enough(room)) return fail('not_enough_players');
     for (const [id, m] of room.members) if (id !== room.leaderId && !m.ready) return fail('players_not_ready');
 
     const seed = room.tutorial ? TUTORIAL.seed : randomInt(1, 2 ** 31);
+    const plan = { seed, theme: pickTheme(this._theme(room), seed, this._mapLevel(room), this._worlds(room)), big: this._big(room) === true };
+    const steps = landSteps(seed, room.mode, plan.theme, plan.big);
+    if (!this._othersPlay(room)) this._begin(room, plan, atOnce(steps));
+    else { // making the land all at once would stop their match for a second or two
+      room.status = ROOM_STATUS.STARTING;
+      room.making = steps;
+      this._broadcast(room);
+      this.pieces.add(steps, (land) => {
+        room.making = null;
+        if (this.rooms.get(room.code) !== room) return;
+        room.status = ROOM_STATUS.LOBBY;
+        try { if (land && this._enough(room)) this._begin(room, plan, land); } // (somebody may have left meanwhile)
+        finally { if (room.status === ROOM_STATUS.LOBBY) this._broadcast(room); }
+      });
+    }
+    return { ok: true };
+  }
+
+  _enough(room) { return room.members.size + this._botCount(room) >= MODE_RULES[room.mode].min; }
+
+  /** The match begins on its land, with everybody who is in the room. */
+  _begin(room, { seed, theme, big }, land) {
+    const bots = this._botCount(room);
     const members = [...room.members.keys()].map((id) => {
       const s = this.sessions.get(id);
       return { id, name: s.username, accountId: s.accountId, color: colorValue(s.look?.color) ?? s.color ?? null, look: s.look ?? null, xp: s.xp ?? 0, tag: s.accountId ? s.clanTag ?? null : null, champ: !!(s.accountId && s.champ), cls: this._classOf(room, s), skills: s.skills };
@@ -322,8 +355,7 @@ export class RoomManager {
     const game = new GameRoom({
       code: room.code, mode: room.mode, ranked: !!room.ranked, seed, members, botSkill: room.botSkill, tutorial: room.tutorial, special: this.config.events === false || room.tutorial ? null : eventAt(Date.now()),
       stage: Math.min(room.stage ?? 1, this._stageMax(room)), // checked again: the leader or the players may have changed
-      theme: pickTheme(this._theme(room), seed, this._mapLevel(room), this._worlds(room)), // (checked again, like the stage)
-      big: this._big(room) === true,
+      theme, big, land,
       emit: (event, payload) => this.net.toRoom(room.code, event, payload),
       emitTo: (pid, event, payload) => { const s = this.sessions.get(pid); if (s) this.net.toSession(s, event, payload); },
       tickRate: this.config.tickRate,
@@ -334,9 +366,8 @@ export class RoomManager {
     room.game = game;
     room.status = ROOM_STATUS.PLAYING;
     this._broadcast(room);
-    for (const id of room.members.keys()) this.net.toSession(this.sessions.get(id), 'match:init', game.initPayload(id));
+    for (const id of room.members.keys()) if (this._away(id)) game.setConnected(id, false); else this.net.toSession(this.sessions.get(id), 'match:init', game.initPayload(id));
     game.start();
-    return { ok: true };
   }
 
   /** Match finished: persist results (hook), then return everybody to the lobby after a short linger. */
@@ -421,6 +452,7 @@ export class RoomManager {
   }
 
   _destroy(room) {
+    room.making?.return();
     clearTimeout(room.lingerTimer);
     clearTimeout(room.standIn);
     room.game?.stop();
@@ -467,6 +499,7 @@ export class RoomManager {
   }
 
   shutdown() {
+    this.pieces.stop();
     for (const t of this.timers.values()) clearTimeout(t);
     for (const r of [...this.rooms.values()]) this._destroy(r);
   }

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
-import { BIG_MAP_TILES, MAP_TILES, SOLID_KINDS, THEME_IDS, TILE_SIZE as T, WORLDS_VERSION, generateMap, mapChecksum } from '@zd/shared';
-import { FlowField, WINDOW, buildBlockedTiles } from '../src/game/FlowField.js';
-import { openArea } from '../src/game/Pockets.js';
+import { BIG_MAP_TILES, MAP_TILES, THEME_IDS, TILE_SIZE as T, WORLDS_VERSION, atOnce, generateMap, mapChecksum } from '@zd/shared';
+import { FlowField, WINDOW } from '../src/game/FlowField.js';
+import { landSteps } from '../src/game/Land.js';
 import { makeRoom, P, core, give, idle, zombieOf } from './gameplay.helpers.js';
 import { startServer, TestClient } from './helpers.js';
 
@@ -23,7 +23,7 @@ describe('a match on the big map', () => {
 
   it('everything out there can be reached from the base', () => {
     for (const theme of THEME_IDS) {
-      const map = generateMap(99, 'coop', theme, true), main = openArea(buildBlockedTiles(map, SOLID_KINDS));
+      const { map, open: main } = atOnce(landSteps(99, 'coop', theme, true));
       for (const [name, o] of [['base', map.baseZone], ['landing', map.landing], ...map.spawnZones.map((z) => ['home', z]), ...map.towns.filter((t) => t.far).map((t) => ['town', t]), ...map.places.map((p) => [p.kind, p])]) {
         let open = false;
         for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) open ||= !!main[tileOf(o) + y * N + x];
@@ -124,7 +124,7 @@ describe('way-finding on a piece of the map', () => {
     expect(flow.step(f, b, 20 * T, 20 * T, out)).toBe(false);
   });
   it('on the small map it is the whole map', () => {
-    const map = generateMap(7), b = buildBlockedTiles(map, SOLID_KINDS), one = new FlowField(map.n), e = new Uint16Array(map.n ** 2), goal = [75 * map.n + 75];
+    const { map, blocked: b } = atOnce(landSteps(7, null, 'forest', false)), one = new FlowField(map.n), e = new Uint16Array(map.n ** 2), goal = [75 * map.n + 75];
     const f = one.field(b, e, goal, 40);
     expect(f).toMatchObject({ ox: 0, oy: 0 });
     expect(f.dist).toEqual(one.compute(b, e, goal));

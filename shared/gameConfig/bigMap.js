@@ -29,8 +29,8 @@ const LANDS = [{ tree: 0.35, rock: 0.5 }, { tree: 1.5, rock: 0.5 }, { tree: 0.5,
 
 const ROAD = 1, HOUSE = 2, POND = 4, KEEP = 8, LOT = 16; // what a tile is taken by
 
-/** The big map around `small` (which becomes a part of it). `L`: what grows in this world (LAYOUTS). `heli`: does the helicopter come? (Then there is gas.) */
-export function bigMap(small, seed, L, heli = false) {
+/** The big map around `small` (which becomes a part of it), in steps (steps.js). `L`: what grows in this world (LAYOUTS). `heli`: does the helicopter come? (Then there is gas.) */
+export function* bigMap(small, seed, L, heli = false) {
   const rng = createRng((seed ^ 0x1d872b41) >>> 0);
   const tiles = new Uint8Array(N * N), mask = new Uint8Array(N * N);
   for (let y = 0; y < MAP_TILES; y++) tiles.set(small.tiles.subarray(y * MAP_TILES, (y + 1) * MAP_TILES), (y + MOVE) * N + MOVE);
@@ -39,6 +39,7 @@ export function bigMap(small, seed, L, heli = false) {
   for (const l of [[small.baseZone], small.spawnZones, small.nests, small.towns, small.ponds]) l.forEach(move);
   for (const s of small.streets ?? []) { s.mid += D; s.at += MOVE; s.from += MOVE; s.to += MOVE; }
   for (const b of small.blocks ?? []) { b.x0 += MOVE; b.x1 += MOVE; b.y0 += MOVE; b.y1 += MOVE; }
+  yield;
 
   // ---- where the helicopter lands: far out in one of the four corners ------------------------------
   const sx = rng.chance(0.5) ? 1 : -1, sy = rng.chance(0.5) ? 1 : -1;
@@ -82,14 +83,15 @@ export function bigMap(small, seed, L, heli = false) {
       const f = rng.range(4850, 5450) * (ux && uy ? 0.86 : 1), side = ux && uy ? 0 : rng.range(-900, 900);
       nodes.push({ x: C + ux * f + (ux ? 0 : side), y: C + uy * f + (uy ? 0 : side), corner: !!(ux && uy) });
     }
-    nodes.forEach((n, i) => lay(n, nodes[(i + 1) % 8], n.gate || nodes[(i + 1) % 8].gate ? 150 : 280));
-    for (const n of nodes) if (n.gate || !n.corner) { const e = wayOut(small, n); lay(e.from, e, 24); lay(e, n, 230); }
+    for (const [i, n] of nodes.entries()) { lay(n, nodes[(i + 1) % 8], n.gate || nodes[(i + 1) % 8].gate ? 150 : 280); if (i % 3 === 2) yield; }
+    for (const n of nodes) if (n.gate || !n.corner) { const e = wayOut(small, n); lay(e.from, e, 24); lay(e, n, 230); yield; }
     lay(nodes.find((n) => n.gate), landing, 80);
     const free = nodes.filter((n) => !n.gate), corners = free.filter((n) => n.corner), sides = free.filter((n) => !n.corner);
     const skip = rng.int(0, 1);
     for (const n of [...corners, ...sides.filter((_, i) => i % 2 === skip)]) { towns.push({ x: Math.round(n.x), y: Math.round(n.y), far: true }); dot(n.x, n.y, 88); }
     // side roads to places worth the trip
     for (const kind of ['mine', 'scrap', 'farm', 'mine', 'ruins', 'mine', 'farm', 'scrap', 'ruins']) {
+      yield;
       for (let tries = 0; tries < 40; tries++) {
         const p = { x: rng.range(560, SIZE - 560), y: rng.range(560, SIZE - 560), kind };
         if (within(p, { x: C, y: C }, 3250) || within(p, landing, LANDING.gas + 420) || [...nodes, ...places].some((q) => within(p, q, 1150))) continue;
@@ -105,6 +107,7 @@ export function bigMap(small, seed, L, heli = false) {
   }
   dot(landing.x, landing.y, LANDING.pad + 34);
   mask.set(tiles); // (DIRT is ROAD)
+  yield;
 
   // ---- what stood in the way of the new roads goes -------------------------------------------------
   const plan = streets ? cityBlocks(rng, landing) : null; // (and where new houses come right next to the old city)
@@ -128,11 +131,14 @@ export function bigMap(small, seed, L, heli = false) {
     return false;
   };
   const gone = new Set();
+  yield;
   for (const o of small.objects) if (o.kind !== 'hwall' && o.house === undefined && o.kind !== 'nest' && inTheWay(o)) gone.add(o.id);
+  yield;
   const objects = small.objects.filter((o) => !gone.has(o.id) && !gone.has(o.house)), now = new Map(objects.map((o, i) => [o.id, i]));
   const houses = small.houses.filter((h) => !gone.has(h.id));
   objects.forEach((o, i) => { o.id = i; if (o.house !== undefined) o.house = now.get(o.house); });
-  for (let i = 0; i < mask.length; i++) mask[i] &= ~LOT;
+  drop(mask, LOT);
+  yield;
 
   // ---- helpers for the outer land --------------------------------------------------------------------
   const CELL = 128, W = SIZE / CELL, first = new Int32Array(W * W).fill(-1), next = [], px = [], py = [], pe = []; // what stands where, for the distances
@@ -194,11 +200,13 @@ export function bigMap(small, seed, L, heli = false) {
 
   // ---- towns, and the places at the end of the side roads -----------------------------------------
   for (const t of towns) if (t.far) {
+    yield;
     around(t, rng.int(5, 7), 130, 430, houseBy, 70);
     around(t, 4, 60, 300, wreckBy);
     if (L.lamps) around(t, 4, 96, 170, (x, y) => put('lamp', x, y, 90, { variant: 0 }));
   }
   for (const p of places) {
+    yield;
     if (p.kind === 'mine') { // the reason to come out here: steel and gold
       around(p, 9, 90, 230, (x, y) => put('iron', x, y, 12, { variant: look() }));
       around(p, 6, 90, 210, (x, y) => put('gold', x, y, 14, { variant: look() }));
@@ -217,13 +225,15 @@ export function bigMap(small, seed, L, heli = false) {
       around(p, 2, 180, 420, houseBy, 40);
     }
   }
-  if (plan) blocks = [...blocks, ...fillCity({ rng, plan, house, put, look })];
+  if (plan) blocks = [...blocks, ...(yield* fillCity({ rng, plan, house, put, look }))];
   else {
     // lone houses, most of them not far from a road
     for (let n = 0, tries = 0; n < 38 && tries < 400; tries++) {
       const r = roads[rng.int(0, roads.length - 1)], s = (rng.chance(0.5) ? 1 : -1) * rng.range(150, 360), q = rng.chance(0.75) ? { x: r.x - r.dy * s, y: r.y + r.dx * s } : spot(200);
       if (houseBy(q.x, q.y)) n++;
+      if (tries % 40 === 39) yield;
     }
+    yield;
     for (let n = 0, tries = 0; n < L.ruins * MORE.ruins && tries < 500; tries++) { const q = spot(); if (put('ruin', q.x, q.y, 60, { rot: rng.chance(0.5) ? 1 : 0, variant: look() })) n++; }
   }
 
@@ -235,6 +245,7 @@ export function bigMap(small, seed, L, heli = false) {
     if (ponds.some((o) => within(o, p, P.gap ?? 420))) continue;
     ponds.push(p);
     n++;
+    if (n % 4 === 0) yield;
     takePond(p);
     for (let i = 0; i < (P.trees ?? 0); i++) { const b = rng.next() * TAU, d = r + rng.range(44, 104); put('tree', p.x + Math.cos(b) * d, p.y + (Math.sin(b) * d) / 1.3, 12, { variant: look(), k: 1 }); }
     for (let i = 0; i < (P.wet ?? 0); i++) { const b = rng.next() * TAU, d = r * rng.range(0.25, 0.8); put('tree', p.x + Math.cos(b) * d, p.y + (Math.sin(b) * d) / 1.3, 34, { variant: look(), k: 1, wet: true }); }
@@ -246,8 +257,9 @@ export function bigMap(small, seed, L, heli = false) {
     const gx = Math.floor(((x + 330 * Math.sin(y / 610 + w1)) / SIZE) * G), gy = Math.floor(((y + 330 * Math.sin(x / 610 + w2)) / SIZE) * G);
     return LANDS[lands[Math.max(0, Math.min(G - 1, gy)) * G + Math.max(0, Math.min(G - 1, gx))]];
   };
-  const field = (kind, [clusters, each, spread], gap) => {
+  const field = function* (kind, [clusters, each, spread], gap) {
     for (let c = 0; c < clusters; c++) {
+      if (c % 6 === 0) yield;
       const o = spot(), many = Math.round(each * (landAt(o.x, o.y)[kind] ?? 1)), k = kind === 'tree' && L.kinds ? treeKind() : undefined;
       for (let i = 0; i < many; i++) {
         const a = rng.next() * TAU, r = Math.sqrt(rng.next()) * spread;
@@ -255,10 +267,11 @@ export function bigMap(small, seed, L, heli = false) {
       }
     }
   };
-  field('tree', [L.trees[0] * MORE.trees, L.trees[1], L.trees[2] * 1.2], 10);
-  field('rock', [L.rocks[0] * MORE.rocks, L.rocks[1], L.rocks[2] * 1.15], 8);
-  field('iron', [86, 3, 80], 10);
-  field('gold', [40, 2, 50], 14);
+  yield* field('tree', [L.trees[0] * MORE.trees, L.trees[1], L.trees[2] * 1.2], 10);
+  yield* field('rock', [L.rocks[0] * MORE.rocks, L.rocks[1], L.rocks[2] * 1.15], 8);
+  yield* field('iron', [86, 3, 80], 10);
+  yield* field('gold', [40, 2, 50], 14);
+  yield;
 
   // ---- wrecks along the roads (and those that tried to get through the gas), lamps, singles, bushes ------
   const beside = (kind, n, off, gap, opts) => { for (let k = 0, tries = 0; k < n && tries < n * 8; tries++) { const r = roads[rng.int(0, roads.length - 1)], s = rng.chance(0.5) ? off : -off; if (put(kind, r.x - r.dy * s, r.y + r.dx * s, gap, opts(r))) k++; } };
@@ -266,11 +279,12 @@ export function bigMap(small, seed, L, heli = false) {
   beside('wreck', L.parked * MORE.parked, 78, 30, lying);
   around(landing, 12, LANDING.clear + 80, LANDING.gas - 150, wreckBy);
   for (let n = 0, tries = 0; n < L.wild * MORE.wild && tries < 200; tries++) { const q = spot(); if (wreckBy(q.x, q.y)) n++; }
+  yield;
   if (L.lamps) beside('lamp', L.lamps * MORE.lamps, 56, 90, () => ({ variant: rng.chance(0.24) ? 1 : 0 }));
   if (plan) cityLamps(rng, streets, put);
-  for (let i = 0; i < L.singles[0] * MORE.singles; i++) put('tree', rng.range(0, SIZE), rng.range(0, SIZE), 24, { variant: look(), k: L.kinds ? treeKind() : undefined });
-  for (let i = 0; i < L.singles[1] * MORE.singles; i++) put('rock', rng.range(0, SIZE), rng.range(0, SIZE), 24, { variant: look() });
-  for (let i = 0; i < L.bushes * MORE.bushes; i++) put('bush', rng.range(0, SIZE), rng.range(0, SIZE), 6, { variant: look() });
+  for (let i = 0; i < L.singles[0] * MORE.singles; i++) { if (i % 120 === 0) yield; put('tree', rng.range(0, SIZE), rng.range(0, SIZE), 24, { variant: look(), k: L.kinds ? treeKind() : undefined }); }
+  for (let i = 0; i < L.singles[1] * MORE.singles; i++) { if (i % 120 === 0) yield; put('rock', rng.range(0, SIZE), rng.range(0, SIZE), 24, { variant: look() }); }
+  for (let i = 0; i < L.bushes * MORE.bushes; i++) { if (i % 120 === 0) yield; put('bush', rng.range(0, SIZE), rng.range(0, SIZE), 6, { variant: look() }); }
   if (heli) gasStuff(rng, landing, roads, put);
 
   return { ...small, n: N, size: SIZE, mid: { x0: D, y0: D, x1: SIZE - D, y1: SIZE - D }, tiles, objects, houses, towns, ponds, streets, blocks, places, landing, heli };
@@ -285,6 +299,9 @@ function gasStuff(rng, l, roads, put) {
   for (let i = 0, n = 34; i < n; i++) for (const off of [0, 0.1, -0.1, 0.2, -0.2, 0.32, -0.32]) if (put('sign', ...at(((i + off) / n) * TAU, l.gas + 34), 22, look())) break;
   for (let k = 0, tries = 0; k < 40 && tries < 300; tries++) if (put('drum', ...at(rng.next() * TAU, l.clear + 90 + Math.sqrt(rng.next()) * (l.gas - l.clear - 200)), 14, look())) k++;
 }
+
+/** Takes `bits` away everywhere. (A loop as long as this one is ten times slower inside of a generator.) */
+function drop(mask, bits) { for (let i = 0; i < mask.length; i++) mask[i] &= ~bits; }
 
 const within = (a, b, r) => (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) < r * r;
 
@@ -357,9 +374,10 @@ function cityBlocks(rng, landing) {
 }
 
 /** Builds the blocks of cityBlocks; returns them the way the map knows them ({x0, x1, y0, y1, park?, lot?}). */
-function fillCity({ rng, plan, house, put, look }) {
+function* fillCity({ rng, plan, house, put, look }) {
   const out = [];
   for (const b of plan) {
+    yield;
     const f = b.big ? 2.4 : 1, some = (kind, n, gap, opts) => { for (let i = 0; i < n * f; i++) put(kind, rng.range(b.x0 * T + 24, b.x1 * T - 24), rng.range(b.y0 * T + 24, b.y1 * T - 24), gap, opts()); };
     const block = { x0: b.x0, x1: b.x1, y0: b.y0, y1: b.y1 };
     for (const [tx, ty, w, h] of b.lots) house(tx, ty, w, h);

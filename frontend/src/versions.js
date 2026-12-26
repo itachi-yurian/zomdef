@@ -16,6 +16,7 @@ export const VERSIONS = [
     ['new', 'Poison gas lies around the landing place. Only a ride gets you through'],
     ['better', 'The maps of Co-op, Homes and Versus are ten times as big'],
     ['better', 'The Motorcycle costs less: 100 wood, 70 stone, 80 steel and 12 gold'],
+    ['fixed', 'Your match no longer stops for a moment when others start theirs'],
   ] },
   { v: '0.5.4', title: 'Easy building, and aimed bombs', icon: 'hammer', news: [
     ['new', 'Demolisher: pull the Bomb button to aim, and you see where the bomb lands'],

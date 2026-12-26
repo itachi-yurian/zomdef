@@ -96,6 +96,7 @@ export class Lobby {
     }
 
     const points = hasClasses(st.mode) ? this.api.points?.() ?? 0 : 0; // skill points to spend, where they count
+    const starting = st.status === 'starting'; // (others are playing: the server makes our map in between, that takes a moment)
     let startHint = '';
     if (isLeader) startHint = !enoughPlayers ? (st.bots ? 'Invite someone or add bots' : `Need at least ${st.minPlayers} players`) : !allReady ? 'Waiting for everyone to be ready' : 'Everyone is ready!';
 
@@ -132,9 +133,12 @@ export class Lobby {
         el('div', { class: 'row lobby-acts' },
           el('button', { class: 'btn accent', id: 'btn-invite', onClick: invite }, icon('users'), 'Invite friends'),
           el('button', { class: 'btn danger', id: 'btn-leave', onClick: () => this.api.onLeave() }, icon('logout'), 'Leave'))),
-        el('div', { class: 'lobby-go' }, isLeader
+        el('div', { class: 'lobby-go' }, starting
+          ? el('button', { class: 'btn primary big block col', id: 'btn-starting', disabled: true }, el('span', { text: 'STARTING…' }), el('small', { text: 'Making the map' }))
+          : isLeader
           ? el('button', { class: 'btn primary big block col', id: 'btn-start', disabled: !(enoughPlayers && allReady), onClick: () => this.api.onStart() }, el('span', { text: 'START MATCH' }), el('small', { text: startHint }))
           : el('button', { class: `btn big block col ${me?.ready ? '' : 'primary'}`, id: 'btn-ready', 'aria-pressed': String(!!me?.ready), onClick: () => this.api.onReady(!me?.ready) },
             el('span', { text: me?.ready ? 'Not Ready' : 'Ready!' }), el('small', { text: me?.ready ? 'Waiting for the leader to start' : 'Tap when you are set' })))));
+    if (starting) for (const b of this.main.querySelectorAll('button:not(#btn-leave)')) b.disabled = true;
   }
 }

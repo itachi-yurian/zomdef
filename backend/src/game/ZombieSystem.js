@@ -1,5 +1,5 @@
-import { ZOMBIES, ZOMBIE_BY_ID, BOSS_VARIANTS, BOSS_ABILITY, PLAYER, TILE_SIZE, SOLID_KINDS, BURN, PONDS, pondKind, pondTiles } from '@zd/shared';
-import { FlowField, buildBlockedTiles } from './FlowField.js';
+import { ZOMBIES, ZOMBIE_BY_ID, BOSS_VARIANTS, BOSS_ABILITY, PLAYER, TILE_SIZE, BURN, PONDS, pondKind, pondTiles } from '@zd/shared';
+import { FlowField } from './FlowField.js';
 import { Pockets } from './Pockets.js';
 
 /** On a big map the last zombies of a wave come after you from this far; whoever is further away leaves them the crystal. */
@@ -26,8 +26,8 @@ export class ZombieSystem {
     this.size = room.map.size;
     this.hunting = room.map.landing ? HUNT : Infinity;
     this.flow = new FlowField(this.n);
-    this.blocked = buildBlockedTiles(room.map, SOLID_KINDS);
-    this.pockets = new Pockets(room.move, this.blocked);
+    this.blocked = room.land.blocked;
+    this.pockets = new Pockets(room.move, room.land.open);
     this.pond = pondTiles(room.map); // (close enough for zombies)
     this.pondKind = pondKind(room.map);
     this.fields = new Map(); // key -> {dist, ox, oy (see FlowField), near, goalKey, version, tick}

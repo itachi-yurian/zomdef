@@ -23,14 +23,6 @@ export class CollisionWorld {
     return w;
   }
 
-  /** A second world with the same colliders in it, which goes its own way from here. */
-  copy() {
-    const w = new CollisionWorld(this.size, this.cell);
-    w.colliders = new Map(this.colliders);
-    for (const [k, b] of this.cells) w.cells.set(k, b.slice());
-    return w;
-  }
-
   _key(cx, cy) { return cx * 4096 + cy; }
 
   _bounds(c) {

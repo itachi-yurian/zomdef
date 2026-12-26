@@ -37,7 +37,7 @@ export const MODE_RULES = Object.freeze({
 /** Modes with zombies in them (infection, waves, building...). */
 export const ZOMBIE_MODES = new Set(['coop', 'homes', 'competitive', 'brawl']);
 
-export const ROOM_STATUS = Object.freeze({ LOBBY: 'lobby', PLAYING: 'playing', ENDED: 'ended' });
+export const ROOM_STATUS = Object.freeze({ LOBBY: 'lobby', STARTING: 'starting', PLAYING: 'playing', ENDED: 'ended' }); // (starting: its land is being made, while others are playing)
 
 export const NET = Object.freeze({
   // Max unprocessed movement commands the server keeps per player.

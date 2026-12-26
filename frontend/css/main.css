@@ -150,6 +150,7 @@ h2, h3 { font-family: var(--font-display); font-weight: 400; letter-spacing: 0.0
   outline: 3px solid var(--accent); outline-offset: 1px;
 }
 .btn:disabled { cursor: not-allowed; filter: saturate(0.12) brightness(0.72); }
+#btn-starting { cursor: progress; filter: none; animation: starting 1.1s ease-in-out infinite; } @keyframes starting { 50% { filter: brightness(0.74); } }
 .btn.primary, .btn.success { --key: var(--ui-green); --fill: var(--fill-green); }
 .btn.accent { --key: var(--ui-gold); --fill: var(--fill-gold); }
 .btn.accent > small, .seg.on > small, .tab.on > small { color: #4d3303; text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35); }

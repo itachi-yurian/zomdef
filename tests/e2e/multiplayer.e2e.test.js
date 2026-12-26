@@ -81,6 +81,33 @@ describe('browser e2e', () => {
     await ctx.close();
   });
 
+  it('START while somebody else plays: the map is made in between, for a match and for the training', async () => {
+    const A = await openPlayer('Alice'), B = await openPlayer('Bobby'), rest = backend.rooms.pieces.rest;
+    for (const { page } of [A, B]) { await page.click('#btn-create'); await page.waitForSelector('#room-code'); }
+    await A.page.click('#btn-start');
+    await A.page.waitForFunction(() => window.__zd.game);
+    backend.rooms.pieces.rest = 80; // (long enough to look at it)
+    await B.page.click('#btn-start');
+    await B.page.waitForSelector('#btn-starting');
+    expect(await B.page.textContent('#btn-starting')).toContain('STARTING…');
+    expect(await B.page.evaluate(() => [...document.querySelectorAll('.lobby button:not(:disabled)')].map((b) => b.id))).toEqual(['btn-leave']);
+    backend.rooms.pieces.rest = rest;
+    await B.page.waitForFunction(() => window.__zd.at === 'game' && window.__zd.game);
+    await ready(B.page);
+    expect((await gameState(B.page)).ents[(await gameState(B.page)).me].name).toBe('Bobby');
+
+    await B.page.evaluate(() => window.__zd.leave());
+    await B.page.waitForSelector('#btn-play');
+    backend.rooms.pieces.rest = 80;
+    B.page.evaluate(() => window.__zd.startTraining('Bobby')).catch(() => {});
+    await B.page.waitForFunction(() => window.__zd.at === 'connect' && document.querySelector('.link-text').textContent === 'Making the map…');
+    backend.rooms.pieces.rest = rest;
+    await B.page.waitForFunction(() => window.__zd.at === 'game' && window.__zd.game);
+    expect([...backend.rooms.rooms.values()].filter((r) => r.tutorial && r.game)).toHaveLength(1);
+    await A.ctx.close();
+    await B.ctx.close();
+  });
+
   it('two players: private room, ready, start, see each other and sync movement', async () => {
     const A = await openPlayer('Alice'), B = await openPlayer('Bobby');
     await A.page.click('#btn-create');

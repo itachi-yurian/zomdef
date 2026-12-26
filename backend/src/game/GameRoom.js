@@ -1,12 +1,13 @@
 import {
-  generateMap, mapChecksum, CollisionWorld, stepPlayer, TICK_DT, PLAYER_COLORS, GAME_MODES, RULES,
+  atOnce, stepPlayer, TICK_DT, PLAYER_COLORS, GAME_MODES, RULES,
   ZOMBIES, WEAPONS, AMMO, createRng, canAfford, MODE_RULES, PLAYER, QUICK_CHAT, QUICK_CHAT_COOLDOWN,
-  sanitizeLook, DECOR_KINDS, BOT_SKILLS, DEFAULT_BOT_SKILL, XP, zombieXp, BAG, bagSlots, STAGE_MODES, stageKit, MAX_STAGE, VEHICLES, VEHICLE_ABSORB, VEHICLE_REGEN, filterChat, RES_NAMES, GEAR, BOMB, ZOMBIE_MODES,
+  sanitizeLook, BOT_SKILLS, DEFAULT_BOT_SKILL, XP, zombieXp, BAG, bagSlots, STAGE_MODES, stageKit, MAX_STAGE, VEHICLES, VEHICLE_ABSORB, VEHICLE_REGEN, filterChat, RES_NAMES, GEAR, BOMB, ZOMBIE_MODES,
   tickDash, DASH, COMBO, comboXp, THEMES, mapHardness, CHILL, BURN, PONDS, pondAt, pondKind, wadeOf, NO_EASE, isEven, hasClasses, EMOTE_ENDS, HELI,
 } from '@zd/shared';
 import { GamePlayer, PSTATE } from './Player.js';
 import { GameLoop } from './GameLoop.js';
 import { SpatialHash } from './SpatialHash.js';
+import { landSteps } from './Land.js';
 import { Combat } from './Combat.js';
 import { BuildingSystem } from './BuildingSystem.js';
 import { ResourceManager, ResourcePool } from './ResourceManager.js';
@@ -46,7 +47,7 @@ const fail = (error) => ({ ok: false, error });
  * Mode specific behaviour lives in `rules` (CoopRules / CompetitiveRules).
  */
 export class GameRoom {
-  constructor({ code, mode, seed, members, emit, emitTo = () => {}, tickRate = 20, config = {}, onEnd = null, onLeave = null, ranked = false, stage = 1, special = null, botSkill = 'normal', tutorial = false, theme = 'forest', big = false }) {
+  constructor({ code, mode, seed, members, emit, emitTo = () => {}, tickRate = 20, config = {}, onEnd = null, onLeave = null, ranked = false, stage = 1, special = null, botSkill = 'normal', tutorial = false, theme = 'forest', big = false, land = null }) {
     this.code = code;
     this.mode = mode;
     this.tutorial = !!tutorial; // the training match: nothing in it counts
@@ -74,7 +75,9 @@ export class GameRoom {
     this.cleared = 0; // highest wave cleared in this match (what unlocks stages and scores ranked)
     this.startedAt = Date.now();
 
-    this.map = generateMap(this.seed, mode, theme, big && !this.tutorial); // (`big`: ten times as much land, see bigMap.js)
+    // `big`: ten times as much land (bigMap.js). `land`: it is made already, of the same seed, mode and theme (RoomManager)
+    this.land = land ?? atOnce(landSteps(this.seed, mode, theme, big && !this.tutorial));
+    this.map = this.land.map;
     this.theme = this.map.theme;
     this.big = !!this.map.landing;
     this.zombieMode = ZOMBIE_MODES.has(mode);
@@ -85,13 +88,12 @@ export class GameRoom {
     this.lava = pondKind(this.map) === 'lava'; // its ponds burn
     this.native = this.zombieMode ? THEMES[this.theme].zombie : null; // the special zombie that lives here
     this.armorMult = BOMB.armor;
-    this.checksum = mapChecksum(this.map);
+    this.checksum = this.land.checksum;
     // `solid` = map obstacles + live resource nodes (bullets, placement). `move` = solid + buildings (walking).
-    this.solid = CollisionWorld.fromMap(this.map);
-    this.move = this.solid.copy();
+    this.solid = this.land.solid;
+    this.move = this.land.move;
     this.move.wade = wadeOf(this.map); // (mud slows you down)
-    this.decor = new CollisionWorld(this.map.size);
-    for (const o of this.map.objects) if (DECOR_KINDS.has(o.kind)) this.decor.add(o);
+    this.decor = this.land.decor;
 
     this.players = new Map();
     this.departed = [];

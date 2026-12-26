@@ -58,7 +58,9 @@ and the button next to PLAY starts it again.
   (`shared/gameConfig/helicopter.js`, `backend/src/game/Helicopter.js`).
 * **Big maps:** Co-op, Homes and Versus are played on 480×480 tiles, ten times the land of Brawl, Bomb and the training match
   (150×150). The middle is the same as on the small map, so the waves play the same; around it lie towns, mines, farms and
-  scrapyards (`shared/gameConfig/bigMap.js`).
+  scrapyards (`shared/gameConfig/bigMap.js`). Making such a map is a lot of work for a small server, so while others are playing it
+  is done in small pieces between the ticks of their matches, and the lobby says *STARTING…* meanwhile
+  (`shared/gameConfig/steps.js`, `backend/src/game/Pieces.js`).
 * **Infection:** a bite can turn you into a zombie; an antidote heals it in time.
 * **18 buildings:** walls, gates, traps, landmines, turrets, frost tower, generator, storage, crafting and repair stations.
   The **build assist** knows a good base (`shared/gameConfig/basePlan.js`, the computer players build the same one): it shows where
@@ -135,7 +137,7 @@ npm run build       # production frontend build
   weapons, turrets, traps, zombies + flow-field navigation, exploders, bosses, waves, downed/revive/respawn,
   competitive PvP/raids/elimination), over-the-wire gameplay with 2+ clients, hostile-input rejection, rate limits,
   snapshot interest management, a 6-player socket load test (tick rate ≥ 17 Hz, snapshots ≥ 15/s per client,
-  junk spam survived), a CPU-time test, bots in every mode, the training match, seasons (guests and accounts), what every level gives and pays, how strong it
+  junk spam survived), a CPU-time test, a match that starts while others are being played, bots in every mode, the training match, seasons (guests and accounts), what every level gives and pays, how strong it
   makes you and where it does not, XP for every way to play, pets and what they cost, classes, characters, emotes, trading (nothing
   is ever lost or doubled), invitations between friends, and that every wave comes to an end.
 * SQL: the real migrations are executed in an in-process Postgres (**PGlite**): triggers, constraints, RLS
@@ -144,7 +146,7 @@ npm run build       # production frontend build
 * `frontend`: prediction/interpolation, client world mirror + placement preview parity, a sound and an effect for every
   message the server sends, what pets do on the screen, dances in step with their music, the player's side of a trade, and pictures
   and sounds that come in over a line that breaks off.
-* e2e: menu (no console errors/broken assets/overflow), two browsers lobby→match→movement sync→refresh-resume,
+* e2e: menu (no console errors/broken assets/overflow), START while somebody else plays, two browsers lobby→match→movement sync→refresh-resume,
   public matchmaking, **desktop gameplay** (HUD from server state, build via UI, inspect+upgrade, zombies, shooting
   and kills, weapon switch, inventory), **mobile** (iPhone viewport: buttons on screen, HUD fits, tap-to-place),
   **competitive** with two browsers (separate bases, core falls → results on both → back to lobby), and
