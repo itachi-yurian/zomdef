@@ -2,7 +2,7 @@ import {
   atOnce, stepPlayer, TICK_DT, PLAYER_COLORS, GAME_MODES, RULES,
   ZOMBIES, WEAPONS, AMMO, createRng, canAfford, MODE_RULES, PLAYER, QUICK_CHAT, QUICK_CHAT_COOLDOWN,
   sanitizeLook, BOT_SKILLS, DEFAULT_BOT_SKILL, XP, zombieXp, BAG, bagSlots, STAGE_MODES, stageKit, MAX_STAGE, VEHICLES, VEHICLE_ABSORB, VEHICLE_REGEN, filterChat, RES_NAMES, GEAR, BOMB, ZOMBIE_MODES,
-  tickDash, DASH, COMBO, comboXp, THEMES, mapHardness, CHILL, BURN, PONDS, pondAt, pondKind, wadeOf, NO_EASE, isEven, hasClasses, EMOTE_ENDS, HELI,
+  tickDash, DASH, COMBO, comboXp, THEMES, mapHardness, CHILL, BURN, PONDS, pondAt, pondKind, wadeOf, NO_EASE, isEven, hasClasses, EMOTE_ENDS, HELI, GUN_STARS, starPrice,
 } from '@zd/shared';
 import { GamePlayer, PSTATE } from './Player.js';
 import { GameLoop } from './GameLoop.js';
@@ -683,13 +683,14 @@ export class GameRoom {
     if (!this.over) this.rules.checkAllDown?.();
   }
 
-  /** The Crafting Station of theirs that is close enough to buy something, or false. (Where there is a shop: is it open?) */
+  /** The Crafting Station of theirs that is close enough to buy something (the best one), or false. (Where there is a shop: is it open?) */
   craftingNear(p) {
     if (this.rules.shopOpen) return this.rules.shopOpen(p);
+    let best = false;
     for (const b of this.buildings.list.values()) {
-      if (b.type === 'crafting_station' && b.team === p.team && Math.hypot(b.x - p.x, b.y - p.y) <= this.cfg.craftRange) return b;
+      if (b.type === 'crafting_station' && b.team === p.team && Math.hypot(b.x - p.x, b.y - p.y) <= this.cfg.craftRange && !(best.level >= b.level)) best = b;
     }
-    return false;
+    return best;
   }
 
   /** Players a dead or knocked-out player can watch: living teammates first, then anyone alive. */
@@ -742,6 +743,7 @@ export class GameRoom {
       }
       case 'reload': return { ok: p.alive && this.combat.startReload(p) };
       case 'start': return this.waves.get(p.team)?.vote(p, a.on) ?? fail('no_waves');
+      case 'star': return this.addStar(p, a.w);
       case 'buy': {
         if (!p.alive) return fail('not_alive');
         const shop = this.craftingNear(p);
@@ -752,6 +754,28 @@ export class GameRoom {
       }
       default: return fail('unknown_action');
     }
+  }
+
+  /** One more star for a gun, at a Crafting Station that is good enough for it. It comes back loaded. */
+  addStar(p, id) {
+    if (!p.alive) return fail('not_alive');
+    const gun = p.weapons.get(id), pool = this.poolOf(p);
+    if (!gun) return fail('not_owned');
+    if (!GUN_STARS[id] || this.rules.buy) return fail('not_for_sale'); // (Bomb Defusal: guns are bought for a round)
+    const n = p.starsOf(id) + 1, cost = starPrice(id, n - 1);
+    if (!cost) return fail('all_stars');
+    const shop = this.craftingNear(p);
+    if (!shop) return fail('need_crafting_station');
+    if (shop.level < n) return fail('station_too_low');
+    if (!pool.can(cost)) return fail('cannot_afford');
+    pool.spend(cost);
+    gun.stars = n;
+    gun.mag = p.gunOf(id).magazine;
+    if (p.cur === id) p.reloadLeft = 0;
+    p.dirty = true;
+    this.buildings.used(shop);
+    this.fx('star', p.x, p.y, { p: p.id, w: id, n });
+    return { ok: true, stars: n };
   }
 
   /** Weapons, ammo and gear at a Crafting Station. */
@@ -819,6 +843,7 @@ export class GameRoom {
       stays: this.classes.netList(),
       emotes: this.emotes.netState(), // (that this is here at all tells the client that there are emotes...)
       trade: this.trades.on, // (...and this, that people can trade here)
+      stars: !this.rules.buy, // (...and this, that guns can get stars)
       youState: me ? me.toYou(this.poolOf(me), this.poolOf(me)?.slots ?? 0) : null,
       over: this.over,
     };

@@ -1,4 +1,4 @@
-import { WEAPONS, AMMO, BAG, GEAR, RULES, VEHICLES, bagRoom, inGas, insideHouse } from '@zd/shared';
+import { WEAPONS, AMMO, BAG, GEAR, RULES, VEHICLES, GUN_STARS, starPrice, bagRoom, inGas, insideHouse } from '@zd/shared';
 import { PSTATE } from '../Player.js';
 import { Brain, dist } from './Brain.js';
 import { GUNS } from './Architect.js';
@@ -7,6 +7,8 @@ const TOOL = { wood: 'axe', stone: 'pickaxe', iron: 'pickaxe', gold: 'pickaxe' }
 const NODE = { wood: 'tree', stone: 'rock', iron: 'iron', gold: 'gold' };
 /** What a bot saves up for, and from which wave on. */
 const GUN_PLAN = [['machete', 2], ['shotgun', 3], ['smg', 4], ['assault_rifle', 6], ['crossbow', 9]];
+/** From which wave on it wants the first, the second and the third star for its best gun. */
+const STAR_PLAN = [4, 7, 11];
 const FAR = 2600; // from the base: nobody runs after a person who goes further away than this
 
 /** Bots in the wave modes: gather, build, repair, buy, hold the base, help people up. Co-op, Homes and Versus. */
@@ -244,14 +246,22 @@ export class SurvivalBrain extends Brain {
     return null;
   }
 
+  /** The gun that is to get its next star now: its best one, if the station is good enough and there is enough to pay for it. */
+  _star(wave, st) {
+    const p = this.p, dps = (id) => { const w = p.gunOf(id); return (w.damage * w.pellets) / w.interval; };
+    const id = p.owned.filter((g) => GUN_STARS[g]).sort((a, b) => dps(b) - dps(a))[0], n = p.starsOf(id), price = starPrice(id, n);
+    return price && wave >= STAR_PLAN[n] && st.level > n && this.pool.can(price) ? id : null;
+  }
+
   _shop(wave, home) {
     const wish = this._wish(wave);
-    if (!wish) return false;
+    if (!wish && wave < STAR_PLAN[0]) return false;
     let st = null;
-    for (const b of this.room.buildings.list.values()) if (b.type === 'crafting_station' && b.team === this.p.team && dist(b, home) < 700) { st = b; break; }
-    if (!st) return false;
+    for (const b of this.room.buildings.list.values()) if (b.type === 'crafting_station' && b.team === this.p.team && dist(b, home) < 700 && !(st?.level >= b.level)) st = b;
+    const gun = st && !wish ? this._star(wave, st) : null;
+    if (!st || !(wish || gun)) return false;
     if (dist(st, this.p) > RULES.craftRange - 25) { this.goTo(st.x, st.y, 150, 'shop'); return !this.failed; }
-    this.act1({ t: 'buy', ...wish });
+    this.act1(gun ? { t: 'star', w: gun } : { t: 'buy', ...wish });
     return false; // and on with the next thing
   }
 

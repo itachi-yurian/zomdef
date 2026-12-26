@@ -2,8 +2,9 @@ import { rankBadge } from '../ui/AccountUI.js';
 import logoUrl from '../assets/art/logo.webp';
 import {
   BOSS_VARIANTS, EVENTS, isBossWave, isBigBossWave, generateMap, mapChecksum, TICK_MS, RULES, WEAPON_ORDER, WEAPONS, RES, QUICK_CHAT, isEmojiChat,
-  VEHICLES, VEHICLE_ORDER, BOMB, DASH, EMOTE_ENDS, ZOMBIES, ZOMBIE_BY_ID, COMPASS, COMPASS_SHORT, WAVE_ORDER, bossVariantFor, CHILL, THEMES, createRng, randomBody, hasClasses, isEven,
+  VEHICLES, VEHICLE_ORDER, BOMB, DASH, EMOTE_ENDS, ZOMBIES, ZOMBIE_BY_ID, COMPASS, COMPASS_SHORT, WAVE_ORDER, bossVariantFor, CHILL, THEMES, createRng, randomBody, hasClasses, isEven, starPrice,
 } from '@zd/shared';
+import { canPay } from '../ui/format.js';
 import { getAssets } from './AssetManager.js';
 import { Camera } from './Camera.js';
 import { Renderer } from './Renderer.js';
@@ -112,7 +113,7 @@ export class Game {
     this.inspect = new InspectPanel(this.hud.layer, { onAction: (kind, id) => this.manage(kind, id), assets });
     this.trading = new Trading(this, { open: () => this.openTrade(), done: () => { if (this.inventory.tab === 'trade') this.inventory.hide(); } });
     this.inventory = new InventoryUI(this.hud.layer, {
-      onEquip: (id) => this.setWeapon(id), onBuy: (what, item) => this.buy(what, item),
+      onEquip: (id) => this.setWeapon(id), onBuy: (what, item) => this.buy(what, item), onStar: init.stars ? (id) => this.act({ t: 'star', w: id }) : null, // (what you see and hear of it: MatchFx, 'star')
       onBag: () => this.act({ t: 'bag' }).then((r) => { if (r.ok) { toast(`Bag upgraded — level ${r.lv}`, 'good', 1800, null, null); } }),
       onVehicle: (item) => this.act({ t: 'vehicle', what: 'buy', item }).then((r) => { if (r.ok) { toast(`${VEHICLES[item].name} built!`, 'good', 2200, null, null); } }),
       onRide: () => this.ride(),
@@ -888,14 +889,26 @@ export class Game {
 
   canManage(b) { return b.team === this.myTeam; }
 
-  nearCrafting() {
-    if (this.init.mode === 'bomb') return (this.modeInfo?.buy ?? 0) > 0;
+  /** The best Crafting Station of your team that you stand close enough to, or null. */
+  station() {
     const me = this.entities.get(this.me);
-    if (!me) return false;
-    for (const b of this.cw.buildings.values()) {
-      if (b.type === 'crafting_station' && b.team === this.myTeam && Math.hypot(b.x - me.x, b.y - me.y) <= RULES.craftRange) return true;
+    let best = null;
+    if (me) for (const b of this.cw.buildings.values()) {
+      if (b.type === 'crafting_station' && b.team === this.myTeam && Math.hypot(b.x - me.x, b.y - me.y) <= RULES.craftRange && !(best?.lv >= b.lv)) best = b;
     }
-    return false;
+    return best;
+  }
+
+  /** Can you buy something here and now? */
+  nearCrafting() { return this.init.mode === 'bomb' ? (this.modeInfo?.buy ?? 0) > 0 : !!this.station(); }
+
+  /** You stand at a Crafting Station with enough on you to make one of your guns stronger (looked at now and then). */
+  _starTip() {
+    if (!this.init.stars || this.time < (this._starAt ?? 6) || !this.running || this.ended || this.init.tutorial || !this.alive || this.wave?.ph === 1 || !this.you) return;
+    this._starAt = this.time + 1.5;
+    if (this.inventory.open) return;
+    const lv = this.station()?.lv ?? 0, id = lv && this.you.owned.find((g) => { const n = this.you.stars?.[g] ?? 0; return n < lv && starPrice(g, n) && canPay(this.you.res, starPrice(g, n)); });
+    if (id) this._hint('gun_stars', `⭐ You can upgrade your ${WEAPONS[id].name} here! Open Bag, then Shop`, 'good');
   }
 
   // ---- frame ---------------------------------------------------------------------------------------------
@@ -955,7 +968,8 @@ export class Game {
     const res = this.you?.res ?? {}, thrift = this.lc.mods.build;
     this.buildMenu.update(res, thrift);
     this.inspect.update(res, this.selected ? this.canManage(this.selected) : false, thrift);
-    this.inventory.update(this.you, this.nearCrafting());
+    this.inventory.update(this.you, this.nearCrafting(), this.inventory.open ? this.station()?.lv ?? 0 : 0);
+    this._starTip();
     this.buildBar.update(this.input.touchMode || this._coarse);
 
     // mood: night falls while a wave attacks, a red edge when nearly dead
@@ -1080,7 +1094,7 @@ export class Game {
    * actually harvest (axe → trees, pickaxe → rock/iron).
    */
   _assistTarget(me) {
-    const w = WEAPONS[this.you?.cur] ?? WEAPONS.pistol;
+    const w = this.lc.gun(this.you?.cur) ?? WEAPONS.pistol;
     const far = (o) => Math.hypot(o.x - me.x, o.y - me.y) * (o === this._assist ? 0.8 : 1);
     const nearest = (iter, maxD, ok = () => true) => {
       let best = null, bd = maxD;
@@ -1112,7 +1126,7 @@ export class Game {
 
   /** The direction that hits `o`: a bullet needs a moment, and they walk on. */
   _aimAt(me, o) {
-    const w = WEAPONS[this.you?.cur], t = w?.type === 'ranged' && o.row ? Math.hypot(o.x - me.x, o.y - me.y) / w.speed : 0, v = (n) => Math.max(-150, Math.min(150, n || 0));
+    const w = this.lc.gun(this.you?.cur), t = w?.type === 'ranged' && o.row ? Math.hypot(o.x - me.x, o.y - me.y) / w.speed : 0, v = (n) => Math.max(-150, Math.min(150, n || 0));
     return Math.atan2(o.y + v(o.vy) * t - me.y, o.x + v(o.vx) * t - me.x);
   }
 
@@ -1127,7 +1141,7 @@ export class Game {
 
   /** You aim your gun yourself with a finger: the way its bullets take. */
   _sight(me) {
-    const i = this.input, w = WEAPONS[this.you?.cur];
+    const i = this.input, w = this.lc.gun(this.you?.cur);
     if (!me || !i.touchMode || !this.alive || this.ended || this.building.on || this.throwing.aiming || w?.type !== 'ranged' || this.you.veh?.ride) return null;
     if (i.aimStick === null && !(i.aimTouch.active && performance.now() - i.aimTouch.t0 > 160)) return null; // (a tap on the map is no aiming)
     const c = Math.cos(this.localAim), s = Math.sin(this.localAim), most = Math.min(w.range, 640), l = (this._line ??= { from: 42 }); // (where the barrel ends)
@@ -1196,7 +1210,7 @@ export class Game {
         if (row) { ent.hp = row[4]; ent.connected = (row[5] & 1) === 1; ent.state = (row[5] >> 2) & 3; }
         if (row) this._flags(ent, row[5]);
         if (this.you) {
-          ent.state = this.you.st; ent.hp = this.you.hp; ent.maxHp = this.you.maxHp; ent.wi = WEAPON_ORDER.indexOf(this.you.cur); ent.vehicle = this.you.veh?.ride ? VEHICLE_ORDER.indexOf(this.you.veh.ride) + 1 : 0;
+          ent.state = this.you.st; ent.hp = this.you.hp; ent.maxHp = this.you.maxHp; ent.wi = WEAPON_ORDER.indexOf(this.you.cur); ent.stars = this.you.stars?.[this.you.cur] ?? 0; ent.vehicle = this.you.veh?.ride ? VEHICLE_ORDER.indexOf(this.you.veh.ride) + 1 : 0;
           ent.zombie = !!this.you.zombie; ent.infected = this.you.inf > 0; ent.cold = !!this.you.cold; ent.hot = !!this.you.hot; ent.seated = !!this.you.veh?.seat; ent.bomb = !!this.you.bomb; ent.armor = !!this.you.armor;
         }
         if (ent.seated) { const s = this.sampled.get(id); if (s) { ent.x = s.x; ent.y = s.y; } } // a passenger goes where the driver goes
@@ -1214,7 +1228,7 @@ export class Game {
         ent.dashing = (s.flags & 2048) !== 0 || this.time < (ent.dashUntil ?? 0) - 0.15;
         if (ent.dashing && ent.dashA === undefined) ent.dashA = ent.aim;
         const row = latest?.get(id);
-        if (row) ent.wi = row[6] ?? 0;
+        if (row) { ent.wi = row[6] ?? 0; ent.stars = row[7] ?? 0; }
       }
       ent.revive = this.rv.get(id) ?? 0;
       ent.animate(dt);

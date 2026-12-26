@@ -1,4 +1,4 @@
-import { TILE_SIZE, MODE_RULES, BOMB, RES, WEAPONS, AMMO, ZOMBIES, WAVE_ORDER, QUICK_CHAT, isEmojiChat, CLASSES, hasClasses, RULES, RANK_LEAVE_PENALTY, COMPASS_SHORT, slotsUsed, bagRoom, freePoints } from '@zd/shared';
+import { TILE_SIZE, MODE_RULES, BOMB, RES, WEAPONS, AMMO, ZOMBIES, WAVE_ORDER, QUICK_CHAT, isEmojiChat, CLASSES, hasClasses, RULES, RANK_LEAVE_PENALTY, COMPASS_SHORT, slotsUsed, bagRoom, freePoints, gunAt } from '@zd/shared';
 import { el, fitNotes, note, setOpen } from './dom.js';
 import { PULL } from '../systems/BombAim.js';
 import { assistSwitches, hudSolid, openSettings } from './Settings.js';
@@ -7,6 +7,7 @@ import { Portrait } from './portrait.js';
 import { EmotePicker } from './EmotePicker.js';
 import { nameTag } from './pictures.js';
 import { RES_NAME } from './format.js';
+import { starRow } from './stars.js';
 import { Coach } from './Tutorial.js';
 import { MiniGround } from './miniGround.js';
 
@@ -639,7 +640,7 @@ export class HUD {
     this.infBtn.disabled = !inf || !anti;
 
     // hotbar (rebuilt only when ownership changes)
-    const key = you.owned.join(',');
+    const key = you.owned.map((id) => `${id}${you.stars?.[id] ?? ''}`).join(',');
     if (key !== this._slotKey) {
       this._slotKey = key;
       this.hotbar.replaceChildren();
@@ -647,7 +648,7 @@ export class HUD {
       you.owned.forEach((id, i) => {
         const w = WEAPONS[id];
         const slot = el('button', { class: `slot${w.tool ? ' tool' : ''}`, 'data-w': id, title: `${w.name} [${slotKey(i)}]`, 'aria-label': w.name, onClick: () => this.actions.setWeapon(id) },
-          el('span', { class: 'k', text: slotKey(i) }), icon(id));
+          el('span', { class: 'k', text: slotKey(i) }), icon(id), you.stars?.[id] ? starRow(you.stars[id]) : null);
         this.slots.set(id, slot);
         this.hotbar.append(slot);
       });
@@ -658,7 +659,7 @@ export class HUD {
       for (const [id, slot] of this.slots) { slot.classList.toggle('sel', id === you.cur); slot.setAttribute('aria-pressed', String(id === you.cur)); }
       this._reveal(this.slots.get(you.cur));
     }
-    const w = WEAPONS[you.cur];
+    const w = gunAt(you.cur, you.stars?.[you.cur]);
     this._set('aname', this.ammoName, 'text', w?.name ?? '');
     if (w?.type === 'ranged') {
       const mag = you.mags[you.cur] ?? 0, res = you.reserve[w.ammo] ?? 0;

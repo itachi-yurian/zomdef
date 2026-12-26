@@ -6,6 +6,7 @@ const TIPS = [
   'Zombies come out of the purple nests. The small map shows where they are.',
   'Tap a turret to upgrade it. It gets stronger with every step.',
   'A dash gets you out of a crowd, and it puts out the fire if you are burning.',
+  'Make your favorite gun stronger at a Crafting Station: up to three stars.',
   'Car wrecks and houses are full of loot. Search them before the wave begins.',
   'Your level opens new maps. The harder the map, the more XP you get.',
   'A friend is down? Stand next to them and hold USE to help them up.',

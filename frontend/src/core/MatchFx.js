@@ -1,4 +1,4 @@
-import { BUILDINGS, WEAPONS, ZOMBIES, ZOMBIE_BY_ID, CLASSES, isBigBossWave } from '@zd/shared';
+import { BUILDINGS, MAX_STARS, WEAPONS, ZOMBIES, ZOMBIE_BY_ID, CLASSES, isBigBossWave } from '@zd/shared';
 import { BIG, FLASH, LIFT, SEEN_DEPTH, TURRET_BARREL, muzzleAt } from './art/looks.js';
 import { BOSS, bossAura, bossDies, bossEnters, bossStep } from './fx/bosses.js';
 import { Weather } from './fx/Weather.js';
@@ -8,7 +8,7 @@ const rnd = (a, b) => a + Math.random() * (b - a);
 const wrap = (a) => a - Math.round(a / TAU) * TAU;
 
 const GOLD = '#ffd34d', GREEN = '#7bd957', RED = '#ff5a5f', VIOLET = '#b27bff', ICE = '#9fe6ff', VOLT = '#7be8ff', WARN = '#ff3b3b';
-const FIRE = ['#ffe27a', '#ffb02e', '#ff7a1a'];
+const FIRE = ['#ffe27a', '#ffb02e', '#ff7a1a'], STARRY = ['#fff6c8', '#ffe27a', '#ffc21f'];
 const RES_COLOR = { wood: '#e8b36a', stone: '#dfe6ee', iron: '#ffb067', gold: GOLD };
 const RES_CHIPS = { wood: 'wood', stone: 'stone', iron: 'metal', gold: 'stone' };
 const RES_SOUND = { wood: 'chop', stone: 'mine', iron: 'mine_metal', gold: 'mine_metal' };
@@ -129,11 +129,12 @@ export class MatchFx {
   around(x, y, r, fn) { for (const z of this.g.zombies.values()) if (!z.dead && (z.x - x) ** 2 + (z.y - y) ** 2 < r * r) fn(z); }
 
   // ---- guns and blades -------------------------------------------------------------------------------------------
-  /** A gun goes off at (x, y): flash, smoke, a shell. */
+  /** A gun goes off at (x, y): flash, smoke, a shell. One with all its stars throws golden sparks. */
   muzzle(id, x, y, aim, who, own = false) {
     const fx = this.fx, gun = GUN[id] ?? GUN.pistol, c = Math.cos(aim), s = Math.sin(aim);
     if (FLASH[id]) fx.add('flash', x, y, 0.09, { a: aim, w: id, ent: who });
     if (fx.low) return;
+    if (who?.stars === MAX_STARS && !(this.g.time - (who._gold ?? -9) < 0.1)) { who._gold = this.g.time; const q = muzzleAt(id, aim); fx.sparks(x + q.x, y + q.y + LIFT, own ? 4 : 2.5, STARRY, { a: aim, fan: 0.9, v: 210, up: 70, life: 0.4 }); }
     if (gun.smoke && (own || Math.random() < 0.5)) {
       const q = muzzleAt(id, aim);
       fx.puff(x + q.x, y + q.y + LIFT, { kind: 'smoke', s: gun.smoke, vx: c * 38, vy: s * 38, vz: 10, life: 0.5, a: 0.5 });
@@ -573,6 +574,11 @@ export class MatchFx {
     for (const f of g.lc.tracers) if (f.row[1] === 1 && !f.dead) flames.push(f);
     for (const f of g.projectiles.values()) if (f.row[1] === 1) flames.push(f);
     for (const f of flames) this.around(f.x, f.y, 24, (z) => this.ignite(z, 1.1));
+    if (!fx.low) for (const p of g.drawPlayers) { // a gun with all its stars glitters now and then
+      if (p.stars !== MAX_STARS || p.state !== 0 || p.zombie || p.vehicle || Math.random() > 0.12 || !this.near(p.x, p.y, 620)) continue;
+      const q = muzzleAt(p.weapon, p.aim), k = rnd(0.45, 0.95);
+      fx.parts.add('star', p.x + q.x * k, p.y + (q.y + LIFT) * k, { z: LIFT, vz: 6, c: '#ffe58a', s: rnd(4.5, 7), life: rnd(0.35, 0.55) });
+    }
     for (const p of g.drawPlayers) { // a Tank's shield, a Soldier's rage
       const on = p.state === 0 ? (p.shield ? 1 : p.rage ? 2 : 0) : 0;
       if (!on && p._moving && this.near(p.x, p.y)) fx.add('ring', p.x, p.y - 16, 0.35, { color: p._moving === 1 ? '#9fd6ff' : '#ff8a5a', r: 50 });
@@ -1075,6 +1081,13 @@ const ON = {
     fx.add('ring', x, y, 0.4, { color: '#ffffff', r: r * 1.3 });
     fx.stars(x, y, 3, '#fff3c8', { r, s: 6 });
     if (mat === 'metal') fx.sparks(x, y, 7, FIRE, { v: 150, up: 150 });
+  },
+  star(m, e, near) { // somebody's gun has got one more star
+    const who = m.g.entities.get(e.p), x = who?.x ?? e.x, y = who?.y ?? e.y;
+    if (e.p === m.g.me) m.a.play('perk');
+    m.a.at('upgrade', x, y);
+    m.fx.add('num', x, y - 40, 1.3, { text: `${WEAPONS[e.w]?.name ?? ''} ${'★'.repeat(e.n)}`, color: GOLD, under: '#a8690c', size: 14 });
+    if (near) m.fx.pillar(x, y, '#ffd86a', { h: 96, w: 40, ttl: 0.9, stars: 5 + e.n * 4, ring: 40 + e.n * 14, rays: e.n === MAX_STARS ? 90 : 0 });
   },
   upgrade(m, e, near) {
     const { x, y } = e, b = m.g.cw.buildingAt(x, y), w = b ? b.w * 15 : 15;

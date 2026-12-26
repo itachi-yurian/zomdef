@@ -1,4 +1,4 @@
-import { WEAPONS, ZOMBIES, PLAYER, TILE_SIZE, CRIT_MULT, ATTACKS_PER_TICK } from '@zd/shared';
+import { ZOMBIES, PLAYER, TILE_SIZE, CRIT_MULT, ATTACKS_PER_TICK } from '@zd/shared';
 
 const MAX_FX_PER_TICK = 80;
 const KB_RATE = 14; // knockback fades like exp(-KB_RATE·t): a shove of `kb` units, half of it in the first tick
@@ -37,7 +37,7 @@ export class Combat {
       p.reloadLeft -= dt;
       if (p.reloadLeft <= 0) {
         p.reloadLeft = 0;
-        const w = WEAPONS[p.reloadingWeapon], slot = p.weapons.get(p.reloadingWeapon);
+        const w = p.gunOf(p.reloadingWeapon), slot = p.weapons.get(p.reloadingWeapon);
         if (slot && w) {
           const take = Math.min(w.magazine - slot.mag, p.reserve[w.ammo]);
           slot.mag += take;
@@ -68,7 +68,7 @@ export class Combat {
     const dmg = w.damage * p.punch * (w.aoe ? p.mods.boom : 1), pierce = w.pierce === true || w.aoe ? w.pierce : (w.pierce ?? 0) + p.mods.pierce;
     for (let i = 0; i < w.pellets; i++) {
       const ang = p.aim + (this.room.rng() - 0.5) * 2 * w.spread;
-      this.spawn({ kind: w.proj ?? 'bullet', x: p.x + Math.cos(p.aim) * 16, y: p.y + Math.sin(p.aim) * 16, angle: ang, speed: w.speed, range: w.range, damage: dmg, ownerId: p.id, team: p.team, pierce: pierce ?? false, aoe: (w.aoe ?? 0) * p.mods.blast, kb: w.kb ?? 0, crit: p.zombie ? 0 : (w.crit ?? 0) + p.mods.crit, critMult: p.critMult, hand: true });
+      this.spawn({ kind: w.proj ?? 'bullet', x: p.x + Math.cos(p.aim) * 16, y: p.y + Math.sin(p.aim) * 16, angle: ang, speed: w.speed, range: w.range, damage: dmg, ownerId: p.id, team: p.team, pierce: pierce ?? false, aoe: (w.aoe ?? 0) * p.mods.blast, kb: w.kb ?? 0, crit: p.zombie ? 0 : (w.crit ?? 0) + p.mods.crit, critMult: p.critMult, vs: w.vs, hand: true });
     }
     this.room.fx('shot', p.x, p.y, { a: p.aim, w: p.cur, p: p.id });
     if (slot.mag === 0) this.startReload(p);
@@ -231,10 +231,10 @@ export class Combat {
 
   /** Chain Reaction: a zombie that an explosion has killed blows up too, a moment later. */
   _chain(pr, z) {
-    const run = (pr.run ??= { damage: pr.damage * CHAIN.damage, left: CHAIN.most }), link = (pr.link ?? 0) + 1; // (one `run` for everything that the first one sets off)
+    const run = (pr.run ??= { damage: pr.damage * CHAIN.damage, vs: pr.kind === 'rocket' ? pr.vs : 1, left: CHAIN.most }), link = (pr.link ?? 0) + 1; // (one `run` for everything that the first one sets off)
     if (link > CHAIN.links || run.left <= 0) return;
     run.left--;
-    this.chained.push({ at: this.room.time + CHAIN.delay, x: z.x, y: z.y, aoe: CHAIN.radius, damage: run.damage, kb: CHAIN.kb, ownerId: pr.ownerId, team: pr.team, hand: pr.hand, run, link });
+    this.chained.push({ at: this.room.time + CHAIN.delay, x: z.x, y: z.y, aoe: CHAIN.radius, damage: run.damage, vs: run.vs, kb: CHAIN.kb, ownerId: pr.ownerId, team: pr.team, hand: pr.hand, run, link });
   }
 
   /** Cluster Bomb: it bursts into small ones that fly off to all sides. */

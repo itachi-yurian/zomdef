@@ -121,10 +121,10 @@ export class Architect {
     let best = null, bs = Infinity;
     const top = wave >= 9 ? 3 : wave >= 3 ? 2 : 1;
     for (const b of have) {
-      const wall = b.type === 'wood_wall' || b.type === 'wood_gate';
-      if (!GUNS.has(b.type) && !(wall && wave >= 6)) continue;
-      if (b.level >= (wall ? 2 : top) || this.taken(`up:${b.id}`, p.id)) continue;
-      const s = b.level * 10 + (wall ? 5 : 0) + Math.hypot(b.x - p.x, b.y - p.y) / 1000;
+      const wall = b.type === 'wood_wall' || b.type === 'wood_gate', shop = b.type === 'crafting_station'; // (a better station: more stars for guns)
+      if (!GUNS.has(b.type) && !((wall || shop) && wave >= 6)) continue;
+      if (b.level >= (wall || (shop && wave < 10) ? 2 : top) || this.taken(`up:${b.id}`, p.id)) continue;
+      const s = b.level * 10 + (wall ? 5 : shop ? 2 : 0) + Math.hypot(b.x - p.x, b.y - p.y) / 1000;
       if (s < bs) { bs = s; best = b; }
     }
     return best ? { upgrade: best.id, x: best.x, y: best.y, key: `up:${best.id}`, cost: upgradeCost(best.type, best.level) } : null;

@@ -1,6 +1,7 @@
 import { GOODS, GOODS_IDS, WEAPONS } from '@zd/shared';
 import { el } from './dom.js';
 import { icon } from './icons.js';
+import { starRow } from './stars.js';
 import { nameTag } from './pictures.js';
 
 const HOLD = 380, EVERY = 95; // ms: from when on holding a thing goes on by itself, and how often then
@@ -133,6 +134,8 @@ export class TradeView {
       host.insertBefore(x.node, next?.node ?? null);
       l.set(id, x);
     }
+    const stars = GOODS[id].kind === 'weapon' ? this.t.stars(side)[GOODS[id].key] ?? 0 : 0; // (they go along with a gun)
+    if (stars !== (x.stars ?? 0)) { x.stars = stars; x.row?.remove(); x.row = stars ? starRow(stars) : null; if (x.row) x.node.append(x.row); }
     if (x.n === n) return;
     if (where === 'box' && x.n !== null && shows) { x.node.classList.remove('changed'); void x.node.offsetWidth; x.node.classList.add('changed'); } // not by you: look!
     x.n = n;

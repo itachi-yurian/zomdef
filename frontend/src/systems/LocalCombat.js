@@ -1,4 +1,4 @@
-import { WEAPONS, ZOMBIES, ZOMBIE_BY_ID, PLAYER, TICK_DT, ATTACKS_PER_TICK, moveOf, playerMods, readSkillNumbers } from '@zd/shared';
+import { gunAt, ZOMBIES, ZOMBIE_BY_ID, PLAYER, TICK_DT, ATTACKS_PER_TICK, moveOf, playerMods, readSkillNumbers } from '@zd/shared';
 import { LIFT, muzzleAt } from '../core/art/looks.js';
 
 // Projectiles the client draws itself for its own shots (the server's copies are hidden).
@@ -65,6 +65,9 @@ export class LocalCombat {
   }
   get mods() { return this.own.mods; }
 
+  /** A weapon the way it is in your hands, with its stars. */
+  gun(id) { return gunAt(id, this.game.you?.stars?.[id]); }
+
   /** Seconds between two attacks with `w`: a Soldier in a rage is twice as fast. */
   _pace(w) { return w.interval * this.mods.interval * (this.game.moveOn > 0 && this.game.you?.cls?.id === 'soldier' ? this.own.move.interval : 1); }
 
@@ -82,7 +85,7 @@ export class LocalCombat {
     const g = this.game, you = g.you;
     if (!fire || !you || you.st !== 0) return false;
     if (you.veh?.ride || g.time < this.block || this.wantWeapon || this.reloading) return false; // drivers can't attack
-    const id = you.cur, w = WEAPONS[id];
+    const id = you.cur, w = this.gun(id);
     if (!w) return false;
     // between bursts (a pause longer than the gun's rhythm, and long enough for the server to have
     // reported our last shot) its count is the truth: a shot it never fired, a pickup, a refill
@@ -118,7 +121,7 @@ export class LocalCombat {
 
   /** Fire `id` from (x, y): the local copies of its bullets plus the flash, sound and kick. */
   launch(id, x, y, aim, spread) {
-    const w = WEAPONS[id], kind = w.proj ?? 'bullet', kid = KIND_ID[kind];
+    const w = this.gun(id), kind = w.proj ?? 'bullet', kid = KIND_ID[kind];
     if (kid !== undefined) {
       const m = muzzleAt(id, aim), d = Math.hypot(m.x, m.y + LIFT); // it shows from the tip of the barrel on
       for (let i = 0; i < w.pellets; i++) {
@@ -134,7 +137,7 @@ export class LocalCombat {
     const pierce = w.pierce === true ? Infinity : (w.pierce | 0) + this.mods.pierce;
     this.tracers.push({
       id: `L${this._n++}`, x, y, x0, y0, aim: a, vx: Math.cos(a), vy: Math.sin(a), speed: w.speed, left: w.range,
-      w: wid, row: [this._n, kid], t0: this.game.time, pierce, hits: null, dead: false, fade: 0,
+      w: wid, stars: this.game.you?.stars?.[wid] ?? 0, row: [this._n, kid], t0: this.game.time, pierce, hits: null, dead: false, fade: 0,
     });
   }
 

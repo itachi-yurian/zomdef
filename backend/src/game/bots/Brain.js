@@ -214,7 +214,7 @@ export class Brain {
     if (this.tool && !(this.foe && this.mode === 'fight')) { if (p.cur !== this.tool && p.weapons.has(this.tool)) { this.act1({ t: 'weapon', w: this.tool }); this.armAt = now + 0.3; } return; }
     const f = this.foe, d = f ? f.d : 260;
     const score = (id) => {
-      const w = WEAPONS[id];
+      const w = p.gunOf(id);
       if (w.type === 'melee') return w.tool ? 1 : (d < w.range + 22 ? 0.75 : 0.02) * (w.damage / w.interval);
       if (!this.ammoFor(id)) return 0;
       if (w.aoe) return f && d > 150 && d < w.range && (f.ref.type === 'boss' || this.crowdAt(f.ref) >= 4) ? 260 : 0.5;

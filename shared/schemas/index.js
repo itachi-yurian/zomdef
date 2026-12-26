@@ -67,6 +67,7 @@ export const actionSchema = z.discriminatedUnion('t', [
   z.object({ t: z.literal('weapon'), w: buildType }).strict(),
   z.object({ t: z.literal('reload') }).strict(),
   z.object({ t: z.literal('buy'), what: z.enum(['weapon', 'ammo', 'gear']), item: buildType }).strict(),
+  z.object({ t: z.literal('star'), w: buildType }).strict(), // one more star for a gun, at a Crafting Station
   z.object({ t: z.literal('cure') }).strict(),
   z.object({ t: z.literal('bag') }).strict(),
   z.object({ t: z.literal('start'), on: z.boolean() }).strict(), // the next wave may come now (or not yet, after all)

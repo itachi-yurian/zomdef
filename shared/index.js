@@ -13,6 +13,7 @@ export * from './gameConfig/rules.js';
 export * from './gameConfig/xp.js';
 export * from './gameConfig/buildings.js';
 export * from './gameConfig/weapons.js';
+export * from './gameConfig/gunStars.js';
 export * from './gameConfig/zombies.js';
 export * from './gameConfig/waves.js';
 export * from './gameConfig/placement.js';

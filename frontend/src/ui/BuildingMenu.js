@@ -11,7 +11,7 @@ export const DESC = {
   wood_gate: 'Door that opens for your team', reinforced_gate: 'Armoured auto door',
   spike_trap: 'Hurts zombies that step on it', electric_trap: 'Shocks and slows · needs a Generator', landmine: 'Blows up once when a zombie steps on it',
   basic_turret: 'Auto-shoots nearby zombies', machine_gun_turret: 'Very fast fire', sniper_turret: 'Huge range and damage', flame_turret: 'Burns crowds up close', frost_tower: 'Slows every zombie around it',
-  generator: 'Makes gold · powers traps', storage: 'Raises resource cap', crafting_station: 'Buy weapons & ammo', repair_station: 'Heals nearby buildings',
+  generator: 'Makes gold · powers traps', storage: 'Raises resource cap', crafting_station: 'Buy and upgrade guns, get ammo', repair_station: 'Heals nearby buildings',
 };
 
 /**
@@ -37,6 +37,7 @@ function statLine(t, d, lv = 0) {
   if (d.trap) return `${d.trap.damage[lv]} dmg per hit`;
   if (d.generator) return `+${d.generator.gold[lv]} gold / ${d.generator.every}s`;
   if (d.repairer) return `heals ${d.repairer.hps[lv]} HP/s`;
+  if (t === 'crafting_station') return `guns up to ${lv + 1} star${lv ? 's' : ''}`;
   return `${d.hp[lv]} HP · ${d.size[0]}×${d.size[1]}`;
 }
 

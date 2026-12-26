@@ -1,4 +1,4 @@
-import { ByPlace, TILE_SIZE, ZOMBIES, ZOMBIE_BY_ID, BUILDINGS, DROPS, CLASSES, moveOf, pondAt, pondDepth, turretStats } from '@zd/shared';
+import { ByPlace, MAX_STARS, TILE_SIZE, ZOMBIES, ZOMBIE_BY_ID, BUILDINGS, DROPS, CLASSES, moveOf, pondAt, pondDepth, turretStats } from '@zd/shared';
 import { Pen, dir8, row8, flip8, dir16, row16, flip16, dir32, row32, flip32, angle32 } from './art/sheets.js';
 import { flatInk } from './art/dye.js';
 import { Ghosts } from './art/ghosts.js';
@@ -30,6 +30,8 @@ const BULLET = { // tracer look per gun: streak length, thickness and glow colou
   shotgun: { len: 16, w: 6, glow: '#ff7f32' },
   sniper_rifle: { len: 120, w: 7, glow: '#ffe9ae' },
 };
+/** With all its stars it shoots longer, golden ones. */
+const STAR_BULLET = Object.fromEntries(Object.entries(BULLET).map(([id, b]) => [id, { len: b.len * 1.35, w: b.w * 1.25, glow: '#ffd21f' }]));
 const SWAY = { cactus: 0.2, pole: 0, dead: 0.5, bare: 0.5, palm: 1.5, willow: 1.5, gnarl: 0.4, shroom: 0.6, char: 0.3, thorn: 0.2 }; // how much a tree moves in the wind (1: like any other)
 const MOST_EXT = 190; // so far the biggest things of the map reach (`ext` of a lamp)
 const RISE = ZOMBIES.drowned.rise.wait; // so long a Drowned lies in the mud
@@ -1049,7 +1051,7 @@ export class Renderer {
     const out = pr.x0 === undefined ? 1e9 : (pr.x - pr.x0) * c + (pr.y - pr.y0) * s; // how far it is out of the barrel
     if (out < 0) return;
     if (kind === 0) { // bullet: a hot tracer streak (styled per gun)
-      const st = BULLET[pr.w] ?? BULLET.def, len = Math.min(st.len, out) * (pr.dead ? Math.max(0, 1 - pr.fade / 0.06) : 1);
+      const st = (pr.stars === MAX_STARS ? STAR_BULLET : BULLET)[pr.w] ?? BULLET.def, len = Math.min(st.len, out) * (pr.dead ? Math.max(0, 1 - pr.fade / 0.06) : 1);
       if (len < 1) return;
       const k = pen.k, sx = (len + 4) / 64, sy = st.w / 12;
       ctx.setTransform(k * c * sx, k * s * sx, -k * s * sy, k * c * sy, pen.ox + k * (x + c * 3), pen.oy + k * (y + s * 3));

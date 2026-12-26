@@ -1,4 +1,5 @@
 import { AMMO, GEAR, WEAPONS } from './weapons.js';
+import { starsPaid } from './gunStars.js';
 import { BAG, RES, RES_NAMES } from './rules.js';
 
 /**
@@ -40,4 +41,5 @@ export function goodsOf({ res, reserve, gear, owned }) {
   return out;
 }
 
-export const goodsWorth = (goods) => Object.entries(goods).reduce((sum, [id, n]) => sum + GOODS[id].worth * n, 0);
+/** What all of it is worth together. `stars`: {gun: how many} of whoever gives it, as those have cost something, too. */
+export const goodsWorth = (goods, stars = {}) => Object.entries(goods).reduce((sum, [id, n]) => sum + GOODS[id].worth * n + (GOODS[id].kind === 'weapon' ? worth(starsPaid(GOODS[id].key, stars[GOODS[id].key])) : 0), 0);

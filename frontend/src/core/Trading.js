@@ -86,6 +86,9 @@ export class Trading {
   /** What could be put there at all: {good: how many}. */
   stock(side) { return side === 'get' ? this.deal?.theirs ?? {} : this.g.you ? goodsOf(this.g.you) : {}; }
 
+  /** The stars of the guns of that side, {gun: how many}. */
+  stars(side) { return (side === 'get' ? this.deal?.stars : this.g.you?.stars) ?? {}; }
+
   /** One step more (or less) of it. Returns false when there is nothing left to move. */
   step(side, good, dir, times = 1) {
     if (!this.deal) return false;

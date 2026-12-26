@@ -83,6 +83,8 @@ export class Trades {
 
   // ---- the deal ---------------------------------------------------------------------------------
   goods(p) { return goodsOf({ res: this.room.poolOf(p).res, reserve: p.reserve, gear: p.gear, owned: p.owned }); }
+  /** The stars of their guns, {gun: how many}: they go along with it. */
+  stars(p) { return Object.fromEntries(p.owned.filter((id) => p.starsOf(id)).map((id) => [id, p.starsOf(id)])); }
 
   /** Either of them may change either half: how much of `good` the one side gives. */
   set(deal, p, { side, good, n }) {
@@ -130,7 +132,7 @@ export class Trades {
     const stock = (p, kind) => (kind === 'res' ? room.poolOf(p).res : kind === 'ammo' ? p.reserve : p.gear);
     const take = (p) => Object.entries(give.get(p)).map(([id, n]) => {
       const { kind, key } = GOODS[id];
-      if (kind === 'weapon') return { kind, key, held: p.dropWeapon(key) }; // (with what is in its magazine)
+      if (kind === 'weapon') return { kind, key, held: p.dropWeapon(key) }; // (with its stars and what is in its magazine)
       stock(p, kind)[key] -= n;
       return { kind, key, n };
     });
@@ -166,14 +168,14 @@ export class Trades {
     for (const p of [deal.a, deal.b]) {
       const q = this.other(deal, p);
       this._tell(p, {
-        with: q.id, rev: deal.rev, give: { ...deal.give.get(p) }, get: { ...deal.give.get(q) }, theirs: this.goods(q), yes: [deal.yes.has(p), deal.yes.has(q)],
+        with: q.id, rev: deal.rev, give: { ...deal.give.get(p) }, get: { ...deal.give.get(q) }, theirs: this.goods(q), stars: this.stars(q), yes: [deal.yes.has(p), deal.yes.has(q)],
         bad: bad ? { what: bad.what, who: bad.who ? (bad.who === p ? 'you' : 'they') : undefined } : undefined, mood: deal.mood || undefined,
       });
     }
     deal.sent = this._state(deal);
   }
   /** What both have, as one text: when it changes, both have to hear about it. */
-  _state(deal) { return JSON.stringify([this.goods(deal.a), this.goods(deal.b), this.room.poolOf(deal.a).slots, this.room.poolOf(deal.b).slots]); }
+  _state(deal) { return JSON.stringify([deal.a, deal.b].map((p) => [this.goods(p), this.stars(p), this.room.poolOf(p).slots])); }
 
   // ---- every tick --------------------------------------------------------------------------------
   update() {
@@ -202,7 +204,7 @@ export class Trades {
   _bot(deal, bot, time) {
     if (this.room.bots?.busy(bot) || time - deal.at > BOT_WAITS) { this.close(deal, 'busy', bot); return; }
     if (deal.yes.has(bot) || deal.mood || time - deal.at < BOT_THINKS || this._problem(deal)) return;
-    const gives = goodsWorth(deal.give.get(bot)), gets = goodsWorth(deal.give.get(this.other(deal, bot)));
+    const other = this.other(deal, bot), gives = goodsWorth(deal.give.get(bot), this.stars(bot)), gets = goodsWorth(deal.give.get(other), this.stars(other));
     if (gets >= gives - 1e-9) this.agree(deal, bot, deal.rev, true); else { deal.mood = 'more'; this._send(deal); }
   }
 }

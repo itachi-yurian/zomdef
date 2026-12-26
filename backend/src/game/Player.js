@@ -1,4 +1,4 @@
-import { NET, printedShirt, WEAPONS, WEAPON_ORDER, STARTING_WEAPONS, STARTING_RESERVE, AMMO, levelBonuses, levelForXp, xpForLevel, playerMods, moveOf, critOf, skillNumbers, XP, CLASSES, DEFAULT_LOOK, bodyOf, VEHICLES, VEHICLE_ORDER, RULES, CHILL } from '@zd/shared';
+import { NET, printedShirt, gunAt, WEAPONS, WEAPON_ORDER, STARTING_WEAPONS, STARTING_RESERVE, AMMO, levelBonuses, levelForXp, xpForLevel, playerMods, moveOf, critOf, skillNumbers, XP, CLASSES, DEFAULT_LOOK, bodyOf, VEHICLES, VEHICLE_ORDER, RULES, CHILL } from '@zd/shared';
 
 export const PSTATE = { ALIVE: 0, DOWNED: 1, DEAD: 2, ELIMINATED: 3 };
 
@@ -137,7 +137,11 @@ export class GamePlayer {
     this.setSpeed();
   }
 
-  get weapon() { return WEAPONS[this.cur]; }
+  /** How many stars one of their guns has (see shared/gunStars). */
+  starsOf(id) { return this.weapons.get(id)?.stars ?? 0; }
+  /** A weapon the way it is in their hands. */
+  gunOf(id) { return gunAt(id, this.starsOf(id)); }
+  get weapon() { return this.gunOf(this.cur); }
   /** The special move that is working right now ('tank' behind the shield, 'soldier' in a rage), or null. */
   get move() { return this.moveLeft > 0 ? this.cls : null; }
   /** What the time between two attacks is multiplied with. */
@@ -213,7 +217,7 @@ export class GamePlayer {
     return true;
   }
 
-  /** Hands a weapon over (see Trades): returns it the way it is, with what is left in its magazine. */
+  /** Hands a weapon over (see Trades): returns it the way it is, with its stars and what is left in its magazine. */
   dropWeapon(id) {
     const state = this.weapons.get(id);
     this.weapons.delete(id);
@@ -224,13 +228,13 @@ export class GamePlayer {
   }
 
   /**
-   * Public (network) representation: [id,x,y,aim,hp,flags,weaponIdx]. flags: bit0 connected, bit1 moving,
+   * Public (network) representation: [id,x,y,aim,hp,flags,weaponIdx,(stars of that gun)]. flags: bit0 connected, bit1 moving,
    * bits2-3 state, bits4-5 vehicle (0 none, else VEHICLE_ORDER index + 1), bit6 turned zombie, bit7 infected,
    * bit8 passenger, bit9 carries the bomb, bit10 armor, bit11 dashing, bit12 chilled, bit13 behind the Tank's shield,
    * bit14 in the Soldier's rage, bit15 the shield covers friends close by, too, bit16 on fire.
    */
   toNet() {
-    return [
+    const row = [
       this.id,
       Math.round(this.x * 10) / 10,
       Math.round(this.y * 10) / 10,
@@ -240,13 +244,16 @@ export class GamePlayer {
         | (this.zombie ? 64 : 0) | (this.infected > 0 ? 128 : 0) | (this.seatOf ? 256 : 0) | (this.bomb ? 512 : 0) | (this.armor ? 1024 : 0)
         | (this.dashT > 0 ? 2048 : 0) | (this.chill > 0 ? 4096 : 0) | (this.move === 'tank' ? (this.ownMove.cover ? 40960 : 8192) : this.move === 'soldier' ? 16384 : 0) | (this.burn > 0 ? 65536 : 0),
       WEAPON_ORDER.indexOf(this.cur),
-    ];
+    ], stars = this.starsOf(this.cur);
+    if (stars) row.push(stars);
+    return row;
   }
 
   /** Private state, sent only to this player (and spectators of nobody). */
   toYou(pool, slots) {
     const mags = {};
-    for (const [id, s] of this.weapons) mags[id] = s.mag;
+    let stars;
+    for (const [id, s] of this.weapons) { mags[id] = s.mag; if (s.stars) (stars ??= {})[id] = s.stars; }
     return {
       res: { ...pool.res },
       bag: { lv: this.bagLv, slots },
@@ -265,6 +272,7 @@ export class GamePlayer {
       owned: this.owned,
       cur: this.cur,
       mags,
+      stars,
       reserve: { ...this.reserve },
       hp: Math.max(0, Math.round(this.health)),
       maxHp: this.maxHealth,
