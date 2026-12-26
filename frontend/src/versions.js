@@ -9,6 +9,14 @@
 export const KINDS = { new: 'good', better: 'info', fixed: 'warn' }; // and the colour of each (see .pill)
 
 export const VERSIONS = [
+  { v: '0.8.0', title: 'Stars for your guns', icon: 'star', news: [
+    ['new', 'Upgrade your guns at a Crafting Station: every gun can get three stars, and they last the whole match'],
+    ['new', 'First star: more damage. Second star: a bigger magazine and faster reloading'],
+    ['new', 'Third star: even more damage and a trick, like three more pellets in every shell of the Shotgun'],
+    ['new', 'Tap on your Crafting Station to upgrade it, too: the better it is, the more stars it can give'],
+    ['new', 'Guns keep their stars when you trade them, and computer players upgrade their guns, too'],
+    ['better', 'Tap on a Crafting Station to get to your guns and the shop'],
+  ] },
   { v: '0.7.0', title: 'Players you can see', icon: 'survivor', news: [
     ['new', 'Every player is drawn anew: big eyes, clear faces, big hands and boots, and a thick outline'],
     ['new', 'You stand on a bright ring now, and a small arrow on it shows where you aim'],

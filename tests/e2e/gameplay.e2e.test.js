@@ -154,6 +154,50 @@ describe('gameplay in the browser', () => {
     await ctx.close();
   });
 
+  it('mobile: stars for a gun, from a tap on the Crafting Station to the harder shot', async () => {
+    const { ctx, page, room } = await soloCoop('Starry', { ...devices['iPhone 13'] });
+    const p = [...room.players.values()][0], pool = room.poolOf(p), core = room.buildings.coreOf(p.team);
+    for (const w of room.waves.values()) w.timer = 999;
+    pool.slots = 40;
+    Object.assign(pool.res, { wood: 60, stone: 150, iron: 150, gold: 30 });
+    p.x = core.x; p.y = core.y + 100;
+    const built = room.handleAction(p.id, { t: 'build', type: 'crafting_station', tx: core.tx + 2, ty: core.ty + 3, rot: 0 });
+    expect(built.ok, built.error).toBe(true);
+    const station = room.buildings.list.get(built.id), stone = pool.res.stone, iron = pool.res.iron;
+
+    // a small message at the right side tells you about it
+    await page.waitForFunction(() => /You can upgrade your Pistol here/.test(document.querySelector('#toasts').textContent), null, { timeout: 15000 });
+    const note = await page.locator('#toasts .toast', { hasText: 'upgrade your Pistol' }).boundingBox();
+    expect(note.x + note.width).toBeGreaterThan(devices['iPhone 13'].viewport.width - 24);
+
+    // tap on the station, then on the button in its window: the shop, with your guns first
+    const [x, y] = await page.evaluate(() => { const g = window.__zd.game, b = [...g.cw.buildings.values()].find((q) => q.type === 'crafting_station'); return [g.camera.worldToScreenX(b.x), g.camera.worldToScreenY(b.y)]; });
+    await page.touchscreen.tap(x, y);
+    await page.waitForSelector('#inspect:not([hidden]) #btn-guns');
+    expect(await page.textContent('#inspect .stats')).toBe('guns up to 1 star · next: guns up to 2 stars');
+    await page.screenshot({ path: `${SHOTS}/m4-station.png` });
+    await page.tap('#btn-guns');
+    const card = page.locator('#inventory #gun-stars [data-star="pistol"]');
+    expect(await card.textContent()).toContain('Damage 16 → 20');
+    await card.tap();
+    await page.waitForFunction(() => window.__zd.game.you.stars?.pistol === 1);
+    expect([stone - pool.res.stone, iron - pool.res.iron, p.weapon.damage]).toEqual([20, 6, 20]);
+    expect(await page.evaluate(() => window.__zd.game.lc.gun('pistol').damage)).toBe(20); // (your own shots show at once)
+    await page.waitForFunction(() => document.querySelectorAll('#hotbar .slot .stars i').length === 1);
+
+    // the second one needs a better station; that is said, and nothing is paid
+    expect(await card.textContent()).toContain('level 2');
+    await card.tap();
+    await page.waitForFunction(() => /Upgrade the Crafting Station first/.test(document.querySelector('#toasts').textContent));
+    expect(p.starsOf('pistol')).toBe(1);
+    expect(room.handleAction(p.id, { t: 'upgrade', id: station.id }).ok).toBe(true);
+    await page.waitForFunction(() => !/level 2/.test(document.querySelector('[data-star="pistol"]').textContent));
+    await card.tap();
+    await page.waitForFunction(() => window.__zd.game.you.stars?.pistol === 2 && window.__zd.game.you.mags.pistol === 16);
+    await page.screenshot({ path: `${SHOTS}/m5-stars.png` });
+    await ctx.close();
+  });
+
   it('mobile: touch buttons visible, HUD fits, building with the big button, a tap and a finger', async () => {
     const phone = devices['iPhone 13'];
     const { ctx, page, room } = await soloCoop('Phoney', { ...phone });

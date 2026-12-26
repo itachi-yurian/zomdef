@@ -71,6 +71,9 @@ and the button next to PLAY starts it again.
 * **15 weapons and tools**, bought at a crafting station or found in houses and car wrecks (of 100 guns there, 50 are SMGs, 30 shotguns,
   15 assault rifles, 3 rocket launchers and 2 flamethrowers); knockback, critical hits, kill combos and a **dash** with a moment of
   invulnerability. Your own shots and swings show at once; the server decides every hit.
+  Next to a crafting station every gun can get up to three **stars** for the rest of the match: more damage, then a bigger magazine
+  and faster reloading, then a trick of its own (`shared/gameConfig/gunStars.js`). The level of the station says how many it can
+  give. Players take no extra damage, a gun keeps its stars in a trade, and Bomb Defusal has none.
 * **Levels:** zombies, cleared waves, building, gathering and helping friends give XP, and a part of every zombie goes to the
   whole team, so all ways to play are worth about the same (`shared/gameConfig/xp.js`). A boss pays the whole team in full;
   whoever brings it down gets the boss kill and a quarter more, the others a boss assist. Every level up to 30 adds a little
