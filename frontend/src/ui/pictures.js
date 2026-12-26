@@ -1,7 +1,8 @@
 import { COLORS, PLAYER_COLORS, emoteInfo, isDance, nameStyle, petInfo, printedShirt, trailInfo } from '@zd/shared';
 import { el } from './dom.js';
 import { getAssets } from '../core/AssetManager.js';
-import { drawHero, drawKey } from '../core/art/people.js';
+import { BIG } from '../core/art/looks.js';
+import { drawHero, drawKey, headTop } from '../core/art/people.js';
 import { PURE_BODY, inks } from '../core/art/dye.js';
 import { Pen } from '../core/art/sheets.js';
 import { faceFor } from '../entities/Player.js';
@@ -89,7 +90,7 @@ function trailPicture(id) {
 /** Somebody in the middle of an emote. */
 export const emotePicture = (who, id, cls = ' emote-pic') => picture(`${id}|${face(who)}`, ['e_key', 'p_head', 'p_mood', 'p_hats'], (g, art) => {
   const { width: w, height: h } = g.canvas;
-  pen.view(h / 56, w / 2, h * 0.915);
+  pen.view((h * 0.915) / Math.max(51, headTop(art, who) / BIG + 1.5), w / 2, h * 0.915); // (a very tall hat makes room for itself)
   drawKey(pen, g, art, who, 0, 0, id);
 }, cls, 120, 120);
 
