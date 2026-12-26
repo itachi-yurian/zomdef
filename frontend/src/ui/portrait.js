@@ -11,11 +11,25 @@ import { faceFor } from '../entities/Player.js';
  */
 const pen = new Pen();
 
+// Each is painted pixel for pixel in the size it has on the screen: shrunk by the browser, a small face gets rough.
+const owner = new WeakMap();
+const sizes = globalThis.ResizeObserver ? new ResizeObserver((list) => {
+  for (const e of list) owner.get(e.target)?._fit(Math.min(320, Math.round(e.contentRect.width * (globalThis.devicePixelRatio || 1))));
+}) : null;
+
 export class Portrait {
   /** `who`: {color, shirt, hat, skin, hair, style, woman, zombie, mood}; see `faceOf` for making one from a look. */
   constructor(who = {}, cls = '') {
     this.who = { hat: 'none', color: PLAYER_COLORS[1], ...faceFor(0), ...who };
     this.node = el('canvas', { class: `portrait${cls ? ` ${cls}` : ''}`, width: 160, height: 160, 'aria-hidden': 'true' });
+    owner.set(this.node, this);
+    sizes?.observe(this.node);
+    this._paint(60);
+  }
+
+  _fit(n) {
+    if (n < 16 || n === this.node.width) return; // (not on the screen)
+    this.node.width = this.node.height = n;
     this._paint(60);
   }
 
@@ -32,6 +46,7 @@ export class Portrait {
     if (!art.sheet('p_hero', 1).ready) { if (tries > 0) this._t = setTimeout(() => this._paint(tries - 1), tries > 30 ? 300 : 2500); return; }
     const g = this.node.getContext('2d'), n = this.node.width, k = n / 33;
     g.setTransform(1, 0, 0, 1, 0, 0);
+    g.imageSmoothingQuality = 'high';
     g.clearRect(0, 0, n, n);
     const bg = g.createRadialGradient(n * 0.5, n * 0.34, 0, n * 0.5, n * 0.5, n * 0.62);
     bg.addColorStop(0, w.zombie ? '#8d6fd0' : '#a8e07c'); bg.addColorStop(1, w.zombie ? '#3d2c6b' : '#3f8a4b');
