@@ -22,6 +22,7 @@ const GUN = {
   sniper_rifle: { kick: 9, shell: ['casing', 1.3, 0.46], smoke: 0.46, zoom: 0.014 }, crossbow: { kick: 3 }, flamethrower: { kick: 0.5 },
   rocket_launcher: { kick: 10, zoom: 0.018 }, grenade: { kick: 1.5 }, raider: { kick: 1.6, shell: ['casing', 0.85, 0], smoke: 0.2 },
 };
+const overName = (p) => p._up ?? 49; // how high the name stands over somebody's feet
 const BLADES = { axe: '#9fd8ff', machete: '#9fd8ff', pickaxe: '#cfe6ff', claws: '#b6ff6a' }; // these leave cuts
 const COMBO_TIER = ['#ffffff', GOLD, '#ff9a3c', RED, '#c77dff'];
 const CALLOUT = { 5: 'RAMPAGE!', 10: 'UNSTOPPABLE!', 15: 'MASSACRE!', 20: 'GODLIKE!', 30: 'LEGENDARY!', 50: 'ZOMBIE BANE!' };
@@ -337,10 +338,10 @@ export class MatchFx {
     const tier = n >= 20 ? 4 : n >= 15 ? 3 : n >= 10 ? 2 : n >= 5 ? 1 : 0, color = COMBO_TIER[tier];
     if (c.num?.data?.combo) c.num.age = c.num.ttl; // the new count replaces the old one
     c.n = n; c.at = this.g.time; c.color = color;
-    c.num = fx.add('num', me.x, me.y - 64, 0.9, { text: `COMBO ×${n}`, color, size: 14 + tier * 2.5, pop: 0.55, rise: 10, combo: true }); // above the name tag
+    c.num = fx.add('num', me.x, me.y - overName(me) - 15, 0.9, { text: `COMBO ×${n}`, color, size: 14 + tier * 2.5, pop: 0.55, rise: 10, combo: true }); // above the name tag
     this.a.play('combo', { take: Math.min(5, n - 2), vol: 0.8 });
     if (!CALLOUT[n]) return;
-    fx.add('num', me.x, me.y - 90, 1.7, { text: CALLOUT[n], color, under: '#8a2a4a', size: 22 + tier * 2, pop: 0.7, rise: 16, tilt: 0.1 });
+    fx.add('num', me.x, me.y - overName(me) - 41, 1.7, { text: CALLOUT[n], color, under: '#8a2a4a', size: 22 + tier * 2, pop: 0.7, rise: 16, tilt: 0.1 });
     this.a.play('callout', { take: Math.min(2, tier - 1) });
     fx.pillar(me.x, me.y, color, { h: 130, w: 38, stars: 12, rays: 70, ring: 80 });
     this.rim(color, 0.5);
@@ -353,7 +354,7 @@ export class MatchFx {
     this.kills = 0;
     if (n < 2 || !me) return;
     const text = n === 2 ? 'DOUBLE KILL!' : n === 3 ? 'TRIPLE KILL!' : `MULTI KILL ×${n}!`;
-    this.fx.add('num', me.x, me.y - 116, 1.4, { text, color: VOLT, under: '#2f7fd8', size: 19 + Math.min(6, n), pop: 0.7, rise: 14, tilt: 0.08 });
+    this.fx.add('num', me.x, me.y - overName(me) - 67, 1.4, { text, color: VOLT, under: '#2f7fd8', size: 19 + Math.min(6, n), pop: 0.7, rise: 14, tilt: 0.08 });
     this.a.play('callout', { take: Math.min(2, n - 2), vol: 0.8 });
     this.zoom(Math.min(0.03, 0.008 * n));
   }

@@ -1333,7 +1333,8 @@ export class Renderer {
   /** Names, health of survivors, speech bubbles and dizzy stars: over everybody's heads, also in a crowd. */
   _overhead(ctx, p, time, scale) {
     if (p.state === 3 || p.state === 2) return;
-    const downed = p.state === 1, head = p.y - (p.vehicle || p._driver ? 48 : downed ? 40 : Math.max(49, headTop(this.assets, p) + 2)); // above the tallest hat, too
+    const downed = p.state === 1, head = p.y - (p.vehicle || p._driver ? 55 : downed ? 40 : Math.max(49, headTop(this.assets, p) + 2)); // above the tallest hat, too
+    p._up = p.y - head; // (what rises over a head starts above the name)
     this.pen.world(ctx);
     if (this.showNames && !p.seated) { // a passenger's name would sit on the driver's
       const fs = 13 / scale; // constant on-screen size regardless of zoom
