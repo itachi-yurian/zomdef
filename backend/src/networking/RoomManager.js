@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { atOnce, GAME_MODES, MODE_RULES, ROOM_STATUS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, colorValue, levelForXp, STAGE_MODES, stageCap, clampStage, eventAt, botRoster, BOT_FILL, BOT_SKILLS, DEFAULT_BOT_SKILL, TUTORIAL, THEMES, WORLDS_VERSION, BIG_SINCE, BIG_MODES, mapOpen, pickTheme, classFor, hasClasses } from '@zd/shared';
+import { atOnce, Packer, Crowd, practice, GAME_MODES, MODE_RULES, ROOM_STATUS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, colorValue, levelForXp, STAGE_MODES, stageCap, clampStage, eventAt, botRoster, BOT_FILL, BOT_SKILLS, DEFAULT_BOT_SKILL, TUTORIAL, THEMES, WORLDS_VERSION, BIG_SINCE, BIG_MODES, mapOpen, pickTheme, classFor, hasClasses } from '@zd/shared';
 import { GameRoom } from '../game/GameRoom.js';
 import { landSteps } from '../game/Land.js';
 import { Pieces } from '../game/Pieces.js';
@@ -10,7 +10,7 @@ const fail = (error) => ({ ok: false, error });
 /**
  * Lobby + match lifecycle. Transport-agnostic: all network I/O goes through `net`:
  *   net.toRoom(code, event, payload)
- *   net.toSession(session, event, payload)
+ *   net.toSession(session, event, ...data)
  *   net.join(session, code) / net.leave(session, code)   (socket channel membership)
  * so it can be unit-tested without sockets.
  */
@@ -23,6 +23,7 @@ export class RoomManager {
     this.rooms = new Map();
     this.timers = new Map(); // playerId -> grace timer
     this.pieces = new Pieces(); // makes the land of a new match while others are playing
+    practice(); // (packing, before anybody plays)
   }
 
   // ---- helpers -----------------------------------------------------------
@@ -380,18 +381,51 @@ export class RoomManager {
       code: room.code, mode: room.mode, ranked: !!room.ranked, seed, members, botSkill: room.botSkill, tutorial: room.tutorial, special: this.config.events === false || room.tutorial ? null : eventAt(Date.now()),
       stage: Math.min(room.stage ?? 1, this._stageMax(room)), // checked again: the leader or the players may have changed
       theme, big, land,
-      emit: (event, payload) => this.net.toRoom(room.code, event, payload),
-      emitTo: (pid, event, payload) => { const s = this.sessions.get(pid); if (s) this.net.toSession(s, event, payload); },
+      emit: (event, payload) => (event === 'match:events' ? this._happened(room, payload) : this.net.toRoom(room.code, event, payload)),
+      emitTo: (pid, event, payload, events) => { const s = this.sessions.get(pid); if (s) this._tell(s, event, payload, events); },
       tickRate: this.config.tickRate,
       config: { maxZombies: this.config.maxZombiesPerMatch, ...(this.config.gameRules ?? {}) },
       onEnd: (results) => this._onMatchEnd(room, results),
       onLeave: (results) => { try { this.hooks.onMatchEnd?.(results, room); } catch (e) { console.error('[rooms] leave hook failed', e); } },
     });
     room.game = game;
+    room.crowd = new Crowd(); // (what everybody is told about this match is worked out once)
     room.status = ROOM_STATUS.PLAYING;
     this._broadcast(room);
-    for (const id of room.members.keys()) if (this._away(id)) game.setConnected(id, false); else this.net.toSession(this.sessions.get(id), 'match:init', game.initPayload(id));
+    for (const id of room.members.keys()) if (this._away(id)) game.setConnected(id, false); else this._open(this.sessions.get(id), room);
     game.start();
+  }
+
+  /** Somebody comes into a match, or back into it: this is where they start. */
+  _open(session, room) {
+    session.pack = session.packs ? new Packer(session.id, room.crowd) : null;
+    this.net.toSession(session, 'match:init', room.game.initPayload(session.id));
+  }
+
+  /** Their page has lost the thread: the match from the start. */
+  again(session) {
+    const room = this._room(session);
+    if (!room?.game || !session.pack) return;
+    console.warn('[packing] a page has lost the thread: new start');
+    this._open(session, room);
+  }
+
+  /** A message of a match for one player. Pages that can unpack only get what has changed since the last one (see shared/net/packing.js). */
+  _tell(session, event, payload, events) {
+    const pack = session.pack;
+    if (!pack || (event !== 'match:snapshot' && event !== 'match:you')) { this.net.toSession(session, event, payload); return; }
+    if (!session.connected) return; // (whoever comes back gets a new start)
+    if (event === 'match:you') { const by = pack.you(payload); if (by) this.net.toSession(session, 'y', by); return; }
+    const packed = pack.update(payload, events);
+    if (packed) { this.net.toSession(session, 'u', ...packed); return; }
+    if (!session.unpacked) { session.unpacked = true; console.warn('[packing] an update can\'t be packed, it goes written out:', pack.trouble?.message); }
+    if (events) this.net.toSession(session, 'match:events', events);
+    this.net.toSession(session, 'match:snapshot', payload);
+  }
+
+  /** What happened in a match, for the pages that get everything written out (the others get it with their update). */
+  _happened(room, events) {
+    for (const id of room.members.keys()) { const s = this.sessions.get(id); if (s && !s.pack) this.net.toSession(s, 'match:events', events); }
   }
 
   /** Match finished: persist results (hook), then return everybody to the lobby after a short linger. */
@@ -403,7 +437,7 @@ export class RoomManager {
       if (!this.rooms.has(room.code)) return;
       room.game?.stop();
       if (room.tutorial) return; // no lobby to go back to: the player leaves with a button
-      room.game = null;
+      room.game = room.crowd = null;
       room.status = ROOM_STATUS.LOBBY;
       for (const [id, m] of room.members) { m.ready = false; if (!this.sessions.get(id)?.connected) this._removeMember(room, this.sessions.get(id) ?? { id }, false); }
       if (this.rooms.has(room.code)) this._broadcast(room);
@@ -520,7 +554,7 @@ export class RoomManager {
     room.game?.setConnected(session.id, true);
     if (room.hostId === session.id && room.status === ROOM_STATUS.LOBBY) room.leaderId = session.id;
     this._broadcast(room);
-    if (room.game) this.net.toSession(session, 'match:init', room.game.initPayload(session.id));
+    if (room.game) this._open(session, room);
   }
 
   shutdown() {

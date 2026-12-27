@@ -1,5 +1,5 @@
 import { io } from 'socket.io-client';
-import { WORLDS_VERSION } from '@zd/shared';
+import { WORLDS_VERSION, PACKING, Unpacker } from '@zd/shared';
 import { isStandalone } from '../pwa/install.js';
 
 const STORE_KEY = 'zd.session';
@@ -28,6 +28,8 @@ export class SocketClient {
     this.username = '';
     this._pingTimer = null;
     this._pending = null; // {key, promise} while connecting
+    this.unpacker = new Unpacker(); // a match comes packed
+    this._askedAt = -Infinity;
   }
 
   /** Who we were a moment ago: {username, as, token, acc (signed in)}. */
@@ -94,7 +96,7 @@ export class SocketClient {
       this._setStatus('connecting');
       const socket = io(backendUrl(), {
         // Evaluated again on every reconnect attempt, so the latest token is always used.
-        auth: (cb) => cb({ ...(this.accessToken ? { accessToken: this.accessToken } : { username: this.username }), reconnectToken: this._token, progress: this.progressToken?.(), challenges: this.challengeToken?.(), rules: this.rules?.(), blocked: this.blockList?.(), maps: 1, worlds: WORLDS_VERSION }), // (maps: for a server from before `worlds`) which worlds this version can draw
+        auth: (cb) => cb({ ...(this.accessToken ? { accessToken: this.accessToken } : { username: this.username }), reconnectToken: this._token, progress: this.progressToken?.(), challenges: this.challengeToken?.(), rules: this.rules?.(), blocked: this.blockList?.(), pack: PACKING, maps: 1, worlds: WORLDS_VERSION }), // (maps: for a server from before `worlds`) which worlds this version can draw
         transports: ['websocket', 'polling'],
         reconnectionDelay: 500,
         reconnectionDelayMax: 3000,
@@ -124,10 +126,25 @@ export class SocketClient {
         this._setStatus(reason === 'io server disconnect' || reason === 'io client disconnect' ? 'offline' : 'reconnecting');
       });
       socket.io.on('reconnect_attempt', () => this._setStatus('reconnecting'));
-      socket.onAny((ev, p) => { if (ev !== 'session') this._emit(ev, p); }); // everything else goes straight to whoever listens
+      socket.onAny((ev, p, data) => { // everything else goes straight to whoever listens
+        if (ev === 'u' || ev === 'y') this._unpack(ev, p, data);
+        else if (ev !== 'session') this._emit(ev, p);
+      });
       clearInterval(this._pingTimer);
       this._pingTimer = setInterval(() => this._ping(), 2000);
     });
+  }
+
+  /** A match comes packed, only with what has changed: goes on to whoever listens as if everything had been written out (see shared/net/packing.js). */
+  _unpack(ev, p, data) {
+    const u = this.unpacker, got = ev === 'u' ? u.update(p, data) : null, you = ev === 'y' ? u.you(p) : null;
+    if (u.lost && performance.now() - this._askedAt > 2000) { // (should never happen)
+      this._askedAt = performance.now();
+      this.socket?.emit('match:again');
+    }
+    if (you) this._emit('match:you', you);
+    if (!got) return;
+    try { if (got.events) this._emit('match:events', got.events); } finally { this._emit('match:snapshot', got.snap); }
   }
 
   /**

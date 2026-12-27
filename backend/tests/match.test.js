@@ -57,7 +57,7 @@ describe('multiplayer match (two real socket clients)', () => {
     expect(bSeesA[2]).toBeCloseTo(sa[2], 0);
     expect(bSeesA[3]).toBeCloseTo(0.5, 1);
     expect(a.snapshots.at(-1).a[a.session.id]).toBe(19);
-    expect(b.snapshots.at(-1).a[a.session.id]).toBe(19);
+    expect(b.snapshots.at(-1).a[b.session.id]).toBe(-1); // everybody hears about their own commands (Bobby has given none)
   });
 
   it('server result equals the shared deterministic simulation (what the client predicts)', async () => {

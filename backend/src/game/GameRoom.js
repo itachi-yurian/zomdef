@@ -970,7 +970,8 @@ export class GameRoom {
   _broadcast() {
     // reliable state changes + visual effects, batched once per tick
     if (this.keyed.size) { for (const e of this.keyed.values()) this.out.push(e); this.keyed.clear(); }
-    if (this.out.length) { this.emit('match:events', this.out); this.out = []; }
+    const events = this.out.length ? this.out : null;
+    if (events) { this.emit('match:events', events); this.out = []; }
 
     const rv = this.rv.size ? [...this.rv].map(([id, v]) => [id, Math.round(v * 100)]) : null;
     const rows = [];
@@ -1004,7 +1005,7 @@ export class GameRoom {
       if (m) snap.m = m;
       if (rv) snap.rv = rv;
       if (p.getIn > 0) snap.gi = Math.min(100, Math.round((p.getIn / HELI.hold) * 100));
-      this.emitTo(p.id, 'match:snapshot', snap);
+      this.emitTo(p.id, 'match:snapshot', snap, events); // (with the events: they may go in one message, see RoomManager._tell)
     }
 
     for (const p of this.players.values()) {

@@ -70,7 +70,7 @@ export class Combat {
       const ang = p.aim + (this.room.rng() - 0.5) * 2 * w.spread;
       this.spawn({ kind: w.proj ?? 'bullet', x: p.x + Math.cos(p.aim) * 16, y: p.y + Math.sin(p.aim) * 16, angle: ang, speed: w.speed, range: w.range, damage: dmg, ownerId: p.id, team: p.team, pierce: pierce ?? false, aoe: (w.aoe ?? 0) * p.mods.blast, kb: w.kb ?? 0, crit: p.zombie ? 0 : (w.crit ?? 0) + p.mods.crit, critMult: p.critMult, vs: w.vs, hand: true });
     }
-    this.room.fx('shot', p.x, p.y, { a: p.aim, w: p.cur, p: p.id });
+    this.room.fx('shot', p.x, p.y, { a: Math.round(p.aim * 1000) / 1000, w: p.cur, p: p.id });
     if (slot.mag === 0) this.startReload(p);
     return true;
   }
@@ -104,7 +104,7 @@ export class Combat {
     }
     const node = w.gather ? room.resources.nearestInCone(p.x, p.y, p.aim, w.range, w.arc) : null;
     if (node) { room.resources.hit(p, node, p.cur); hitSomething = true; }
-    room.fx('swing', p.x, p.y, { a: p.aim, hit: hitSomething, p: p.id });
+    room.fx('swing', p.x, p.y, { a: Math.round(p.aim * 1000) / 1000, hit: hitSomething, p: p.id });
   }
 
   // ---- projectiles --------------------------------------------------------------

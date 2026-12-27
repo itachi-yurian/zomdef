@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { levelForXp, sanitizeLook, normalizeChallenges, challengeView, shopItem, filterChat, seasonAt, levelPay, isAutoName, CLASS_LEVEL, FAIR_RULES } from '@zd/shared';
+import { levelForXp, sanitizeLook, normalizeChallenges, challengeView, shopItem, filterChat, seasonAt, levelPay, isAutoName, CLASS_LEVEL, FAIR_RULES, PACKING } from '@zd/shared';
 import { handshakeAuthSchema, reportSchema, blockSchema, ownerCodeSchema, ownerListSchema, ownerActSchema, ownerUndoSchema } from '@zd/shared/schemas';
 import {
   chatSchema, saySchema, emoteSchema, tradeSchema, lookSchema, leaderboardSchema, friendNameSchema, clanCreateSchema, clanJoinSchema, clanBoardSchema, clanChatSchema, shopBuySchema, classSchema, skillSchema, accountNameSchema, accountDeleteSchema, friendInviteSchema, friendDeclineSchema, equipSchema, createRoomSchema, joinRoomSchema, actionSchema, quickMatchSchema, listRoomsSchema, readySchema, setModeSchema, setStageSchema, setThemeSchema, setBotsSchema, inputSchema,
@@ -14,7 +14,7 @@ const worldsOf = (auth) => (Number.isInteger(auth?.worlds) ? auth.worlds : auth?
 export function createNet(io) {
   return {
     toRoom: (code, event, payload) => io.to(`room:${code}`).emit(event, payload),
-    toSession: (session, event, payload) => session.socket?.emit(event, payload),
+    toSession: (session, event, ...data) => session.socket?.emit(event, ...data),
     join: (session, code) => session.socket?.join(`room:${code}`),
     leave: (session, code) => session.socket?.leave(`room:${code}`),
   };
@@ -40,6 +40,7 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
     const hello = handshakeAuthSchema.parse(socket.handshake.auth ?? {}); // (checked before, see authMiddleware)
     session.worlds = worldsOf(hello);
     session.rules = hello.rules ?? 0;
+    session.packs = hello.pack === PACKING; // their page can unpack a match
     if (!session.accountId) session.blocked = new Set(hello.blocked); // (accounts have their list in the database)
     fair.met(session);
     rooms.onConnect(session, socket);
@@ -205,6 +206,9 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
       if (!parsed.success) return;
       rooms.handleInput(session, parsed.data);
     });
+
+    // Their page can't make sense of an update (this should never happen): the match from the start, as if they had just come back.
+    socket.on('match:again', () => { if (limiter.take('match:again')) rooms.again(session); });
 
     socket.on('ping:check', (_t, cb) => typeof cb === 'function' && cb()); // RTT probe
 

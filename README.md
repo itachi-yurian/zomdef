@@ -142,7 +142,7 @@ npm run build       # production frontend build
 * `backend`: lobbies/matchmaking/reconnect, authoritative simulation (gathering, building rules, upgrades,
   weapons, turrets, traps, zombies + flow-field navigation, exploders, bosses, waves, downed/revive/respawn,
   competitive PvP/raids/elimination), over-the-wire gameplay with 2+ clients, hostile-input rejection, rate limits,
-  snapshot interest management, a 6-player socket load test (tick rate ≥ 17 Hz, snapshots ≥ 15/s per client,
+  snapshot interest management, matches in every mode packed and written out side by side (every update has to be the same), a 6-player socket load test (tick rate ≥ 17 Hz, snapshots ≥ 15/s per client,
   junk spam survived), a CPU-time test, a match that starts while others are being played, bots in every mode, the training match, seasons (guests and accounts), what every level gives and pays, how strong it
   makes you and where it does not, XP for every way to play, pets and what they cost, classes, characters, emotes, trading (nothing
   is ever lost or doubled), invitations between friends, and that every wave comes to an end.
@@ -185,6 +185,7 @@ shared/     code that MUST be identical on both sides
   gameConfig/   all rules and numbers (buildings, weapons, zombies, waves, maps, bots, XP, levels, classes, pets, seasons, looks, emotes, trading …), seeded RNG,
                 deterministic map generator, collision world, stepPlayer()
   schemas/      zod schemas for every client->server payload
+  net/          a match on the wire: only what has changed (packing.js)
 backend/src/
   server.js           Express (+/health) and Socket.IO, graceful shutdown
   auth/               guest sessions + private reconnect tokens, Supabase sign-in
@@ -218,7 +219,11 @@ interest-managed per player, and one-shot state (buildings, nodes, waves, effect
 * Dashes are part of the shared `stepPlayer()`, so they are predicted and replayed like walking.
   Your own shots and swings are also drawn at once on the client (same fire timing as the server); damage,
   crits, knockback and kills always come from the server.
-* Snapshots are compact arrays, broadcast only to the room's Socket.IO channel.
+* An update is a few compact arrays, and it is sent **packed** (`shared/net/packing.js`): the server remembers what it told
+  a player last and only writes down what is different, one letter for everybody who just goes on the way they were going.
+  What is told about a zombie, and what happened, is worked out once per step for the whole match.
+  The page puts the whole update together again, number for number. If it ever loses the thread, it asks for a new start
+  (`match:again`). A page from before that doesn't say `pack` when it connects gets everything written out.
 * The world is never sent: both sides regenerate it from the match **seed**; a checksum in
   `match:init` lets the client detect any mismatch.
 

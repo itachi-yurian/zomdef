@@ -35,6 +35,7 @@ export const SOCKET_RATE_RULES = {
   'game:say': { rate: 0.5, burst: 2 },
   'game:emote': { rate: 2, burst: 5 },
   'game:trade': { rate: 12, burst: 24 }, // (holding + down)
+  'match:again': { rate: 0.2, burst: 3 },
   'clan:chat': { rate: 0.5, burst: 3 },
   'friends:invite': { rate: 1, burst: 8 }, // a whole squad, one after the other
   'friends:request': { rate: 0.5, burst: 6 },

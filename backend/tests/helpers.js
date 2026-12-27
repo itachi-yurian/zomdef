@@ -1,5 +1,5 @@
 import { io as ioc } from 'socket.io-client';
-import { FAIR_RULES } from '@zd/shared';
+import { FAIR_RULES, PACKING, Unpacker } from '@zd/shared';
 import { createGameServer } from '../src/server.js';
 
 export async function startServer(overrides = {}) {
@@ -9,23 +9,34 @@ export async function startServer(overrides = {}) {
   return server;
 }
 
-/** Thin test client: records every event and offers promise helpers. */
+/** Thin test client: records every event and offers promise helpers. Like the page it gets a match packed, and unpacks it (with OLD_PAGE=1: written out, like a page from before 0.9.1). */
 export class TestClient {
   constructor(url, auth) {
     this.url = url;
-    this.socket = ioc(url, { auth: { rules: FAIR_RULES, ...auth }, transports: ['websocket'], forceNew: true, reconnection: false }); // (they have said yes to the rules)
+    this.socket = ioc(url, { auth: { rules: FAIR_RULES, pack: process.env.OLD_PAGE ? undefined : PACKING, ...auth }, transports: ['websocket'], forceNew: true, reconnection: false }); // (they have said yes to the rules)
     this.events = [];
     this.session = null;
     this.snapshots = [];
     this.init = null;
     this.room = null;
-    this.socket.onAny((ev, payload) => {
+    this.unpacker = new Unpacker();
+    this.socket.onAny((ev, payload, data) => {
+      if (ev === 'u' || ev === 'y') { this._unpack(ev, payload, data); return; }
       this.events.push([ev, payload]);
       if (ev === 'session') this.session = payload;
       if (ev === 'match:snapshot') this.snapshots.push(payload);
       if (ev === 'match:init') this.init = payload;
       if (ev === 'room:state') this.room = payload;
     });
+  }
+
+  /** What was in it is recorded, and told to whoever waits for it, as if it had come written out. */
+  _unpack(ev, payload, data) {
+    const tell = (name, p) => { this.events.push([name, p]); if (name === 'match:snapshot') this.snapshots.push(p); for (const fn of this.socket.listeners(name)) fn(p); };
+    if (ev === 'y') { const you = this.unpacker.you(payload); if (you) tell('match:you', you); return; }
+    const got = this.unpacker.update(payload, data);
+    if (got?.events) tell('match:events', got.events);
+    if (got) tell('match:snapshot', got.snap);
   }
 
   static async connect(url, username, extraAuth = {}) {

@@ -34,3 +34,4 @@ export * from './gameConfig/challenges.js';
 export * from './gameConfig/events.js';
 export * from './gameConfig/bots.js';
 export * from './gameConfig/tutorial.js';
+export * from './net/packing.js';
