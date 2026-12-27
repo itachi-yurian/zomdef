@@ -1,0 +1,44 @@
+plugins { id 'com.android.application' }
+
+// The key is not in the repository: put its path and passwords into android/key.properties (see README.md).
+def key = new Properties(), keyFile = rootProject.file('key.properties')
+if (keyFile.exists()) keyFile.withInputStream { key.load(it) }
+
+android {
+    namespace 'com.zomdef.game'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'com.zomdef.game' // (stays the same for ever once the app is in the store)
+        minSdk 23
+        targetSdk 36
+        versionCode 1 // one more for every file that goes to the store
+        versionName '1.0'
+        // the address of the game: when it moves, the website there needs /.well-known/assetlinks.json too
+        def host = 'zomdef-itachi-yurians-projects.vercel.app'
+        resValue 'string', 'host', host
+        resValue 'string', 'start_url', "https://$host/?source=play"
+        resValue 'string', 'manifest_url', "https://$host/manifest.webmanifest"
+        resValue 'string', 'asset_statements', '[{\\"relation\\": [\\"delegate_permission/common.handle_all_urls\\"], ' +
+            '\\"target\\": {\\"namespace\\": \\"web\\", \\"site\\": \\"https://' + host + '\\"}}]'
+    }
+    signingConfigs {
+        if (key.storeFile) release {
+            storeFile file(key.storeFile)
+            storePassword key.storePassword
+            keyAlias key.keyAlias
+            keyPassword key.keyPassword
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            if (key.storeFile) signingConfig signingConfigs.release
+        }
+    }
+    buildFeatures { resValues true }
+    lint { abortOnError true }
+}
+
+dependencies { implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.6.2' }

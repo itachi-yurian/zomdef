@@ -202,25 +202,34 @@ def icon(font):
     return m
 
 
-def app_icon(head, size, margin=0.0):
-    """The app icon: the head in front of a burst of light. `margin`: extra room for launchers that crop to a shape."""
-    n = size * 2
+def burst(n):
+    """The burst of light behind the head."""
     yy, xx = np.mgrid[0:n, 0:n].astype(np.float32) / n - 0.5
     r, a = np.hypot(xx, yy - 0.04), np.arctan2(yy - 0.04, xx)
     c = lambda h: np.array([int(h[i:i + 2], 16) for i in (1, 3, 5)], np.float32)
     t = np.clip(r / 0.7, 0, 1)[..., None]
     col = c('#ffd45a') * (1 - t) ** 2 + c('#ff8a2e') * 2 * t * (1 - t) + c('#c9303c') * t ** 2
     ray = np.clip(np.sin(a * 11 + 0.4) * 6 * np.clip(r * 3, 0.2, 1) + 0.5, 0, 1)[..., None]
-    img = Image.fromarray(np.clip(col * (1 + 0.10 * ray - 0.03), 0, 255).astype(np.uint8)).convert('RGBA')
+    return Image.fromarray(np.clip(col * (1 + 0.10 * ray - 0.03), 0, 255).astype(np.uint8)).convert('RGBA')
+
+
+def put_head(img, head, part):
+    """The head with its shadow in the middle of a square picture, `part` of its width."""
+    n = img.width
     h = head.crop(head.getbbox())
-    w = round(n * (0.92 - margin))
+    w = round(n * part)
     h = h.resize((w, round(h.height * w / h.width)), Image.LANCZOS)
     sh = Image.new('RGBA', img.size)
     at = ((n - w) // 2, round(n * 0.53 - h.height / 2))
     sh.paste((60, 10, 20, 150), (at[0], at[1] + round(n * 0.03)), h.getchannel('A'))
     img.alpha_composite(sh.filter(ImageFilter.GaussianBlur(n * 0.014)))
     img.alpha_composite(h, at)
-    return img.convert('RGB').resize((size, size), Image.LANCZOS)
+    return img
+
+
+def app_icon(head, size, margin=0.0):
+    """The app icon: the head in front of a burst of light. `margin`: extra room for launchers that crop to a shape."""
+    return put_head(burst(size * 2), head, 0.92 - margin).convert('RGB').resize((size, size), Image.LANCZOS)
 
 
 def light():

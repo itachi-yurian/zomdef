@@ -1,0 +1,7 @@
+.gradle/
+build/
+local.properties
+# the key that signs the app belongs to the owner of the game, never in here
+*.keystore
+*.jks
+key.properties

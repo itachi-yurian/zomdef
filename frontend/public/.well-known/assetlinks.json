@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.zomdef.game",
+      "sha256_cert_fingerprints": [
+        "33:CC:0F:B3:23:8A:B2:63:84:CA:11:1B:8C:37:38:A6:5E:DB:35:58:B6:7F:60:E4:55:54:7D:9A:D6:20:F2:DC"
+      ]
+    }
+  }
+]
