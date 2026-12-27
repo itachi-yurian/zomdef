@@ -5,14 +5,15 @@ def key = new Properties(), keyFile = rootProject.file('key.properties')
 if (keyFile.exists()) keyFile.withInputStream { key.load(it) }
 
 android {
-    namespace 'com.zomdef.game'
-    compileSdk 36
+    namespace = 'com.zomdef.game'
+    compileSdk = 36
+    buildToolsVersion = '36.0.0'
     defaultConfig {
-        applicationId 'com.zomdef.game' // (stays the same for ever once the app is in the store)
-        minSdk 23
-        targetSdk 36
-        versionCode 1 // one more for every file that goes to the store
-        versionName '1.0'
+        applicationId = 'com.zomdef.game' // (stays the same for ever once the app is in the store)
+        minSdk = 24
+        targetSdk = 36
+        versionCode = 1 // one more for every file that goes to the store
+        versionName = '1.0'
         // the address of the game: when it moves, the website there needs /.well-known/assetlinks.json too
         def host = 'zomdef-itachi-yurians-projects.vercel.app'
         resValue 'string', 'host', host
@@ -23,22 +24,31 @@ android {
     }
     signingConfigs {
         if (key.storeFile) release {
-            storeFile file(key.storeFile)
-            storePassword key.storePassword
-            keyAlias key.keyAlias
-            keyPassword key.keyPassword
+            storeFile = file(key.storeFile)
+            storePassword = key.storePassword
+            keyAlias = key.keyAlias
+            keyPassword = key.keyPassword
         }
     }
     buildTypes {
         release {
-            minifyEnabled true
-            shrinkResources true
+            minifyEnabled = true
+            shrinkResources = true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
-            if (key.storeFile) signingConfig signingConfigs.release
+            if (key.storeFile) signingConfig = signingConfigs.release
         }
     }
-    buildFeatures { resValues true }
-    lint { abortOnError true }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    buildFeatures { resValues = true }
+    lint { abortOnError = true }
+    testOptions { unitTests { includeAndroidResources = true } }
 }
 
-dependencies { implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.6.2' }
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.8.0'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.16'
+}

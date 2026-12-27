@@ -9,7 +9,7 @@ describe('the Android app and the website know each other', () => {
   const links = JSON.parse(text('frontend/public/.well-known/assetlinks.json'));
 
   it('the website vouches for the package of the app', () => {
-    const id = gradle.match(/applicationId '([^']+)'/)[1];
+    const id = gradle.match(/applicationId = '([^']+)'/)[1];
     expect(links).toHaveLength(1);
     expect(links[0].relation).toEqual(['delegate_permission/common.handle_all_urls']);
     expect(links[0].target.namespace).toBe('android_app');

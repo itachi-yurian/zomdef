@@ -20,6 +20,8 @@ Needs Java 17 or newer, Gradle 8.13 or newer (8.x) and the Android SDK (platform
    - `app/build/outputs/bundle/release/app-release.aab` goes to the Play Console
    - `app/build/outputs/apk/release/app-release.apk` is for trying it on a phone
 
+`gradle testReleaseUnitTest` starts the app on a pretended phone and checks that it asks the browser for the game, full screen.
+
 ## The link between app and website
 
 The app shows the game without an address bar only when the website vouches for it:
