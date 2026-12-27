@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { levelForXp, levelPay, unlocksAt, waveUnlocks, rankDelta, rankFor, STAGE_MODES, ROOM_STATUS, isAutoName, isNameAllowed, ownable, petsBefore } from '@zd/shared';
 import { SupabaseRepo } from './SupabaseRepo.js';
 import { mapCoins, wonFairly } from './rewards.js';
@@ -20,6 +20,7 @@ export class AccountService {
     this.skills = skills;
     this.net = net; // {toSession(session, event, payload)} — set once the socket layer exists
     this.rooms = null; // the RoomManager, set together with it
+    this.fair = null; // blocking, reports and what was decided about them (see FairPlay)
     this.invites = new Map(); // account id -> [{from, code, mode, at}] (memory only)
     this.champion = null; // last week's top clan tag (bonus xp + a crown), refreshed every few minutes
     this._champAt = 0;
@@ -143,14 +144,63 @@ export class AccountService {
 
   /** A name for an account that came without one: only as long as it still has the automatic one. */
   rename(session, { username }) {
-    if (!isNameAllowed(username) || isAutoName(username)) return { ok: false, error: 'name_not_allowed' };
+    if (!isNameAllowed(username) || isAutoName(username) || this.fair?.nameOk(username) === false) return { ok: false, error: 'name_not_allowed' };
     return this._need(session, async (id) => {
       if (!isAutoName(session.username)) return { ok: false, error: 'has_a_name' };
       const r = await this.repo.rename(id, session.username, username);
       if (!r.ok) return r;
-      for (const s of this.sessions.byId.values()) if (s.accountId === id) { s.username = username; this.rooms?.showLook(s); }
+      this._called(id, username);
       return { ok: true, username };
     });
+  }
+
+  /** An account has another name now: everybody who sees it hears it. */
+  _called(id, username, tell = false) {
+    for (const s of this.sessions.byId.values()) {
+      if (s.accountId !== id) continue;
+      s.username = username;
+      this.fair?.met(s);
+      this.rooms?.showLook(s);
+      if (tell) this.net?.toSession(s, 'name:gone', { username });
+    }
+  }
+
+  /** The owner of the game has taken the name of an account away: it gets an automatic one, and its player is asked for another. */
+  async unname(id) {
+    const was = (await this.repo.namesOf([id])).get(id);
+    if (!was || isAutoName(was)) return;
+    for (let i = 0; i < 5; i++) {
+      const username = `player_${randomBytes(3).toString('hex')}`, r = await this.repo.rename(id, was, username);
+      if (r.ok) return this._called(id, username, true);
+    }
+    throw new Error(`could not rename the account ${id}`);
+  }
+
+  /** ...and the name of a clan. */
+  async unnameClan(tag) {
+    const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    for (let i = 0; i < 8; i++) {
+      const n = randomInt(1000, 10000), to = `C${[0, 1, 2].map(() => LETTERS[randomInt(LETTERS.length)]).join('')}`;
+      if (!(await this.repo.renameClan(tag, `Clan ${n}`, to))) continue; // (somebody has it)
+      if (this.champion === tag) this.champion = to;
+      if (this.chat.has(tag)) { this.chat.set(to, this.chat.get(tag)); this.chat.delete(tag); }
+      for (const s of this.sessions.byId.values()) if (s.accountId && s.clanTag === tag) { s.clanTag = to; this.net?.toSession(s, 'clan:new', { tag: to }); }
+      return;
+    }
+    throw new Error(`could not rename the clan ${tag}`);
+  }
+
+  /** Somebody was blocked: the two are no friends any more (nor is one asking the other), and no invite waits between them. */
+  async part(session, { kind, id }) {
+    if (kind !== 'a') return;
+    const name = (await this.repo.namesOf([id])).get(id);
+    await this.repo.unfriend(session.accountId, id);
+    for (const [to, from] of [[session.accountId, name], [id, session.username]]) {
+      const left = (this.invites.get(to) ?? []).filter((x) => x.from !== from);
+      if (left.length) this.invites.set(to, left); else this.invites.delete(to);
+    }
+    session.friends = null;
+    if (name) this._tell(name);
   }
 
   /** The player wants their account gone, and everything in it. Their clan goes on without them. */
@@ -161,6 +211,7 @@ export class AccountService {
       for (const s of mine) this.rooms?.leave(s);
       if (this.repo.leaveClan) await this.repo.leaveClan(id); // (a clan whose owner disappears would disappear, too)
       await this.repo.erase(id);
+      this.fair?.forget(session.who).catch((e) => console.error('[accounts] could not delete the reports about', id, e.message)); // (they are deleted after a while anyway)
       this.invites.delete(id);
       for (const s of mine) {
         this.sessions.delete(s);
@@ -203,7 +254,11 @@ export class AccountService {
   }
 
   async _owned(session) {
-    try { session.owned = this.repo.ownedItems ? (await this.repo.ownedItems(session.accountId)).filter(ownable) : []; } catch { session.owned = session.owned ?? []; }
+    try {
+      const items = this.repo.ownedItems ? await this.repo.ownedItems(session.accountId) : [];
+      session.owned = items.filter(ownable);
+      this.fair?.know(session, items);
+    } catch { session.owned = session.owned ?? []; }
   }
 
   /** Last week's top clan (its members get bonus xp and a crown). Cached for 5 minutes. */
@@ -249,11 +304,12 @@ export class AccountService {
       if (!r.ok) return r;
       const online = this._online();
       await this.refreshChampion();
-      return { ok: true, chat: r.clan ? this.chat.get(r.clan.tag) ?? [] : [], champion: this.champion, clan: r.clan && { ...r.clan, members: r.clan.members.map(({ id: mid, ...m }) => ({ ...m, online: online.has(mid), me: mid === id })) } };
+      const members = (r.clan?.members ?? []).map(({ id: mid, ...m }) => ({ ...m, username: this._shown(m.username), online: online.has(mid), me: mid === id, blocked: this._blocked(session, mid) || undefined }));
+      return { ok: true, chat: r.clan ? this.clanLog(session, r.clan.tag) : [], champion: this.champion, clan: r.clan && { ...r.clan, name: this._shown(r.clan.name), members } };
     });
   }
   createClan(session, { name, tag }) {
-    if (!isNameAllowed(name) || !isNameAllowed(tag)) return { ok: false, error: 'name_not_allowed' };
+    if (!isNameAllowed(name) || !isNameAllowed(tag) || this.fair?.nameOk(name) === false) return { ok: false, error: 'name_not_allowed' };
     return this._need(session, async (id) => { const r = await this.repo.createClan(id, name, tag); if (r.ok) await this.refreshClan(session); return r; });
   }
   joinClan(session, { tag }) { return this._need(session, async (id) => { const r = await this.repo.joinClan(id, tag); if (r.ok) await this.refreshClan(session); return r; }); }
@@ -263,27 +319,32 @@ export class AccountService {
     try {
       const r = await this.repo.clanWeekly(20);
       if (r.ok) { this.champion = r.champion?.tag ?? null; this._champAt = Date.now(); }
-      return r;
+      return r.ok ? { ...r, rows: r.rows.map((x) => ({ ...x, name: this._shown(x.name) })), champion: r.champion && { ...r.champion, name: this._shown(r.champion.name) } } : r;
     } catch (e) { console.error('[accounts]', e.message); return { ok: false, error: 'server_error' }; }
   }
 
-  /** Clan chat: relayed to clanmates who are online right now, and kept (last 30) while the server runs. */
+  /** A name for others to see, unless it is one that nobody should (the database lets people change theirs past the game's filter). */
+  _shown(name) { return this.fair ? this.fair.shown(name) : name; }
+  /** Has this player blocked that account? */
+  _blocked(session, id) { return !!session.blocked?.size && session.blocked.has(this.fair?.tokens.who('a', id)); }
+
+  /** Clan chat: relayed to clanmates who are online right now (and haven't blocked whoever writes), and kept (last 30) while the server runs. */
   clanChat(session, text) {
     const tag = session.accountId ? session.clanTag : null;
     if (!tag) return { ok: false, error: 'not_in_clan' };
     const msg = { name: session.username, text, t: Date.now() };
     const log = this.chat.get(tag) ?? [];
-    log.push(msg); if (log.length > 30) log.shift();
+    log.push({ ...msg, who: session.who }); if (log.length > 30) log.shift();
     this.chat.set(tag, log);
-    for (const s of this.sessions.byId.values()) if (s.connected && s.accountId && s.clanTag === tag) this.net?.toSession(s, 'clan:msg', { tag, ...msg });
+    for (const s of this.sessions.byId.values()) if (s.connected && s.accountId && s.clanTag === tag && !s.blocked?.has(session.who)) this.net?.toSession(s, 'clan:msg', { tag, ...msg });
     return { ok: true };
   }
-  clanLog(session) { return session.clanTag ? this.chat.get(session.clanTag) ?? [] : []; }
+  clanLog(session, tag) { return (this.chat.get(tag) ?? []).filter((m) => !session.blocked?.has(m.who)).map(({ who, ...m }) => m); }
 
-  async clanBoard({ sort }) { try { return { ...(await this.repo.clanLeaderboard(sort, 20)), sort }; } catch (e) { console.error('[accounts]', e.message); return { ok: false, error: 'server_error' }; } }
+  async clanBoard({ sort }) { try { const r = await this.repo.clanLeaderboard(sort, 20); return { ...r, ...(r.rows ? { rows: r.rows.map((x) => ({ ...x, name: this._shown(x.name) })) } : null), sort }; } catch (e) { console.error('[accounts]', e.message); return { ok: false, error: 'server_error' }; } }
   async leaderboard({ sort }) {
     if (sort === 'rank_points') await this.seasons?.sweep(); // nobody keeps last season's rank on the board
-    return { ok: true, sort, rows: await this.repo.leaderboard(sort, 20) };
+    return { ok: true, sort, rows: (await this.repo.leaderboard(sort, 20)).map((r) => ({ ...r, username: this._shown(r.username) })) };
   }
 
   // ---- friends ----
@@ -300,13 +361,13 @@ export class AccountService {
     return session.friends.list;
   }
 
-  /** Something changed between two players: the other one hears about it at once (`event`), on every device. */
-  _tell(username, event, payload) {
+  /** Something changed between two players: the other one hears about it at once (`event`), on every device. Not if they have blocked who it comes from. */
+  _tell(username, event, payload, by = null) {
     const name = username.toLowerCase();
     for (const s of this.sessions.byId.values()) {
       if (!s.accountId || s.username.toLowerCase() !== name) continue;
       s.friends = null;
-      if (event && s.connected) this.net?.toSession(s, event, payload);
+      if (event && s.connected && !s.blocked?.has(by)) this.net?.toSession(s, event, payload);
     }
   }
 
@@ -321,7 +382,7 @@ export class AccountService {
 
   friends(session) {
     return this._need(session, async () => {
-      const list = await this._friendsOf(session), online = this._online();
+      const list = (await this._friendsOf(session)).filter((f) => !this._blocked(session, f.id)), online = this._online(); // (somebody they have blocked may still be asking)
       return { ok: true, friends: list.map((f) => ({ username: f.username, status: f.status, online: online.has(f.id), ...(f.status === 'friend' && online.has(f.id) ? this._where(online.get(f.id)) : {}) })) };
     });
   }
@@ -370,9 +431,13 @@ export class AccountService {
 
   request(session, { username }) {
     return this._need(session, async (id) => {
+      if (session.blocked?.size) {
+        const them = await this.repo.accountByName(username);
+        if (them && this._blocked(session, them.id)) return { ok: false, error: 'you_blocked_them' };
+      }
       const r = await this.repo.requestFriend(id, username);
       session.friends = null;
-      if (r.ok) this._tell(username, r.status === 'friend' ? 'friends:new' : 'friends:asked', { from: session.username });
+      if (r.ok) this._tell(username, r.status === 'friend' ? 'friends:new' : 'friends:asked', { from: session.username }, session.who);
       return r;
     });
   }

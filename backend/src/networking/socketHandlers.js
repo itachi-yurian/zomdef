@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { levelForXp, sanitizeLook, normalizeChallenges, challengeView, shopItem, filterChat, seasonAt, levelPay, isAutoName, CLASS_LEVEL } from '@zd/shared';
+import { levelForXp, sanitizeLook, normalizeChallenges, challengeView, shopItem, filterChat, seasonAt, levelPay, isAutoName, CLASS_LEVEL, FAIR_RULES } from '@zd/shared';
+import { handshakeAuthSchema, reportSchema, blockSchema, ownerCodeSchema, ownerListSchema, ownerActSchema, ownerUndoSchema } from '@zd/shared/schemas';
 import {
   chatSchema, saySchema, emoteSchema, tradeSchema, lookSchema, leaderboardSchema, friendNameSchema, clanCreateSchema, clanJoinSchema, clanBoardSchema, clanChatSchema, shopBuySchema, classSchema, skillSchema, accountNameSchema, accountDeleteSchema, friendInviteSchema, friendDeclineSchema, equipSchema, createRoomSchema, joinRoomSchema, actionSchema, quickMatchSchema, listRoomsSchema, readySchema, setModeSchema, setStageSchema, setThemeSchema, setBotsSchema, inputSchema,
 } from '@zd/shared/schemas';
@@ -19,11 +20,13 @@ export function createNet(io) {
   };
 }
 
-export function registerSocketHandlers(io, { sessions, config, hooks, accounts = null, progress = null, seasons = null, skills }) {
+export function registerSocketHandlers(io, { sessions, config, hooks, accounts = null, progress = null, seasons = null, skills, fair }) {
   const net = createNet(io);
   const rooms = new RoomManager({ net, config, sessions, hooks });
   if (accounts) { accounts.net = net; accounts.rooms = rooms; }
   skills.rooms = rooms;
+  fair.net = net;
+  fair.rooms = rooms;
 
   io.on('connection', (socket) => {
     const session = socket.data.session;
@@ -34,7 +37,11 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
       previous.emit('session:replaced');
       previous.disconnect(true);
     }
-    session.worlds = worldsOf(socket.handshake.auth);
+    const hello = handshakeAuthSchema.parse(socket.handshake.auth ?? {}); // (checked before, see authMiddleware)
+    session.worlds = worldsOf(hello);
+    session.rules = hello.rules ?? 0;
+    if (!session.accountId) session.blocked = new Set(hello.blocked); // (accounts have their list in the database)
+    fair.met(session);
     rooms.onConnect(session, socket);
     // challenge progress: kept on the session; a new session picks it up from the device's signed token
     if (!session.ch) session.ch = normalizeChallenges(progress?.readChallenges(socket.handshake.auth?.challenges) ?? null);
@@ -59,11 +66,14 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
       levelCoins: session.levelCoins || undefined, // coins for levels, given just now
       newName: (!!session.accountId && isAutoName(session.username)) || undefined, // they have to choose a name (see account:name)
       moved: session.moved || undefined, // what they had as a guest is on the account now: {level, coins}
+      blocked: session.accountId ? [...(session.blocked ?? [])] : undefined, // (guests: the list is on their device)
+      owner: session.owner || undefined, // the owner of the game: they have a window with the reports
     });
     session.levelCoins = 0;
     session.moved = null;
 
     if (session.accountId) accounts?.welcome(session);
+    if (session.owner) fair.waiting().then((n) => net.toSession(session, 'owner:news', { n }), (e) => console.error('[fair play] could not count the reports:', e.message));
 
     const limiter = new RateLimiter(SOCKET_RATE_RULES);
     const ack = (cb, res) => typeof cb === 'function' && cb(res);
@@ -102,7 +112,17 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
     on('lobby:tutorial', z.any(), () => rooms.startTutorial(session));
     on('game:action', actionSchema, (d) => rooms.handleAction(session, d));
     on('game:chat', chatSchema, (d) => rooms.chat(session, d.i));
-    on('game:say', saySchema, (d) => rooms.say(session, d.text));
+    // Typing: only for who has said yes to the rules, and not while their chat is off (the quick phrases always work).
+    const agreed = (fn) => (d) => (session.rules >= FAIR_RULES ? fn(d) : { ok: false, error: 'rules_first' });
+    const typed = (say) => agreed((d) => {
+      const until = fair.quiet(session.who), text = filterChat(d.text);
+      if (until !== null) return { ok: false, error: 'chat_off', until };
+      if (!text) return { ok: false, error: 'empty' };
+      const r = say(text);
+      if (r.ok) fair.heard(session, text);
+      return r;
+    });
+    on('game:say', saySchema, typed((text) => rooms.say(session, text)));
     on('game:emote', emoteSchema, (d) => rooms.emote(session, d.id));
     on('game:trade', tradeSchema, (d) => rooms.trade(session, d));
     on('challenges:get', z.any(), () => challenges());
@@ -151,23 +171,32 @@ export function registerSocketHandlers(io, { sessions, config, hooks, accounts =
     // Accounts (always answered; guests / servers without a database get {ok:false,error}).
     const acct = (fn) => (d) => (accounts ? fn(d) : { ok: false, error: 'accounts_unavailable' });
     on('account:profile', z.any(), acct(() => accounts.profile(session)));
-    on('account:name', accountNameSchema, acct((d) => accounts.rename(session, d)));
+    on('account:name', accountNameSchema, acct(agreed((d) => accounts.rename(session, d))));
     on('account:delete', accountDeleteSchema, acct(() => accounts.erase(session)));
     on('account:equip', equipSchema, acct((d) => accounts.equip(session, d)));
     on('leaderboard:get', leaderboardSchema, acct((d) => accounts.leaderboard(d)));
     on('friends:list', z.any(), acct(() => accounts.friends(session)));
     on('clan:get', z.any(), acct(() => accounts.clan(session)));
-    on('clan:create', clanCreateSchema, acct((d) => accounts.createClan(session, d)));
+    on('clan:create', clanCreateSchema, acct(agreed((d) => accounts.createClan(session, d))));
     on('clan:join', clanJoinSchema, acct((d) => accounts.joinClan(session, d)));
     on('clan:leave', z.any(), acct(() => accounts.leaveClan(session)));
     on('clan:board', clanBoardSchema, acct((d) => accounts.clanBoard(d)));
     on('clan:week', z.any(), acct(() => accounts.clanWeek()));
-    on('clan:chat', clanChatSchema, acct((d) => { const text = filterChat(d.text); return text ? accounts.clanChat(session, text) : { ok: false, error: 'empty' }; }));
+    on('clan:chat', clanChatSchema, acct(typed((text) => accounts.clanChat(session, text))));
     on('friends:invite', friendInviteSchema, acct((d) => accounts.invite(session, d, rooms._room(session))));
     on('friends:decline', friendDeclineSchema, acct((d) => accounts.decline(session, d)));
     on('friends:request', friendNameSchema, acct((d) => accounts.request(session, d)));
     on('friends:accept', friendNameSchema, acct((d) => accounts.accept(session, d)));
     on('friends:remove', friendNameSchema, acct((d) => accounts.remove(session, d)));
+
+    // Blocking and reporting somebody, and the owner's window (see FairPlay).
+    on('report:send', reportSchema, (d) => fair.report(session, d));
+    on('block:set', blockSchema, (d) => fair.block(session, d));
+    on('block:list', z.any(), () => fair.blocked(session));
+    on('owner:code', ownerCodeSchema, (d) => fair.claim(session, d));
+    on('owner:list', ownerListSchema, (d) => fair.list(session, !!d?.done));
+    on('owner:decide', ownerActSchema, (d) => fair.decide(session, d));
+    on('owner:undo', ownerUndoSchema, (d) => fair.undo(session, d));
 
     // High-frequency path: no ack, silently drop anything invalid or over the rate limit.
     socket.on('game:input', (payload) => {

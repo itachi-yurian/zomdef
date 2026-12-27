@@ -17,6 +17,9 @@ const WHOLE_SET = new Set(WHOLE);
 
 const leet = (s) => [...s.toLowerCase()].map((c) => LEET[c] ?? c).join('');
 
+/** A name the way the filter reads it: "B_0_b" and "bob" are the same. */
+export const plainName = (name) => collapse(leet(String(name)).replace(/[^a-z]/g, ''));
+
 /** The name an account gets that came without one (Google, Apple, Facebook): see handle_new_user() in the database. */
 export const isAutoName = (name) => /^player_[0-9a-f]{6}$/.test(name);
 

@@ -99,7 +99,28 @@ export class RoomManager {
     };
   }
 
-  _broadcast(room) { this.net.toRoom(room.code, 'room:state', this.lobbyState(room)); }
+  _broadcast(room) {
+    for (const id of room.members.keys()) this.showBlocked(this.sessions.get(id));
+    this.net.toRoom(room.code, 'room:state', this.lobbyState(room));
+  }
+
+  /** Whom of the people around them somebody has blocked. Nobody else hears about it, and nothing is sent to who hasn't blocked anybody. */
+  showBlocked(session) {
+    const room = session && this._room(session);
+    if (!room || !session.connected || !(session.blocked?.size || session.sawBlocked)) return;
+    const ids = [...room.members.keys()].filter((id) => session.blocked.has(this.sessions.get(id)?.who));
+    if (ids.length || session.sawBlocked) this.net.toSession(session, 'room:blocked', { ids });
+    session.sawBlocked = ids.length > 0;
+  }
+
+  /** Has one of the two blocked the other? */
+  _apart(a, b) { return !!(a?.blocked?.has(b?.who) || b?.blocked?.has(a?.who)); }
+
+  /** What somebody is doing, for a report about them. */
+  factsOf(id) {
+    const s = this.sessions.get(id), room = s && this._room(s), game = room?.game, p = game?.players.get(id);
+    return s ? { lv: this.levelOf(s), mode: room?.mode, wave: game?._waveReached() || undefined, kills: p?.kills } : null;
+  }
 
   /** The class somebody plays in this room: none in Bomb Defusal and in the training. */
   _classOf(room, s) { return !hasClasses(room.mode) || room.tutorial || !s ? null : classFor(s.cls, s.xp); }
@@ -211,6 +232,7 @@ export class RoomManager {
       if (r.isPrivate || r.mode !== mode || r.status !== ROOM_STATUS.LOBBY || !!r.ranked !== ranked) continue;
       if ((r.stage ?? 1) !== stage) continue; // only rooms starting at the same wave
       if (r.members.size >= MODE_RULES[r.mode].max || this._away(r.leaderId)) continue;
+      if ([...r.members.keys()].some((id) => this._apart(session, this.sessions.get(id)))) continue; // (somebody they have blocked, or who has blocked them)
       if (!bots && this._botCount(r)) continue;
       const map = this._theme(r);
       if (theme !== 'random' ? map !== theme : !this._mapFor(session, map)) continue;
@@ -409,6 +431,7 @@ export class RoomManager {
   trade(session, d) {
     const room = this._room(session);
     if (!room?.game) return fail('not_in_match');
+    if (d.t === 'ask' && this._apart(session, this.sessions.get(d.p))) return fail('cannot_trade');
     return room.game.trade(session.id, d);
   }
 

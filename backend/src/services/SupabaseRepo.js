@@ -161,6 +161,36 @@ export class SupabaseRepo {
     return data;
   }
 
+  // ---- playing fair (see FairPlay) ---------------------------------------------------------------
+  /** {id, username} of the account with this name ("bob" is "Bob"), or null. */
+  accountByName(name) { return this._idOf(name); }
+
+  /** The names of accounts: id -> name. */
+  async namesOf(ids) {
+    const { data, error } = await this.db.from('profiles').select('id, username').in('id', ids);
+    if (error) throw new Error(error.message);
+    return new Map(data.map((p) => [p.id, p.username]));
+  }
+
+  /** Whatever there is between two accounts (friends, or one has asked) is gone. */
+  async unfriend(a, b) {
+    const { error } = await this.db.from('friends').delete().or(`and(user_id.eq.${a},friend_id.eq.${b}),and(user_id.eq.${b},friend_id.eq.${a})`);
+    if (error) throw new Error(error.message);
+  }
+
+  async clanByTag(tag) {
+    const { data, error } = await this.db.from('clans').select('name, tag').eq('tag', tag).maybeSingle();
+    if (error) throw new Error(error.message);
+    return data;
+  }
+
+  /** Another name and tag for a clan. False if somebody has one of them, or there is no such clan. */
+  async renameClan(tag, name, to) {
+    const { data, error } = await this.db.from('clans').update({ name, tag: to }).eq('tag', tag).select('tag');
+    if (error && error.code !== '23505') throw new Error(error.message);
+    return !error && data.length > 0;
+  }
+
   async listFriends(userId) {
     const { data } = await this.db.from('friends').select('user_id, friend_id, status').or(`user_id.eq.${userId},friend_id.eq.${userId}`);
     const ids = [...new Set((data ?? []).flatMap((f) => [f.user_id, f.friend_id]).filter((x) => x !== userId))];
@@ -257,7 +287,7 @@ export class SupabaseRepo {
 
   async ownedItems(userId) {
     const { data, error } = await this.db.from('player_inventory').select('item_id, qty').eq('user_id', userId);
-    if (error) return [];
+    if (error) throw new Error(error.message); // (whoever asks keeps what they know)
     return (data ?? []).filter((r) => r.qty > 0).map((r) => r.item_id);
   }
 

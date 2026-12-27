@@ -123,6 +123,18 @@ export class MemoryRepo {
     return rows.sort((a, b) => b[sort] - a[sort]).slice(0, limit);
   }
 
+  // ---- playing fair (see FairPlay) ----
+  async accountByName(name) { const u = this._byName(name); return u && { id: u.id, username: u.username }; }
+  async namesOf(ids) { return new Map(ids.filter((id) => this.users.has(id)).map((id) => [id, this.users.get(id).username])); }
+  async unfriend(a, b) { this.friends = this.friends.filter((f) => !((f.a === a && f.b === b) || (f.a === b && f.b === a))); }
+  async clanByTag(tag) { const c = [...this.clans.values()].find((x) => x.tag === tag); return c ? { name: c.name, tag: c.tag } : null; }
+  async renameClan(tag, name, to) {
+    const all = [...this.clans.values()], c = all.find((x) => x.tag === tag);
+    if (!c || all.some((x) => x !== c && (x.tag === to || x.name.toLowerCase() === name.toLowerCase()))) return false;
+    Object.assign(c, { name, tag: to });
+    return true;
+  }
+
   _byName(name) { return [...this.users.values()].find((u) => u.username.toLowerCase() === name.toLowerCase()) ?? null; }
 
   async listFriends(userId) {
@@ -223,7 +235,7 @@ export class MemoryRepo {
   }
 
   // ---- coin shop (mirrors buy_item in 0005) ----
-  async ownedItems(userId) { return [...(this.users.get(userId)?.items ?? [])]; }
+  async ownedItems(userId) { const u = this.users.get(userId); return u ? [...u.items, ...[...u.marks].filter(([, n]) => n > 0).map(([id]) => id)] : []; } // (both are rows of the same table)
   async buyItem(userId, id, price) {
     const u = this.users.get(userId);
     if (!u) return { ok: false, error: 'no_profile' };

@@ -41,5 +41,8 @@ export const SOCKET_RATE_RULES = {
   'shop:buy': { rate: 1, burst: 5 },
   'account:name': { rate: 0.5, burst: 6 },
   'account:delete': { rate: 0.2, burst: 3 },
+  'report:send': { rate: 0.2, burst: 5 },
+  'block:set': { rate: 1, burst: 10 },
+  'owner:code': { rate: 0.05, burst: 5 },
   default: { rate: 5, burst: 10 },
 };

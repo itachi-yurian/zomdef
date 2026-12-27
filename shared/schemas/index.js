@@ -5,6 +5,7 @@ import { CLASS_IDS } from '../gameConfig/classes.js';
 import { SKILL_IDS } from '../gameConfig/skills.js';
 import { GOODS_IDS } from '../gameConfig/trade.js';
 import { RULES } from '../gameConfig/rules.js';
+import { BLOCK_MAX, REPORT_IDS, VERDICT_IDS } from '../gameConfig/fairPlay.js';
 
 // All client -> server payloads are validated with these schemas before use.
 
@@ -17,6 +18,9 @@ export const roomCodeSchema = z
   .length(ROOM_CODE_LENGTH)
   .refine((s) => [...s].every((c) => ROOM_CODE_ALPHABET.includes(c)), 'Invalid room code');
 
+/** Who somebody is, for block lists and reports: always the same letters for the same person, readable only for the server (see ProgressTokens.who). */
+export const whoSchema = z.string().regex(/^[ag][a-p]{32}$/);
+
 export const handshakeAuthSchema = z.object({
   username: usernameSchema.optional(),
   reconnectToken: z.string().length(48).regex(/^[0-9a-f]+$/).optional(),
@@ -25,6 +29,8 @@ export const handshakeAuthSchema = z.object({
   challenges: z.string().max(400).optional(), // server-signed challenge progress (opaque to the client)
   maps: z.literal(1).optional(), // this client can draw the first four worlds; without it a match stays in the forest
   worlds: z.number().int().min(0).max(99).optional(), // ...and up to this version of them all (see WORLDS_VERSION)
+  rules: z.number().int().min(0).max(999).optional(), // the rules they have said yes to (see FAIR_RULES)
+  blocked: z.array(whoSchema).max(BLOCK_MAX).optional(), // whom a guest has blocked (accounts have their list in the database)
 });
 
 const stageSchema = z.number().int().min(1).max(200);
@@ -113,4 +119,16 @@ export const friendDeclineSchema = z.object({ code: roomCodeSchema }).strict();
 export const clanChatSchema = z.object({ text: z.string().trim().min(1).max(100) }).strict();
 export const shopBuySchema = z.object({ id: lookId }).strict();
 export const equipSchema = z.object({ id: z.string().regex(/^[a-z_]{2,40}$/), equipped: z.boolean() }).strict();
+
+// ---- playing fair (see gameConfig/fairPlay.js) ----------------------------------------------------
+/** Somebody in your lobby or match (`id`), or somebody with an account (`name`). */
+const somebody = { id: playerId.optional(), name: usernameSchema.optional() };
+const oneOf = (...keys) => [(d) => keys.filter((k) => d[k] !== undefined).length === 1, `exactly one of ${keys.join(', ')}`];
+export const reportSchema = z.object({ ...somebody, clan: clanTagSchema.optional(), why: z.enum(REPORT_IDS) }).strict().refine(...oneOf('id', 'name', 'clan'));
+export const blockSchema = z.object({ ...somebody, who: whoSchema.optional(), on: z.boolean() }).strict().refine(...oneOf('id', 'name', 'who')).refine((d) => !d.who || !d.on, 'blocked by name');
+export const ownerCodeSchema = z.object({ code: z.string().trim().toUpperCase().min(8).max(40).regex(/^[A-Z0-9-]+$/) }).strict();
+const caseId = z.string().regex(/^(?:[ag][a-p]{32}|clan-[A-Z0-9]{2,4})$/);
+export const ownerListSchema = z.object({ done: z.boolean().optional() }).strict().nullish();
+export const ownerActSchema = z.object({ about: caseId, verdict: z.enum(VERDICT_IDS) }).strict();
+export const ownerUndoSchema = z.object({ act: z.string().max(120).regex(/^[A-Za-z0-9-]+\.(?:quiet|out|name)\.[a-z0-9]+$/) }).strict();
 export const anySchema = z.any();

@@ -13,6 +13,8 @@ import { levelForXp, levelPay, unlocksAt, waveUnlocks, STAGE_MODES, applyChallen
 import { AccountService, createAccountRepo } from './services/AccountService.js';
 import { SeasonService } from './services/SeasonService.js';
 import { SkillService } from './services/SkillService.js';
+import { FairPlay } from './services/FairPlay.js';
+import { MemoryReports, SupabaseReports } from './services/reportStores.js';
 import { registerSocketHandlers } from './networking/socketHandlers.js';
 
 /**
@@ -40,8 +42,12 @@ export function createGameServer(overrides = {}) {
   const progress = new ProgressTokens(config.progressSecret);
   const skills = new SkillService({ repo, progress });
   const accounts = repo ? new AccountService({ repo, sessions, seasons, skills }) : null;
+  // Blocking, reports and what the owner decides about them (kept next to the accounts; without a database in memory).
+  const fair = new FairPlay({ store: overrides.reportStore ?? (repo?.db ? new SupabaseReports(repo.db) : new MemoryReports(overrides.now)), tokens: progress, sessions, repo, ownerCode: config.ownerCode, now: overrides.now });
+  if (accounts) { accounts.fair = fair; fair.accounts = accounts; }
+  fair.ready();
   const auth = accounts ? { verifyAccessToken: accounts.verifyAccessToken, onSignIn: (s, guest) => accounts.signIn(s, guest) } : (overrides.auth ?? {});
-  io.use(createAuthMiddleware(sessions, { ...auth, progress, rooms: () => rooms }));
+  io.use(createAuthMiddleware(sessions, { ...auth, progress, rooms: () => rooms, fair }));
   let net = null;
   /** Guests: add the match xp (computed by the server, never sent by a client) to their signed progress token. */
   const guestProgress = (results) => {
@@ -115,7 +121,7 @@ export function createGameServer(overrides = {}) {
       overrides.hooks?.onMatchEnd?.(results, room);
     },
   };
-  const rooms = registerSocketHandlers(io, { sessions, config, hooks, accounts, progress, seasons, skills });
+  const rooms = registerSocketHandlers(io, { sessions, config, hooks, accounts, progress, seasons, skills, fair });
   net = rooms.net;
 
   const startedAt = Date.now();
@@ -124,6 +130,7 @@ export function createGameServer(overrides = {}) {
   let closing = null;
   const close = () => (closing ??= new Promise((resolve) => {
     rooms.shutdown();
+    fair.stop();
     io.close(() => resolve()); // also closes the underlying http server
     setTimeout(resolve, 2000).unref();
   }));
@@ -131,7 +138,7 @@ export function createGameServer(overrides = {}) {
   const listen = (port = config.port, host = config.host) =>
     new Promise((resolve) => httpServer.listen(port, host, () => resolve(httpServer.address().port)));
 
-  return { app, httpServer, io, rooms, sessions, accounts, seasons, skills, config, listen, close };
+  return { app, httpServer, io, rooms, sessions, accounts, seasons, skills, fair, config, listen, close };
 }
 
 // ---- entry point -----------------------------------------------------------

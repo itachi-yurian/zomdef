@@ -47,6 +47,14 @@ class Query {
   select(cols = '*', { count = null, head = false } = {}) { if (this.verb === 'select') { this.cols = cols; this.count = !!count && head; } else this.back = cols; return this; }
   insert(row) { this.verb = 'insert'; this.row = row; return this; }
   update(row) { this.verb = 'update'; this.row = row; return this; }
+  delete() { this.verb = 'delete'; return this; }
+  /** "a.eq.1,b.eq.2" or "and(a.eq.1,b.eq.2),and(...)", as PostgREST reads it. */
+  or(what) {
+    const one = (x) => { const [c, op, v] = x.split('.'); if (op !== 'eq') throw new Error(`or: ${op}`); return `${c} = ${this._arg(v)}`; };
+    const groups = what.match(/and\([^)]*\)|[^,]+/g).map((g) => (g.startsWith('and(') ? `(${g.slice(4, -1).split(',').map(one).join(' and ')})` : one(g)));
+    this.raw = `(${groups.join(' or ')})`;
+    return this;
+  }
   eq(c, v) { this.where.push([c, '=', v]); return this; }
   gt(c, v) { this.where.push([c, '>', v]); return this; }
   gte(c, v) { this.where.push([c, '>=', v]); return this; }
@@ -66,8 +74,8 @@ class Query {
       sql = `insert into public.${this.table} (${k.join(', ')}) values (${k.map((c) => this._arg(this.row[c])).join(', ')})`;
     } else {
       const set = this.verb === 'update' ? Object.keys(this.row).map((c) => `${c} = ${this._arg(this.row[c])}`).join(', ') : '';
-      const cond = this.where.map(([c, op, v]) => (op === 'in' ? `${c} = any(${this._arg(v)})` : `${c} ${op} ${this._arg(v)}`)).join(' and ');
-      sql = this.verb === 'update' ? `update public.${this.table} set ${set}` : `select ${this.count ? 'count(*)::int as n' : this.cols} from public.${this.table}`;
+      const cond = [...this.where.map(([c, op, v]) => (op === 'in' ? `${c} = any(${this._arg(v)})` : `${c} ${op} ${this._arg(v)}`)), ...(this.raw ? [this.raw] : [])].join(' and ');
+      sql = this.verb === 'update' ? `update public.${this.table} set ${set}` : this.verb === 'delete' ? `delete from public.${this.table}` : `select ${this.count ? 'count(*)::int as n' : this.cols} from public.${this.table}`;
       if (cond) sql += ` where ${cond}`;
       if (this.verb === 'select' && !this.count) sql += (this.sort.length ? ` order by ${this.sort.join(', ')}` : '') + this.tail;
     }

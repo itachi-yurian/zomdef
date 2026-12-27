@@ -23,6 +23,7 @@ export function loadConfig(overrides = {}) {
     supabaseUrl: env.SUPABASE_URL || '',
     supabaseServiceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY || '', // server only, never sent to browsers
     progressSecret: env.PROGRESS_SECRET || '', // signs guest progress tokens; set it so guest levels survive restarts
+    ownerCode: env.OWNER_CODE || '', // typed into the game once, it opens the window with the reports for that account
     ...overrides,
   };
 }

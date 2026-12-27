@@ -1,4 +1,5 @@
 import { io as ioc } from 'socket.io-client';
+import { FAIR_RULES } from '@zd/shared';
 import { createGameServer } from '../src/server.js';
 
 export async function startServer(overrides = {}) {
@@ -12,7 +13,7 @@ export async function startServer(overrides = {}) {
 export class TestClient {
   constructor(url, auth) {
     this.url = url;
-    this.socket = ioc(url, { auth, transports: ['websocket'], forceNew: true, reconnection: false });
+    this.socket = ioc(url, { auth: { rules: FAIR_RULES, ...auth }, transports: ['websocket'], forceNew: true, reconnection: false }); // (they have said yes to the rules)
     this.events = [];
     this.session = null;
     this.snapshots = [];

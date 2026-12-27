@@ -28,6 +28,7 @@ export * from './gameConfig/classes.js';
 export * from './gameConfig/skills.js';
 export * from './gameConfig/levels.js';
 export * from './gameConfig/names.js';
+export * from './gameConfig/fairPlay.js';
 export * from './gameConfig/ranks.js';
 export * from './gameConfig/challenges.js';
 export * from './gameConfig/events.js';
