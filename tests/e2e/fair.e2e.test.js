@@ -217,7 +217,7 @@ describe('somebody in the lobby or in a match', () => {
     await shot(b, 'results_pc'); await shot(a, 'results_390');
     expect(await b.locator('#results').count()).toBe(1); // (still there)
     // another day, another lobby
-    await a.goto('about:blank'); await b.evaluate(() => window.__zd.leave());
+    await a.goto(`${url}rules.html`); await b.evaluate(() => window.__zd.leave());
     await a.goto(url);
     await a.waitForFunction(() => window.__zd.socket.online);
     await together(b, a);
