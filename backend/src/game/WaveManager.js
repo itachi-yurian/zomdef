@@ -76,6 +76,16 @@ export class WaveManager {
   /** What wave `n` is made of: by its number, the team's size, this week's event and the world we are in. */
   specOf(n) { return waveSpec(n, this.playerCount(), this.room.special?.bossEvery, this.room.native, this.room.ease, this.room.even ? EVEN_RELIEF : 0); }
 
+  /** What the build phase shows of the next wave. That is asked for all the time, for everybody, and hardly ever changes. */
+  _ahead() {
+    const n = this.wave + 1, players = this.playerCount();
+    if (this.ahead?.n !== n || this.ahead.players !== players) {
+      const spec = this.specOf(n);
+      this.ahead = { n, players, c: ORDER.map((t) => spec.counts[t]), boss: !!spec.boss, horde: !!spec.horde };
+    }
+    return this.ahead;
+  }
+
   playerCount() {
     let n = 0;
     for (const p of this.room.players.values()) if (p.team === this.team && p.state !== 3) n++;
@@ -246,20 +256,20 @@ export class WaveManager {
 
   /** Public info shown in the HUD (of `me`). ph: 0 prep, 1 active */
   info(me = null) {
-    const next = this.specOf(this.wave + 1);
+    const next = this.phase === 'prep' ? this._ahead() : null;
     const left = this.queue.length + (this.room.teamCount.get(this.team) ?? 0);
     const out = {
-      n: this.phase === 'prep' ? this.wave + 1 : this.wave,
-      ph: this.phase === 'prep' ? 0 : 1,
+      n: next ? next.n : this.wave,
+      ph: next ? 0 : 1,
       t: Math.max(0, Math.ceil(this.timer)),
       left,
       total: this.spec?.total ?? 0,
-      c: this.phase === 'prep' ? ORDER.map((t) => next.counts[t]) : ORDER.map((t) => this.spec?.counts[t] ?? 0),
-      boss: this.phase === 'prep' ? !!next.boss : !!this.spec?.boss,
-      horde: this.phase === 'prep' ? !!next.horde : !!this.spec?.horde,
+      c: next ? next.c : ORDER.map((t) => this.spec?.counts[t] ?? 0),
+      boss: next ? next.boss : !!this.spec?.boss,
+      horde: next ? next.horde : !!this.spec?.horde,
       s: this.stragglers(),
     };
-    if (this.phase === 'prep') { // intel for the build phase: where the next horde / raiders will come from
+    if (next) { // intel for the build phase: where the next horde / raiders will come from
       const plan = this._planNext();
       if (plan.hd) out.hd = plan.hd;
       if (plan.rd) out.rd = plan.rd;
