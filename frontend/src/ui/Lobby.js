@@ -10,12 +10,13 @@ import { icon } from './icons.js';
 import { Portrait, faceOf } from './portrait.js';
 import { loadLook } from './Customize.js';
 import { nameTag } from './pictures.js';
+import { BLOCKED_NAME } from './People.js';
 
 /** Lobby screen: renders the authoritative room state sent by the server (re-rendered on every change). */
 export class Lobby {
   constructor(root, api) {
     this.root = root;
-    this.api = api; // {onReady, onStart, onLeave, onMode, onStage, onMap, onBots, onInvite, onCopy, onCustomize, onClass, onSkills, points, isFriend, canFriend, onAddFriend}
+    this.api = api; // {onReady, onStart, onLeave, onMode, onStage, onMap, onBots, onInvite, onCopy, onCustomize, onClass, onSkills, points, isFriend, canFriend, onAddFriend, isBlocked, person}
     this.bg = el('div', { class: 'menu-bg lobby-bg' });
     this.main = el('div', { class: 'menu-wrap' });
     root.replaceChildren(this.bg, this.main);
@@ -78,12 +79,18 @@ export class Lobby {
     const face = (m, i) => {
       const pic = this._face(m, i, m.id === myId);
       if (m.id === myId) return el('button', { class: 'face-btn', id: 'btn-my-look', title: 'Customize', 'aria-label': 'Customize your survivor', onClick: () => this.api.onCustomize?.() }, pic, el('span', { class: 'dress' }, icon('shirt')));
-      if (!m.acc || m.id === myId || !this.api.canFriend?.() || this.api.isFriend?.(m.name)) return pic;
+      if (!m.acc || !this.api.canFriend?.() || this.api.isFriend?.(m.name) || this.api.isBlocked?.(m)) return pic;
       return el('button', { class: 'add-friend', 'data-add': m.name, title: `Be friends with ${m.name}`, 'aria-label': `Be friends with ${m.name}`, onClick: (e) => { e.currentTarget.disabled = true; this.api.onAddFriend?.(m.name); } }, pic, icon('plus'));
+    };
+    // a tap on somebody else's name leads to reporting and blocking them
+    const who = (m, ...more) => {
+      const name = m.id === myId ? nameTag(m.name, loadLook().name) : this.api.isBlocked?.(m) ? el('span', { class: 'muted', text: BLOCKED_NAME }) : nameTag(m.name, m.look?.name);
+      const all = [el('span', {}, name), ...more.filter(Boolean)];
+      return m.id === myId || !this.api.person ? el('span', { class: 'mname' }, all) : this.api.person({ id: m.id, name: m.name }, all, 'mname');
     };
     const members = st.members.map((m, i) => el('li', { class: `member ${m.connected ? '' : 'offline'}` },
       face(m, i),
-      el('span', { class: 'mname' }, el('span', {}, nameTag(m.name, (m.id === myId ? loadLook() : m.look)?.name)),
+      who(m,
         m.lv ? el('em', { text: `Lv ${m.lv}` }) : null,
         m.id === st.leaderId ? el('em', { class: 'crown', title: 'Room leader' }, icon('crown'), 'Leader') : null,
         m.rp !== undefined && m.rp !== null ? rankBadge(m.rp, 'small') : null,

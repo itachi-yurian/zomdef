@@ -1,5 +1,5 @@
-/** On the device of somebody who played here before, as a guest: no login screen, no offer to start the training. */
-const PLAYED = { 'zd.tut': '1', 'zd.name': 'Somebody', 'zd.login': 'guest' };
+/** On the device of somebody who played here before, as a guest: no rules to agree to, no login screen, no offer to start the training. */
+const PLAYED = { 'zd.tut': '1', 'zd.name': 'Somebody', 'zd.login': 'guest', 'zd.rules': '1' };
 
 /** `page` (or a whole browser context) belongs to such a player. `more`: what else is on the device; what is there stays. */
 export async function played(page, more = {}) {

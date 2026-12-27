@@ -94,7 +94,7 @@ export class SocketClient {
       this._setStatus('connecting');
       const socket = io(backendUrl(), {
         // Evaluated again on every reconnect attempt, so the latest token is always used.
-        auth: (cb) => cb({ ...(this.accessToken ? { accessToken: this.accessToken } : { username: this.username }), reconnectToken: this._token, progress: this.progressToken?.(), challenges: this.challengeToken?.(), maps: 1, worlds: WORLDS_VERSION }), // (maps: for a server from before `worlds`) which worlds this version can draw
+        auth: (cb) => cb({ ...(this.accessToken ? { accessToken: this.accessToken } : { username: this.username }), reconnectToken: this._token, progress: this.progressToken?.(), challenges: this.challengeToken?.(), rules: this.rules?.(), blocked: this.blockList?.(), maps: 1, worlds: WORLDS_VERSION }), // (maps: for a server from before `worlds`) which worlds this version can draw
         transports: ['websocket', 'polling'],
         reconnectionDelay: 500,
         reconnectionDelayMax: 3000,

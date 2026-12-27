@@ -201,22 +201,31 @@ export function openSettings(settings, { tab = 'audio' } = {}) {
       const render = () => card.replaceChildren(...installCard());
       render();
       offs.push(onInstallChange(render));
+      let taps = [];
+      const version = el('dd', { id: 'set-version', text: APP_VERSION, onClick: () => { // (five quick taps: the owner of the game types their code here)
+        taps = [...taps, Date.now()].slice(-5);
+        if (taps.length === 5 && taps[4] - taps[0] < 4000) { taps = []; appCtx?.openOwnerCode?.(); }
+      } });
       return [card, group('About', 'info', el('dl', { class: 'kv' },
-        el('dt', { text: 'Version' }), el('dd', { text: APP_VERSION }),
+        el('dt', { text: 'Version' }), version,
         el('dt', { text: 'Multiplayer' }), el('dd', { text: 'Online only (needs internet)' })),
-      el('button', { class: 'btn block', id: 'set-versions', onClick: () => appCtx?.openVersions() }, icon('news'), 'Versions log'))];
+      el('button', { class: 'btn block', id: 'set-versions', onClick: () => appCtx?.openVersions() }, icon('news'), 'Versions log'),
+      appCtx?.game ? null : el('p', { class: 'set-links' }, el('a', { href: '/rules.html', id: 'set-rules', text: 'Rules' }), el('a', { href: '/privacy.html', id: 'set-privacy', text: 'Privacy' })))]; // (they lead out of the game: not in the middle of a match)
     },
     account() {
       const acc = appCtx?.account;
-      if (!accountsConfigured) return [group('Account', 'user', el('p', { class: 'muted', text: 'Accounts are not enabled on this server, so everyone plays as a guest. Guests can play every mode.' }))];
+      const people = group('Other players', 'users', el('div', { class: 'stack' },
+        el('button', { class: 'btn block', id: 'set-blocked', onClick: () => appCtx?.openBlocked?.() }, icon('ban'), 'Blocked players'),
+        appCtx?.owner ? el('button', { class: 'btn accent block', id: 'set-reports', onClick: () => appCtx?.openReports?.() }, icon('flag'), appCtx.reports ? `Reports (${appCtx.reports})` : 'Reports') : null));
+      if (!accountsConfigured) return [group('Account', 'user', el('p', { class: 'muted', text: 'Accounts are not enabled on this server, so everyone plays as a guest. Guests can play every mode.' })), people];
       const match = !!appCtx?.game;
       if (!acc?.signedIn) return [group('Account', 'user', el('p', { class: 'muted', text: `You are playing as a guest: level, coins and looks are saved on this device. Log in and they come with you.${match ? ' You can do that after the match.' : ''}` }),
-        match ? null : el('button', { class: 'btn primary block', id: 'set-login', onClick: () => { m.close(); appCtx?.openAccount?.(); } }, icon('user'), 'Log in'))];
+        match ? null : el('button', { class: 'btn primary block', id: 'set-login', onClick: () => { m.close(); appCtx?.openAccount?.(); } }, icon('user'), 'Log in')), people];
       return [group('Account', 'user', el('p', {}, 'Signed in as ', el('b', { text: acc.username || acc.email })),
         el('div', { class: 'stack' },
           el('button', { class: 'btn block', onClick: () => { m.close(); appCtx?.openProfile?.(); } }, icon('chart'), 'Profile & stats'),
           match ? null : el('button', { class: 'btn block', id: 'set-account', onClick: () => { m.close(); appCtx?.openAccount?.(); } }, icon('user'), 'Manage account'),
-          el('button', { class: 'btn danger block', onClick: () => { m.close(); signOut(appCtx); } }, icon('logout'), 'Sign out')))];
+          el('button', { class: 'btn danger block', onClick: () => { m.close(); signOut(appCtx); } }, icon('logout'), 'Sign out'))), people];
     },
   };
 

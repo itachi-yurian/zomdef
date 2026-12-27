@@ -116,13 +116,14 @@ export class HUD {
     this.chatPanel = el('div', { class: 'chat-panel panel glass', id: 'chat-panel', hidden: true, role: 'menu', 'aria-label': 'Quick chat' },
       el('div', { class: 'chat-phrases' }, QUICK_CHAT.map((t, i) => (isEmojiChat(i) ? null : el('button', { class: 'btn small', role: 'menuitem', 'data-chat': i, onClick: () => this.sendChat(i) }, t))).filter(Boolean)),
       el('div', { class: 'chat-emojis' }, QUICK_CHAT.map((t, i) => (isEmojiChat(i) ? el('button', { class: 'emoji', role: 'menuitem', 'data-chat': i, 'aria-label': `Send ${t}`, onClick: () => this.sendChat(i) }, t) : null)).filter(Boolean)));
-    this.chatInput = el('input', { class: 'chat-input', id: 'chat-input', type: 'text', maxlength: 80, placeholder: 'Type a message…', autocomplete: 'off', enterkeyhint: 'send', 'aria-label': 'Chat message' });
+    this.chatInput = el('input', { class: 'chat-input', id: 'chat-input', type: 'text', maxlength: 80, placeholder: 'Message', autocomplete: 'off', enterkeyhint: 'send', 'aria-label': 'Chat message' });
     this.chatInput.addEventListener('keydown', (e) => {
       e.stopPropagation(); // typing must not move the player
       if (e.key === 'Escape') { this.chatInput.blur(); this.toggleChat(false); }
     });
     this.chatInput.addEventListener('keyup', (e) => e.stopPropagation());
     const form = el('form', { class: 'chat-form' }, this.chatInput, el('button', { class: 'btn small icon primary', type: 'submit', 'aria-label': 'Send' }, icon('next')),
+      init.tutorial ? null : el('button', { class: 'btn small icon', type: 'button', id: 'btn-chat-report', 'aria-label': 'Report or block somebody', title: 'Report or block somebody', onClick: () => { this.toggleChat(false); this.actions.players?.(); } }, icon('flag')),
       el('button', { class: 'btn small icon', type: 'button', id: 'btn-chat-close', 'aria-label': 'Close', onClick: () => this.toggleChat(false) }, icon('close')));
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -200,7 +201,8 @@ export class HUD {
           el('button', { class: 'btn primary block', onClick: () => this.togglePause(false) }, icon('play'), 'Resume'),
           el('div', { class: 'assists', role: 'group', 'aria-label': 'Assists' }, this.assists.btns),
           this.treeBtn,
-          el('button', { class: 'btn block', onClick: () => openSettings(this.settings) }, icon('gear'), 'Settings'),
+          init.tutorial ? null : el('button', { class: 'btn block', id: 'pause-players', onClick: () => { this.togglePause(false); actions.players?.(); } }, icon('users'), 'Players'),
+          el('button', { class: 'btn block', id: 'pause-settings', onClick: () => openSettings(this.settings) }, icon('gear'), 'Settings'),
           this.rankedText = init.ranked ? el('p', { class: 'muted', id: 'pause-ranked', text: leaveText(init.mode) }) : null,
           el('button', { class: 'btn danger block', onClick: () => { this.togglePause(false); this.onLeave(); } }, icon('logout'), 'Leave Match'))));
     this.layer.append(this.pause);

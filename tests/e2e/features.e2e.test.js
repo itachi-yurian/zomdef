@@ -54,6 +54,7 @@ describe('new features in the browser', () => {
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.stack.split('\n').slice(0, 5).join(' | ')));
     await page.goto(url);
+    await page.click('#login-agree'); // (the rules come before a name)
     await page.click('#login-guest');
     await page.fill('#login-name', 'Newbie');
     await page.click('#login-go');
@@ -351,6 +352,7 @@ describe('new features in the browser', () => {
     await first.waitForSelector('.versions');
     expect([await first.locator('.ver').count(), await first.locator('.ver .new-tag').count()]).toEqual([VERSIONS.length, 0]);
     await first.keyboard.press('Escape');
+    await first.tap('#login-agree');
     await first.tap('#login-guest');
     await first.fill('#login-name', 'Nova');
     await first.tap('#login-go');

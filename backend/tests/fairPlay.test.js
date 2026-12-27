@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AUTO_QUIET, BLOCK_MAX, FAIR_RULES, REPORT_DAYS, REPORT_IDS, REPORTS, TRADE, VERDICTS, plainName, xpForLevel } from '@zd/shared';
 import { blockSchema, reportSchema, ownerActSchema, whoSchema } from '@zd/shared/schemas';
 import { ProgressTokens } from '../src/auth/ProgressTokens.js';
@@ -161,6 +161,15 @@ describe('reports', () => {
     expect(out.at(-1)).toEqual({ ok: false, error: 'too_many_reports' });
   });
 
+  it('who has left the match can still be reported, with what they did in it', async () => {
+    const w = await world(), a = await guest('Ann'), b = await guest('Ben', 4), code = await play(a, b);
+    Object.assign(server.rooms.rooms.get(code).game.players.get(b.session.id), { kills: 7, level: 6 });
+    expect(await b.call('lobby:leave')).toEqual({ ok: true });
+    await b.call('lobby:create', { mode: 'brawl', isPrivate: true }); // (what they do next has nothing to do with it)
+    expect(await a.call('report:send', { id: b.session.id, why: 'cheat' })).toEqual({ ok: true });
+    expect((await w.open())[0].reports).toEqual([expect.objectContaining({ why: 'cheat', mode: 'coop', kills: 7, lv: 6 })]);
+  });
+
   it('one that could not be saved is told as such, and can be sent again', async () => {
     const w = await world(), a = await guest('Ann'), b = await guest('Ben'), put = w.store.put;
     await play(a, b);
@@ -185,6 +194,22 @@ describe('reports', () => {
     expect(w.files('open')).toHaveLength(1);
     w.late += 2 * DAY;
     await w.fair._sweep();
+    expect(w.files('open')).toHaveLength(0);
+  });
+
+  it('a server that never sleeps throws old reports away as well: it looks once a day', async () => {
+    const w = await world(), a = await guest('Ann'), b = await guest('Ben');
+    await play(a, b);
+    await a.call('report:send', { id: b.session.id, why: 'name' });
+    const looks = vi.spyOn(w.store, 'list'), later = async (days) => { w.late += days * DAY; w.fair.tidy(); await sleep(10); };
+    await later(0.5);
+    expect(looks).not.toHaveBeenCalled();
+    await later(0.6);
+    expect(looks).toHaveBeenCalledTimes(2); // (what waits, and what is done)
+    await later(0.5);
+    expect(looks).toHaveBeenCalledTimes(2);
+    expect(w.files('open')).toHaveLength(1);
+    await later(REPORT_DAYS);
     expect(w.files('open')).toHaveLength(0);
   });
 });

@@ -9,6 +9,13 @@
 export const KINDS = { new: 'good', better: 'info', fixed: 'warn' }; // and the colour of each (see .pill)
 
 export const VERSIONS = [
+  { v: '0.9.0', title: 'Play fair', icon: 'flag', news: [
+    ['new', 'Tap a name to report or block somebody: in the lobby, the results, your clan and the lists'],
+    ['new', 'In a match: open the menu and tap Players, or tap the small flag in the chat'],
+    ['new', 'Whom you block has no name and no chat for you, and cannot trade with you or invite you'],
+    ['new', 'You can unblock them again: Settings, Account, Blocked players'],
+    ['new', 'Rules for everybody: be kind, keep private things private, and no cheating'],
+  ] },
   { v: '0.8.0', title: 'Stars for your guns', icon: 'star', news: [
     ['new', 'Upgrade your guns at a Crafting Station: every gun can get three stars, and they last the whole match'],
     ['new', 'First star: more damage. Second star: a bigger magazine and faster reloading'],

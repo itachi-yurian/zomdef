@@ -35,6 +35,7 @@ export class FairPlay {
     this.loading = null;
     this.triedAt = -Infinity;
     this.waitTill = 0;
+    this.sweptAt = 0; // when old reports were last thrown away (0: not since the start)
     this.timer = setInterval(() => this.tidy(), 10 * MIN);
     this.timer.unref?.();
   }
@@ -51,6 +52,7 @@ export class FairPlay {
     for (const [id, p] of this.people) if (this.sessions.get(id)) p.at = now; else if (now - p.at > MET) this.people.delete(id);
     for (const [who, lines] of this.said) { const left = lines.filter(([at]) => now - at < KEPT); if (left.length) this.said.set(who, left); else this.said.delete(who); }
     for (const about of [...this.cases.keys()].slice(0, -200)) this.cases.delete(about);
+    if (this.sweptAt && now - this.sweptAt > DAY) this._sweep().catch((e) => console.error('[fair play] could not tidy up:', e.message)); // (a server that never sleeps)
   }
 
   /** Who is meant: somebody they have met (`id`), or an account (`name`). */
@@ -142,7 +144,7 @@ export class FairPlay {
     this.today.by.set(session.who, mine);
 
     const near = !d.clan && this._near(session, d, p.who), lines = (this.said.get(p.who) ?? []).filter(([at]) => now - at < KEPT);
-    const report = { at: now, why: d.why, by: session.who, near, ...(d.id ? this.rooms?.factsOf(d.id) : null) };
+    const report = { at: now, why: d.why, by: session.who, near, ...(d.id ? this.rooms?.factsOf(d.id, session) : null) };
     try {
       await this._inTurn(p.who, async () => {
         const was = await this._case(p.who) ?? { about: p.who, reports: [], lines: [] };
@@ -187,6 +189,7 @@ export class FairPlay {
 
   /** Throws away what is too old: nobody's words are kept for ever. */
   async _sweep(old = []) {
+    this.sweptAt = this.now();
     for (const folder of ['open', 'done']) {
       for (const f of await this.store.list(folder)) if (this.now() - f.at > REPORT_DAYS * DAY) old.push(`${folder}/${f.name}`);
     }

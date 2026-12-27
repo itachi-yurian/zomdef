@@ -116,10 +116,12 @@ export class RoomManager {
   /** Has one of the two blocked the other? */
   _apart(a, b) { return !!(a?.blocked?.has(b?.who) || b?.blocked?.has(a?.who)); }
 
-  /** What somebody is doing, for a report about them. */
-  factsOf(id) {
-    const s = this.sessions.get(id), room = s && this._room(s), game = room?.game, p = game?.players.get(id);
-    return s ? { lv: this.levelOf(s), mode: room?.mode, wave: game?._waveReached() || undefined, kills: p?.kills } : null;
+  /** What somebody is doing, for a report about them: in the match of whoever reports them (also if they have left it), or else wherever they are. */
+  factsOf(id, by) {
+    const s = this.sessions.get(id), there = (r) => r?.members.has(id) || r?.game?.departed.some((p) => p.id === id);
+    const room = [by, s].map((x) => (x ? this._room(x) : null)).find(there), game = room?.game;
+    const p = game?.players.get(id) ?? game?.departed.findLast((q) => q.id === id);
+    return s || p ? { lv: Math.max(s ? this.levelOf(s) : 0, p?.level ?? 0), mode: room?.mode, wave: game?._waveReached() || undefined, kills: p?.kills } : null;
   }
 
   /** The class somebody plays in this room: none in Bomb Defusal and in the training. */

@@ -30,10 +30,11 @@ import { BuildBar } from '../ui/BuildBar.js';
 import { InventoryUI } from '../ui/InventoryUI.js';
 import { TradeView } from '../ui/TradeView.js';
 import { showResults } from '../ui/ResultsScreen.js';
+import { BLOCKED_NAME } from '../ui/People.js';
 import { seasonGain } from '../ui/Season.js';
 import { levelGain, levelGives } from '../ui/Levels.js';
 import { showTrained } from '../ui/Tutorial.js';
-import { clearNotes, hush, note, toast } from '../ui/dom.js';
+import { chatOffText, clearNotes, hush, note, toast } from '../ui/dom.js';
 import { MAP_SIGNS } from '../ui/icons.js';
 import { flip, graphicsLevel, lowerAutoQuality, sharpness } from '../ui/Settings.js';
 import { LIFT } from './art/looks.js';
@@ -48,7 +49,7 @@ const CHAT_LOG_SECONDS = 300; // chat lines stay on the side of the screen for 5
  * this class only displays state and sends intent. How events look and sound is up to MatchFx and MatchAudio.
  */
 export class Game {
-  constructor({ root, socket, init, settings, audio, owned = () => [], onLeave, onContinue, onTrained, onSkills }) {
+  constructor({ root, socket, init, settings, audio, owned = () => [], onLeave, onContinue, onTrained, onSkills, onPlayers, person, blocked = new Set() }) {
     this.root = root;
     this.socket = socket;
     this.settings = settings;
@@ -62,6 +63,8 @@ export class Game {
     this.onContinue = onContinue;
     this.onTrained = onTrained;
     this.onSkills = onSkills; // (true: show the skill tree, false: away with it)
+    this.person = person; // makes a button of somebody's name (report them, block them)
+    this.blocked = blocked; // the ids of whom you have blocked
     this.myTeam = init.players.find((p) => p.id === this.me)?.team;
 
     // The world is rebuilt locally from the seed; the checksum proves it matches the server's.
@@ -94,6 +97,7 @@ export class Game {
       chat: (i) => this.chat(i),
       say: (text) => this.say(text),
       skills: () => this.openSkills(),
+      players: () => onPlayers?.(),
       startWave: () => this.startWave(),
       ride: () => this.ride(),
       cure: () => this.cure(),
@@ -141,11 +145,12 @@ export class Game {
     });
 
     this.entities = new Map(); // id -> ClientPlayer
-    init.players.forEach((p, i) => this.entities.set(p.id, new ClientPlayer(p, i)));
+    this.people = new Map(); // id -> {id, name, lv}: every other person who is in this match, or was
+    init.players.forEach((p, i) => this._join(p, i));
     this.humanRows = new Map(); // survivors (interpolated rows)
     this.humanEnts = new Map(); // id -> ClientPlayer used to draw them
     this.humans = [];
-    this.chatLog = []; // {name, text, at, color}
+    this.chatLog = []; // {id, name, text, at, color}
     this.sampled = new Map();
     this.zombies = new Map();
     this.projectiles = new Map();
@@ -239,11 +244,35 @@ export class Game {
     this.zombies.clear(); this.projectiles.clear(); this.lc.tracers.length = 0; this.lc.due.length = 0;
     this.mates.fill(init.drops);
     this.stays.fill(init.stays);
-    for (const p of init.players) if (!this.entities.has(p.id)) this.entities.set(p.id, new ClientPlayer(p, this.entities.size));
+    for (const p of init.players) if (!this.entities.has(p.id)) this._join(p, this.entities.size);
     this.emotes.fill(init.emotes);
     this.heli.fill(init.heli);
     this.trading.fill(init.trade);
   }
+
+  /** Somebody plays in this match. */
+  _join(p, i) {
+    const e = new ClientPlayer(p, i);
+    this.entities.set(p.id, e);
+    if (p.id !== this.me && !p.bot) this.people.set(p.id, { id: p.id, name: p.name, lv: p.lv });
+    e.known = { name: e.name, tag: e.tag };
+    this._mask(e);
+  }
+
+  /** Whom you have blocked has no name here. */
+  _mask(e) { const no = this.blocked.has(e.id); e.name = no ? BLOCKED_NAME : e.known.name; e.tag = no ? null : e.known.tag; }
+
+  /** You have blocked somebody (or not any more): `ids` is everybody you have blocked. What they have said goes, too. */
+  hide(ids) {
+    this.blocked = ids;
+    for (const e of this.entities.values()) if (e.known) { this._mask(e); if (ids.has(e.id)) e.chat = null; }
+    this.chatLog = this.chatLog.filter((m) => !ids.has(m.id));
+    this.hud.renderChatLog?.(this.chatLog, this.time, CHAT_LOG_SECONDS);
+    if (this.resultsOpen) this._card();
+  }
+
+  /** The other people of this match, those who have left it last. */
+  met() { return [...this.people.values()].map((p) => ({ ...p, lv: this.entities.get(p.id)?.lv || p.lv, gone: !this.entities.has(p.id) })).sort((a, b) => a.gone - b.gone); }
 
   start() {
     this.running = true;
@@ -462,7 +491,7 @@ export class Game {
   /** Quick chat: a speech bubble over the sender, plus a toast if they are off screen. */
   onChat(e) {
     const p = this.entities.get(e.p), text = QUICK_CHAT[e.i];
-    if (!p || !text) return;
+    if (!p || !text || this.blocked.has(p.id)) return;
     p.chat = { text, until: this.time + 3.2, emoji: isEmojiChat(e.i) };
     this._log(p, text);
     this.audio.play('chat', { vol: 0.7 });
@@ -471,14 +500,14 @@ export class Game {
   /** Typed chat: bubble over the sender and a line in the chat log. */
   onSay(e) {
     const p = this.entities.get(e.p);
-    if (!p) return;
+    if (!p || this.blocked.has(p.id)) return;
     p.chat = { text: e.text, until: this.time + 5, dur: 5, emoji: false };
     this._log(p, e.text);
     this.audio.play('chat', { vol: 0.7 });
   }
 
   _log(p, text) {
-    this.chatLog.push({ name: p.name, text, at: this.time, color: p.color, me: p.id === this.me });
+    this.chatLog.push({ id: p.id, name: p.name, text, at: this.time, color: p.color, me: p.id === this.me });
     if (this.chatLog.length > 30) this.chatLog.shift();
     this.hud.renderChatLog?.(this.chatLog, this.time, CHAT_LOG_SECONDS);
   }
@@ -487,7 +516,11 @@ export class Game {
     const t = String(text ?? '').trim().slice(0, 80);
     if (!t) return false;
     const res = await this.socket.request('game:say', { text: t });
-    if (!res?.ok) { toast(res?.error === 'too_fast' ? 'Slow down a little' : "Couldn't send that", 'info', 1400); return false; }
+    if (!res?.ok) {
+      if (res?.error === 'chat_off') toast(chatOffText(res.until), 'warn', 5000);
+      else toast(res?.error === 'too_fast' ? 'Slow down a little' : "Couldn't send that", 'info', 1400);
+      return false;
+    }
     return true;
   }
 
@@ -690,7 +723,7 @@ export class Game {
   _card() {
     const again = !!this.root.querySelector('.results'); // (yours is still open, and the match has just ended)
     const won = showResults(this.root, this._last, {
-      me: this.me, face: this.hud.face.who, goesOn: !this.ended,
+      me: this.me, face: this.hud.face.who, goesOn: !this.ended, person: this.person, blocked: this.blocked,
       onContinue: () => { this.resultsOpen = false; if (this.ended) this.onContinue?.(); else this._watchOn(); },
       onLeave: () => { this.resultsOpen = false; this.onLeave?.(); },
     });

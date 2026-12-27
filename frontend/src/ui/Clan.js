@@ -1,20 +1,24 @@
-import { el, modal, toast, errorText } from './dom.js';
+import { chatOffText, el, modal, toast, errorText } from './dom.js';
 import { icon } from './icons.js';
 import { openAccount } from './AccountUI.js';
+import { openPerson, personBtn } from './People.js';
 
-/** The open clan dialog's chat log, so new messages can be added while it is open. */
-let liveChat = null;
+/** The open clan dialog's chat log, so new messages can be added while it is open, and the way to load what it shows once more. */
+let liveChat = null, again = null;
+/** Somebody has been blocked, or not any more: the open dialog shows it, on the page it is on. */
+export const refreshClan = () => again?.();
 export function clanMessage(msg) {
-  if (liveChat?.isConnected) { liveChat.append(chatLine(msg)); liveChat.scrollTop = liveChat.scrollHeight; return true; }
+  if (liveChat?.isConnected) { liveChat.append(liveChat.line(msg)); liveChat.scrollTop = liveChat.scrollHeight; return true; }
   return false;
 }
-const chatLine = (x) => el('div', { class: 'clan-msg' }, el('b', { text: `${x.name}:` }), ' ', el('span', { text: x.text }),
+const chatLine = (app, x) => el('div', { class: 'clan-msg' },
+  x.name === app.account.username ? el('b', { text: `${x.name}:` }) : el('button', { class: 'who-btn', title: 'Report or block', 'aria-label': `${x.name}: report or block`, onClick: () => openPerson(app, { name: x.name }) }, el('b', { text: `${x.name}:` })), ' ', el('span', { text: x.text }),
   el('small', { class: 'muted', text: new Date(x.t).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) }));
 
 /** Clan dialog: create or join one by its tag, see who's in it, chat, the weekly race, leave. Clans need an account. */
 export function openClan(app) {
   const body = el('div', { class: 'stack clan' });
-  const m = modal('Clan', body, { onClose: () => { liveChat = null; } });
+  const m = modal('Clan', body, { onClose: () => { liveChat = null; again = null; } });
   if (!app.account?.signedIn) {
     body.append(
       el('p', { text: 'Team up under a clan tag: it shows next to your name in every match, and clans get their own leaderboard.' }),
@@ -28,9 +32,11 @@ export function openClan(app) {
     if (ok) toast(ok, 'good');
     load();
   };
-  const load = async () => {
-    body.replaceChildren(el('p', { class: 'muted', text: 'Loading…' }));
+  let tab = 'members';
+  const load = async (quiet = false) => {
+    if (!quiet) body.replaceChildren(el('p', { class: 'muted', text: 'Loading…' }));
     const r = await app.accountRequest('clan:get');
+    if (quiet && !r.ok) return;
     if (!r.ok) { body.replaceChildren(el('p', { text: errorText(r.error) })); return; }
     if (!r.clan) {
       const name = el('input', { class: 'field', id: 'clan-name', placeholder: 'Clan name', maxlength: 20 });
@@ -48,7 +54,7 @@ export function openClan(app) {
       return;
     }
     const c = r.clan;
-    let sure = false, tab = 'members';
+    let sure = false;
     const leave = el('button', { class: 'btn danger block', id: 'clan-leave', text: 'Leave clan',
       onClick: () => { if (!sure) { sure = true; leave.textContent = c.members.length === 1 ? 'Tap again: the clan closes' : 'Tap again to leave'; return; } act('clan:leave', undefined, 'You left the clan'); } });
     const champ = r.champion === c.tag;
@@ -58,18 +64,19 @@ export function openClan(app) {
       el('p', { class: 'muted', text: `Friends join with the tag ${c.tag}. Play together for +15% XP each.` }),
       el('div', { class: 'friend-list' }, c.members.map((x) => el('div', { class: 'friend-row' },
         el('span', { class: `dot ${x.online ? 'connected' : 'offline'}` }),
-        el('b', { text: x.username + (x.me ? ' (you)' : '') }),
-        x.role === 'owner' ? el('small', { class: 'clan-owner' }, icon('crown'), 'Leader') : el('small', { class: 'muted', text: x.online ? 'online' : 'offline' })))),
+        x.me ? el('b', { text: `${x.username} (you)` }) : personBtn(app, { name: x.username, blocked: !!x.blocked }),
+        x.role === 'owner' ? el('small', { class: 'clan-owner' }, icon('crown'), x.blocked ? 'Leader · blocked' : 'Leader') : el('small', { class: 'muted', text: x.blocked ? 'blocked' : x.online ? 'online' : 'offline' })))),
       leave];
     const chat = () => {
-      const log = el('div', { class: 'clan-chat', id: 'clan-chat' }, (r.chat ?? []).map(chatLine));
+      const log = el('div', { class: 'clan-chat', id: 'clan-chat' }, (r.chat ?? []).map((x) => chatLine(app, x)));
+      log.line = (x) => chatLine(app, x);
       const input = el('input', { class: 'field', id: 'clan-chat-input', maxlength: 100, placeholder: 'Message your clan', enterkeyhint: 'send' });
       const send = async () => {
         const text = input.value.trim();
         if (!text) return;
         input.value = '';
         const s = await app.accountRequest('clan:chat', { text });
-        if (!s.ok) toast(errorText(s.error), 'bad');
+        if (!s.ok) { toast(s.error === 'chat_off' ? chatOffText(s.until) : errorText(s.error), 'bad', 5000); input.value ||= text; }
       };
       input.addEventListener('keydown', (e) => e.key === 'Enter' && send());
       liveChat = log;
@@ -87,7 +94,7 @@ export function openClan(app) {
           el('p', { class: 'muted', text: 'XP earned by each clan\'s members this week (Monday to Sunday). The top clan wins a crown by their tag and +10% XP all next week.' }),
           w.champion ? el('div', { class: 'champ-row' }, icon('crown'), el('span', { text: `Last week's champions: [${w.champion.tag}] ${w.champion.name}` })) : null,
           w.rows.length ? el('ol', { class: 'week-list' }, w.rows.map((x, i) => el('li', { class: x.tag === c.tag ? 'me' : '' },
-            el('b', { text: `${i + 1}. [${x.tag}] ${x.name}` }), el('span', { text: `${x.xp.toLocaleString()} XP` }))))
+            x.tag === c.tag ? el('b', { text: `${i + 1}. [${x.tag}] ${x.name}` }) : personBtn(app, { clan: x.tag, name: x.name }, el('b', { text: `${i + 1}. [${x.tag}] ${x.name}` })), el('span', { text: `${x.xp.toLocaleString()} XP` }))))
             : el('p', { text: 'No clan has played this week yet — be the first!' }));
       });
       return [box];
@@ -102,10 +109,12 @@ export function openClan(app) {
     tabs.append(...Object.entries(VIEWS).map(([k, [label]]) => el('button', { class: 'seg', 'data-tab': k, id: `clan-tab-${k}`, role: 'tab', onClick: () => show(k), text: label })));
     body.replaceChildren(
       el('div', { class: 'clan-head' }, el('span', { class: 'clan-tag', text: c.tag }), el('div', {}, el('h3', {}, champ ? icon('crown') : null, c.name),
-        el('small', { class: 'muted', text: `${c.members.length}/20 members${champ ? ' · champions: +10% XP this week' : ''}` }))),
+        el('small', { class: 'muted', text: `${c.members.length}/20 members${champ ? ' · champions: +10% XP this week' : ''}` })),
+        c.owner ? null : el('button', { class: 'btn small icon ghost clan-flag', id: 'clan-report', title: 'Report the name of this clan', 'aria-label': 'Report the name of this clan', onClick: () => openPerson(app, { clan: c.tag, name: c.name }) }, icon('flag'))),
       tabs, pane);
     show(tab);
   };
+  again = () => load(true);
   load();
   return m;
 }

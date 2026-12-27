@@ -2,6 +2,7 @@ import { el, modal, toast, errorText } from './dom.js';
 import { icon } from './icons.js';
 import { sound } from '../core/audio/bus.js';
 import { openAccount } from './AccountUI.js';
+import { personBtn } from './People.js';
 import { MODE_RULES } from '@zd/shared';
 
 const canShare = () => !!navigator.share && matchMedia('(pointer: coarse)').matches;
@@ -74,7 +75,7 @@ export function openFriends(app) {
     });
     return el('div', { class: 'friend-row' },
       el('span', { class: `dot ${f.online ? 'connected' : ''}` }),
-      el('span', { class: 'col grow' }, el('b', { text: f.username }), el('small', { class: 'muted', text: state })),
+      el('span', { class: 'col grow' }, personBtn(app, { name: f.username }), el('small', { class: 'muted', text: state })),
       f.status === 'incoming' ? el('button', { class: 'btn small primary', 'data-accept': f.username, onClick: () => act('friends:accept', f.username), text: 'Accept' }) : null,
       friend && f.code && !now ? el('button', { class: 'btn small primary', 'data-join': f.username, onClick: () => { m.close(); app.joinRoom(f.code); }, text: 'Join' }) : null,
       friend && !mine ? el('button', { class: `btn small ${f.online ? 'accent' : ''}`, 'data-invite': f.username, disabled: sent, onClick: async (e) => {

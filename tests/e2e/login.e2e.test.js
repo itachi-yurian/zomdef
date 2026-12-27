@@ -30,11 +30,11 @@ afterAll(async () => {
   delete process.env.VITE_SUPABASE_URL; delete process.env.VITE_SUPABASE_ANON_KEY;
 });
 
-/** Somebody opens the game. `has`: what is on their device from the last time. */
-async function open({ has = {}, path = '', ways = ALL, linking = true, before = null, ...opts } = {}) {
+/** Somebody opens the game. `has`: what is on their device from the last time. `agreed`: they have said yes to the rules before. */
+async function open({ has = {}, agreed = true, path = '', ways = ALL, linking = true, before = null, ...opts } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, ...opts }), auth = new FakeAuth(repo, { ways, linking });
   await auth.on(ctx);
-  await ctx.addInitScript((h) => { if (!localStorage.getItem('zd.tut')) for (const [k, v] of Object.entries({ 'zd.tut': '1', ...h })) localStorage.setItem(k, v); }, has);
+  await ctx.addInitScript((h) => { if (!localStorage.getItem('zd.tut')) for (const [k, v] of Object.entries({ 'zd.tut': '1', ...h })) localStorage.setItem(k, v); }, { ...(agreed && { 'zd.rules': '1' }), ...has });
   const page = Object.assign(await ctx.newPage(), { auth });
   page.on('pageerror', (e) => problems.push(e.message));
   page.on('console', (m) => m.type() === 'error' && !/status of 4\d\d/.test(m.text()) && problems.push(m.text())); // (a wrong password is a 400)
@@ -60,10 +60,14 @@ const makeAccount = async (page, name, email = `${name.toLowerCase()}@example.co
 
 describe('the way into the game', () => {
   it('a new player logs in first, sees "Connecting to server…", and then the menu; the next time it goes straight there', async () => {
-    const page = await open({ before: listen });
+    const page = await open({ agreed: false, before: listen });
     await at(page, 'login');
     expect(await page.locator('#screen-menu').isVisible()).toBe(false);
     expect(await page.evaluate(() => window.__zd.socket.online)).toBe(false); // nobody yet
+    await page.waitForSelector('.rules-list'); // the rules come first
+    expect(await page.locator('.brand, #login-guest').count()).toBe(0);
+    await page.click('#login-agree');
+    await page.waitForSelector('#login-guest');
     expect(await page.$$eval('.brand', (b) => b.map((x) => x.textContent))).toEqual(['Continue with Google', 'Continue with Apple', 'Continue with Facebook']);
     await page.click('#login-guest');
     await page.fill('#login-name', 'x');

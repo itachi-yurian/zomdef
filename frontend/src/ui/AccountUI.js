@@ -4,6 +4,7 @@ import { icon } from './icons.js';
 import { boundWith, openBinding } from './Binding.js';
 import { xpForLevel, levelForXp, rankFor } from '@zd/shared';
 import { progress } from './Customize.js';
+import { personBtn } from './People.js';
 
 const pct = (a, b) => `${Math.max(0, Math.min(100, Math.round((a / b) * 100)))}%`;
 const err = errorText;
@@ -131,7 +132,7 @@ export async function openLeaderboard(app) {
         el('div', { class: 'table-wrap' }, el('table', { class: 'lb' },
           el('thead', {}, el('tr', {}, ['#', 'Clan', 'Members'].map((h) => el('th', { text: h })), el('th', { class: 'sorted', text: 'Waves' }), el('th', { text: 'Kills' }))),
           el('tbody', {}, c.rows.map((x, i) => el('tr', {}, el('td', { text: String(i + 1) }),
-            el('td', {}, el('b', { class: 'lb-tag', text: `[${x.tag}]` }), ` ${x.name}`), el('td', { text: String(x.members) }),
+            el('td', {}, personBtn(app, { clan: x.tag, name: x.name }, el('span', {}, el('b', { class: 'lb-tag', text: `[${x.tag}]` }), ` ${x.name}`))), el('td', { text: String(x.members) }),
             el('td', { class: 'sorted', text: String(x.highest_wave) }), el('td', { text: String(x.kills) })))))));
       if (!c.rows.length) body.append(el('p', { class: 'muted', text: 'No clans yet — make the first one from the Clan button!' }));
       return;
@@ -143,7 +144,7 @@ export async function openLeaderboard(app) {
       el('thead', {}, el('tr', {}, el('th', { text: '#' }), el('th', { text: 'Player' }), LB_COLS.map(([k, h]) => el('th', { class: k === sort ? 'sorted' : '', text: h })))),
       el('tbody', {}, r.rows.map((x, i) => {
         const cells = LB_COLS.map(([k, , cell]) => { const td = cell(x); if (k === sort) td.classList.add('sorted'); return td; });
-        return el('tr', {}, el('td', { text: String(i + 1) }), el('td', { text: x.username }), cells);
+        return el('tr', {}, el('td', { text: String(i + 1) }), el('td', {}, x.username === app.account.username ? x.username : personBtn(app, { name: x.username }, el('span', { text: x.username }))), cells);
       })))));
     if (!r.rows.length) body.append(el('p', { class: 'muted', text: 'No players yet — finish a match while signed in!' }));
   };

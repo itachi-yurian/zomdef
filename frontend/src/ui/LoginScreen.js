@@ -5,11 +5,20 @@ import { SOCIAL, accountsConfigured } from '../auth/AccountClient.js';
 import { detectPlatform } from '../pwa/install.js';
 import { copyText } from './Friends.js';
 import { LOGOS, STILL_HERE, browserForGoogle, explain, passwordField } from './ways.js';
+import { MIN_AGE } from '@zd/shared';
 import logoUrl from '../assets/art/logo.webp';
 
 const mouse = () => !!window.matchMedia?.('(pointer: fine)').matches; // (on a phone the keyboard would jump up)
 const nameField = (id, value = '') => el('input', { class: 'field', id, placeholder: 'Your name', maxlength: 16, value, autocomplete: 'nickname', autocapitalize: 'words', spellcheck: 'false', enterkeyhint: 'go', 'aria-label': 'Your name' });
 const small = (text) => el('p', { class: 'muted login-small', text });
+/** The rules in short, all of them are on /rules.html. */
+const RULES = [
+  ['heart', 'Be kind. No insults, threats or hate.'],
+  ['nametag', 'Nothing sexual or nasty in names, clans and chat.'],
+  ['lock', 'Never tell your address or your password.'],
+  ['swords', 'No cheating, and no ads.'],
+  ['flag', 'Tap a name to report or block somebody.'],
+];
 
 /**
  * The first thing a new player sees: who are you? Google, Apple and Facebook (those that are switched on), e-mail, or
@@ -29,18 +38,18 @@ export class LoginScreen {
     this.card = el('section', { class: 'menu-card panel login-card', 'aria-label': 'Log in' }, this.backBtn, this.sign, this.note, this.page, this.bad);
     this.title = el('div', { class: 'menu-title' }, el('img', { src: logoUrl, alt: 'Zombie Defense', width: 1116, height: 653, draggable: 'false' }), el('span', { class: 'slogan', text: 'BUILD. SURVIVE. DEFEND. CONQUER.' }));
     root.replaceChildren(this.bg, el('div', { class: 'menu-wrap login-wrap' }, this.title, this.card,
-      el('footer', { class: 'login-foot' }, el('a', { href: '/privacy.html', id: 'login-privacy', text: 'Privacy' }), el('button', { id: 'login-version', 'aria-label': `Version ${__APP_VERSION__}: versions log`, onClick: () => app.openVersions(), text: `v${__APP_VERSION__}` }))));
+      el('footer', { class: 'login-foot' }, el('a', { href: '/rules.html', id: 'login-rules', text: 'Rules' }), el('a', { href: '/privacy.html', id: 'login-privacy', text: 'Privacy' }), el('button', { id: 'login-version', 'aria-label': `Version ${__APP_VERSION__}: versions log`, onClick: () => app.openVersions(), text: `v${__APP_VERSION__}` }))));
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !root.hidden && !document.querySelector('.overlay')) this.back(); });
     window.addEventListener('pageshow', (e) => { if (e.persisted && !root.hidden) this.draw(); }); // (back from Google with the back button: nothing is on its way any more)
   }
 
   /**
-   * `page`: start, email, guest (just a name) or name (an account that has none yet; `onName(name)` answers with an
-   * error or nothing). `note`: why we are here (`bad`: something went wrong). `room`: the lobby of the friend who sent
+   * `page`: rules (nobody has said yes to them on this device yet; `onAgree()`), start, email, guest (just a name) or
+   * name (an account that has none yet; `onName(name)` answers with an error or nothing). `note`: why we are here (`bad`: something went wrong). `room`: the lobby of the friend who sent
    * the link they opened. `onBack`: where the arrow of the first page leads (none: there is nothing before it).
    */
-  open({ page = 'start', note = '', bad = '', room = null, onBack = null, onName = null } = {}) {
-    this.where = { page, note, room, onBack, onName };
+  open({ page = 'start', note = '', bad = '', room = null, onBack = null, onName = null, onAgree = null, empty = false } = {}) {
+    this.where = { page, note, room, onBack, onName, onAgree, empty };
     this.draw();
     this.oops(bad);
     if (!accountsConfigured) return;
@@ -67,16 +76,17 @@ export class LoginScreen {
     const { page, note, room, onBack } = this.where, name = this.app.guestName;
     this.bad.hidden = true;
     const draws = {
+      rules: ['Play fair', () => this._rules()],
       start: ['Log in', () => this._start(name)],
       email: ['E-mail', () => this._email()],
       guest: ['Your name', () => this._name({ id: 'login-name', value: name, go: room ? 'Join' : 'Play', onGo: (n) => this.app.enterAsGuest(n), more: 'Your level and your coins are saved on this device. Log in to keep them everywhere.' })],
-      name: ['Your name', () => this._name({ id: 'login-newname', value: name, go: 'Start', onGo: this.where.onName, more: 'Other players see this name. You cannot change it later.' })],
+      name: ['Your name', () => this._name({ id: 'login-newname', value: this.where.empty ? '' : name, go: 'Start', onGo: this.where.onName, more: 'Other players see this name. You cannot change it later.' })],
     };
     const [sign, make] = draws[page];
     this.card.dataset.page = page;
     this.sign.textContent = sign;
-    this.backBtn.hidden = page === 'name' || (page === 'start' && !onBack);
-    const why = page === 'email' ? [] : room && page !== 'name' ? [icon('users'), el('span', { text: `A friend is waiting for you in room ${room}` })] : note ? pictured(note) : [];
+    this.backBtn.hidden = page === 'name' || page === 'rules' || (page === 'start' && !onBack);
+    const why = page === 'email' ? [] : room && page !== 'name' && page !== 'rules' ? [icon('users'), el('span', { text: `A friend is waiting for you in room ${room}` })] : note ? pictured(note) : [];
     this.note.hidden = !why.length;
     this.note.replaceChildren(...why);
     this.page.replaceChildren(...make().filter(Boolean));
@@ -88,6 +98,14 @@ export class LoginScreen {
   focus() {
     const W = window.innerWidth, H = window.innerHeight, { title, card } = this, end = title.offsetTop + title.offsetHeight, keep = (v) => Math.max(0.3, Math.min(0.64, v));
     return card.offsetTop >= end - 4 ? [0.5, keep((end + Math.min(H, card.offsetTop)) / 2 / H)] : [(title.offsetLeft + title.offsetWidth / 2) / W, keep((end + H) / 2 / H)];
+  }
+
+  _rules() {
+    const link = (href, text) => el('a', { href, text });
+    return [
+      el('ul', { class: 'rules-list' }, RULES.map(([ic, text]) => el('li', {}, icon(ic), el('span', { text })))),
+      el('button', { class: 'btn primary big block col', id: 'login-agree', onClick: (e) => { e.currentTarget.disabled = true; this.where.onAgree(); } }, el('span', { text: 'I AGREE' }), el('small', { text: `I am ${MIN_AGE} or older, and I play fair` })),
+      el('p', { class: 'muted login-small' }, 'Read all of it: ', link('/rules.html', 'Rules'), ' and ', link('/privacy.html', 'Privacy'))];
   }
 
   _start(name) {

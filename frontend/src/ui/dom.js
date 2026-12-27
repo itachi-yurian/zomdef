@@ -175,5 +175,22 @@ const ERRORS = {
   accounts_unavailable: 'Accounts are not enabled on this server.',
   not_in_room: 'Make or join a room first, then invite.',
   empty: 'Type a message first.',
+  rules_first: 'Please close the game, open it again and say yes to the rules first.',
+  chat_off: 'Your chat is off, because of what you wrote.',
+  that_is_you: "That's you!",
+  too_many_reports: 'That is enough for today. Thank you for your help!',
+  too_many_blocked: 'Your list is full. Unblock somebody first (Settings, Account).',
+  you_blocked_them: 'You have blocked this player. Unblock them first (Settings, Account).',
+  wrong_code: 'That is not the code.',
+  code_used: 'That code was used already.',
+  not_the_owner: 'This is only for the owner of the game.',
+  no_report: 'Somebody has taken care of that already.',
+  shut_out: 'You cannot play any more, because you broke the rules of the game.',
 };
 export const errorText = (code) => ERRORS[code] ?? `Something went wrong (${code}).`;
+
+/** Typing is off for them. `until`: when it goes on again (0: never). */
+export function chatOffText(until) {
+  const when = until && new Date(until).toLocaleString(undefined, { weekday: 'long', hour: '2-digit', minute: '2-digit' });
+  return `Your chat is off${when ? ` until ${when}` : ' for good'}, because of what you wrote. The quick phrases still work.`;
+}

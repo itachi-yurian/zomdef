@@ -2,18 +2,20 @@ import { el } from './dom.js';
 import { icon } from './icons.js';
 import { Portrait } from './portrait.js';
 import { nameTag } from './pictures.js';
+import { BLOCKED_NAME } from './People.js';
 
 /**
  * End-of-match scoreboard. Shown over the (frozen) game; "Back to Lobby" is handled by the app. `face`: your look.
- * `goesOn`: the helicopter has got you out, but the others still play. You can watch them.
+ * `goesOn`: the helicopter has got you out, but the others still play. You can watch them. `person`: makes a button of
+ * somebody's name (report, block), `blocked`: the ids of whom you have blocked.
  */
-export function showResults(root, results, { me, face, goesOn = false, onContinue, onLeave }) {
+export function showResults(root, results, { me, face, goesOn = false, person = null, blocked = new Set(), onContinue, onLeave }) {
   root.querySelector('.results')?.remove();
   const mine = results.players.find((p) => p.id === me), saved = mine?.rescued === true;
   const won = saved || (results.winnerTeam ? mine?.won === true : results.winnerId ? results.winnerId === me : results.outcome === 'victory');
   const mode = results.mode;
   const coop = mode === 'coop' || mode === 'homes';
-  const winner = results.players.find((p) => p.id === results.winnerId)?.name ?? 'Nobody';
+  const best = results.players.find((p) => p.id === results.winnerId), winner = best ? (blocked.has(best.id) ? BLOCKED_NAME : best.name) : 'Nobody';
   let title = saved ? 'Rescued!' : coop ? (results.outcome === 'defeat' ? (mode === 'homes' ? 'All Homes Lost' : 'Base Destroyed') : 'Match Over') : (won ? 'Victory!' : 'Match Over');
   let sub;
   if (coop) {
@@ -35,9 +37,13 @@ export function showResults(root, results, { me, face, goesOn = false, onContinu
   const cols = scored
     ? [mode === 'bomb' ? ['Team', (p) => teamName(p) ?? ''] : col('Points', 'score'), col('Kills', 'kills'), col('Deaths', 'deaths'), col('Level', 'level')]
     : [col('Kills', 'kills'), ...boss, col('Deaths', 'deaths'), col('Built', 'built'), col('Gathered', 'gathered'), col('Revives', 'revives'), col('Level', 'level')];
+  const who = (p) => {
+    const tag = blocked.has(p.id) ? el('span', { class: 'muted', text: BLOCKED_NAME }) : nameTag(p.name, p.nm);
+    return p.id === me || p.bot || !person ? tag : person({ id: p.id, name: p.name }, tag);
+  };
   const head = ['#', 'Player', ...cols.map(([name]) => name)];
   const rows = results.players.map((p) => el('tr', { class: p.id === me ? 'me' : '' },
-    el('td', { text: p.place ? String(p.place) : '' }), el('td', {}, nameTag(p.name, p.nm), p.bot ? icon('bot') : null, p.rescued ? icon('heli') : p.won ? icon('crown') : null),
+    el('td', { text: p.place ? String(p.place) : '' }), el('td', {}, who(p), p.bot ? icon('bot') : null, p.rescued ? icon('heli') : p.won ? icon('crown') : null),
     cols.map(([, value]) => el('td', { text: String(value(p)) }))));
   const node = el('div', { class: 'overlay results', id: 'results' },
     el('div', { class: 'dialog panel results-card', role: 'dialog', 'aria-label': title },

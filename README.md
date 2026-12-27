@@ -107,6 +107,8 @@ and the button next to PLAY starts it again.
   month, with coins for the rank reached. Looks never change how you play, and nothing costs real money.
 * **Together:** friends you can see online and invite into your lobby (or send anybody a link), clans with their own chat and leaderboard, quick phrases, emojis and typed chat in a match
   (with a word filter, also for names), daily and weekly challenges, and events on the weekend and on some weekdays.
+* **Fair play:** everybody says yes to the rules once (`frontend/public/rules.html`). A tap on somebody's name reports or blocks them
+  (in a match: *Menu → Players*). See *Reports and blocking* below.
 * **The match screen** is small and see-through. *Settings → Graphics → HUD transparency* goes from solid plates to only icons and
   texts; in a match the windows step aside while the slider moves, so you see what it does.
 * **Versions log:** what every version of the game brought. The megaphone in the menu leads to it and says NEW after an update, until
@@ -298,6 +300,14 @@ The game is an installable Progressive Web App (`frontend/public/manifest.webman
   work right now. If the e-mail address is the same, Supabase joins the two by itself.
 * **Delete my account** (in the account window) removes the account and everything that belongs to it. `frontend/public/privacy.html`
   says in plain words what is stored where.
+* **Reports and blocking** (`backend/src/services/FairPlay.js`, `shared/gameConfig/fairPlay.js`, `frontend/src/ui/People.js`): whoever has not
+  said yes to the rules cannot type. A report goes along with what the player typed in the last hour, straight from the server's memory, so
+  nobody can make it up. Three players reporting somebody's chat within a day switch it off for a day. Reports are JSON files in a private
+  storage bucket of the Supabase project (`reports`, made by the server itself) and are gone after 90 days; without Supabase they live in memory.
+  Whom an account has blocked is in its inventory rows; a guest's list stays on the device and is sent along when they connect.
+* **The owner of the game** gets a window with the reports (`frontend/src/ui/Owner.js`): set `OWNER_CODE` on the backend, sign in, tap the
+  version in *Settings → App* five times and type the code. It works once and makes that account the owner. From then on: *Settings →
+  Account → Reports*, with chat off for a week or for good, a new name, no more playing, and a way to take it back.
 * Guests can always play every mode but Ranked. Signed-in players (Supabase Auth) additionally get: level/XP/coins, lifetime
   stats, match history, friends (request/accept/online presence), a leaderboard and **cosmetics unlocked by level**
   (purely visual; the equipped colour is used for your character). Nothing is pay-to-win.
@@ -361,7 +371,7 @@ SND_LIB=~/snd-lib python bake.py ../frontend/src/assets/snd sfx     # seconds; `
 * The art is modelled in Blender's Python module and baked into spritesheets, and the sound is written in Python and baked into MP3s (see *Art* and *Sound and music* above); there are no hand-painted or hand-recorded sources.
 * The free Render server sleeps when idle; the connect screen wakes it and waits for it.
 * Rooms and sessions live in server memory (single instance); a restart drops all matches.
-* The word filter for names and chat is a simple list; there is no reporting or moderation. No shop for real money (by design).
+* The word filter for names and chat is a simple list; the rest is up to reports, blocking and the owner of the game. A guest who may not play any more can start over with an empty device. No shop for real money (by design).
 * Anti-cheat is the server-authoritative model plus rate limiting/validation; there is no client integrity check.
 
 ## Deployment

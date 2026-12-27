@@ -31,9 +31,12 @@ import { openSeason, seasonStore } from './ui/Season.js';
 import { openLevels, levelGives } from './ui/Levels.js';
 import { openSkills, pointsText } from './ui/Skills.js';
 import { openVersions } from './ui/Versions.js';
-import { openClan, clanMessage } from './ui/Clan.js';
+import { openBlocked, openPlayers, personBtn } from './ui/People.js';
+import { openOwnerCode, openReports } from './ui/Owner.js';
+import { agreeToRules, blockStore, rulesAgreed } from './auth/fairStore.js';
+import { openClan, clanMessage, refreshClan } from './ui/Clan.js';
 import { trainingSeen, markTrainingSeen, offerTraining } from './ui/Tutorial.js';
-import { bodyOf, CLASS_LEVEL, freePoints, isAutoName, isNameAllowed, lookItem, rankFor, sanitizeLook, shopAt, SKILLS, spentPoints, WAVE_REWARDS } from '@zd/shared';
+import { bodyOf, CLASS_LEVEL, FAIR_RULES, freePoints, isAutoName, isNameAllowed, lookItem, rankFor, sanitizeLook, shopAt, SKILLS, spentPoints, WAVE_REWARDS } from '@zd/shared';
 
 const HOW = 'zd.login'; // how this device came in the last time: 'guest' or 'account'
 const FAILS = { // the way to the server: what went wrong, and what about it
@@ -62,6 +65,8 @@ class App {
     this.invited = new Set(); // 'CODE|name': called a moment ago
     this.cards = new FriendCards();
     this.hasSkills = true; // (until a server turns out not to know the skill tree)
+    this.blocked = new Set(); // the ids of people around us (or who were) whom we have blocked
+    this.owner = false; // this account belongs to the owner of the game (see ui/Owner.js)
     initInstall();
     setSettingsContext(this);
 
@@ -111,11 +116,15 @@ class App {
       isFriend: (name) => this.friends.some((f) => f.username.toLowerCase() === name.toLowerCase()), // (or asked)
       canFriend: () => this.account.signedIn,
       onAddFriend: (name) => this.addFriend(name),
+      isBlocked: (p) => this.isBlocked(p),
+      person: (p, inside, cls) => personBtn(this, p, inside, cls),
     });
 
     const s = this.socket;
     s.progressToken = () => progress.token; // guests: server-signed progress (level + unlocked looks)
     s.challengeToken = () => challengeStore.token; // everyone: server-signed daily / weekly challenge progress
+    s.rules = () => (rulesAgreed() ? FAIR_RULES : undefined); // everyone: they have said yes to these rules
+    s.blockList = () => blockStore.words(this.account.signedIn); // whom they have blocked, as far as the database doesn't know it
     s.on('status', (st) => this.menu.setStatus(st === 'connected' ? 'Connected to server' : st === 'offline' ? '' : `Server: ${st}…`, st));
     // wake the (free, sleeping) server right away, and say so if it takes a while
     this.waker = new ServerWake();
@@ -137,6 +146,8 @@ class App {
         this.toMenu();
       }
       this.myId = sess.id;
+      this.owner = !!sess.owner;
+      if (sess.signedIn) blockStore.sync(sess.blocked ?? []);
       if (sess.signedIn) { this.account.named(sess.username); this.menu.setAccount(this.account); progress.setAccountXp(sess.xp ?? 0); this.menu.setRank(sess.rp ?? 0); this.rp = sess.rp ?? 0; this.loadFriends(); }
       else { progress.setAccountXp(undefined); progress.save(sess.progress, sess.xp ?? 0); this.menu.setRank(null); this.rp = null; }
       progress.setSkills(sess.skills);
@@ -182,6 +193,11 @@ class App {
     s.on('match:rewards', (r) => { // left a ranked match early: say what it was worth
       if ((!this.game || this.leaving) && r?.rank) toast(`Ranked: ${r.rank.delta >= 0 ? '+' : ''}${r.rank.delta} RP · ${r.rank.name}`, r.rank.delta >= 0 ? 'good' : 'bad', 4500);
     });
+    s.on('room:blocked', ({ ids }) => this.onBlockedHere(ids));
+    s.on('name:gone', ({ username }) => { this.account.named(username); this.menu.setAccount(this.account); this.nameless = true; if (this.at === 'menu') this._newName(); }); // (the owner of the game took it away)
+    s.on('clan:new', ({ tag }) => toast(`🚩 The name of your clan broke the rules. It has a new one now: ${tag}`, 'warn', 9000));
+    s.on('session:out', () => this.out());
+    s.on('owner:news', ({ n }) => { this.reports = n; if (n && !this.game) toast(`🚩 ${n === 1 ? 'One report waits' : `${n} reports wait`} for you`, 'info', 9000, { label: 'Look', onClick: () => this.openReports() }); });
     s.on('room:state', (st) => this.onRoomState(st));
     s.on('room:left', () => this.toMenu());
     s.on('match:init', (init) => this.onMatchInit(init));
@@ -192,6 +208,43 @@ class App {
 
     this._presence();
     this._arrive();
+  }
+
+  /** Whom we have blocked: {id} in our lobby or match, {name} anywhere else. */
+  isBlocked({ id, name }) { return id ? this.blocked.has(id) : blockStore.named(name); }
+
+  /** Which people around us that are, from the server. Whoever has left stays hidden. */
+  onBlockedHere(ids) {
+    const here = new Set(this.room?.members.map((m) => m.id));
+    this.blocked = new Set([...[...this.blocked].filter((id) => !here.has(id)), ...ids]);
+    this.game?.hide(this.blocked);
+    if (this.room?.status === 'lobby' && !this.game) this.lobby.render(this.room, this.myId);
+  }
+
+  /** We have just blocked somebody (`on`), or not any more. */
+  onBlocked({ id }, on) {
+    if (id) { this.blocked[on ? 'add' : 'delete'](id); this.game?.hide(this.blocked); }
+    if (this.account.signedIn) { this.loadFriends(); refreshClan(); } // (they are no friends any more, and their lines in the clan chat go)
+  }
+
+  /** This player may not play any more. */
+  out() {
+    this.entered = false;
+    this._who = undefined;
+    closeModals();
+    this.stopGame();
+    this.room = null;
+    this.cards.clear();
+    this.socket.disconnect(true);
+    this.toLogin({ bad: errorText('shut_out') });
+  }
+
+  /** The rules of the game come before everything else, once on every device (and again when they change). */
+  _agree() {
+    return new Promise((resolve) => {
+      this.show('login');
+      this.login.open({ page: 'rules', note: localStorage.getItem(HOW) ? '⭐ New in the game: rules for everybody' : '', onAgree: () => { agreeToRules(); resolve(); } });
+    });
   }
 
   /**
@@ -205,7 +258,8 @@ class App {
     this.invite = (asked ?? back?.join ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || null;
     if (asked) history.replaceState(null, '', location.pathname);
     acc.onChange(() => this.onAccountChange());
-    this.show('connect');
+    if (!rulesAgreed()) await this._agree();
+    if (this.at !== 'login' || back?.code || acc.remembered) this.show('connect');
     const way = SOCIAL[back?.way] ?? 'your account', oops = { bad: /user email/i.test(back?.error) ? `${way} did not tell us an e-mail address. Please pick another way to log in.` : `Signing in with ${way} did not work. Please try again.` };
     if (back?.code || acc.remembered) {
       if (back?.code) this.link.say(`${back.bind ? 'Binding' : 'Signing in with'} ${way}…`, { to: 0.3, sec: 1.5 });
@@ -299,18 +353,26 @@ class App {
     if (this.room) this.lobby.render(this.room, this.myId ?? this.socket.session?.id);
   }
 
+  /** The old name broke the rules (`nameless`): an account has to choose another one as soon as it is back in the menu. */
+  _newName() {
+    if (this.at === 'login') return; // (it is choosing one)
+    closeModals();
+    this._askName('🚩 Your name broke the rules of the game. Please choose another one.');
+  }
+
   /** An account that came from Google, Apple or Facebook has no name yet. */
-  _askName() {
+  _askName(note = '⭐ Welcome! What should other players call you?') {
     const done = async (name) => {
       const r = await this.socket.request('account:name', { username: name });
       if (!r.ok && r.error !== 'has_a_name') return r.error;
       if (r.ok) this.account.named(r.username);
+      this.nameless = false;
       this.menu.setAccount(this.account);
       this._in();
       return null;
     };
     this.show('login');
-    this.login.open({ page: 'name', room: this.invite, note: '⭐ Welcome! What should other players call you?', onName: done });
+    this.login.open({ page: 'name', room: this.invite, note, onName: done, empty: this.nameless });
   }
 
   /**
@@ -558,9 +620,13 @@ class App {
   /** What every version brought: from the menu, the login screen and the settings. */
   openVersions() { openVersions(); this.menu.setNews(false); }
 
-  // used by Settings → Account
+  // used by Settings and the match
   openAccount() { openAccount(this); }
   openProfile() { openProfile(this); }
+  openBlocked() { openBlocked(this); }
+  openPlayers() { openPlayers(this); }
+  openReports() { openReports(this); }
+  openOwnerCode() { openOwnerCode(this); }
 
   check(res) {
     if (!res.ok) toast(errorText(res.error), 'bad');
@@ -697,7 +763,7 @@ class App {
   /** Request for account features (profile, friends, leaderboard). Connects first if needed. */
   async accountRequest(event, payload, { needSignIn = true } = {}) {
     if (needSignIn && !this.account.signedIn) return { ok: false, error: 'not_signed_in' };
-    if (!this.socket.online) {
+    if (!this.socket.online && !this.game) { // (in a match the connection comes back by itself)
       const name = this.menu._name();
       const guest = this.validName(name) ? name : this.guestName; // (viewing the leaderboard needs no name)
       if (!(await this.connectAs(guest, { quiet: true }))) return { ok: false, error: 'offline' };
@@ -735,7 +801,7 @@ class App {
     this.stopGame();
     closeModals();
     this.show('game');
-    this.game = new Game({ root: this.screens.game, socket: this.socket, init, settings: this.settings, audio: this.audio, owned: () => progress.owned, onLeave: () => this.leave(), onContinue: () => this.afterResults(), onTrained: (play) => this.afterTraining(play), onSkills: (open) => { if (open) this.openSkills(); else this.tree?.close(); } });
+    this.game = new Game({ root: this.screens.game, socket: this.socket, init, settings: this.settings, audio: this.audio, owned: () => progress.owned, onLeave: () => this.leave(), onContinue: () => this.afterResults(), onTrained: (play) => this.afterTraining(play), onSkills: (open) => { if (open) this.openSkills(); else this.tree?.close(); }, onPlayers: () => this.openPlayers(), person: (p, inside) => personBtn(this, p, inside), blocked: this.blocked });
     this.game.start();
   }
 
@@ -761,7 +827,7 @@ class App {
     this.stopGame();
     if (this.room) this.friendsWindow?.close();
     this.room = null;
-    this.show('menu');
+    if (this.nameless) this._newName(); else this.show('menu');
   }
 }
 

@@ -99,6 +99,7 @@ describe('friends', () => {
     await h.fill('#player-name', 'Host'); await h.click('#btn-create'); await h.waitForSelector('#room-code');
     const c = await code(h);
     const g = await open('New', { signedIn: false, fresh: true, path: `?join=${c}`, ...PHONE });
+    await g.click('#login-agree'); // (then it goes on to the name)
     await g.fill('#login-name', 'Newbie');
     await g.click('#login-go');
     await inLobby(g, c);
