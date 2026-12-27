@@ -9,6 +9,10 @@
 export const KINDS = { new: 'good', better: 'info', fixed: 'warn' }; // and the colour of each (see .pill)
 
 export const VERSIONS = [
+  { v: '0.9.1', title: 'Less data', icon: 'wifi', news: [
+    ['better', 'In a match the server only sends what has changed: about ten times less data than before'],
+    ['better', 'With slow internet you see what happens at once now, no longer seconds later'],
+  ] },
   { v: '0.9.0', title: 'Play fair', icon: 'flag', news: [
     ['new', 'Tap a name to report or block somebody: in the lobby, the results, your clan and the lists'],
     ['new', 'In a match: open the menu and tap Players, or tap the small flag in the chat'],
