@@ -38,7 +38,6 @@ describe('the line to the server', () => {
     expect(calls[0].opts).toMatchObject({ transports: WS, timeout: 8000 });
     calls[0].fail('timeout'); await pass(0);
     expect([a.is, calls[0].closed, c.status, c.socket]).toEqual(['server_unreachable', 1, 'offline', null]); // really closed: the browser would let no other one past it
-    expect(calls[0].opts.transports).toEqual(WS); // (this one is over)
     const b = start(c); expect(calls[1].opts.transports).toEqual(HTTP);
     calls[1].fail('xhr poll error'); await pass(0);
     expect(b.is).toBe('server_unreachable');

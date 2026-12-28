@@ -142,7 +142,7 @@ export class SocketClient {
       });
       socket.io.on('error', () => {
         hangUp(socket.io.engine);
-        if (this.socket === socket) socket.io.opts.transports = [...socket.io.opts.transports].reverse(); // (not if we gave it up, see `fail`)
+        socket.io.opts.transports = [...socket.io.opts.transports].reverse();
       });
       socket.io.on('reconnect_attempt', () => this._setStatus('reconnecting'));
       socket.onAny((ev, p, data) => { // everything else goes straight to whoever listens

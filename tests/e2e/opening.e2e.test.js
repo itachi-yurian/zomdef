@@ -363,6 +363,8 @@ describe('opening the game while the line to the server is bad', () => {
     net.away = false; await page.tap('#link-again');
     for (let i = 0; i < 20 && !(await page.isVisible('#btn-play')); i++) { await page.clock.runFor(300); await page.waitForTimeout(100); }
     expect(await page.evaluate(() => window.__zd.at)).toBe('menu');
+    await page.evaluate(() => window.__zd.link.start('Mika')); expect((await says(page))[1]).toBe('Welcome back, Mika!');
+    await page.clock.runFor(6100); expect((await says(page))[1]).toBe('This takes longer than usual. Hold on…'); // (nothing at all has been heard)
     await page.done();
   });
 });
