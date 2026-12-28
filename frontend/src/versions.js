@@ -10,11 +10,11 @@ export const KINDS = { new: 'good', better: 'info', fixed: 'warn' }; // and the 
 
 export const VERSIONS = [
   { v: '0.9.2', title: 'It tries again', icon: 'refresh', news: [
-    ['fixed', 'The game no longer gets stuck while it opens: when something goes missing, it tries again by itself'],
-    ['fixed', 'The line breaks in a match: you get back into it, even if the first try fails'],
-    ['fixed', 'Try again really tries again when the game could not reach your account'],
-    ['better', 'It works in networks now that let only simple connections through, like some at school or at work'],
-    ['better', 'When it takes long or does not work, the game tells you so, and goes on as soon as it can'],
+    ['fixed', 'When something goes missing while the game opens, it tries again by itself instead of getting stuck'],
+    ['fixed', 'When your connection breaks in a match, you get back in, even if the first try fails'],
+    ['fixed', 'The Try again button really asks again when the game could not reach your account'],
+    ['better', 'The game also works in networks that block fast connections, like some at school or at work'],
+    ['better', 'When it takes long or does not work, the game says so, and goes on as soon as it can'],
   ] },
   { v: '0.9.1', title: 'Less data', icon: 'wifi', news: [
     ['better', 'In a match the server only sends what has changed: about ten times less data than before'],
