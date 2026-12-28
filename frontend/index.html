@@ -16,6 +16,65 @@
     <meta name="description" content="Zombie Defense – build, survive, defend, conquer. A multiplayer zombie survival game." />
     <title>Zombie Defense</title>
     <link rel="icon" type="image/png" sizes="64x64" href="/icons/favicon-64.png" />
+    <script>
+      // A file of the game may not come: an update is going live this very moment (the files from before are gone then), or
+      // the internet is bad. The page tries again by itself, a few times, before it asks for a tap. All of this is in here,
+      // because a file of its own could be missing just as well.
+      (function () {
+        var KEY = 'zd.again', WAIT = [300, 1500, 3000, 6000, 10000], n = 0, over = false, words = null, late;
+        var it = window.__opening = {
+          stuck: false, // it is about to start anew
+          again: again,
+          talks: function () { words = null; clearTimeout(late); }, // the game itself says what is happening from here on (ConnectScreen.js)
+          done: function () { it.talks(); over = true; count(null); } // the player is in: from here on nothing starts anew (main.js)
+        };
+        try {
+          var was = (sessionStorage.getItem(KEY) || '0 0').split(' ');
+          if (Date.now() - was[1] < 60000) n = +was[0];
+        } catch (e) { n = WAIT.length; } // (nowhere to count: only with a tap)
+        function count(k) { try { if (k === null) sessionStorage.removeItem(KEY); else sessionStorage.setItem(KEY, k + ' ' + Date.now()); } catch (e) { /* see above */ } }
+        function load(k) { count(k); location.reload(); }
+        function say(text, sub, tap, bad) { words = { text: text, sub: sub, tap: tap, bad: bad }; show(); }
+        function show() {
+          var root = document.getElementById('screen-connect'), acts = root && root.querySelector('.link-acts');
+          if (!acts || !words) return;
+          root.querySelector('.link-text').textContent = words.text;
+          root.querySelector('.link-sub').textContent = words.sub;
+          if (words.bad) root.classList.add('failed');
+          if (!words.tap) return;
+          var b = document.createElement('button');
+          b.className = 'btn primary'; b.id = 'load-again'; b.textContent = 'Try again'; b.onclick = function () { load(0); };
+          acts.textContent = ''; acts.appendChild(b); acts.hidden = false;
+        }
+        document.addEventListener('readystatechange', show); // (the page is read; its scripts may still be on their way)
+        function stop(text, sub) { // until something changes
+          say(text, sub, online(), true); // (offline there is nothing to tap: without a network the page itself may not come either)
+          window.addEventListener('online', function () { load(0); });
+          document.addEventListener('visibilitychange', function () { if (!document.hidden && online()) load(0); });
+        }
+        function online() { return navigator.onLine !== false; }
+        /** Something is missing: start anew. `most`: how often at most, for what the game can do without. */
+        function again(most) {
+          if (over || it.stuck || n >= (most || Infinity)) return;
+          it.stuck = true;
+          clearTimeout(late);
+          if (!online()) stop('You are offline', 'The game needs the internet. It goes on by itself as soon as you are back online.');
+          else if (n >= WAIT.length) stop('The game could not load', 'Check your internet connection and try once more.');
+          else setTimeout(function () { load(n + 1); }, WAIT[n]);
+        }
+        window.addEventListener('error', function (e) {
+          var t = e.target, from = t.src || t.href || '';
+          if ((t.tagName === 'SCRIPT' || (t.tagName === 'LINK' && t.rel === 'stylesheet')) && from.indexOf(location.origin + '/') === 0) again();
+        }, true);
+        window.addEventListener('vite:preloadError', function () { again(); }); // (a part that is loaded later: the way to an account)
+        late = setTimeout(function () {
+          var look = document.querySelector('link[rel="stylesheet"]');
+          if (look && !look.sheet) { look.parentNode.removeChild(look); again(); } // (while its look is on its way the browser shows nothing at all, not even these words)
+          else say('Loading…', 'This takes longer than usual. Hold on…', true);
+        }, 20000);
+        if (n > 1) say('Loading…', 'One moment, trying again…');
+      })();
+    </script>
   </head>
   <body>
     <noscript>Zombie Defense needs JavaScript to run.</noscript>
@@ -23,7 +82,7 @@
     <main id="screen-connect" class="screen link-screen">
       <div class="menu-bg"></div>
       <div class="link-box">
-        <img class="link-logo" src="/src/assets/art/logo.webp" alt="Zombie Defense" width="1116" height="653" draggable="false" fetchpriority="high" />
+        <img class="link-logo" src="/src/assets/art/logo.webp" alt="Zombie Defense" width="1116" height="653" style="max-width: 82vw; height: auto" draggable="false" fetchpriority="high" />
         <div class="link-foot">
           <p class="link-tip"></p>
           <b class="link-text" role="status">Loading…</b>

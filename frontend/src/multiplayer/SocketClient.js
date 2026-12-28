@@ -4,6 +4,13 @@ import { isStandalone } from '../pwa/install.js';
 
 const STORE_KEY = 'zd.session';
 const KEEP_MS = 10 * 60e3; // the server keeps a place in a lobby that long
+const WAIT = { line: 8e3, in: 20e3 }; // ms until nobody answers any more, and until a server that has answered should have let us in
+
+/**
+ * Hangs up a connection nobody has answered yet. The network library alone would wait for the answer first, and as long as
+ * a WebSocket is on its way the browser lets no other one to the same server go.
+ */
+const hangUp = (line) => { if (line?.readyState === 'opening') line.transport.close(); };
 
 /** Backend URL: explicit build-time setting, else same host on port 3001 (handy for LAN testing). */
 export function backendUrl() {
@@ -28,6 +35,7 @@ export class SocketClient {
     this.username = '';
     this._pingTimer = null;
     this._pending = null; // {key, promise} while connecting
+    this.byHttp = false; // how the next connection begins, see _open
     this.unpacker = new Unpacker(); // a match comes packed
     this._askedAt = -Infinity;
   }
@@ -91,19 +99,33 @@ export class SocketClient {
     return promise;
   }
 
+  /**
+   * One try. By WebSocket at first; if that comes to nothing (a line can die without a word, and some networks let no
+   * WebSocket through), the next one begins with plain HTTP requests and changes to a WebSocket if there is one to be had.
+   * Once we are in, the library goes on trying by itself when the line breaks, and takes turns in the same way.
+   */
   _open() {
     return new Promise((resolve, reject) => {
       this._setStatus('connecting');
       const socket = io(backendUrl(), {
         // Evaluated again on every reconnect attempt, so the latest token is always used.
         auth: (cb) => cb({ ...(this.accessToken ? { accessToken: this.accessToken } : { username: this.username }), reconnectToken: this._token, progress: this.progressToken?.(), challenges: this.challengeToken?.(), rules: this.rules?.(), blocked: this.blockList?.(), pack: PACKING, maps: 1, worlds: WORLDS_VERSION }), // (maps: for a server from before `worlds`) which worlds this version can draw
-        transports: ['websocket', 'polling'],
+        transports: this.byHttp ? ['polling', 'websocket'] : ['websocket', 'polling'],
+        timeout: WAIT.line,
         reconnectionDelay: 500,
         reconnectionDelayMax: 3000,
       });
       this.socket = socket;
       let settled = false;
+      const fail = (why) => {
+        settled = true;
+        if (why === 'server_unreachable') this.byHttp = !this.byHttp;
+        this.disconnect(false);
+        reject(new Error(why));
+      };
+      this._late = setTimeout(() => fail('server_unreachable'), WAIT.in);
       socket.on('session', (s) => {
+        clearTimeout(this._late);
         this.session = s;
         this._token = s.token;
         this._store(s);
@@ -112,18 +134,15 @@ export class SocketClient {
         if (!settled) { settled = true; resolve(s); }
       });
       socket.on('connect_error', (err) => {
-        if (!settled && err.message && !/websocket error|xhr poll error|timeout/i.test(err.message)) {
-          settled = true;
-          this.disconnect(false);
-          reject(new Error(err.message));
-        } else if (!settled && socket.io._reconnectionAttempts > 2) {
-          settled = true;
-          this._setStatus('offline');
-          reject(new Error('server_unreachable'));
-        } else this._setStatus(this.session ? 'reconnecting' : 'connecting');
+        if (settled) this._setStatus(this.session ? 'reconnecting' : 'connecting');
+        else fail(/^[a-z]+_[a-z_]+$/.test(err.message) ? err.message : 'server_unreachable'); // (what the server says, or the network)
       });
       socket.on('disconnect', (reason) => {
         this._setStatus(reason === 'io server disconnect' || reason === 'io client disconnect' ? 'offline' : 'reconnecting');
+      });
+      socket.io.on('error', () => {
+        hangUp(socket.io.engine);
+        if (this.socket === socket) socket.io.opts.transports = [...socket.io.opts.transports].reverse(); // (not if we gave it up, see `fail`)
       });
       socket.io.on('reconnect_attempt', () => this._setStatus('reconnecting'));
       socket.onAny((ev, p, data) => { // everything else goes straight to whoever listens
@@ -170,7 +189,9 @@ export class SocketClient {
 
   disconnect(forgetSession = true) {
     clearInterval(this._pingTimer);
+    clearTimeout(this._late);
     this._pending = null;
+    hangUp(this.socket?.io?.engine);
     this.socket?.removeAllListeners();
     this.socket?.offAny();
     this.socket?.io?.removeAllListeners?.();

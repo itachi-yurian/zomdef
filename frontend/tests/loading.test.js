@@ -1,14 +1,17 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { SheetBank } from '../src/core/art/sheets.js';
 import { SoundBank } from '../src/core/audio/bank.js';
 
-/** A line that can be cut: what was fetched, and what is refused. */
-let line, asked;
+/** A line that can be cut: what was fetched, and what is refused. The lists of the pictures come on their own (`lists`: 'ok', 'cut' or a status). */
+let line, asked, lists;
+const LIST = Object.fromEntries(['h', 'l'].map((t) => [t, readFileSync(new URL(`../src/assets/art/${t}.json`, import.meta.url), 'utf8')]));
+const list = (u) => { if (lists === 'cut') throw new TypeError('Load failed'); return lists === 'ok' ? { ok: true, status: 200, json: async () => JSON.parse(LIST[/([hl])\.json/.exec(u)[1]]) } : { ok: false, status: lists }; };
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   vi.spyOn(console, 'warn').mockImplementation(() => {});
-  line = true; asked = [];
-  vi.stubGlobal('fetch', async (u) => { asked.push(u); if (!line || (line instanceof RegExp && !line.test(u))) throw new TypeError('Load failed'); return { ok: true, blob: async () => ({}), arrayBuffer: async () => new ArrayBuffer(8) }; });
+  line = true; asked = []; lists = 'ok';
+  vi.stubGlobal('fetch', async (u) => { if (/\/[hl]\.json/.test(u)) return list(u); asked.push(u); if (!line || (line instanceof RegExp && !line.test(u))) throw new TypeError('Load failed'); return { ok: true, blob: async () => ({}), arrayBuffer: async () => new ArrayBuffer(8) }; });
   vi.stubGlobal('createImageBitmap', async () => ({ width: 8, height: 8, close() {} }));
   vi.stubGlobal('OfflineAudioContext', class { decodeAudioData(_, ok) { ok({ length: 10, numberOfChannels: 1, sampleRate: 44100, getChannelData: () => new Float32Array(10) }); } });
 });
@@ -35,6 +38,23 @@ describe('pictures on a line that breaks off', () => {
     await bank.load(['w_big']); await pass(10);
     expect(names.map((n) => bank.get(n).ready)).toEqual([true, true, true]);
     expect(bank.missing.size).toBe(0);
+  });
+
+  it('the list of the pictures did not come: nobody waits for ever, and it is asked for again', async () => {
+    const bank = new SheetBank();
+    lists = 'cut'; let done = false; bank.load(names).then(() => { done = true; });
+    await pass(6000);
+    expect([done, asked.length, names.some((n) => bank.get(n).ready)]).toEqual([true, 0, false]);
+    lists = 'ok'; await bank.load(['w_big']); await pass(10);
+    expect(names.map((n) => bank.get(n).ready)).toEqual([true, true, true]);
+  });
+
+  it('a file that is gone (an update went live) makes the page start anew, a server in trouble does not', async () => {
+    const again = vi.fn(); vi.stubGlobal('__opening', { again });
+    lists = 503; new SheetBank().load(names); await pass(6000);
+    expect(again).not.toHaveBeenCalled();
+    lists = 404; new SheetBank().load(names); await pass(10);
+    expect(again).toHaveBeenCalledWith(1); // (once at most: the game can do without)
   });
 
   it('asks again at once, and waits for it, when a match needs what is missing', async () => {

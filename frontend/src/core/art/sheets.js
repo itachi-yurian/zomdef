@@ -8,18 +8,24 @@
  * away); the other 7 are the same frames mirrored. Guns and turret heads have 32 of which 17 are baked.
  */
 const URLS = import.meta.glob('../../assets/art/{h,l}/*.webp', { eager: true, query: '?url&no-inline', import: 'default' });
-const MANIFESTS = { h: () => import('../../assets/art/h.json'), l: () => import('../../assets/art/l.json') };
+const LISTS = import.meta.glob('../../assets/art/{h,l}.json', { eager: true, query: '?url&no-inline', import: 'default' }); // where every frame is (not a module: browsers never ask twice for one that did not come)
 const PARALLEL = 5; // downloads at once
 const TAU = Math.PI * 2;
 const TEXTURE = { s: 1, n: [], f: [] };
 
 const url = (tier, file) => URLS[`../../assets/art/${tier}/${file}.webp`];
 
+/** A file of this version. Gone although the game has only just been opened: an update went live meanwhile, so start anew with that (see index.html). */
+async function file(src) {
+  const res = await fetch(src);
+  if (res.status === 404) globalThis.__opening?.again(1);
+  if (!res.ok) throw new Error(`${res.status} ${src}`);
+  return res;
+}
+
 /** Decode an image file off the main thread where possible. */
 async function decode(src) {
-  const res = await fetch(src);
-  if (!res.ok) throw new Error(`${res.status} ${src}`);
-  const blob = await res.blob();
+  const blob = await (await file(src)).blob();
   if (typeof createImageBitmap === 'function') {
     try { return await createImageBitmap(blob); } catch { /* fall through: some browsers refuse some blobs */ }
   }
@@ -161,7 +167,7 @@ export class SheetBank {
   }
 
   async _manifest(tier) {
-    this.man[tier] ??= MANIFESTS[tier]().then((m) => m.default);
+    this.man[tier] ??= file(LISTS[`../../assets/art/${tier}.json`]).then((r) => r.json());
     try { return await this.man[tier]; } catch (e) { this.man[tier] = null; throw e; }
   }
 

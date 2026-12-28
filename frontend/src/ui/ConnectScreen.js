@@ -39,6 +39,7 @@ export class ConnectScreen {
 
   /** `text`: what is happening. `sub`: more about it. `to`: how far the bar goes (0…1), within `sec` seconds. */
   say(text, { sub = '', to = null, sec = 0.4 } = {}) {
+    window.__opening?.talks(); // (see index.html)
     this.root.classList.remove('failed');
     this.text.textContent = text;
     this.sub.textContent = sub;
@@ -57,34 +58,39 @@ export class ConnectScreen {
     clearTimeout(this._long);
     this.hello = name ? `Welcome back, ${name}!` : '';
     this.say('Connecting to server…', { sub: this.hello, to: 0.35, sec: 1.6 });
+    this._slow(6e3);
     this._tips();
   }
+
+  /** After that long it says that it knows. */
+  _slow(ms) { this._long = setTimeout(() => { this.sub.textContent = 'This takes longer than usual. Hold on…'; }, ms); }
 
   /** What the server does (see ServerWake). */
   server(state) {
     clearTimeout(this._long);
     if (state === 'waking') {
       this.say('Waking up the server…', { sub: 'Nobody was playing for a while, so it took a nap. This can take up to a minute.', to: 0.88, sec: 45 });
-      this._long = setTimeout(() => { this.sub.textContent = 'This takes longer than usual. Hold on…'; }, 60e3);
-    } else if (state === 'ready') this.say('Connecting to server…', { sub: this.hello, to: 0.9 });
+      this._slow(60e3);
+    } else if (state === 'ready') { this.say('Connecting to server…', { sub: this.hello, to: 0.9 }); this._slow(6e3); }
   }
 
   /**
    * It did not work. Resolves true for "Try again" (or when the network or the player is back), false for the button
-   * next to it (`other`: what it says).
+   * next to it (`other`: what it says), and 'self' if nothing has happened for `again` seconds.
    */
-  failed(text, { sub = '', other = null } = {}) {
+  failed(text, { sub = '', other = null, again = 0 } = {}) {
     clearTimeout(this._long);
     this.say(text, { sub, to: 0 });
     this.root.classList.add('failed');
     this.acts.hidden = false;
     return new Promise((resolve) => {
-      const go = (again) => {
+      const go = (on) => {
+        clearTimeout(t);
         window.removeEventListener('online', back);
         document.removeEventListener('visibilitychange', back);
         this.acts.hidden = true;
-        resolve(again);
-      }, back = () => { if (!document.hidden && !this.root.hidden) go(true); };
+        resolve(on);
+      }, back = () => { if (!document.hidden && !this.root.hidden) go(true); }, t = again && setTimeout(() => { if (!document.hidden) go('self'); }, again * 1000);
       window.addEventListener('online', back);
       document.addEventListener('visibilitychange', back);
       this.acts.replaceChildren(el('button', { class: 'btn primary', id: 'link-again', onClick: () => go(true) }, icon('refresh'), 'Try again'),

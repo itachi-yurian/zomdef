@@ -44,6 +44,7 @@ const FAILS = { // the way to the server: what went wrong, and what about it
   server_unreachable: ['Cannot reach the server', 'It may be starting again. Try once more in a moment.'],
   invalid_token: ['Signing in did not work', 'The server could not check your account. Try once more in a moment.'],
 };
+const AGAIN = [4, 8, 15, 30]; // after so many seconds it tries again by itself. Then it waits for a tap: a page somebody forgot must not keep the server awake.
 
 /**
  * App controller: owns the socket, switches between the screens (login, connecting, menu, lobby, game) and
@@ -264,6 +265,7 @@ class App {
     if (back?.code || acc.remembered) {
       if (back?.code) this.link.say(`${back.bind ? 'Binding' : 'Signing in with'} ${way}…`, { to: 0.3, sec: 1.5 });
       await acc.init().catch((e) => console.warn('[account] could not load', e.message));
+      if (window.__opening?.stuck) return; // (a file of the game did not come: the page starts anew)
       this.tried = back?.bind && (back.code || back.error) ? back : null;
       if (acc.signedIn || (!back?.code && acc.remembered)) return this.enter(); // (remembered, but no answer: that is the network, see _dial)
       return this.toLogin(back?.code ? oops : { note: 'Please log in again.' });
@@ -378,7 +380,7 @@ class App {
   /**
    * On the way to the server until it works (null), or until the player wants to do something else ('other', or what the
    * server says about their name or account). `other`: what the second button says if it fails. `wait`: the screen comes
-   * only if it takes longer than that.
+   * only if it takes longer than that. A few times it tries again by itself.
    */
   async _reach(hello, { other, name, wait = 0 } = {}) {
     if (this.socket.online && this.socket.username === (this.account.id ?? name ?? this.guestName)) return null;
@@ -387,14 +389,16 @@ class App {
     const off = this.waker.on((st) => this.link.server(st)), t = wait && setTimeout(show, wait);
     if (!wait) show();
     try {
-      for (;;) {
+      for (let n = 0; ;) {
         const err = await this._dial(name);
         clearTimeout(t);
         if (!err || !(err in FAILS || /^server_/.test(err))) return err;
         if (this._run !== run || (this.at !== 'connect' && this.at !== from)) return 'other'; // (something else has begun)
         if (this.at !== 'connect') show();
-        const [text, sub] = FAILS[err] ?? [errorText(err)];
-        if (!(await this.link.failed(text, { sub, other })) || this._run !== run) return 'other';
+        const [text, sub] = FAILS[err] ?? [errorText(err)], again = err === 'offline' ? 0 : AGAIN[n];
+        const on = await this.link.failed(text, { sub: again ? 'The game tries again by itself in a moment…' : sub, other, again });
+        if (!on || this._run !== run) return 'other';
+        n = on === 'self' ? n + 1 : 0;
         this.link.start(hello);
       }
     } finally { off(); clearTimeout(t); }
@@ -415,7 +419,7 @@ class App {
         await this._connect(name);
         return null;
       } catch (e) {
-        if (e.message === 'server_unreachable' && !slept) { slept = true; this.waker.reset(); continue; } // it went to sleep in the meantime
+        if (e.message === 'server_unreachable' && !slept) { slept = true; this.waker.reset(); continue; } // it went to sleep in the meantime, or this way is closed (the next one is another, see SocketClient)
         if (e.message === 'invalid_token' && !renewed && await acc.renew()) { renewed = true; continue; }
         return signed && !acc.signedIn ? 'signed_out' : e.message;
       }
@@ -607,6 +611,9 @@ class App {
 
   show(name) {
     this.at = name;
+    const { __opening: page } = window; // (see index.html: once they are in, or have touched the login screen, the page never starts anew by itself)
+    if (name === 'login') for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, () => page?.done(), { once: true, capture: true });
+    else if (name !== 'connect') page?.done();
     for (const [k, node] of Object.entries(this.screens)) node.hidden = k !== name;
     const { lobby, login, link } = this;
     this.menu.setVisible(name !== 'game', { lobby: lobby.bg, login: login.bg, connect: link.bg }[name], { login: () => login.focus(), connect: () => link.focus() }[name]);
@@ -832,5 +839,7 @@ class App {
 }
 
 const q = (s) => document.querySelector(s);
-window.__zd = new App(); // handy for debugging & e2e tests
-registerServiceWorker();
+if (!window.__opening?.stuck) { // (its look is missing: the page starts anew in a moment, see index.html)
+  window.__zd = new App(); // handy for debugging & e2e tests
+  registerServiceWorker();
+}

@@ -150,8 +150,9 @@ npm run build       # production frontend build
   (users can't write rewards/stats/inventory, can't read others' data, friend-request rules), the reward RPC
   (idempotent, capped, service-role only) and parity of the Node reward rules with the SQL.
 * `frontend`: prediction/interpolation, client world mirror + placement preview parity, a sound and an effect for every
-  message the server sends, what pets do on the screen, dances in step with their music, the player's side of a trade, and pictures
-  and sounds that come in over a line that breaks off.
+  message the server sends, what pets do on the screen, dances in step with their music, the player's side of a trade, pictures
+  and sounds that come in over a line that breaks off, and the line to the server: one that dies without a word, the other way
+  in, a server or an account service that does not answer.
 * e2e: menu (no console errors/broken assets/overflow), START while somebody else plays, two browsers lobby→match→movement sync→refresh-resume,
   public matchmaking, **desktop gameplay** (HUD from server state, build via UI, inspect+upgrade, zombies, shooting
   and kills, weapon switch, inventory), **mobile** (iPhone viewport: buttons on screen, HUD fits, tap-to-place),
@@ -172,6 +173,9 @@ npm run build       # production frontend build
   no internet, a wrong password, Google/Apple/Facebook there and back (with a stand-in for Supabase Auth, `tests/e2e/auth.helpers.js`),
   choosing a name, a guest whose level and coins move to the new account, signing out, deleting the account. Account binding: Google
   and the others added to an account and taken off again, a password for one that came from Google, and everything that can go wrong.
+* e2e (opening, on a real production build): files that are missing for a moment or for good, as while an update goes live, a file or
+  a style that never arrives, no internet, the installed app while the website says nothing, a line to the server that dies, a network
+  without WebSockets, a line that breaks in a match, a server that lets nobody in, and an account service that was away.
 * e2e (helicopter): alone and with a friend, over the gas on a motorcycle, getting in, flying off, the scoreboard, watching the one
   who stayed, and the match that ends when everybody is out.
 * e2e (friends): asking and accepting, an invitation that reaches a friend in the menu, one that waits until they open the game,
@@ -279,7 +283,8 @@ The game is an installable Progressive Web App (`frontend/public/manifest.webman
 * **Already installed:** it says so ("You're playing the installed version").
 * **Service worker:** caches the app shell (HTML, JS, CSS, fonts, icons) from the same origin; spritesheets, sounds and
   music are kept once they have been used.
-  Pages are network-first (so deploys show up), hashed assets cache-first. The game server, Socket.IO and
+  Pages are network-first (so deploys show up), hashed assets cache-first. If the website says nothing for five seconds or
+  has only an error page, the game opens from the device. The game server, Socket.IO and
   Supabase are never cached. Without a connection the game still opens, says that it needs the internet, and goes on by itself
   as soon as it is back.
   A new version shows a "Reload" toast instead of swapping code during a match. It only registers on HTTPS
@@ -374,7 +379,7 @@ SND_LIB=~/snd-lib python bake.py ../frontend/src/assets/snd sfx     # seconds; `
 
 ## Known limitations
 * The art is modelled in Blender's Python module and baked into spritesheets, and the sound is written in Python and baked into MP3s (see *Art* and *Sound and music* above); there are no hand-painted or hand-recorded sources.
-* The free Render server sleeps when idle; the connect screen wakes it and waits for it.
+* The free Render server sleeps when idle; the connect screen wakes it and waits for it. If nobody gets in, the page tries again by itself four times and then waits for a tap, so a page somebody forgot does not keep the server awake.
 * Rooms and sessions live in server memory (single instance); a restart drops all matches.
 * The word filter for names and chat is a simple list; the rest is up to reports, blocking and the owner of the game. A guest who may not play any more can start over with an empty device. No shop for real money (by design).
 * Anti-cheat is the server-authoritative model plus rate limiting/validation; there is no client integrity check.

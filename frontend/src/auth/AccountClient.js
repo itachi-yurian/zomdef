@@ -19,6 +19,11 @@ const RELAY = /@privaterelay\.appleid\.com$/i; // "Hide My Email" of Apple: an a
 const BACK_IN = 30 * 60e3;
 
 const read = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
+/** No answer for that long is one, too: nobody waits for ever. */
+const ask = (url, opts) => {
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 10e3);
+  return fetch(url, { signal: ctl.signal, ...opts }).finally(() => clearTimeout(t));
+};
 const tokens = () => Object.keys(localStorage).filter((k) => /^sb-.+-auth-token$/.test(k));
 
 export class AccountClient {
@@ -141,7 +146,7 @@ export class AccountClient {
     if (!accountsConfigured) return;
     const { createClient } = await import('@supabase/supabase-js'); // loaded only when configured
     // (pkce: what comes back in the address is of no use to anybody else)
-    this.client = createClient(BASE, KEY, { auth: { persistSession: true, autoRefreshToken: true, flowType: 'pkce' } });
+    this.client = createClient(BASE, KEY, { auth: { persistSession: true, autoRefreshToken: true, flowType: 'pkce' }, global: { fetch: ask } });
     const { data } = await this.client.auth.getSession();
     this.session = data.session;
     const url = new URL(location.href);
@@ -155,6 +160,7 @@ export class AccountClient {
     try {
       await this.init();
       this.session ??= (await this.client.auth.getSession()).data.session;
+      if (!this.session) this.client.auth.lastRefreshFailure = null; // (the next time it really asks: left alone it answers from memory for a minute)
     } catch { /* still gone */ }
   }
 

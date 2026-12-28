@@ -1,6 +1,7 @@
 import { backendUrl } from './SocketClient.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const SILENT = 9000; // ms without a word: the question may have got lost, so ask once more (a server that is waking up answers the last one)
 
 /**
  * The free game server sleeps when nobody has played for a while, and the first request wakes it
@@ -33,14 +34,13 @@ export class ServerWake {
     this._p = (async () => {
       let ok = false;
       while (Date.now() - t0 < maxMs) {
+        const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), SILENT);
         try {
-          const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 25000);
           const r = await fetch(`${backendUrl()}/health`, { cache: 'no-store', signal: ctl.signal });
-          clearTimeout(to);
           if (r.ok) { ok = true; break; }
-        } catch { /* asleep, booting or offline: try again */ }
+        } catch { /* asleep, booting or offline: try again */ } finally { clearTimeout(to); }
         if (!navigator.onLine) break;
-        await sleep(2500);
+        if (!ctl.signal.aborted) await sleep(2500);
       }
       clearTimeout(slow);
       this._p = null;

@@ -31,7 +31,7 @@ describe('people are easy to see', () => {
   });
 
   it('loads them and the world in different sizes, and changes only what has to change', async () => {
-    vi.stubGlobal('fetch', async () => ({ ok: true, blob: async () => ({}) }));
+    vi.stubGlobal('fetch', async (u) => ({ ok: true, blob: async () => ({}), json: async () => JSON.parse(readFileSync(new URL(`../src/assets/art/${/([hl])\.json/.exec(u)[1]}.json`, import.meta.url), 'utf8')) }));
     vi.stubGlobal('createImageBitmap', async () => ({ width: 8, height: 8, close() {} }));
     vi.stubGlobal('document', { createElement: () => ({ getContext: () => ({ drawImage() {}, getImageData: () => ({ data: new Uint8ClampedArray(8 * 8 * 4) }) }) }) });
     const bank = new SheetBank(), names = ['w_house0', 'p_legs', 'e_key'], sizes = () => names.map((n) => bank.get(n).tier), pass = () => vi.waitFor(() => { if (names.some((n) => bank.get(n).want)) throw new Error('not yet'); });
